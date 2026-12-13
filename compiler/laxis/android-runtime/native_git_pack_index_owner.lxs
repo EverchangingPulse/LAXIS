@@ -1,0 +1,53 @@
+; No user path argument: descriptor-relative .git/objects/pack and exact
+; pack-<verified hash>.idx. This only inspects the index. It does not open
+; the named .pack file, alternatives, other packs or the working tree.
+(defn git_pack_hex ((out :i64) (raw :i64) (width :i64) (i :i64)) :i64
+    (if (= i width) 1
+        (let ((byte (literal_byte raw i)) (digits (git_pack_literal 0)))
+            (let ((a (git_pack_byte (+ out (* i 2)) (literal_byte digits (word_div byte 16)) 1))
+                  (b (git_pack_byte (+ out (+ (* i 2) 1)) (literal_byte digits (word_rem byte 16)) 1)))
+                (git_pack_hex out raw width (+ i 1))))))
+
+(defn git_pack_idx_name ((out :i64) (pack :i64) (width :i64)) :i64
+    (let ((prefix (git_pack_copy out (git_pack_literal 4) 5)))
+        (if (git_pack_hex (+ out 5) pack width 0)
+            (let ((ending (git_pack_copy (+ out (+ 5 (* width 2))) (git_pack_literal 5) 5))) 1)
+            0)))
+
+(defn git_pack_open_dir ((root :i64)) :i64
+    (let ((git (asset_openat root (git_pack_literal 1) 573440 0)))
+        (if (git_read_fd_valid git)
+            (let ((objects (asset_openat git (git_pack_literal 2) 573440 0)))
+                (if (git_read_fd_valid objects)
+                    (let ((pack (asset_openat objects (git_pack_literal 3) 573440 0)))
+                        (let ((cl_objects (asset_close objects)) (cl_git (asset_close git))) pack))
+                    (let ((cl_git (asset_close git))) -2)))
+            -2)))
+
+(defn git_pack_idx_same ((root :i64) (name :i64) (work :i64)) :i64
+    (let ((dir (git_pack_open_dir root)))
+        (if (git_read_fd_valid dir)
+            (let ((same (git_index_snapshot_valid dir name (+ work 1049856) (+ work 1050240)))
+                  (closed (asset_close dir)))
+                (if (= closed 0) same 0))
+            0)))
+
+(defn git_pack_idx_in_dir ((root :i64) (dir :i64) (name :i64) (width :i64)
+                           (pack :i64) (oid :i64) (work :i64)) :i64
+    (let ((n (git_ref_read dir name work 1048576 (+ work 1049856)))
+          (closed (asset_close dir)))
+        (if (if (= closed 0) (< 0 n) 0)
+            (let ((result (git_pack_idx_owned work n width pack oid)))
+                (if (< result 2)
+                    (if (git_pack_idx_same root name work) result 2) result))
+            2)))
+
+(defn git_pack_idx_descriptor_owned ((root :i64) (pack :i64) (oid :i64)
+                                      (width :i64) (work :i64)) :i64
+    (if (if (= width 20) 1 (= width 32))
+        (let ((name (+ work 1049600)) (dir (git_pack_open_dir root)))
+            (if (git_read_fd_valid dir)
+                (let ((named (git_pack_idx_name name pack width)))
+                    (git_pack_idx_in_dir root dir name width pack oid work))
+                2))
+        3))

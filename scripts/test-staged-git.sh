@@ -1,6 +1,127 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/build-diagnostics.sh"
+if [[ ${1:-} == --pack-index-v2 ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --pack-index-v2 LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    boot=$(realpath -- "$2")
+    bin=$(realpath -- "$3")/toolchains/llvm/prebuilt/linux-x86_64/bin
+    clang="$bin/aarch64-linux-android26-clang"
+    runner=$(realpath -- "$4")
+    bash "$root/compiler/laxis/build-standalone-aot-envelope-assembly.sh" \
+        --git-pack-index-proof "$boot" "$work/git-pack-index.S"
+    "$clang" -static "$work/git-pack-index.S" "$root/compiler/laxis/standalone-proof/bionic-test-tls.S" -o "$work/git-pack-index"
+    "$clang" -Wl,--no-undefined,-z,max-page-size=16384 "$work/git-pack-index.S" -o "$work/android-pie"
+    "$bin/llvm-readelf" --dynamic "$work/android-pie" > "$work/shared"
+    ! grep -F 'Shared library: [libz.so]' "$work/shared"
+    export LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    for algo in sha1 sha256; do
+        dir="$work/$algo"
+        width=20; [[ $algo == sha1 ]] || width=32
+        git init -q --template= -b main --object-format="$algo" -- "$dir"
+        (
+            cd -- "$dir"
+            for ((i=1;i<=9;i++)); do
+                printf 'fixture pack object %s\n' "$i" | git hash-object -w --stdin
+            done > "$work/ids"
+            pack=$(git pack-objects .git/objects/pack/pack < "$work/ids")
+            base=".git/objects/pack/pack-$pack"
+            idx="$base.idx"
+            git show-index --object-format="$algo" < "$idx" > "$work/records"
+            count=$(wc -l < "$work/records")
+            [[ "$count" == 9 ]]
+            first_oid=$(awk 'NR==1 {print $2}' "$work/records")
+            absent=$(printf absent | git hash-object --stdin)
+            run() { "$runner" "$work/git-pack-index" "$algo" "$pack" "$1"; }
+            expect_fail() {
+                local expected="$1" rc=0
+                run "$2" > "$work/actual" || rc=$?
+                [[ "$rc" == "$expected" && ! -s "$work/actual" ]]
+            }
+            compare() {
+                while read -r offset oid crc; do
+                    printf '%s %s\n' "$offset" "${crc:1:${#crc}-2}" > "$work/expected"
+                    run "$oid" > "$work/actual"
+                    cmp -- "$work/expected" "$work/actual"
+                done < "$work/records"
+            }
+            compare
+            expect_fail 1 "$absent"
+            # Git generates valid 64-bit offset slots even for a small pack
+            # when the testing threshold is reduced. Verify all real rows.
+            git index-pack --index-version=2,1 -o "$base.high.idx" "$base.pack" >/dev/null
+            size=$(wc -c < "$base.high.idx")
+            [[ "$size" -gt $(wc -c < "$idx") ]]
+            cp "$base.high.idx" "$work/index-original-$algo"
+            mv -f "$base.high.idx" "$idx"
+            chmod u+w "$idx"
+            compare
+            # A matching index candidate is deliberately not pack verification.
+            mv "$base.pack" "$work/pack-temporary"
+            compare
+            mv "$work/pack-temporary" "$base.pack"
+            body=$((size - width))
+            offset_table=$((1032 + count * (width + 4)))
+            crc_table=$((1032 + count * width))
+            high_table=$((offset_table + 4 * count))
+            original="$work/index-original-$algo"
+            make_body() { head -c "$body" -- "$original" > "$work/index-body"; }
+            resign() {
+                cat "$work/index-body" > "$idx"
+                openssl dgst "-$algo" -binary "$work/index-body" >> "$idx"
+            }
+            # Synthetic candidate above 4 GiB; its bytes have not been opened.
+            make_body
+            printf '\000\000\000\001\000\000\000\020' |
+                dd of="$work/index-body" bs=1 seek="$high_table" conv=notrunc status=none
+            resign
+            run "$first_oid" > "$work/actual"
+            awk 'NR==1 {gsub(/[()]/,"",$3); print "4294967312 " $3}' "$work/records" > "$work/expected"
+            cmp -- "$work/expected" "$work/actual"
+            make_body
+            dd if="$original" of="$work/index-body" bs=1 skip="$high_table" seek="$((high_table + 8))" \
+                count=8 conv=notrunc status=none
+            resign; expect_fail 3 "$first_oid"
+            make_body
+            printf '\200\177\377\377' | dd of="$work/index-body" bs=1 seek="$offset_table" conv=notrunc status=none
+            resign; expect_fail 3 "$first_oid"
+            make_body
+            dd if="$original" of="$work/index-body" bs=1 skip="$offset_table" seek="$((offset_table + 4))" \
+                count=4 conv=notrunc status=none
+            resign; expect_fail 3 "$first_oid"
+            make_body
+            printf '\200' | dd of="$work/index-body" bs=1 seek="$high_table" conv=notrunc status=none
+            resign; expect_fail 3 "$first_oid"
+            make_body
+            dd if="$original" of="$work/index-body" bs=1 skip=1032 seek="$((1032 + width))" \
+                count="$width" conv=notrunc status=none
+            resign; expect_fail 3 "$first_oid"
+            make_body
+            printf '\001' | dd of="$work/index-body" bs=1 seek=8 conv=notrunc status=none
+            resign; expect_fail 3 "$first_oid"
+            make_body
+            printf '\000' | dd of="$work/index-body" bs=1 seek="$((body - width))" conv=notrunc status=none
+            resign; expect_fail 3 "$first_oid"
+            cp "$original" "$idx"
+            printf '\001' | dd of="$idx" bs=1 seek="$crc_table" conv=notrunc status=none
+            expect_fail 3 "$first_oid"
+            head -c 1031 "$original" > "$idx"
+            expect_fail 3 "$first_oid"
+            rm "$idx"
+            ln -s "$original" "$idx"
+            expect_fail 2 "$first_oid"
+            rm "$idx"
+            cp "$original" "$idx"
+            mv .git/objects/pack .git/objects/pack-real
+            ln -s pack-real .git/objects/pack
+            expect_fail 2 "$first_oid"
+        )
+    done
+    echo 'Verified SHA-1/SHA-256 pack index v2 candidates only (including high offsets); no pack contents opened.'
+    exit 0
+fi
 if [[ ${1:-} == --staged-loose ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --staged-loose LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")/.." && pwd)

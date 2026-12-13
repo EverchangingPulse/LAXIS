@@ -1,0 +1,136 @@
+; Verified pack index V2 candidate lookup. This is not a pack reader.
+; Trusted explicit width: 20 SHA-1 or 32 SHA-256. An admitted index
+; slot contains offset, CRC32 and pack trailer identity. It authorizes
+; no object bytes until a separate pack owner verifies them.
+; Returns 0 matched candidate, 1 not present in *this* verified index,
+; 2 unavailable/unsafe filesystem, 3 invalid index, 4 bounded capacity.
+;
+; Aligned work >= 1196032 bytes: snapshot 1MiB, 4KiB state/digests,
+; 16384 i64 offset table and 8192 byte high-offset ownership table.
+(defn git_pack_not ((x :i64)) :i64 (= x 0))
+(defn git_pack_state ((work :i64)) :i64 (+ work 1048576))
+
+(defn git_pack_be64 ((p :i64)) :i64
+    (let ((hi (git_index_u32 p)))
+        (if (< hi 2147483648) (+ (* hi 4294967296) (git_index_u32 (+ p 4))) -1)))
+
+(defn git_pack_unsigned_less ((a :i64) (b :i64) (n :i64)) :i64
+    (if (= (bit-and (git_ref_compare a b n) 2147483648) 0) 0 1))
+
+(defn git_pack_bucket_names ((names :i64) (width :i64) (begin :i64) (end :i64)
+                             (bucket :i64)) :i64
+    (if (= begin end) 1
+        (let ((oid (+ names (* begin width))))
+            (if (if (= (literal_byte oid 0) bucket)
+                    (if (= begin 0) 1 (git_pack_unsigned_less (- oid width) oid width)) 0)
+                (git_pack_bucket_names names width (+ begin 1) end bucket) 0))))
+
+(defn git_pack_fanout ((bytes :i64) (width :i64) (count :i64) (bucket :i64)
+                       (previous :i64)) :i64
+    (if (= bucket 256) (= previous count)
+        (let ((end (git_index_u32 (+ bytes (+ 8 (* bucket 4))))))
+            (if (if (git_pack_not (< end previous)) (git_pack_not (< count end)) 0)
+                (if (git_pack_bucket_names (+ bytes 1032) width previous end bucket)
+                    (git_pack_fanout bytes width count (+ bucket 1) end) 0)
+                0))))
+
+(defn git_pack_offset_slot ((table :i64) (offset :i64) (slot :i64) (left :i64)) :i64
+    ; A probe cap keeps collision-heavy corrupt indexes bounded; don't expose
+    ; any candidate on collision exhaustion or two names sharing one offset.
+    (if (< 0 left)
+        (let ((old (word_buffer_get table slot 16384)))
+            (if (= old 0) (let ((written (word_buffer_set table slot 16384 offset))) 0)
+                (if (= old offset) 3
+                    (git_pack_offset_slot table offset (bit-and (+ slot 1) 16383) (- left 1)))))
+        4))
+
+(defn git_pack_offset_mix ((offset :i64)) :i64
+    (bit-and (bit-xor (bit-xor offset (word_div offset 65536)) (word_div offset 4294967296)) 16383))
+
+(defn git_pack_idx_offset ((state :i64) (i :i64)) :i64
+    (let ((raw (git_index_u32 (+ (word_buffer_get state 4 12) (* i 4)))))
+        (if (< raw 2147483648) raw
+            (let ((ordinal (- raw 2147483648)))
+                (if (< ordinal (word_buffer_get state 6 12))
+                    (git_pack_be64 (+ (word_buffer_get state 5 12) (* ordinal 8))) -1)))))
+
+(defn git_pack_high_owner ((work :i64) (raw :i64)) :i64
+    (if (< raw 2147483648) 0
+        (let ((n (- raw 2147483648)) (seen (+ work 1183744)))
+            (if (< n (word_buffer_get (git_pack_state work) 6 12))
+                (if (= (literal_byte seen n) 0)
+                    (let ((written (git_pack_byte (+ seen n) 1 1))) 1) -1)
+                -1))))
+
+(defn git_pack_verify_offsets ((work :i64) (count :i64) (i :i64) (high_seen :i64)) :i64
+    (let ((state (git_pack_state work)))
+        (if (= count i)
+            (if (= high_seen (word_buffer_get state 6 12)) 0 3)
+            (let ((raw (git_index_u32 (+ (word_buffer_get state 4 12) (* i 4))))
+                  (offset (git_pack_idx_offset state i)))
+                (if (< offset 12) 3
+                    (let ((taken (git_pack_high_owner work raw)))
+                        (if (< taken 0) 3
+                            (let ((admit (git_pack_offset_slot (+ work 1052672) offset
+                                                  (git_pack_offset_mix offset) 64)))
+                                (if (= admit 0)
+                                    (git_pack_verify_offsets work count (+ i 1) (+ high_seen taken))
+                                    admit)))))))))
+
+(defn git_pack_idx_lookup ((state :i64) (oid :i64) (lo :i64) (hi :i64)) :i64
+    (if (< lo hi)
+        (let ((width (word_buffer_get state 0 12)) (names (word_buffer_get state 2 12))
+              (mid (word_div (+ lo hi) 2)))
+            (let ((item (+ names (* mid width))))
+                (if (= (git_ref_compare oid item width) 0) mid
+                    (if (git_pack_unsigned_less item oid width)
+                        (git_pack_idx_lookup state oid (+ mid 1) hi)
+                        (git_pack_idx_lookup state oid lo mid)))))
+        -1))
+
+(defn git_pack_idx_publish ((work :i64) (oid :i64)) :i64
+    (let ((state (git_pack_state work)) (bucket (literal_byte oid 0)))
+        (let ((lo (if (= bucket 0) 0 (git_index_u32 (+ work (+ 8 (* (- bucket 1) 4))))))
+              (hi (git_index_u32 (+ work (+ 8 (* bucket 4))))))
+            (let ((row (git_pack_idx_lookup state oid lo hi)))
+                (if (< row 0) 1
+                    (let ((offset (word_buffer_set state 8 12 (git_pack_idx_offset state row)))
+                          (crc (word_buffer_set state 9 12
+                                  (git_index_u32 (+ (word_buffer_get state 3 12) (* row 4))))))
+                        0))))))
+
+(defn git_pack_idx_state ((work :i64) (width :i64) (n :i64) (high :i64) (high_count :i64)
+                          (trailer :i64)) :i64
+    (let ((state (git_pack_state work)) (names (+ work 1032)) (crc (+ work (+ 1032 (* n width)))))
+        (let ((a (word_buffer_set state 0 12 width)) (b (word_buffer_set state 1 12 n))
+              (c (word_buffer_set state 2 12 names)) (d (word_buffer_set state 3 12 crc))
+              (e (word_buffer_set state 4 12 (+ crc (* n 4)))) (f (word_buffer_set state 5 12 (+ work high)))
+              (g (word_buffer_set state 6 12 high_count)) (h (word_buffer_set state 7 12 (+ work trailer))))
+            0)))
+
+(defn git_pack_idx_tables ((work :i64) (size :i64) (width :i64) (n :i64)
+                           (pack :i64) (oid :i64)) :i64
+    (let ((trailer (- size (* width 2))) (high (+ 1032 (* n (+ width 8)))))
+        (if (if (git_pack_not (< trailer high)) (= (word_rem (- trailer high) 8) 0) 0)
+            (let ((big (word_div (- trailer high) 8)))
+                (if (git_pack_not (< n big))
+                    (if (if (= (git_ref_compare (+ work trailer) pack width) 0)
+                            (git_index_expected_hash work (- size width) width (+ work 1048704) (+ work 1049472)) 0)
+                        (if (git_pack_fanout work width n 0 0)
+                            (let ((state (git_pack_idx_state work width n high big trailer))
+                                  (reset (git_pack_byte (+ work 1052672) 0 139264)))
+                                (let ((status (git_pack_verify_offsets work n 0 0)))
+                                    (if (= status 0) (git_pack_idx_publish work oid) status)))
+                            3)
+                        3)
+                    3))
+            3)))
+
+(defn git_pack_idx_owned ((work :i64) (size :i64) (width :i64) (pack :i64) (oid :i64)) :i64
+    (if (if (if (= width 20) 1 (= width 32)) (if (< size 1048577)
+            (git_pack_not (< size (+ 1032 (* width 2)))) 0) 0)
+        (if (if (= (git_index_u32 work) 4285812579) (= (git_index_u32 (+ work 4)) 2) 0)
+            (let ((n (git_index_u32 (+ work 1028))))
+                (if (< n 8193) (git_pack_idx_tables work size width n pack oid) 4))
+            3)
+        3))

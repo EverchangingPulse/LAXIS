@@ -1,0 +1,22 @@
+; Test-only driver; the verified index owner doesn't invoke any inflater.
+(defn emit-git-pack-index-v2-proof (source)
+    (let ((literals '("0123456789abcdef" ".git" "objects" "pack" "pack-" ".idx"
+                      "sha1" "sha256" "%lld %08x\n" "index")))
+        (list true (text+ (arm64-standalone-reader-unit
+            (read source)
+            '((native_buffer_capability 0 "")
+              (asset_openat 4 "openat") (asset_close 1 "close") (asset_read 3 "read")
+              (asset_fstat 2 "fstat") (asset_memcmp 3 "memcmp")
+              (git_ref_compare 3 "memcmp") (git_ref_find 3 "memchr") (git_ref_errno 0 "__errno")
+              (git_index_metadata_name 1 "laxis_git_idx_metadata")
+              (git_pack_byte 3 "memset") (git_pack_copy 3 "memcpy")
+              (git_pack_literal 1 "laxis_sdk_asset_literal") (git_pack_fixture_format 5 "snprintf")
+              (git_pack_fixture_length 2 "strnlen") (git_pack_fixture_compare 2 "strcmp")
+              (git_pack_fixture_write 3 "write") (git_pack_fixture_map 6 "mmap")
+              (git_pack_fixture_unmap 2 "munmap")))
+            ".section .rodata\n.p2align 2\n.Lsdk_asset_offsets:\n"
+            (sdk-asset-offsets (length literals) 0) (sdk-asset-literals literals 0)
+            ".text\n.p2align 2\nlaxis_git_idx_metadata:\n    cmp x0,#0\n    mov x0,#1\n    mov x9,#9\n    csel x0,x0,x9,eq\n"
+            "laxis_sdk_asset_literal:\n    adrp x9,.Lsdk_asset_offsets\n"
+            "    add x9,x9,:lo12:.Lsdk_asset_offsets\n    ldrsw x0,[x9,x0,lsl #2]\n    add x0,x9,x0\n    ret\n"
+            ".global main\n.set main,laxis_reader_git_pack_fixture_main\n"))))
