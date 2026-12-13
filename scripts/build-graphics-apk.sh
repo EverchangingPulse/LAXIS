@@ -7,6 +7,25 @@ shopt -s nullglob
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 policy="$root/scripts/studio-gradle-payload.lxs"
 
+# Stream the full symbol table through an exact allowlist: the core has
+# over 100,000 symbols and only these four private definitions are needed.
+append_test_explorer_owner_proof() {
+    local readelf=$1 elf=$2 report=$3
+    if ! LC_ALL=C "$readelf" --symbols --wide "$elf" | LC_ALL=C awk '
+        $8 ~ /^laxis_aot_studio_test_explorer_(discovery|retain|run|forget)$/ {
+            if (NF != 8 || $4 != "FUNC" || $5 != "LOCAL" || $6 != "HIDDEN" ||
+                    $7 !~ /^[1-9][0-9]*$/ || $2 !~ /^[[:xdigit:]]+$/ || $2 ~ /^0+$/ ||
+                    seen[$8]++) exit 2
+            ++count
+            print "Linked Studio Test Explorer owner: " $8
+        }
+        END { if (count != 4) exit 2 }
+    ' >> "$report"; then
+        echo 'Gradle core lacks unique compiled Test Explorer owner functions.' >&2
+        return 1
+    fi
+}
+
 verify_core() {
     local bootstrap=$1 readelf=$2 cores=$3 work=$4 file label
     [[ -x "$bootstrap" && -x "$readelf" && -d "$cores" && ! -L "$cores" ]]
@@ -27,6 +46,9 @@ verify_core() {
             return 1
         fi
         "$readelf" --file-header --program-headers --dynamic --dyn-syms --wide "$cores/$file" > "$work/$label.elf"
+        if [[ $label == studio ]]; then
+            append_test_explorer_owner_proof "$readelf" "$cores/$file" "$work/$label.elf" || return 1
+        fi
         "$bootstrap" call-task "$policy" studio-verify-gradle-elf "$work/$label.elf" "$label"
     done
 }

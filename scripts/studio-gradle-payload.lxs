@@ -69,6 +69,12 @@
           true
           (studio-payload-defined-function? report name (at next 1)))))))
 
+(defn studio-payload-test-explorer-owners? (report)
+  (reduce (fn (ok action)
+    (if ok (studio-payload-has? report
+      (text+ "Linked Studio Test Explorer owner: laxis_aot_studio_test_explorer_" action "\n")) false))
+    '("discovery" "retain" "run" "forget") true))
+
 (defn studio-payload-role-ok? (report role)
   (cond
     ((eq? role "studio")
@@ -78,7 +84,8 @@
             (if (studio-payload-has? report "Java_org_nativelisp_studio_StudioActivity_nativeCloseLinked")
               ; Dictation is dispatched to this compiled preview, not loaded
               ; from the historical editor-voice-code-native.lxc asset.
-              (studio-payload-defined-function? report "laxis_reader_studio_dictation_preview_scoped" 0)
+              (if (studio-payload-defined-function? report "laxis_reader_studio_dictation_preview_scoped" 0)
+                (studio-payload-test-explorer-owners? report) false)
               false)
             false) false) false))
     ((eq? role "editor")
@@ -102,10 +109,9 @@
 
 (defn studio-gradle-compiled-inputs ()
   ; Refactor symbol/code previews still read these assets through Android.
-  ; Test Explorer reads its image when selecting failures to rerun.
+  ; Test Explorer is verified in the linked core, not loaded as an asset.
   '("editor-refactor-native.lxc" "editor-refactor-method-native.lxc"
-    "editor-refactor-class-native.lxc" "editor-refactor-move-native.lxc" "editor-symbol-native.lxc"
-    "editor-test-explorer-native.lxc"))
+    "editor-refactor-class-native.lxc" "editor-refactor-move-native.lxc" "editor-symbol-native.lxc"))
 
 ; Release core always selects the compiled project-apk snapshot route. The
 ; trusted SDK links the selected project, not a prebuilt template ELF.
