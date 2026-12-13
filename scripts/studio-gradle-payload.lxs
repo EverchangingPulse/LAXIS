@@ -57,18 +57,38 @@
     (if (< pos 0) false
       (< 0 (studio-payload-hex (studio-payload-last-token (car (studio-payload-line report pos))))))))
 
+(defn studio-payload-defined-function? (report name pos)
+  (if (= pos (text-length report)) false
+    (let ((next (studio-payload-line report pos)))
+      (let ((line (car next)))
+        (if (if (studio-payload-has? line " FUNC ")
+              (if (studio-payload-has? line " GLOBAL ")
+                (if (studio-payload-has? line " UND ") false
+                  (eq? (studio-payload-last-token line) name))
+                false) false)
+          true
+          (studio-payload-defined-function? report name (at next 1)))))))
+
 (defn studio-payload-role-ok? (report role)
   (cond
     ((eq? role "studio")
       (if (studio-payload-has? report "[liblisp_studio.so]")
         (if (studio-payload-has? report "Java_org_nativelisp_studio_StudioActivity_nativeStartLinked")
           (if (studio-payload-has? report "Java_org_nativelisp_studio_StudioActivity_nativeRequestLinked")
-            (studio-payload-has? report "Java_org_nativelisp_studio_StudioActivity_nativeCloseLinked")
+            (if (studio-payload-has? report "Java_org_nativelisp_studio_StudioActivity_nativeCloseLinked")
+              ; Dictation is dispatched to this compiled preview, not loaded
+              ; from the historical editor-voice-code-native.lxc asset.
+              (studio-payload-defined-function? report "laxis_reader_studio_dictation_preview_scoped" 0)
+              false)
             false) false) false))
     ((eq? role "editor")
       (if (studio-payload-has? report "[liblaxis_editor.so]")
         (if (studio-payload-has? report "Java_org_nativelisp_studio_EditorAnalysis_nativeEditorAnalyze")
-          (studio-payload-has? report "Java_org_nativelisp_studio_EditorAnalysis_nativeInlineSuggestion") false) false))
+          (if (studio-payload-has? report "Java_org_nativelisp_studio_EditorAnalysis_nativeInlineSuggestion")
+            ; EditorAnalysis calls the compiled scanner directly, with no
+            ; Android AssetManager lookup for editor-delimiters.lxc.
+            (studio-payload-defined-function? report "laxis_reader_editor_delimiter" 0)
+            false) false) false))
     ((eq? role "cli")
       (if (studio-payload-has? report "Requesting program interpreter: /system/bin/linker64")
         (if (studio-payload-has? report "(SONAME)") false (studio-payload-entry-ok? report)) false))
@@ -81,9 +101,11 @@
       (list false (text+ "Invalid Android ARM64 " role " ELF role or dependency")))))
 
 (defn studio-gradle-compiled-inputs ()
-  '("editor-delimiters.lxc" "editor-refactor-native.lxc" "editor-refactor-method-native.lxc"
+  ; Refactor symbol/code previews still read these assets through Android.
+  ; Test Explorer reads its image when selecting failures to rerun.
+  '("editor-refactor-native.lxc" "editor-refactor-method-native.lxc"
     "editor-refactor-class-native.lxc" "editor-refactor-move-native.lxc" "editor-symbol-native.lxc"
-    "editor-test-explorer-native.lxc" "editor-voice-code-native.lxc"))
+    "editor-test-explorer-native.lxc"))
 
 ; Release core always selects the compiled project-apk snapshot route. The
 ; trusted SDK links the selected project, not a prebuilt template ELF.
