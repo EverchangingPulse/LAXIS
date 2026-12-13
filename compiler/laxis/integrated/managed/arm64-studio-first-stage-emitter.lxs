@@ -59,3 +59,52 @@
         ".Lseed_scan_parent:\n    adrp x0, .Lseed_scan_parent_name\n    add x0, x0, :lo12:.Lseed_scan_parent_name\n    ret\n"
         ".Lseed_scan_git:\n    adrp x0, .Lseed_scan_git_name\n    add x0, x0, :lo12:.Lseed_scan_git_name\n    ret\n"
         ".section .rodata\n.Lseed_scan_dot_name:\n    .asciz \".\"\n.Lseed_scan_parent_name:\n    .asciz \"..\"\n.Lseed_scan_git_name:\n    .asciz \".git\"\n.text\n"))
+
+(defn seed-publish-literal (label value)
+    (text+ ".text\n.Lseed_pub_" label ":\n    adrp x0, .Lseed_pub_" label "_data\n"
+           "    add x0, x0, :lo12:.Lseed_pub_" label "_data\n    ret\n"
+           ".section .rodata\n.Lseed_pub_" label "_data:\n    .asciz \"" value "\"\n"))
+
+(defn seed-publish-entry (name scratch-register)
+    (let ((entry (text+ "laxis_workspace_seed_" name)))
+        (text+ ".text\n.p2align 2\n.global " entry "\n.hidden " entry "\n"
+            ".type " entry ",%function\n" entry ":\n"
+            "    str x30, [sp, #-80]!\n    sxtw x0, w0\n    add " scratch-register ", sp, #16\n"
+            "    bl laxis_reader_workspace_seed_" name "\n    ldr x30, [sp], #80\n    ret\n"
+            ".size " entry ", .-" entry "\n"
+            ".hidden laxis_reader_workspace_seed_" name "\n")))
+
+(defn seed-publish-policy ()
+    (text+
+        (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "seed_publish.lxs") "\n)"))
+            '((seed_pub_write 3 "write")
+              (seed_pub_fsync 1 "fsync")
+              (seed_pub_errno 0 ".Lseed_scan_errno")
+              (seed_pub_format 3 ".Lseed_pub_format")
+              (seed_pub_getpid 0 "getpid")
+              (seed_pub_openat 4 ".Lseed_scan_openat")
+              (seed_pub_directory 2 "laxis_reader_seed_scan_open")
+              (seed_pub_close 1 "close")
+              (seed_pub_linkat 5 "linkat")
+              (seed_pub_unlinkat 3 "unlinkat")
+              (seed_pub_strcmp 2 "strcmp")
+              (seed_pub_mkdirat 3 "mkdirat")
+              (seed_pub_src_dir 0 ".Lseed_pub_src")
+              (seed_pub_tests_dir 0 ".Lseed_pub_tests")
+              (seed_pub_main_name 0 ".Lseed_pub_main")
+              (seed_pub_native_name 0 ".Lseed_pub_native")
+              (seed_pub_collections_name 0 ".Lseed_pub_collections")
+              (seed_pub_core_name 0 ".Lseed_pub_core")))
+        (seed-publish-entry "write" "x5")
+        (seed-publish-entry "publish" "x4")
+        ".text\n.hidden laxis_reader_workspace_seed_prepare\n.hidden laxis_reader_seed_scan_open\n"
+        ".Lseed_pub_format:\n    mov x4, x2\n    sxtw x3, w1\n    mov w1, #64\n"
+        "    adrp x2, .Lseed_pub_format_data\n    add x2, x2, :lo12:.Lseed_pub_format_data\n    b snprintf\n"
+        ".section .rodata\n.Lseed_pub_format_data:\n    .asciz \".laxis-seed-%ld-%u\"\n"
+        (seed-publish-literal "src" "src")
+        (seed-publish-literal "tests" "tests")
+        (seed-publish-literal "main" "main.lxs")
+        (seed-publish-literal "native" "native.lxs")
+        (seed-publish-literal "collections" "collections.lxs")
+        (seed-publish-literal "core" "core.lxs")
+        ".section .note.GNU-stack,\"\",%progbits\n"))

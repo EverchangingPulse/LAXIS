@@ -1,0 +1,75 @@
+; Startup writes are relative to already-open directories. Prepare a private,
+; complete, fsynced file before publishing its name, and never replace a file
+; during ordinary seeding. The separate legacy-companion decision uses the
+; same staging primitive before its own explicitly authorized replacement.
+(defn seed_pub_write_all ((fd :i64) (data :i64) (size :i64)) :i64
+    (if (= size 0)
+        (let ((status (seed_pub_fsync fd)))
+            (if (if (= status 0) 0 (= (seed_pub_errno) 4))
+                (seed_pub_write_all fd data size)
+                status))
+        (let ((done (seed_pub_write fd data size)))
+            (if (if (< done 0) (= (seed_pub_errno) 4) 0)
+                (seed_pub_write_all fd data size)
+                (if (< 0 done)
+                    (seed_pub_write_all fd (+ data done) (- size done))
+                    -1)))))
+
+(defn seed_pub_open_temporary ((parent :i64) (temporary :i64) (pid :i64) (attempt :i64)) :i64
+    (if (= attempt 64) -1
+        (let ((formatted (seed_pub_format temporary pid attempt)))
+            ; O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600
+            (let ((fd (seed_pub_openat parent temporary 557249 384)))
+                (if (if (< fd 0) (= (seed_pub_errno) 17) 0)
+                    (seed_pub_open_temporary parent temporary pid (+ attempt 1))
+                    fd)))))
+
+(defn workspace_seed_prepare ((parent :i64) (data :i64) (size :i64) (temporary :i64)) :i64
+    (let ((fd (seed_pub_open_temporary parent temporary (seed_pub_getpid) 0)))
+        (if (< fd 0) -1
+            (let ((written (seed_pub_write_all fd data size)))
+                (let ((closed (seed_pub_close fd)))
+                    (if (if (= written 0) (= closed 0) 0)
+                        0
+                        (let ((removed (seed_pub_unlinkat parent temporary 0))) -1)))))))
+
+(defn workspace_seed_publish ((parent :i64) (name :i64) (data :i64) (size :i64) (temporary :i64)) :i64
+    (if (= (workspace_seed_prepare parent data size temporary) 0)
+        (let ((linked (seed_pub_linkat parent temporary parent name 0)))
+            (let ((result (if (= linked 0) 0 (if (= (seed_pub_errno) 17) -5 -2))))
+                (let ((removed (seed_pub_unlinkat parent temporary 0)))
+                    (if (= result 0)
+                        (if (= (seed_pub_fsync parent) 0) 0 -2)
+                        result))))
+        -2))
+
+(defn seed_pub_src_name ((name :i64)) :i64
+    (if (= (seed_pub_strcmp name (seed_pub_main_name)) 0) 1
+        (if (= (seed_pub_strcmp name (seed_pub_native_name)) 0) 1
+            (= (seed_pub_strcmp name (seed_pub_collections_name)) 0))))
+
+(defn seed_pub_destination ((dir :i64) (name :i64)) :i64
+    (if (= (seed_pub_strcmp dir (seed_pub_src_dir)) 0) (seed_pub_src_name name)
+        (if (= (seed_pub_strcmp dir (seed_pub_tests_dir)) 0)
+            (= (seed_pub_strcmp name (seed_pub_core_name)) 0)
+            0)))
+
+(defn seed_pub_write_to_dir ((root :i64) (dir :i64) (name :i64) (data :i64) (size :i64) (temporary :i64)) :i64
+    (let ((made (seed_pub_mkdirat root dir 448))) ; 0700
+        (if (if (= made 0) 0 (if (= (seed_pub_errno) 17) 0 1))
+            -2
+            (let ((parent (seed_pub_directory root dir)))
+                (if (< parent 0) -2
+                    (let ((result (workspace_seed_publish parent name data size temporary)))
+                        (let ((closed (seed_pub_close parent))) result)))))))
+
+(defn workspace_seed_write ((root :i64) (dir :i64) (name :i64) (data :i64) (size :i64) (temporary :i64)) :i64
+    (if (< root 0) -3
+        (if (= dir 0) -3
+            (if (= name 0) -3
+                (if (= data 0) -3
+                    (if (if (< 0 size) (< size 65537) 0)
+                        (if (seed_pub_destination dir name)
+                            (seed_pub_write_to_dir root dir name data size temporary)
+                            -3)
+                        -3))))))

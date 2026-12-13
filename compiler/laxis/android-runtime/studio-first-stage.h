@@ -29,6 +29,8 @@ LAXIS_STAGE_ABI_ASSERT(sizeof(struct stat) == 128 && offsetof(struct stat, st_mo
 LAXIS_STAGE_ABI_ASSERT(offsetof(struct dirent, d_name) == 19 && S_IFREG == 32768, "Studio seed project-scan ABI");
 LAXIS_STAGE_ABI_ASSERT((O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) == 573440 &&
     AT_SYMLINK_NOFOLLOW == 256, "Studio seed project-scan flags");
+LAXIS_STAGE_ABI_ASSERT((O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC) == 557249,
+    "Studio seed staging flags");
 LAXIS_STAGE_ABI_ASSERT(offsetof(struct laxis_environment, arena) == 0 &&
     offsetof(struct laxis_environment, frames) == 8 && offsetof(struct laxis_environment, rows) == 16 &&
     offsetof(struct laxis_environment, frames_used) == 40 && offsetof(struct laxis_environment, rows_used) == 48 &&
