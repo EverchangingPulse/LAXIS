@@ -1,0 +1,371 @@
+; Private typed import rows:
+; [symbol ordinal, file name offset, name bytes, binding, version index,
+;  library id], where 1 is libc.so/LIBC and 0 is an intentional weak hook.
+
+(defn elf_dyn_tag ((list :i64) (count :i64) (tag :i64) (at :i64) (found :i64)) :i64
+    (if (= at count) found
+        (let ((row (+ list (* at 16))))
+            (if (= (elf_object_small row 0) tag)
+                (if (= found -1) (elf_dyn_tag list count tag (+ at 1) (elf_object_small row 8)) -2)
+                (elf_dyn_tag list count tag (+ at 1) found)))))
+
+(defn elf_dyn_value ((list :i64) (count :i64) (tag :i64)) :i64
+    (elf_dyn_tag list count tag 0 -1))
+
+(defn elf_dyn_allowed_tag ((tag :i64)) :i64
+    (if (elf_local_between tag 2 11) 1
+        (if (if (= tag 14) 1 (elf_local_between tag 20 21)) 1
+            (if (if (= tag 23) 1 (= tag 26)) 1
+                (if (if (= tag 28) 1 (= tag 30)) 1
+                    (if (if (= tag 1879047925) 1 (= tag 1879048176)) 1
+                        (if (if (= tag 1879048185) 1 (= tag 1879048187)) 1
+                            (elf_local_between tag 1879048190 1879048191))))))))
+(defn elf_dyn_tags_shape ((list :i64) (count :i64) (at :i64)) :i64
+    (let ((row (+ list (* at 16))))
+        (let ((tag (elf_object_small row 0)) (value (elf_object_small row 8)))
+            (if (= at (- count 1)) (if (= tag 0) (= value 0) 0)
+                (if (if (< -1 value)
+                        (if (< at 3) (= tag 1) (elf_dyn_allowed_tag tag)) 0)
+                    (if (if (< at 3) 1 (= value (elf_dyn_value list count tag)))
+                        (elf_dyn_tags_shape list count (+ at 1)) 0)
+                    0)))))
+
+(defn elf_dyn_text_length ((base :i64) (room :i64) (at :i64)) :i64
+    (if (if (< at room) (< at 4096) 0)
+        (if (= (literal_byte base at) 0) at (elf_dyn_text_length base room (+ at 1)))
+        -1))
+
+(defn elf_dyn_string_id ((strings :i64) (len :i64) (off :i64) (key :i64)) :i64
+    (if (elf_local_between off 0 (- len 1))
+        (let ((ptr (+ strings off)))
+            (elf_dyn_lit_eq ptr (elf_dyn_text_length ptr (- len off) 0) key))
+        0))
+
+(defn elf_dyn_needed ((list :i64) (strings :i64) (len :i64)) :i64
+    (if (elf_dyn_string_id strings len (elf_object_small list 8) 2)
+        (if (elf_dyn_string_id strings len (elf_object_small list 24) 3)
+            (elf_dyn_string_id strings len (elf_object_small list 40) 4) 0) 0))
+
+(defn elf_dyn_versions ((base :i64) (phs :i64) (list :i64) (count :i64)
+                      (strings :i64) (len :i64)) :i64
+    (if (= (elf_dyn_value list count 1879048191) 1)
+        (let ((off (elf_dyn_file base phs (elf_dyn_value list count 1879048190) 32 4 0)))
+            (if (< -1 off)
+                (let ((row (+ base off)))
+                    (if (if (= (elf_object_u32 row 0) 65537)
+                            (if (= (elf_object_u32 row 8) 16) (= (elf_object_u32 row 12) 0) 0) 0)
+                        (if (elf_dyn_string_id strings len (elf_object_u32 row 4) 2)
+                            (if (if (= (elf_object_u32 row 16) 331107)
+                                    (if (= (elf_object_u32 row 20) 131072) (= (elf_object_u32 row 28) 0) 0) 0)
+                                (elf_dyn_string_id strings len (elf_object_u32 row 24) 5) 0)
+                            0)
+                        0))
+                0))
+        0))
+
+(defn elf_dyn_symbol_section ((table :i64) (count :i64) (at :i64) (found :i64)) :i64
+    (if (= at count) found
+        (let ((section (elf_object_section table at)))
+            (if (= (elf_object_u32 section 4) 11)
+                (if (= found 0) (elf_dyn_symbol_section table count (+ at 1) section) -1)
+                (elf_dyn_symbol_section table count (+ at 1) found)))))
+
+; Count dynsym by its bounded section, then require the loader's mapped
+; DT_SYMTAB/STRTAB to describe those same sections. No trust in section-only
+; metadata, and no dynamic hash table is used to dereference a name.
+(defn elf_dyn_count_symbols ((base :i64) (size :i64) (phs :i64)
+                            (list :i64) (tags :i64) (strings_off :i64) (strings_len :i64)) :i64
+    (let ((table (elf_object_small base 40)) (count (elf_object_u16 base 60)))
+        (if (if (elf_local_between count 4 512)
+                (if (= (elf_object_u16 base 58) 64) (elf_object_range table (* count 64) size) 0) 0)
+            (let ((rows (+ base table)))
+                (let ((sym (elf_dyn_symbol_section rows count 1 0)))
+                    (if (< 0 sym)
+                        (let ((len (elf_object_small sym 32)) (link (elf_object_u32 sym 40)))
+                            (if (if (elf_local_between len 24 98304)
+                                    (if (= (word_rem len 24) 0)
+                                        (if (= (elf_object_small sym 56) 24)
+                                            (if (= (elf_object_small sym 16) (elf_dyn_value list tags 6))
+                                                (elf_local_between link 1 (- count 1)) 0) 0) 0) 0)
+                                (let ((strtab (elf_object_section rows link)))
+                                    (if (if (= (elf_object_u32 strtab 4) 3)
+                                            (if (= (elf_object_small strtab 24) strings_off)
+                                                (if (= (elf_object_small strtab 32) strings_len)
+                                                    (= (elf_object_small strtab 16) (elf_dyn_value list tags 5)) 0) 0) 0)
+                                        (let ((offset (elf_dyn_file base phs (elf_dyn_value list tags 6) len 4 0)))
+                                            (if (if (< -1 offset) (= offset (elf_object_small sym 24)) 0)
+                                                (word_div len 24) -1))
+                                        -1))
+                                -1))
+                        -1)))
+            -1)))
+
+(defn elf_dyn_role_tags ((list :i64) (tags :i64) (strings :i64) (len :i64) (role :i64)) :i64
+    (if (if (elf_dyn_needed list strings len)
+            (if (= (elf_dyn_value list tags 30) 8)
+                (if (= (elf_dyn_value list tags 11) 24)
+                    (if (= (elf_dyn_value list tags 9) 24) (= (elf_dyn_value list tags 20) 7) 0) 0) 0) 0)
+        (if (= role 1)
+            (if (elf_dyn_string_id strings len (elf_dyn_value list tags 14) 6)
+                (if (= (elf_dyn_value list tags 1879048187) 1)
+                    (if (= (elf_dyn_value list tags 28) 16)
+                        (if (< -1 (elf_dyn_value list tags 26)) (= (elf_dyn_value list tags 21) -1) 0) 0) 0)
+                0)
+            (if (= (elf_dyn_value list tags 1879048187) 134217729)
+                (if (= (elf_dyn_value list tags 14) -1)
+                    (if (= (elf_dyn_value list tags 26) -1)
+                        (if (= (elf_dyn_value list tags 28) -1) (= (elf_dyn_value list tags 21) 0) 0) 0) 0)
+                0))
+        0))
+
+(defn elf_dyn_import_class ((role :i64) (name :i64) (len :i64) (info :i64) (version :i64)) :i64
+    (if (= info 18) (if (= version 2) 1 -1)
+        (if (= info 32)
+            (if (= version 1)
+                (if (elf_dyn_lit_eq name len 7) 0
+                    (if (if (= role 2) (elf_dyn_lit_eq name len 8) 0) 2 -1))
+                -1) -1)))
+
+(defn elf_dyn_write_row ((out :i64) (index :i64) (ordinal :i64) (offset :i64)
+                        (len :i64) (binding :i64) (version :i64) (lib :i64)) :i64
+    (let ((a (word_buffer_set out index 768 ordinal))
+          (b (word_buffer_set out (+ index 1) 768 offset))
+          (c (word_buffer_set out (+ index 2) 768 len))
+          (d (word_buffer_set out (+ index 3) 768 (word_div binding 16)))
+          (e (word_buffer_set out (+ index 4) 768 version))
+          (f (word_buffer_set out (+ index 5) 768 lib))) 0))
+
+(defn elf_dyn_weak_bit ((kind :i64)) :i64 (if (= kind 1) 0 (if (= kind 0) 1 2)))
+
+; Summary returns [low 8 bits = import count, upper bits = exact private weak-hook mask].
+; No rows written before an entirely separate read-only proof has succeeded.
+(defn elf_dyn_symbols ((ctx :i64) (at :i64) (imports :i64) (weak :i64) (out :i64)) :i64
+    (let ((sym (word_buffer_get ctx 1 8)) (count (word_buffer_get ctx 2 8)))
+        (if (= at count) (+ imports (* weak 256))
+            (let ((row (+ sym (* at 24))))
+                (if (= (elf_object_u16 row 6) 0)
+                    (let ((strings (word_buffer_get ctx 3 8)) (strsz (word_buffer_get ctx 4 8))
+                          (offset (elf_object_u32 row 0)) (bind (literal_byte row 4))
+                          (version (elf_object_u16 (word_buffer_get ctx 5 8) (* at 2))))
+                        (if (if (elf_local_between offset 1 (- strsz 1))
+                                (if (< imports 128) (if (= (literal_byte row 5) 0)
+                                    (if (= (elf_object_small row 8) 0) (= (elf_object_small row 16) 0) 0) 0) 0) 0)
+                            (let ((name (+ strings offset)))
+                                (let ((len (elf_dyn_text_length name (- strsz offset) 0)))
+                                    (if (< 0 len)
+                                        (let ((lib (elf_dyn_import_class (word_buffer_get ctx 6 8) name len bind version)))
+                                            (if (if (< lib 0) 1 (elf_object_not (= (bit-and weak (elf_dyn_weak_bit lib)) 0))) -32
+                                                (let ((index (* imports 6)))
+                                                    (let ((saved (if (= out 0) 0
+                                                            (elf_dyn_write_row out index at
+                                                                (- name (word_buffer_get ctx 0 8)) len bind version (if (= lib 1) 1 0)))))
+                                                        (elf_dyn_symbols ctx (+ at 1) (+ imports 1)
+                                                            (bit-or weak (elf_dyn_weak_bit lib)) out)))))
+                                        -32)))
+                            -32))
+                    (elf_dyn_symbols ctx (+ at 1) imports weak out))))))
+
+(defn elf_dyn_relro_tags ((base :i64) (phs :i64) (list :i64) (tags :i64)) :i64
+    (let ((relro (elf_dyn_one_ph base phs 1685382482 0 0)))
+        (if (< 0 relro)
+            (let ((ro (elf_object_small relro 16)) (bytes (elf_object_small relro 32))
+                  (got (elf_dyn_value list tags 3)) (fini (elf_dyn_value list tags 26)))
+                (if (elf_object_range (- got ro) 24 bytes)
+                    (if (= fini -1) 1 (elf_object_range (- fini ro) 16 bytes)) 0))
+            0)))
+
+(defn elf_dyn_hash_span ((base :i64) (phs :i64) (va :i64) (symbols :i64)) :i64
+    (let ((off (elf_dyn_file base phs va 16 4 0)))
+        (if (< -1 off)
+            (let ((header (+ base off)))
+                (let ((bucket (elf_object_u32 header 0)) (start (elf_object_u32 header 4))
+                      (bloom (elf_object_u32 header 8)) (shift (elf_object_u32 header 12)))
+                    (if (if (elf_local_between bucket 1 4096)
+                            (if (elf_local_between start 1 symbols)
+                                (if (elf_local_between bloom 1 1024) (elf_local_between shift 0 63) 0) 0) 0)
+                        (let ((bytes (+ (+ 16 (* bloom 8)) (* (+ bucket (- symbols start)) 4))))
+                            (= off (elf_dyn_file base phs va bytes 4 0)))
+                        0)))
+            0)))
+
+(defn elf_dyn_span_tags ((base :i64) (phs :i64) (list :i64) (tags :i64)) :i64
+    (let ((rela (elf_dyn_value list tags 7)) (bytes (elf_dyn_value list tags 8))
+          (plt (elf_dyn_value list tags 23)) (pbytes (elf_dyn_value list tags 2))
+          (relatives (elf_dyn_value list tags 1879048185)))
+        (if (if (elf_local_between bytes 24 4194304) (elf_local_between pbytes 24 4194304) 0)
+            (if (if (= (word_rem bytes 24) 0) (= (word_rem pbytes 24) 0) 0)
+                (if (if (elf_local_between relatives 0 (word_div bytes 24))
+                        (elf_cross_disjoint rela bytes plt pbytes) 0)
+                    (if (if (< -1 (elf_dyn_file base phs rela bytes 4 0))
+                            (< -1 (elf_dyn_file base phs plt pbytes 4 0)) 0)
+                        (if (< -1 (elf_dyn_file base phs (elf_dyn_value list tags 3) 24 6 0))
+                            (< -1 (elf_dyn_file base phs (elf_dyn_value list tags 1879047925) 16 4 0)) 0)
+                        0)
+                    0)
+                0) 0)))
+
+; Only inspect observed RELA metadata; never patch a target. Controls the
+; RELATIVE prefix length and rejects text, unaligned or non-file-backed
+; target sites in this narrow trusted Studio profile.
+(defn elf_dyn_check_relas ((base :i64) (phs :i64) (rows :i64) (at :i64)
+                          (count :i64) (relative :i64) (symbols :i64) (plt :i64)) :i64
+    (if (= at count) 1
+        (let ((row (+ rows (* at 24))))
+            (let ((site (elf_object_small row 0)) (kind (elf_object_u32 row 8))
+                  (symbol (elf_object_u32 row 12)))
+                (if (if (< -1 site)
+                        (if (= (bit-and site 7) 0)
+                            (< -1 (elf_dyn_file base phs site 8 6 0)) 0) 0)
+                    (if (if plt (if (= kind 1026) (elf_local_between symbol 1 (- symbols 1)) 0)
+                            (if (< at relative)
+                                (if (= kind 1027) (= symbol 0) 0)
+                                (if (if (= kind 1025) 1 (= kind 257))
+                                    (elf_local_between symbol 1 (- symbols 1)) 0)))
+                        (elf_dyn_check_relas base phs rows (+ at 1) count relative symbols plt) 0)
+                    0)))))
+
+(defn elf_dyn_fixup_shape ((base :i64) (phs :i64) (list :i64) (tags :i64) (symbols :i64)) :i64
+    (let ((bytes (elf_dyn_value list tags 8)) (plt_bytes (elf_dyn_value list tags 2))
+          (relatives (elf_dyn_value list tags 1879048185)))
+        (let ((reld (elf_dyn_file base phs (elf_dyn_value list tags 7) bytes 4 0))
+              (relp (elf_dyn_file base phs (elf_dyn_value list tags 23) plt_bytes 4 0)))
+            (if (if (< -1 reld) (< -1 relp) 0)
+                (if (elf_dyn_check_relas base phs (+ base reld) 0 (word_div bytes 24) relatives symbols 0)
+                    (elf_dyn_check_relas base phs (+ base relp) 0 (word_div plt_bytes 24) 0 symbols 1) 0)
+                0))))
+
+(defn elf_dyn_read_meta ((base :i64) (size :i64) (role :i64) (phs :i64)
+                        (list :i64) (tags :i64) (ctx :i64)) :i64
+    (let ((size_string (elf_dyn_value list tags 10)))
+        (if (elf_local_between size_string 1 262144)
+            (let ((off (elf_dyn_file base phs (elf_dyn_value list tags 5) size_string 4 0)))
+                (if (< -1 off)
+                    (let ((strings (+ base off)))
+                        (if (if (= (literal_byte strings 0) 0)
+                                (if (= (literal_byte strings (- size_string 1)) 0)
+                                    (elf_dyn_role_tags list tags strings size_string role) 0) 0)
+                            (if (if (elf_dyn_versions base phs list tags strings size_string)
+                                    (if (elf_dyn_span_tags base phs list tags)
+                                        (elf_dyn_relro_tags base phs list tags) 0) 0)
+                                (let ((count (elf_dyn_count_symbols base size phs list tags off size_string)))
+                                    (if (if (elf_local_between count 2 4096)
+                                            (if (elf_dyn_hash_span base phs (elf_dyn_value list tags 1879047925) count)
+                                                (elf_dyn_fixup_shape base phs list tags count) 0) 0)
+                                        (let ((sym (elf_dyn_file base phs (elf_dyn_value list tags 6) (* count 24) 4 0))
+                                              (ver (elf_dyn_file base phs (elf_dyn_value list tags 1879048176) (* count 2) 4 0)))
+                                            (if (if (< -1 sym) (< -1 ver) 0)
+                                                (if (if (elf_object_zero (+ base sym) 0 24)
+                                                        (= (elf_object_u16 base ver) 0) 0)
+                                                    (let ((a (word_buffer_set ctx 0 8 base))
+                                                          (b (word_buffer_set ctx 1 8 (+ base sym)))
+                                                          (c (word_buffer_set ctx 2 8 count))
+                                                          (d (word_buffer_set ctx 3 8 strings))
+                                                          (e (word_buffer_set ctx 4 8 size_string))
+                                                          (f (word_buffer_set ctx 5 8 (+ base ver)))
+                                                          (g (word_buffer_set ctx 6 8 role))) 0)
+                                                    -31)
+                                                -31))
+                                        -31))
+                                -31)
+                            -31))
+                    -31))
+            -31)))
+
+(defn elf_dyn_read ((base :i64) (size :i64) (role :i64) (ctx :i64)) :i64
+    (if (elf_dyn_role_header base size)
+        (let ((phs (elf_object_u16 base 56)))
+            (let ((dyn (elf_dyn_role_ph base size role phs)))
+                (if (< 0 dyn)
+                    (let ((list (+ base (elf_object_small dyn 8)))
+                          (tags (word_div (elf_object_small dyn 32) 16)))
+                        (if (if (elf_local_between tags 20 64)
+                                (elf_dyn_tags_shape list tags 0) 0)
+                            (elf_dyn_read_meta base size role phs list tags ctx)
+                            -31))
+                    -30)))
+        -30))
+
+(defn elf_dyn_jni_name ((ptr :i64) (len :i64)) :i64
+    (if (elf_dyn_lit_eq ptr len 9) 1
+        (if (elf_dyn_lit_eq ptr len 10) 2
+            (if (elf_dyn_lit_eq ptr len 11) 4
+                (if (elf_dyn_lit_eq ptr len 12) 8
+                    (if (elf_dyn_lit_eq ptr len 13) 16 0))))))
+
+(defn elf_dyn_jni_exports ((ctx :i64) (at :i64) (seen :i64)) :i64
+    (if (= at (word_buffer_get ctx 2 8)) seen
+        (let ((row (+ (word_buffer_get ctx 1 8) (* at 24))))
+            (if (if (= (literal_byte row 4) 18)
+                    (if (= (literal_byte row 5) 0) (< 0 (elf_object_u16 row 6)) 0) 0)
+                (let ((off (elf_object_u32 row 0)) (strsz (word_buffer_get ctx 4 8)))
+                    (if (< off strsz)
+                        (let ((name (+ (word_buffer_get ctx 3 8) off)))
+                            (let ((len (elf_dyn_text_length name (- strsz off) 0)))
+                                (if (< -1 len)
+                                    (let ((bit (elf_dyn_jni_name name len)))
+                                        (if (= (bit-and seen bit) 0)
+                                            (elf_dyn_jni_exports ctx (+ at 1) (bit-or seen bit)) -32))
+                                    -32)))
+                        -32))
+                (elf_dyn_jni_exports ctx (+ at 1) seen)))))
+
+; Returns import count, or negative status. Scratch/rows are private data
+; buffers, not section or executable staging. This proves structural role
+; and named version linkage, not provenance or runtime availability.
+(defn elf_dyn_import_plan ((base :i64) (size :i64) (role :i64) (ctx :i64)
+                          (out :i64) (slots :i64)) :i64
+    (if (if (elf_local_between size 64 67108864)
+            (if (elf_local_between role 1 2)
+                (if (elf_object_not (< slots 768))
+                    (if (word_buffer_valid ctx 8)
+                        (if (word_buffer_valid out 768)
+                            (if (elf_cross_disjoint ctx 64 out 6144)
+                                (if (elf_cross_disjoint base size ctx 64)
+                                    (elf_cross_disjoint base size out 6144) 0) 0) 0) 0) 0) 0) 0)
+        (let ((meta (elf_dyn_read base size role ctx)))
+            (if (= meta 0)
+                (let ((summary (elf_dyn_symbols ctx 1 0 0 0)))
+                    (if (if (< 0 summary)
+                            (if (= (word_div summary 256) (if (= role 1) 1 3))
+                                (= (elf_dyn_jni_exports ctx 1 0) (if (= role 1) 31 0)) 0) 0)
+                        (let ((published (elf_dyn_symbols ctx 1 0 0 out)))
+                            (bit-and published 255))
+                        -32))
+                meta))
+        -5))
+
+(defn elf_dyn_compare_fields ((left :i64) (right :i64) (offset :i64) (at :i64)) :i64
+    (if (= at 6) 1
+        (if (if (= at 1) 1
+                (= (word_buffer_get left (+ offset at) 768) (word_buffer_get right (+ offset at) 768)))
+            (elf_dyn_compare_fields left right offset (+ at 1)) 0)))
+
+(defn elf_dyn_compare_rows ((base :i64) (size :i64) (rows :i64) (pin :i64)
+                           (pinsz :i64) (approved :i64) (count :i64) (at :i64)) :i64
+    (if (= at count) 1
+        (let ((offset (* at 6)))
+            (if (elf_dyn_compare_fields rows approved offset 0)
+                (let ((p (word_buffer_get rows (+ offset 1) 768))
+                      (q (word_buffer_get approved (+ offset 1) 768))
+                      (len (word_buffer_get rows (+ offset 2) 768)))
+                    (if (if (elf_local_between len 1 4095)
+                            (if (elf_object_range p (+ len 1) size)
+                                (elf_object_range q (+ len 1) pinsz) 0) 0)
+                        (if (if (= (literal_byte base (+ p len)) 0)
+                                (if (= (literal_byte pin (+ q len)) 0)
+                                    (elf_cross_same (+ base p) (+ pin q) len 0) 0) 0)
+                            (elf_dyn_compare_rows base size rows pin pinsz approved count (+ at 1)) 0)
+                        0))
+                0))))
+
+; Bind the generated complete import names/version/bindings/ordinals to
+; independently approved rows. Names can move in the ELF's string pool.
+; Both input plans must already have passed role validation.
+(defn elf_dyn_match_imports ((base :i64) (size :i64) (rows :i64) (pin :i64)
+                            (pinsz :i64) (approved :i64) (count :i64) (expected :i64)) :i64
+    (if (if (elf_local_between count 1 128) (= count expected) 0)
+        (if (if (if (< 0 base) (< 0 pin) 0)
+                (if (if (elf_local_between size 64 67108864) (elf_local_between pinsz 64 67108864) 0)
+                    (if (word_buffer_valid rows 768) (word_buffer_valid approved 768) 0) 0) 0)
+            (elf_dyn_compare_rows base size rows pin pinsz approved count 0) 0)
+        0))

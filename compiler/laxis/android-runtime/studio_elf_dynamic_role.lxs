@@ -1,0 +1,119 @@
+; Read-only validator for the observed Studio ARM64 Android ET_DYN roles.
+; This does not admit NDK CRT objects, write ELF, load code, or attest boot.
+
+(defn elf_dyn_ph ((base :i64) (at :i64)) :i64 (+ (+ base 64) (* at 56)))
+
+(defn elf_dyn_role_header ((base :i64) (size :i64)) :i64
+    (if (if (< 0 base) (elf_local_between size 64 67108864) 0)
+        (if (if (= (elf_object_u32 base 0) 1179403647)
+                (if (= (elf_object_u32 base 4) 65794) (= (elf_object_small base 8) 0) 0) 0)
+            (if (if (= (elf_object_u32 base 16) 11993091) (= (elf_object_u32 base 20) 1) 0)
+                (if (if (= (elf_object_small base 32) 64)
+                        (if (= (elf_object_u32 base 48) 0) (= (elf_object_u32 base 52) 3670080) 0) 0)
+                    (let ((count (elf_object_u16 base 56)))
+                        (if (elf_local_between count 8 16) (elf_object_range 64 (* count 56) size) 0))
+                    0)
+                0) 0) 0))
+
+(defn elf_dyn_allowed_ph ((kind :i64)) :i64
+    (if (elf_local_between kind 1 4) 1
+        (if (= kind 6) 1 (elf_local_between kind 1685382480 1685382482))))
+
+(defn elf_dyn_ph_walk ((base :i64) (size :i64) (count :i64)
+                      (at :i64) (end_page :i64) (loads :i64)) :i64
+    (if (= at count) (= loads 3)
+        (let ((ph (elf_dyn_ph base at)))
+            (let ((kind (elf_object_u32 ph 0)) (flags (elf_object_u32 ph 4))
+                  (off (elf_object_small ph 8)) (vaddr (elf_object_small ph 16))
+                  (files (elf_object_small ph 32)) (mem (elf_object_small ph 40)))
+                (if (if (elf_dyn_allowed_ph kind)
+                        (if (if (elf_local_between flags 4 6) (elf_object_range off files size) 0)
+                            (if (elf_object_range vaddr mem 67108864)
+                                (if (elf_object_not (< mem files)) (= vaddr (elf_object_small ph 24)) 0) 0) 0) 0)
+                    (if (= kind 1)
+                        (if (if (= (elf_object_small ph 48) 16384)
+                                (if (= (bit-and off 16383) (bit-and vaddr 16383))
+                                    (if (elf_object_not (< (bit-and vaddr -16384) end_page))
+                                        (if (= loads 0)
+                                            (if (= flags 5) (if (= off 0) (= vaddr 0) 0) 0)
+                                            (= flags 6)) 0) 0) 0)
+                            (elf_dyn_ph_walk base size count (+ at 1)
+                                (elf_layout_round (+ vaddr mem) 16384) (+ loads 1)) 0)
+                        (elf_dyn_ph_walk base size count (+ at 1) end_page loads))
+                    0)))))
+
+; Missing is 0; a duplicate of single-owner role metadata is -1.
+(defn elf_dyn_one_ph ((base :i64) (count :i64) (kind :i64) (at :i64) (found :i64)) :i64
+    (if (= at count) found
+        (let ((ph (elf_dyn_ph base at)))
+            (if (= (elf_object_u32 ph 0) kind)
+                (if (= found 0) (elf_dyn_one_ph base count kind (+ at 1) ph) -1)
+                (elf_dyn_one_ph base count kind (+ at 1) found)))))
+
+; Convert a fully file-backed virtual address span using exactly one load
+; and its flags. Header pass has already excluded all overlapping loads.
+(defn elf_dyn_file ((base :i64) (count :i64) (va :i64) (bytes :i64)
+                    (flags :i64) (at :i64)) :i64
+    (if (= at count) -1
+        (let ((ph (elf_dyn_ph base at)))
+            (if (if (= (elf_object_u32 ph 0) 1)
+                    (= (bit-and (elf_object_u32 ph 4) flags) flags) 0)
+                (let ((diff (- va (elf_object_small ph 16))))
+                    (if (elf_object_range diff bytes (elf_object_small ph 32))
+                        (+ diff (elf_object_small ph 8))
+                        (elf_dyn_file base count va bytes flags (+ at 1))))
+                (elf_dyn_file base count va bytes flags (+ at 1))))))
+
+(defn elf_dyn_sealed_ph ((base :i64) (count :i64) (dyn :i64) (relro :i64) (stack :i64)) :i64
+    (if (if (< 0 dyn) (if (< 0 relro) (< 0 stack) 0) 0)
+        (let ((dva (elf_object_small dyn 16)) (dsz (elf_object_small dyn 32))
+              (rva (elf_object_small relro 16)) (rsz (elf_object_small relro 32)))
+            (if (if (elf_local_between dsz 16 1024) (= (word_rem dsz 16) 0) 0)
+                (if (if (= (elf_object_u32 dyn 4) 6)
+                        (= (elf_object_small dyn 8) (elf_dyn_file base count dva dsz 6 0)) 0)
+                    (if (if (= (elf_object_u32 relro 4) 4)
+                            (= (elf_object_small relro 8) (elf_dyn_file base count rva rsz 6 0)) 0)
+                        (if (elf_object_range (- dva rva) dsz rsz)
+                            (if (= (elf_object_u32 stack 4) 6)
+                                (if (= (elf_object_small stack 32) 0) (= (elf_object_small stack 40) 0) 0) 0)
+                            0)
+                        0)
+                    0) 0))
+        0))
+
+(defn elf_dyn_lit_eq ((actual :i64) (size :i64) (id :i64)) :i64
+    (let ((expected (elf_dyn_literal id)))
+        (if (< 0 expected)
+            (let ((len (elf_cross_strlen expected 0)))
+                (if (= len size) (elf_cross_same actual expected len 0) 0)) 0)))
+
+(defn elf_dyn_role_interp ((base :i64) (count :i64) (role :i64) (interp :i64)) :i64
+    (let ((entry (elf_object_small base 24)))
+        (if (= role 1)
+            (if (= entry 0) (= interp 0) 0)
+            (if (if (= role 2) (if (< 0 entry) (< 0 interp) 0) 0)
+                (if (if (= (elf_object_small interp 32) 21)
+                        (if (= (elf_object_u32 interp 4) 4)
+                            (= (elf_object_small interp 8)
+                                (elf_dyn_file base count (elf_object_small interp 16) 21 4 0)) 0) 0)
+                    (let ((path (+ base (elf_object_small interp 8))))
+                        (if (= (literal_byte path 20) 0)
+                            (if (elf_dyn_lit_eq path 20 1)
+                                (elf_object_not (< (elf_dyn_file base count entry 4 5 0) 0)) 0) 0))
+                    0)
+                0))))
+
+(defn elf_dyn_role_ph ((base :i64) (size :i64) (role :i64) (count :i64)) :i64
+    (if (elf_dyn_ph_walk base size count 0 0 0)
+        (let ((hdr (elf_dyn_one_ph base count 6 0 0)) (dyn (elf_dyn_one_ph base count 2 0 0))
+              (relro (elf_dyn_one_ph base count 1685382482 0 0))
+              (stack (elf_dyn_one_ph base count 1685382481 0 0)))
+            (if (if (if (< 0 hdr) (= (elf_object_u32 hdr 4) 4) 0)
+                    (if (= (elf_object_small hdr 8) 64)
+                        (if (= (elf_object_small hdr 32) (* count 56))
+                            (= (elf_object_small hdr 16) 64) 0) 0) 0)
+                (if (elf_dyn_sealed_ph base count dyn relro stack)
+                    (if (elf_dyn_role_interp base count role (elf_dyn_one_ph base count 3 0 0))
+                        dyn 0) 0)
+                0))
+        0))

@@ -585,3 +585,43 @@ The selected layout order is root, beta, alpha, gamma. LLD's
 `--why-extract` trace records the same three causes but may report a
 nested cause before its caller. The AR probe also checks rejected thin,
 false owner, stale pin and bad-index cases on private test bytes.
+
+### Read-only Android dynamic import proof
+
+The private dynamic-role proof accepts the observed Studio ARM64 JNI DSO
+and Android PIE shapes, checks 16 KiB layout, RELRO and interpreter/SONAME,
+and verifies the RELATIVE prefix and file-backed writable sites of the
+recorded RELA/PLT metadata. It describes imports as ordinal, exact name,
+binding and one checked libc.so/LIBC version or an intentional unversioned
+weak hook. It can compare all these fields against a separately pinned
+structural plan. It does not emit ELF, apply a fixup, load an image, or
+promise the Android runtime has the imports.
+
+The read-only native probe checks existing normal release files without
+running them or copying their full contents into temporary files:
+
+```sh
+bash compiler/laxis/build-studio-source-reader-assembly.sh \
+  --elf-dynamic-import-probe "$LAXIS_BOOTSTRAP" "$WORK/dynamic-probe.S"
+"$ANDROID_ARM64_CLANG" -static -Wl,--no-undefined "$WORK/dynamic-probe.S" \
+  compiler/laxis/standalone-proof/bionic-test-tls.S -o "$WORK/dynamic-probe"
+"$QEMU_AARCH64" "$WORK/dynamic-probe" \
+  "$STUDIO_DSO" "$STUDIO_DSO_IMPORT_PIN" "$STUDIO_PIE" "$STUDIO_PIE_IMPORT_PIN"
+```
+
+Supply independent import pins for the exact build, verified by digest
+alongside the artifact digests before running the probe. Do not generate
+expected pins by parsing the candidate with the verifier. For a known
+reference artifact, use NDK `llvm-readelf --dyn-syms --wide` and
+`--version-info --wide` and verify the referenced provider/version. The
+probe's private DIP1 transport is four ASCII magic bytes, a little-endian
+u16 role (1 DSO, 2 PIE), and a u16 count. Each undefined symbol except the
+null ordinal is recorded in dynamic symbol-table order as u16 ordinal,
+u16 name length, u8 ELF binding, u8 version index, u8 library (1 libc.so,
+0 none), and the exact name bytes followed by NUL. The probe checks the
+entire expected typed sequence before testing private-copy type, version
+and stale-name mutations. Trailing or incomplete pins are rejected.
+Previous normal and 87d580a staged builds have 56 DSO and 74 PIE rows;
+the de7cf7a staged build has 56 DSO and 76 PIE rows, adding
+`getcwd@LIBC` and `syscall@LIBC`. This is not a loader, authenticity
+claim, or Bionic startup verification.

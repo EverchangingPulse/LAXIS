@@ -12,6 +12,8 @@ case ${1:-} in
     --elf-local-link) profile=elf-local-link; shift ;;
     --elf-cross-link) profile=elf-cross-link; shift ;;
     --elf-archive) profile=elf-archive; shift ;;
+    --elf-dynamic-import) profile=elf-dynamic-import; shift ;;
+    --elf-dynamic-import-probe) profile=elf-dynamic-import-probe; shift ;;
     --elf-archive-probe) profile=elf-archive-probe; shift ;;
     --elf-cross-link-probe) profile=elf-cross-link-probe; shift ;;
     --elf-local-link-probe) profile=elf-local-link-probe; shift ;;
@@ -85,6 +87,33 @@ cd "$work"
 (defn emit-elf-local-link (src)
     (list true (arm64-standalone-reader-unit (read src)
         '((native_buffer_capability 0 "")))))
+
+(defn emit-elf-dynamic-import (src probe)
+    (list true (text+ (arm64-standalone-reader-unit (read src)
+        (append '((native_buffer_capability 0 "") (elf_dyn_literal 1 "laxis_dyn_literal"))
+            (if (eq? probe "yes")
+                '((dyn_probe_fill 3 "memset") (dyn_probe_open 2 "open") (dyn_probe_stat 2 "fstat")
+                  (dyn_probe_close 1 "close") (dyn_probe_map 6 "mmap") (dyn_probe_unmap 2 "munmap"))
+                nil)))
+        ".text\n.hidden laxis_dyn_literal\nlaxis_dyn_literal:\n"
+        "    cmp x0,#13\n    b.hi 1f\n    adrp x9,.Ldyn_table\n"
+        "    add x9,x9,:lo12:.Ldyn_table\n    ldr w10,[x9,x0,lsl #2]\n"
+        "    add x0,x9,w10,sxtw\n    ret\n1: mov x0,#0\n    ret\n"
+        ".section .rodata\n.balign 4\n.Ldyn_table:\n"
+        ".word .Ldyn0-.Ldyn_table,.Ldyn1-.Ldyn_table,.Ldyn2-.Ldyn_table,.Ldyn3-.Ldyn_table\n"
+        ".word .Ldyn4-.Ldyn_table,.Ldyn5-.Ldyn_table,.Ldyn6-.Ldyn_table,.Ldyn7-.Ldyn_table,.Ldyn8-.Ldyn_table\n"
+        ".word .Ldyn9-.Ldyn_table,.Ldyn10-.Ldyn_table,.Ldyn11-.Ldyn_table,.Ldyn12-.Ldyn_table,.Ldyn13-.Ldyn_table\n"
+        ".Ldyn0: .asciz \"\"\n.Ldyn1: .asciz \"/system/bin/linker64\"\n"
+        ".Ldyn2: .asciz \"libc.so\"\n.Ldyn3: .asciz \"libm.so\"\n.Ldyn4: .asciz \"libdl.so\"\n"
+        ".Ldyn5: .asciz \"LIBC\"\n.Ldyn6: .asciz \"liblisp_studio.so\"\n"
+        ".Ldyn7: .asciz \"laxis_reader_studio_sparse_observe_queue\"\n"
+        ".Ldyn8: .asciz \"laxis_platform_read_memory\"\n"
+        ".Ldyn9: .asciz \"Java_org_nativelisp_studio_StudioActivity_nativeStartLinked\"\n"
+        ".Ldyn10: .asciz \"Java_org_nativelisp_studio_StudioActivity_nativeCloseLinked\"\n"
+        ".Ldyn11: .asciz \"Java_org_nativelisp_studio_StudioActivity_requiresNativeStartup\"\n"
+        ".Ldyn12: .asciz \"Java_org_nativelisp_studio_StudioActivity_nativeReadDiagnosticsLinked\"\n"
+        ".Ldyn13: .asciz \"Java_org_nativelisp_studio_StudioActivity_nativeRequestLinked\"\n"
+        (if (eq? probe "yes") ".text\n.global main\n.set main,laxis_reader_dyn_probe_main\n" ""))))
 
 (defn emit-elf-archive-probe (src)
     (list true (text+ (arm64-standalone-reader-unit (read src)
@@ -300,6 +329,12 @@ elif [[ $profile == elf-cross-link-probe ]]; then
 elif [[ $profile == elf-archive-probe ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-elf-archive-probe "($(cat "$root/android-runtime/studio_elf_object.lxs" "$root/android-runtime/studio_elf_local_link.lxs" "$root/android-runtime/studio_elf_cross_link.lxs" "$root/android-runtime/studio_elf_archive.lxs" "$root/android-runtime/studio_elf_archive_select.lxs" "$root/tests/studio-elf-archive-probe.lxs")
 )" > generated.S
+elif [[ $profile == elf-dynamic-import || $profile == elf-dynamic-import-probe ]]; then
+    probe=no
+    if [[ $profile == elf-dynamic-import-probe ]]; then probe=yes; fi
+    "$bootstrap" call-task "$work/compiler.lxs" emit-elf-dynamic-import "($(cat "$root/android-runtime/studio_elf_object.lxs" "$root/android-runtime/studio_elf_local_link.lxs" "$root/android-runtime/studio_elf_cross_link.lxs" "$root/android-runtime/studio_elf_dynamic_role.lxs" "$root/android-runtime/studio_elf_dynamic_import.lxs")
+$(if [[ $probe == yes ]]; then cat "$root/tests/studio-elf-dynamic-import-probe.lxs"; fi)
+)" "$probe" > generated.S
 elif [[ $profile == elf-archive ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-elf-local-link "($(cat "$root/android-runtime/studio_elf_object.lxs" "$root/android-runtime/studio_elf_local_link.lxs" "$root/android-runtime/studio_elf_cross_link.lxs" "$root/android-runtime/studio_elf_archive.lxs" "$root/android-runtime/studio_elf_archive_select.lxs")
 )" > generated.S
