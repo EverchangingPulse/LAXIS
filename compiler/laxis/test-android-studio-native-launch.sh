@@ -452,6 +452,24 @@ PYTHON
     timeout 30 "$qemu" "$cli" studio-request "$w" run-mode '' "$guarded_slot" > "$w/capture-restricted-import.out"
     grep -Fq 'Native Run rejected an unsupported virtual timer form or runtime dependency.' "$w/capture-restricted-import.out"
     echo "PASS: Console and Native Run share language behavior for captured set, recurring cancellation and ordered unsubscribe"
+    for callback in timer event; do
+        message="$callback-owned-error"
+        if [[ $callback == timer ]]; then
+            printf -v program '(do (after-ms 1 (fn (due) (error "%s"))) (advance-time-ms 1))' "$message"
+        else
+            printf -v program '(do (on-event (quote fixture) (fn (value) (error "%s"))) (emit-event (quote fixture) 42))' "$message"
+        fi
+        timeout 40 "$qemu" "$cli" studio-request "$w" run-mode '' "$program" \
+            run-mode '' '(do (after-ms 1 (fn (due) due)) (list (advance-time-ms 1) (clock-ms)))' \
+            > "$w/callback-error-run.out"
+        sed -n '1p' "$w/callback-error-run.out" | grep -Fq -- "$message"
+        ! sed -n '1p' "$w/callback-error-run.out" | grep -Fq 'unsupported virtual timer'
+        sed -n '2p' "$w/callback-error-run.out" | grep -Fq '(1 1)'
+        timeout 30 "$qemu" "$cli" studio-request "$w" panel Console '' eval "$program" '' \
+            > "$w/callback-error-console.out"
+        grep -Fq -- "Error: $message" "$w/callback-error-console.out"
+    done
+    echo "PASS: intentional callback condition messages reach both Studio front doors; a new native child remains usable"
     alias_source="(let ((subscribe on-event) (unsubscribe off-event) (publish emit-event) (once after-ms) (every every-ms) (cancel cancel-timer) (advance advance-time-ms) (wait run-for-ms) (now clock-ms)) (let ((id (apply subscribe 'pulse (list (fn (payload) (+ payload 2))))) (periodic (every 1 (fn (due) due)))) (once 2 (fn (due) (publish 'pulse due))) (let ((ticks (funcall advance 2)) (results (apply publish (list 'pulse 40)))) (cancel periodic) (wait 1) (unsubscribe id) (list ticks (now) results (publish 'pulse 99)))))"
     printf '%s\n' "$alias_source" > "$w/projects/cli/src/service-aliases.lxs"
     task run src/service-aliases.lxs Debug > "$w/service-alias-task.out"

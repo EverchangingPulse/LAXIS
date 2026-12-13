@@ -23,8 +23,8 @@
 ; 10..14 remain restart-only; 15..19 plus 23 are owned time, 20..22 events.
 ; 24..25 are pure Boolean boxing and truth. 26 and 27 grant timer and
 ; event factories; 28 calls a local closure without granting either.
-; 32..36 are guarded class/runtime imports. The ordinary comparisons
-; 37..39 and private lexical-cell write 40 need no owner capability.
+; 32..35 are guarded class imports. Same-arena conditions, comparisons
+; and lexical-cell writes (36..40) need no owner capability.
 ; Only the bounded timer/event pair may share an owner; class mixes reject.
 (defn boxed_run_import_lane ((record :i64) (n :i64) (at :i64) (bits :i64)) :i64
     (if (= at n)
@@ -36,7 +36,7 @@
                 (if (= kind 1)
                     (if (if (= id 23) 1 (= id 26)) (bit-or bits 2)
                         (if (= id 27) (bit-or bits 4)
-                            (if (< 31 id) (if (< id 37) (bit-or bits 8) bits)
+                            (if (< 31 id) (if (< id 36) (bit-or bits 8) bits)
                                 (if (< 23 id) bits
                                     (if (< 19 id) (bit-or bits 4)
                                     (if (< 14 id) (bit-or bits 2)
