@@ -10,6 +10,8 @@ case ${1:-} in
     --active-probe) profile=active; shift ;;
     --elf-object) profile=elf-object; shift ;;
     --elf-local-link) profile=elf-local-link; shift ;;
+    --elf-cross-link) profile=elf-cross-link; shift ;;
+    --elf-cross-link-probe) profile=elf-cross-link-probe; shift ;;
     --elf-local-link-probe) profile=elf-local-link-probe; shift ;;
     --elf-object-probe) profile=elf-object-probe; shift ;;
     --workspace-enumeration) profile=workspace-enumeration; shift ;;
@@ -81,6 +83,13 @@ cd "$work"
 (defn emit-elf-local-link (src)
     (list true (arm64-standalone-reader-unit (read src)
         '((native_buffer_capability 0 "")))))
+
+(defn emit-elf-cross-link-probe (src)
+    (list true (text+ (arm64-standalone-reader-unit (read src)
+        '((native_buffer_capability 0 "")
+          (cross_probe_open 2 "open") (cross_probe_stat 2 "fstat") (cross_probe_close 1 "close")
+          (cross_probe_map 6 "mmap")))
+        ".text\n.global main\n.set main,laxis_reader_cross_probe_main\n")))
 
 (defn emit-elf-local-link-probe (src)
     (list true (text+ (arm64-standalone-reader-unit (read src)
@@ -275,6 +284,12 @@ elif [[ $profile == structure ]]; then
 )" > generated.S
 elif [[ $profile == elf-local-link-probe ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-elf-local-link-probe "($(cat "$root/android-runtime/studio_elf_object.lxs" "$root/android-runtime/studio_elf_local_link.lxs" "$root/tests/studio-elf-local-link-probe.lxs")
+)" > generated.S
+elif [[ $profile == elf-cross-link-probe ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-elf-cross-link-probe "($(cat "$root/android-runtime/studio_elf_object.lxs" "$root/android-runtime/studio_elf_local_link.lxs" "$root/android-runtime/studio_elf_cross_link.lxs" "$root/tests/studio-elf-cross-link-probe.lxs")
+)" > generated.S
+elif [[ $profile == elf-cross-link ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-elf-local-link "($(cat "$root/android-runtime/studio_elf_object.lxs" "$root/android-runtime/studio_elf_local_link.lxs" "$root/android-runtime/studio_elf_cross_link.lxs")
 )" > generated.S
 elif [[ $profile == elf-local-link ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-elf-local-link "($(cat "$root/android-runtime/studio_elf_object.lxs" "$root/android-runtime/studio_elf_local_link.lxs")

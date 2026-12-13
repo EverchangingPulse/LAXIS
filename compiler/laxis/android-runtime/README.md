@@ -512,3 +512,38 @@ bash compiler/laxis/build-studio-source-reader-assembly.sh \
 
 The compiled probe checks the expected offsets and patch words from the
 fixed-base LLD oracle, plus deliberate range/alignment/unsupported cases.
+
+### Ordered cross-object link proof
+
+The cross-object profile only accepts an explicitly ordered vector of
+separate validated objects; it does not read or select archive members. It
+lays out every object per role before emitting private offsets and indexes
+only nonlocal definitions by bounded exact names. A strong definition wins
+over a weak one; among weak-only definitions explicit input order wins.
+Duplicate strong definitions invalidate the unpublished maps. Local symbols
+resolve by original object/ordinal. Default-visible definitions are deferred
+unless asked for in a closed lookup; the numeric patch entry binds only local
+or hidden targets. Missing weak and missing strong stay distinct. No dynamic
+sections, executable mappings or output files are produced by this profile.
+
+The tiny external-LLD oracle for this proof can be reproduced with final
+`--no-relax` links at fixed addresses. The binaries are never run:
+
+```sh
+oracle=compiler/laxis/tests/studio-elf-cross-link-oracle.lxs
+for name in a b c w; do
+  "$LAXIS_BOOTSTRAP" call-task "$oracle" studio-elf-cross-oracle "$name" > "$WORK/$name.S"
+  "$ANDROID_ARM64_CLANG" -c "$WORK/$name.S" -o "$WORK/$name.o"
+done
+"$LAXIS_BOOTSTRAP" call-task "$oracle" studio-elf-cross-oracle layout > "$WORK/cross.ld"
+"$NDK_LLD" --fatal-warnings --no-relax -z max-page-size=16384 -T "$WORK/cross.ld" \
+  "$WORK/a.o" "$WORK/b.o" "$WORK/c.o" -o "$WORK/cross-strong-oracle"
+bash compiler/laxis/build-studio-source-reader-assembly.sh \
+  --elf-cross-link-probe "$LAXIS_BOOTSTRAP" "$WORK/cross-probe.S"
+"$ANDROID_ARM64_CLANG" -static -Wl,--no-undefined "$WORK/cross-probe.S" \
+  compiler/laxis/standalone-proof/bionic-test-tls.S -o "$WORK/cross-probe"
+"$QEMU_AARCH64" "$WORK/cross-probe" "$WORK/a.o" "$WORK/b.o" "$WORK/c.o" "$WORK/w.o"
+```
+
+The compiled probe compares known LLD words for `a+b`, `a+b+w`, `a+w+b`
+and `a+b+c`, and checks duplicate rollback and deferred symbols.

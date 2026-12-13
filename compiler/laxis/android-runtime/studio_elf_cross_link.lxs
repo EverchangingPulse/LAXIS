@@ -1,0 +1,304 @@
+; Private closed link profile over an explicitly ordered object vector:
+; [object base, object size] repeated, immutable for this entire operation.
+; Only the caller's bounded private maps are written. No archives, output
+; image, memory permissions, dynamic resolution or execution are involved.
+
+(defn elf_cross_obj ((objects :i64) (count :i64) (index :i64)) :i64
+    (word_buffer_get objects (* index 2) (* count 2)))
+
+(defn elf_cross_size ((objects :i64) (count :i64) (index :i64)) :i64
+    (word_buffer_get objects (+ (* index 2) 1) (* count 2)))
+
+(defn elf_cross_directory ((base :i64)) :i64
+    (+ base (elf_object_small base 40)))
+
+(defn elf_cross_count ((base :i64)) :i64 (elf_object_u16 base 60))
+
+(defn elf_cross_disjoint ((a :i64) (a_size :i64) (b :i64) (b_size :i64)) :i64
+    (if (elf_object_not (< a (+ b b_size))) 1 (elf_object_not (< b (+ a a_size)))))
+
+(defn elf_cross_prior ((objects :i64) (count :i64) (base :i64) (size :i64) (at :i64)) :i64
+    (if (= at 0) 1
+        (let ((index (- at 1)))
+            (if (elf_cross_disjoint base size (elf_cross_obj objects count index)
+                                            (elf_cross_size objects count index))
+                (elf_cross_prior objects count base size index) 0))))
+
+(defn elf_cross_validate ((objects :i64) (count :i64) (map :i64)
+                         (map_bytes :i64) (at :i64)) :i64
+    (if (= count at) 1
+        (let ((base (elf_cross_obj objects count at)) (size (elf_cross_size objects count at)))
+            (if (if (= (elf_object_validate base size) 0)
+                    (if (elf_cross_disjoint base size objects (* count 16))
+                        (if (elf_cross_disjoint base size map map_bytes)
+                            (elf_cross_prior objects count base size at) 0) 0) 0)
+                (elf_cross_validate objects count map map_bytes (+ at 1)) 0))))
+
+(defn elf_cross_map_slot ((object :i64) (section :i64)) :i64
+    (+ (+ 8 (* object 512)) section))
+
+(defn elf_cross_pass ((table :i64) (count :i64) (stage :i64) (off :i64)
+                     (rows :i64) (slots :i64) (publish :i64) (at :i64)) :i64
+    (if (= count at) off
+        (let ((section (elf_object_section table at)))
+            (if (= (elf_layout_stage section) stage)
+                (let ((start (elf_layout_round off (elf_object_small section 48))))
+                    (let ((end (+ start (elf_object_small section 32))))
+                        (if (elf_layout_room end)
+                            (let ((saved (if publish (word_buffer_set rows at slots start) 0)))
+                                (elf_cross_pass table count stage end rows slots publish (+ at 1))) -2)))
+                (elf_cross_pass table count stage off rows slots publish (+ at 1))))))
+
+(defn elf_cross_role ((objects :i64) (count :i64) (map :i64) (stage :i64)
+                     (off :i64) (publish :i64) (at :i64)) :i64
+    (if (= count at) off
+        (let ((base (elf_cross_obj objects count at)) (slot (elf_cross_map_slot at 0)))
+            (let ((size (elf_cross_count base)) (rows (+ map (* slot 8))))
+                (let ((next (elf_cross_pass (elf_cross_directory base) size stage off rows size publish 1)))
+                    (if (< next 0) next
+                        (elf_cross_role objects count map stage next publish (+ at 1))))))))
+
+(defn elf_cross_layout_pass ((objects :i64) (count :i64) (map :i64) (publish :i64)) :i64
+    (let ((rx (elf_cross_role objects count map 1 0 publish 0)))
+        (if (< rx 0) rx
+            (let ((ro (elf_cross_role objects count map 2 (elf_layout_round rx 16384) publish 0)))
+                (if (< ro 0) ro
+                    (let ((rw (elf_cross_role objects count map 3 (elf_layout_round ro 16384) publish 0)))
+                        (if (< rw 0) rw
+                            (let ((mem (elf_cross_role objects count map 4 rw publish 0)))
+                                (if (< mem 0) mem
+                                    (if publish
+                                        (let ((r0 (word_buffer_set map 0 8 count))
+                                              (r1 (word_buffer_set map 1 8 rx))
+                                              (r2 (word_buffer_set map 2 8 ro))
+                                              (r3 (word_buffer_set map 3 8 rw))
+                                              (r4 (word_buffer_set map 4 8 mem))) 0)
+                                        0))))))))))
+
+(defn elf_cross_clear ((map :i64) (slots :i64) (at :i64) (value :i64)) :i64
+    (if (= at slots) 0
+        (let ((cleared (word_buffer_set map at slots value)))
+            (elf_cross_clear map slots (+ at 1) value))))
+
+; Layout words 0..4: object count and RX/R/RW/BSS ends. Then a row of 512
+; placements per input object; -1 is not loaded. RX/R and R/RW separate at
+; 16 KiB, while file-backed RW precedes all NOBITS. All checks precede writes.
+(defn elf_cross_layout ((objects :i64) (count :i64) (map :i64) (slots :i64)) :i64
+    (if (elf_local_between count 1 128)
+        (let ((needed (elf_cross_map_slot count 0)))
+            (if (if (elf_object_not (< slots needed))
+                    (if (word_buffer_valid map needed)
+                        (if (word_buffer_valid objects (* count 2))
+                            (elf_cross_disjoint objects (* count 16) map (* needed 8)) 0) 0) 0)
+                (if (elf_cross_validate objects count map (* needed 8) 0)
+                    (let ((checked (elf_cross_layout_pass objects count map 0)))
+                        (if (= checked 0)
+                            (let ((cleared (elf_cross_clear map needed 0 -1)))
+                                (elf_cross_layout_pass objects count map 1)) checked))
+                    -8)
+                -5))
+        -5))
+
+(defn elf_cross_symtab ((base :i64)) :i64
+    (let ((sections (elf_cross_directory base)) (count (elf_cross_count base)))
+        (elf_object_section sections (elf_object_link_tables base sections count 1 0))))
+
+(defn elf_cross_symbols ((symtab :i64)) :i64
+    (word_div (elf_object_small symtab 32) 24))
+
+(defn elf_cross_symbol ((base :i64) (tab :i64) (at :i64)) :i64
+    (+ (+ base (elf_object_small tab 24)) (* at 24)))
+
+(defn elf_cross_string ((base :i64) (tab :i64) (sym :i64)) :i64
+    (let ((strings (elf_object_section (elf_cross_directory base) (elf_object_u32 tab 40))))
+        (+ (+ base (elf_object_small strings 24)) (elf_object_u32 sym 0))))
+
+; The ET_REL validator guarantees the string table ends in NUL, but the
+; name-length and traversal budget deliberately further restrict this profile.
+(defn elf_cross_strlen ((name :i64) (at :i64)) :i64
+    (if (= at 4096) -1
+        (if (= (literal_byte name at) 0) at (elf_cross_strlen name (+ at 1)))))
+
+(defn elf_cross_hash ((name :i64) (len :i64) (at :i64) (hash :i64)) :i64
+    (if (= at len) hash
+        (elf_cross_hash name len (+ at 1)
+            (bit-and (* (bit-xor hash (literal_byte name at)) 16777619) 4294967295))))
+
+(defn elf_cross_same ((first :i64) (second :i64) (len :i64) (at :i64)) :i64
+    (if (= at len) 1
+        (if (= (literal_byte first at) (literal_byte second at))
+            (elf_cross_same first second len (+ at 1)) 0)))
+
+; 8192 private slots, each with [name-address, length, definition object,
+; definition ordinal, strength]. Slot zero is allowed; empty name ptr is not.
+(defn elf_cross_find ((dict :i64) (name :i64) (len :i64) (at :i64) (probes :i64)) :i64
+    (if (= probes 128) -9
+        (let ((slot (* at 5)))
+            (let ((key (word_buffer_get dict slot 40960)))
+                (if (= key 0) slot
+                    (if (if (= len (word_buffer_get dict (+ slot 1) 40960))
+                            (elf_cross_same key name len 0) 0)
+                        slot
+                        (elf_cross_find dict name len (bit-and (+ at 1) 8191) (+ probes 1))))))))
+
+(defn elf_cross_put ((dict :i64) (slot :i64) (name :i64) (len :i64)
+                    (object :i64) (ordinal :i64) (binding :i64)) :i64
+    (let ((existing (word_buffer_get dict (+ slot 4) 40960)))
+        (if (if (= existing 1) (= binding 1) 0) -10
+            (if (if (= existing 0) 1 (if (= existing 2) (= binding 1) 0))
+                (let ((r0 (word_buffer_set dict slot 40960 name))
+                      (r1 (word_buffer_set dict (+ slot 1) 40960 len))
+                      (r2 (word_buffer_set dict (+ slot 2) 40960 object))
+                      (r3 (word_buffer_set dict (+ slot 3) 40960 ordinal))
+                      (r4 (word_buffer_set dict (+ slot 4) 40960 binding))) 0)
+                0))))
+
+(defn elf_cross_add_globals ((base :i64) (tab :i64) (dict :i64)
+                            (object :i64) (at :i64) (remaining :i64)) :i64
+    (if (= at (elf_cross_symbols tab)) remaining
+        (let ((sym (elf_cross_symbol base tab at)))
+            (let ((binding (word_div (literal_byte sym 4) 16)) (vis (literal_byte sym 5))
+                  (section (elf_object_u16 sym 6)))
+                (if (if (if (= binding 1) 1 (= binding 2))
+                        (if (= vis 0) 1 (= vis 2)) 0)
+                    (if (= section 0)
+                        (elf_cross_add_globals base tab dict object (+ at 1) remaining)
+                        (if (if (< 0 remaining) (< section (elf_cross_count base)) 0)
+                            (let ((name (elf_cross_string base tab sym)))
+                                (let ((len (elf_cross_strlen name 0)))
+                                    (if (< 0 len)
+                                        (let ((slot (elf_cross_find dict name len
+                                                       (bit-and (elf_cross_hash name len 0 2166136261) 8191) 0)))
+                                            (if (< slot 0) slot
+                                                (let ((result (elf_cross_put dict slot name len object at binding)))
+                                                    (if (= result 0)
+                                                        (elf_cross_add_globals base tab dict object (+ at 1) (- remaining 1)) result))))
+                                        -9)))
+                            -9))
+                    -9)))))
+
+(defn elf_cross_add_objects ((objects :i64) (count :i64) (dict :i64)
+                            (at :i64) (remaining :i64)) :i64
+    (if (= at count) 0
+        (let ((base (elf_cross_obj objects count at)))
+            (let ((tab (elf_cross_symtab base)))
+                (let ((left (elf_cross_add_globals base tab dict at (elf_object_u32 tab 44) remaining)))
+                    (if (< left 0) left (elf_cross_add_objects objects count dict (+ at 1) left)))))))
+
+; Unpublished private table may be consumed only if status is 0. On any
+; error clear all slots, so a failed resolver cannot publish partial names.
+(defn elf_cross_index ((objects :i64) (count :i64) (dict :i64) (slots :i64)) :i64
+    (if (if (elf_local_between count 1 128)
+            (if (elf_object_not (< slots 40960))
+                (if (word_buffer_valid objects (* count 2))
+                    (if (word_buffer_valid dict 40960)
+                        (elf_cross_disjoint objects (* count 16) dict 327680) 0) 0) 0) 0)
+        (if (elf_cross_validate objects count dict 327680 0)
+            (let ((clear (elf_cross_clear dict 40960 0 0)))
+                (let ((status (elf_cross_add_objects objects count dict 0 4096)))
+                    (if (= status 0) 0 (let ((rollback (elf_cross_clear dict 40960 0 0))) status))))
+            -8)
+        -5))
+
+(defn elf_cross_value ((objects :i64) (count :i64) (map :i64) (object :i64) (ordinal :i64)) :i64
+    (let ((base (elf_cross_obj objects count object)))
+        (let ((sym (elf_cross_symbol base (elf_cross_symtab base) ordinal)))
+            (let ((index (elf_object_u16 sym 6)))
+                (if (elf_local_between index 1 (- (elf_cross_count base) 1))
+                    (let ((at (word_buffer_get map (elf_cross_map_slot object index) (elf_cross_map_slot count 0))))
+                        (if (elf_layout_room at) (+ at (elf_object_small sym 8)) -12))
+                    -12)))))
+
+(defn elf_cross_lookup_slot ((objects :i64) (count :i64) (map :i64) (dict :i64)
+                            (slot :i64) (binding :i64) (closed :i64)) :i64
+    (if (< slot 0) slot
+        (if (= (word_buffer_get dict slot 40960) 0)
+            (if (= binding 2) -11 -12)
+            (let ((owner (word_buffer_get dict (+ slot 2) 40960))
+                  (chosen (word_buffer_get dict (+ slot 3) 40960)))
+                (if (elf_local_between owner 0 (- count 1))
+                    (let ((target (elf_cross_obj objects count owner)))
+                        (let ((tab (elf_cross_symtab target)))
+                            (if (elf_local_between chosen 1 (- (elf_cross_symbols tab) 1))
+                                (if (if closed 1 (= (literal_byte (elf_cross_symbol target tab chosen) 5) 2))
+                                    (elf_cross_value objects count map owner chosen) -13)
+                                -12)))
+                    -12)))))
+
+; This private lookup retains local lexical identity, not name lookup.
+; Defined default-visible symbols are deferred (-13) unless the caller
+; chooses closed fixed binding. An undefined weak is distinct (-11).
+(defn elf_cross_lookup ((objects :i64) (count :i64) (map :i64) (dict :i64)
+                       (object :i64) (ordinal :i64) (closed :i64)) :i64
+    (if (elf_local_between object 0 (- count 1))
+        (let ((base (elf_cross_obj objects count object)))
+            (let ((tab (elf_cross_symtab base)))
+                (if (elf_local_between ordinal 1 (- (elf_cross_symbols tab) 1))
+                    (let ((symbol (elf_cross_symbol base tab ordinal)))
+                        (let ((binding (word_div (literal_byte symbol 4) 16)))
+                            (if (= binding 0) (elf_cross_value objects count map object ordinal)
+                                (let ((name (elf_cross_string base tab symbol)))
+                                    (let ((len (elf_cross_strlen name 0)))
+                                        (if (< 0 len)
+                                            (elf_cross_lookup_slot objects count map dict
+                                                (elf_cross_find dict name len
+                                                    (bit-and (elf_cross_hash name len 0 2166136261) 8191) 0)
+                                                binding closed)
+                                            -9))))))
+                    -12)))
+        -12))
+
+; Numeric patch against the same immutable directory, placement and index.
+; Cross-file hidden and local targets only; default visibility is never
+; silently considered non-preemptible by this patch entry.
+(defn elf_cross_patch ((objects :i64) (count :i64) (map :i64) (dict :i64)
+                      (object :i64) (rel_index :i64) (ordinal :i64) (image_base :i64)) :i64
+    (if (if (elf_local_between count 1 128)
+            (if (elf_local_between object 0 (- count 1))
+                (if (elf_local_between image_base 0 281474976710655)
+                    (= (bit-and image_base 16383) 0) 0) 0) 0)
+        (let ((base (elf_cross_obj objects count object)))
+            (if (elf_local_between rel_index 1 (- (elf_cross_count base) 1))
+                (let ((table (elf_cross_directory base)))
+                    (let ((rel (elf_object_section table rel_index)))
+                        (if (if (= (elf_object_u32 rel 4) 4)
+                                (elf_local_between ordinal 0 (- (word_div (elf_object_small rel 32) 24) 1)) 0)
+                            (let ((row (+ (+ base (elf_object_small rel 24)) (* ordinal 24)))
+                                  (index (elf_object_u32 rel 44)))
+                                (let ((target (elf_object_section table index))
+                                      (place (word_buffer_get map (elf_cross_map_slot object index)
+                                                                   (elf_cross_map_slot count 0)))
+                                      (symbol (elf_cross_lookup objects count map dict object
+                                                  (elf_object_u32 row 12) 0)))
+                                    (if (elf_layout_room place)
+                                        (if (elf_layout_room symbol)
+                                            (let ((at (elf_object_small row 0)) (kind (elf_object_u32 row 8)))
+                                                (let ((opcode (if (< kind 259) 0
+                                                              (elf_object_u32 base (+ (elf_object_small target 24) at)))))
+                                                    (elf_local_patch kind opcode (+ image_base symbol)
+                                                        (elf_local_addend row) (+ (+ image_base place) at))))
+                                            (if (< symbol 0) symbol -6))
+                                        -12)))
+                            -12)))
+                -12))
+        -5))
+
+; Combined builder certifies the two nonaliasing scratch views together.
+; On a failed index, no layout from this operation is retained.
+(defn elf_cross_prepare ((objects :i64) (count :i64) (map :i64) (map_slots :i64)
+                        (dict :i64) (dict_slots :i64)) :i64
+    (if (elf_local_between count 1 128)
+        (let ((needed (elf_cross_map_slot count 0)))
+            (if (if (elf_object_not (< map_slots needed))
+                    (if (elf_object_not (< dict_slots 40960))
+                        (if (word_buffer_valid map needed)
+                            (if (word_buffer_valid dict 40960)
+                                (elf_cross_disjoint map (* needed 8) dict 327680) 0) 0) 0) 0)
+                (let ((placed (elf_cross_layout objects count map map_slots)))
+                    (if (= placed 0)
+                        (let ((indexed (elf_cross_index objects count dict dict_slots)))
+                            (if (= indexed 0) 0
+                                (let ((rollback (elf_cross_clear map needed 0 -1))) indexed)))
+                        placed))
+                -5))
+        -5))

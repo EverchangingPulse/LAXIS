@@ -1,0 +1,90 @@
+; ARM64 private proof. Its file-backed maps are read-only and never executed.
+(defn cross_probe_open_object ((path :i64) (objects :i64) (at :i64)) :i64
+    (let ((fd (cross_probe_open path 0)))
+        (if (< fd 2147483648)
+            (let ((stat (static_word_buffer 32)))
+                (if (= (cross_probe_stat fd stat) 0)
+                    (let ((size (word_buffer_get stat 6 32)))
+                        (if (elf_local_between size 64 1048576)
+                            (let ((base (cross_probe_map 0 size 1 2 fd 0)))
+                                (let ((closed (cross_probe_close fd)))
+                                    (if (if (< 0 base) (= closed 0) 0)
+                                        (let ((a (word_buffer_set objects at 8 base))
+                                              (b (word_buffer_set objects (+ at 1) 8 size))) 1)
+                                        0)))
+                            0))
+                    0))
+            0)))
+
+(defn cross_probe_args ((argv :i64) (objects :i64) (at :i64)) :i64
+    (if (= at 4) 1
+        (if (cross_probe_open_object (word_buffer_get argv (+ at 1) 5) objects (* at 2))
+            (cross_probe_args argv objects (+ at 1)) 0)))
+
+(defn cross_probe_pair ((objects :i64) (to :i64) (from :i64)) :i64
+    (let ((one (word_buffer_set objects to 8 (word_buffer_get objects from 8)))
+          (two (word_buffer_set objects (+ to 1) 8 (word_buffer_get objects (+ from 1) 8)))) 0))
+
+(defn cross_probe_case ((objects :i64) (map :i64) (dict :i64)
+                        (count :i64) (rx :i64) (branch :i64)) :i64
+    (if (= (elf_cross_prepare objects count map 1544 dict 40960) 0)
+        (if (if (= (word_buffer_get map 1 1544) rx)
+                (if (= (word_buffer_get map 2 1544) 16392)
+                    (= (word_buffer_get map 3 1544) 32776) 0) 0)
+            (if (= (elf_cross_patch objects count map dict 0 3 0 4194304) branch)
+                (if (= (elf_cross_patch objects count map dict 0 3 1 4194304) 2415919136)
+                    (if (= (elf_cross_patch objects count map dict 0 3 2 4194304) 2432696320)
+                        (= (elf_cross_patch objects count map dict 0 5 0 4194304) 4194320) 0) 0) 0)
+            0)
+        0))
+
+(defn cross_probe_array ((objects :i64) (map :i64) (dict :i64)) :i64
+    (if (cross_probe_case objects map dict 2 32 2483027973)
+        (if (= (elf_cross_lookup objects 2 map dict 0 3 0) 16)
+            (if (= (elf_cross_lookup objects 2 map dict 1 2 0) 24)
+                (if (= (elf_cross_lookup objects 2 map dict 0 8 1) -12)
+                    (if (= (elf_cross_lookup objects 2 map dict 0 9 1) -11)
+                        (if (= (elf_cross_lookup objects 2 map dict 1 5 0) -13)
+                            (= (elf_cross_lookup objects 2 map dict 1 5 1) 28) 0) 0) 0) 0) 0)
+        0))
+
+(defn cross_probe_orders ((objects :i64) (map :i64) (dict :i64)) :i64
+    ; a, b, c, w initially. Replace c with w; rotate b/w, then pick c.
+    ; Preserve original strong object c while rewiring only private args.
+    (let ((strong_address (word_buffer_get objects 4 8)) (strong_size (word_buffer_get objects 5 8))
+          (weak_address (word_buffer_get objects 2 8)) (weak_size (word_buffer_get objects 3 8)))
+        (let ((moved (cross_probe_pair objects 4 6)))
+            (if (cross_probe_case objects map dict 3 40 2483027973)
+                (let ((front (cross_probe_pair objects 2 6))
+                      (back0 (word_buffer_set objects 4 8 weak_address))
+                      (back1 (word_buffer_set objects 5 8 weak_size)))
+                    (if (cross_probe_case objects map dict 3 40 2483027974)
+                        (let ((b0 (word_buffer_set objects 2 8 weak_address))
+                              (b1 (word_buffer_set objects 3 8 weak_size))
+                              (c0 (word_buffer_set objects 4 8 strong_address))
+                              (c1 (word_buffer_set objects 5 8 strong_size)))
+                            (if (cross_probe_case objects map dict 3 36 2483027976)
+                                (if (= (elf_cross_prepare objects 3 map 1544 map 40960) -5) 1 0) 0))
+                        0))
+                0))))
+
+(defn cross_probe_dict_zero ((dict :i64) (at :i64)) :i64
+    (if (= at 40960) 1
+        (if (= (word_buffer_get dict at 40960) 0)
+            (cross_probe_dict_zero dict (+ at 1)) 0)))
+
+(defn cross_probe_duplicate ((argv :i64) (objects :i64) (map :i64) (dict :i64)) :i64
+    (if (cross_probe_open_object (word_buffer_get argv 3 5) objects 2)
+        (if (= (elf_cross_prepare objects 3 map 1544 dict 40960) -10)
+            (if (= (word_buffer_get map 0 1544) -1) (cross_probe_dict_zero dict 0) 0) 0) 0))
+
+(defn cross_probe_main ((argc :i64) (argv :i64)) :i64
+    (if (= argc 5)
+        (let ((objects (static_word_buffer 8)) (map (static_word_buffer 1544))
+              (dict (static_word_buffer 40960)))
+            (if (cross_probe_args argv objects 0)
+                (if (cross_probe_array objects map dict)
+                    (if (cross_probe_orders objects map dict)
+                        (if (cross_probe_duplicate argv objects map dict) 0 23) 22) 21)
+                20))
+        19))

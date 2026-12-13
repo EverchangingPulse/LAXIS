@@ -1,0 +1,8 @@
+; Fixed-address external LLD reference inputs. These bytes are never executed.
+(defn studio-elf-cross-oracle (kind)
+    (if (eq? kind "a") (list true ".text\n.global boot\n.type boot,%function\nboot:\n  bl choose\n  adrp x0, item\n  add x0, x0, :lo12:item\n  ret\n.size boot, .-boot\n.hidden choose\n.hidden item\n.global external_missing\n.weak optional\n.local samename\n.type samename,%function\nsamename:\n  ret\n.size samename, .-samename\n.data\n.quad samename\n.section .note.GNU-stack,\"\",%progbits\n")
+        (if (eq? kind "b") (list true ".text\n.weak choose\n.hidden choose\n.type choose,%function\nchoose:\n  ret\n.size choose, .-choose\n.local samename\n.type samename,%function\nsamename:\n  ret\n.size samename, .-samename\n.global preemptible\n.type preemptible,%function\npreemptible:\n  ret\n.size preemptible, .-preemptible\n.section .rodata,\"a\",%progbits\n.global item\n.hidden item\nitem: .quad 88\n.section .note.GNU-stack,\"\",%progbits\n")
+        (if (eq? kind "c") (list true ".text\n.global choose\n.hidden choose\n.type choose,%function\nchoose:\n  ret\n.size choose, .-choose\n.section .note.GNU-stack,\"\",%progbits\n")
+        (if (eq? kind "w") (list true ".text\n.weak choose\n.hidden choose\n  nop\n.type choose,%function\nchoose:\n  ret\n.size choose, .-choose\n.section .note.GNU-stack,\"\",%progbits\n")
+        (if (eq? kind "layout") (list true "ENTRY(boot)\nSECTIONS {\n .text 0x400000 : { *(.text) }\n .rodata 0x404000 : { *(.rodata) }\n .data 0x408000 : { *(.data) }\n /DISCARD/ : { *(.note.GNU-stack) *(.comment) }\n}\n")
+        (list false "Use a, b, c, w or layout")))))))
