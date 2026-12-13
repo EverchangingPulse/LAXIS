@@ -33973,3 +33973,710 @@ laxis_gensym_write_prefix:
     .ascii "%hygiene-"
 .Lgensym_prefix:
     .ascii "%generated-"
+
+.text
+.p2align 2
+.global laxis_reader_condition_storage_current
+.type laxis_reader_condition_storage_current,%function
+laxis_reader_condition_storage_current:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_condition_storage_current_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #18464
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_condition_load
+    add sp, sp, #16
+    b .Llaxis_reader_condition_storage_current_body_return
+.Llaxis_reader_condition_storage_current_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_condition_storage_current, .-laxis_reader_condition_storage_current
+.p2align 2
+.global laxis_reader_condition_storage_previous
+.type laxis_reader_condition_storage_previous,%function
+laxis_reader_condition_storage_previous:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_condition_storage_previous_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_condition_load
+    add sp, sp, #16
+    b .Llaxis_reader_condition_storage_previous_body_return
+.Llaxis_reader_condition_storage_previous_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_condition_storage_previous, .-laxis_reader_condition_storage_previous
+.p2align 2
+.global laxis_reader_condition_storage_bindings
+.type laxis_reader_condition_storage_bindings,%function
+laxis_reader_condition_storage_bindings:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_condition_storage_bindings_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #8
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_condition_load
+    add sp, sp, #16
+    b .Llaxis_reader_condition_storage_bindings_body_return
+.Llaxis_reader_condition_storage_bindings_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_condition_storage_bindings, .-laxis_reader_condition_storage_bindings
+.p2align 2
+.global laxis_reader_condition_storage_publish
+.type laxis_reader_condition_storage_publish,%function
+laxis_reader_condition_storage_publish:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_condition_storage_publish_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #18464
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_condition_str
+    add sp, sp, #32
+    b .Llaxis_reader_condition_storage_publish_body_return
+.Llaxis_reader_condition_storage_publish_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_condition_storage_publish, .-laxis_reader_condition_storage_publish
+.p2align 2
+.global laxis_reader_condition_storage_enter
+.type laxis_reader_condition_storage_enter,%function
+laxis_reader_condition_storage_enter:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_condition_storage_enter_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_condition_storage_current
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_condition_stp
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_condition_storage_publish
+    add sp, sp, #32
+    b .Llaxis_reader_condition_storage_enter_body_return
+.Llaxis_reader_condition_storage_enter_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_condition_storage_enter, .-laxis_reader_condition_storage_enter
+.p2align 2
+.global laxis_reader_condition_storage_leave
+.type laxis_reader_condition_storage_leave,%function
+laxis_reader_condition_storage_leave:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_condition_storage_leave_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_condition_storage_previous
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_condition_storage_publish
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    b .Llaxis_reader_condition_storage_leave_body_return
+.Llaxis_reader_condition_storage_leave_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_condition_storage_leave, .-laxis_reader_condition_storage_leave
+.p2align 2
+.global laxis_reader_condition_storage_colon
+.type laxis_reader_condition_storage_colon,%function
+laxis_reader_condition_storage_colon:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_condition_storage_colon_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_condition_storage_colon_qf
+    movz x0, #0
+    b .Llaxis_reader_condition_storage_colon_qj
+.Llaxis_reader_condition_storage_colon_qf:
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+.Llaxis_reader_condition_storage_colon_qj:
+    cbz x0, .Llaxis_reader_condition_storage_colon_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_condition_ldrb
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    movz x0, #58
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_condition_storage_colon_body_return
+.Llaxis_reader_condition_storage_colon_f:
+    movz x0, #0
+    b .Llaxis_reader_condition_storage_colon_body_return
+.Llaxis_reader_condition_storage_colon_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_condition_storage_colon, .-laxis_reader_condition_storage_colon
+.p2align 2
+.global laxis_reader_condition_storage_name_class
+.type laxis_reader_condition_storage_name_class,%function
+laxis_reader_condition_storage_name_class:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_condition_storage_name_class_body:
+    movz x0, #12
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_condition_storage_name_class_f
+    movz x0, #0
+    b .Llaxis_reader_condition_storage_name_class_body_return
+.Llaxis_reader_condition_storage_name_class_f:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_condition_name_size
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_condition_storage_name_class_eqf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_condition_name_bytes
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl memcmp
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_condition_storage_name_class_eqj
+.Llaxis_reader_condition_storage_name_class_eqf:
+    movz x0, #0
+.Llaxis_reader_condition_storage_name_class_eqj:
+    cbz x0, .Llaxis_reader_condition_storage_name_class_ef
+    sub x9, x29, #48
+    ldr x0, [x9]
+    b .Llaxis_reader_condition_storage_name_class_body_return
+.Llaxis_reader_condition_storage_name_class_ef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    stur x0, [x29, #-16]
+    stur x1, [x29, #-32]
+    stur x2, [x29, #-48]
+    sub sp, x29, #48
+    b .Llaxis_reader_condition_storage_name_class_body
+.Llaxis_reader_condition_storage_name_class_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_condition_storage_name_class, .-laxis_reader_condition_storage_name_class
+.p2align 2
+.global laxis_reader_condition_storage_views
+.type laxis_reader_condition_storage_views,%function
+laxis_reader_condition_storage_views:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+.Llaxis_reader_condition_storage_views_body:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_condition_storage_views_f
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_condition_storage_views_body_return
+.Llaxis_reader_condition_storage_views_f:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_condition_storage_colon
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_condition_storage_colon
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #160
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_condition_storage_views_ellqf
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl memcmp
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_condition_storage_views_ellqj
+.Llaxis_reader_condition_storage_views_ellqf:
+    movz x0, #0
+.Llaxis_reader_condition_storage_views_ellqj:
+    cbz x0, .Llaxis_reader_condition_storage_views_ellf
+    movz x0, #1
+    b .Llaxis_reader_condition_storage_views_body_return
+.Llaxis_reader_condition_storage_views_ellf:
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_condition_storage_name_class
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_condition_storage_name_class
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_native_condition_family_match
+    add sp, sp, #48
+    b .Llaxis_reader_condition_storage_views_body_return
+.Llaxis_reader_condition_storage_views_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_condition_storage_views, .-laxis_reader_condition_storage_views
+.p2align 2
+.global laxis_reader_condition_storage_match
+.type laxis_reader_condition_storage_match,%function
+laxis_reader_condition_storage_match:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+.Llaxis_reader_condition_storage_match_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_condition_storage_match_qf
+    movz x0, #0
+    b .Llaxis_reader_condition_storage_match_qj
+.Llaxis_reader_condition_storage_match_qf:
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_condition_storage_match_qef
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #513
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    b .Llaxis_reader_condition_storage_match_qej
+.Llaxis_reader_condition_storage_match_qef:
+    movz x0, #0
+.Llaxis_reader_condition_storage_match_qej:
+.Llaxis_reader_condition_storage_match_qj:
+    cbz x0, .Llaxis_reader_condition_storage_match_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_native_condition_field
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_condition_storage_match_tlf
+    sub x9, x29, #80
+    ldr x0, [x9]
+    b .Llaxis_reader_condition_storage_match_body_return
+.Llaxis_reader_condition_storage_match_tlf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_condition_read_actual
+    add sp, sp, #64
+    b .Llaxis_reader_condition_storage_match_body_return
+.Llaxis_reader_condition_storage_match_f:
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_condition_storage_match_body_return
+.Llaxis_reader_condition_storage_match_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_condition_storage_match, .-laxis_reader_condition_storage_match
+.section .note.GNU-stack,"",%progbits
+.text
+.p2align 2
+.hidden laxis_condition_load
+laxis_condition_load:
+    ldr x0, [x0]
+    ret
+.hidden laxis_condition_ldrb
+laxis_condition_ldrb:
+    ldrb w0, [x0]
+    ret
+.hidden laxis_condition_str
+laxis_condition_str:
+    str x1, [x0]
+    mov x0, xzr
+    ret
+.hidden laxis_condition_stp
+laxis_condition_stp:
+    stp x1, x2, [x0]
+    mov x0, xzr
+    ret
+.hidden laxis_condition_name_size
+laxis_condition_name_size:
+    adr x1, .Lcondition_kinds-4
+    add x1, x1, x0, lsl #3
+    ldr w0, [x1]
+    ret
+.hidden laxis_condition_name_bytes
+laxis_condition_name_bytes:
+    adr x1, .Lcondition_kinds-8
+    add x2, x1, x0, lsl #3
+    ldrsw x2, [x2]
+    add x1, x1, #8
+    add x0, x1, x2
+    ret
+.hidden laxis_condition_read_actual
+laxis_condition_read_actual:
+    str x30, [sp, #-32]!
+    stp x1, x2, [sp, #16]
+    ldr x0, [x0]
+    mov x1, x3
+    bl laxis_arena_symbol_view
+    mov x2, x0
+    mov x3, x1
+    ldp x0, x1, [sp, #16]
+    ldr x30, [sp], #32
+    b laxis_reader_condition_storage_views
+.global laxis_native_handler_matches
+.hidden laxis_native_handler_matches
+.type laxis_native_handler_matches,%function
+laxis_native_handler_matches:
+    str x30, [sp, #-32]!
+    stp x0, x2, [sp, #16]
+    ldr x0, [x0]
+    bl laxis_arena_symbol_view
+    mov x2, x1
+    mov x1, x0
+    ldr x0, [sp, #16]
+    ldr x3, [sp, #24]
+    ldr x30, [sp], #32
+    b laxis_reader_condition_storage_match
+.size laxis_native_handler_matches,.-laxis_native_handler_matches
+.global laxis_native_handlers_current
+.hidden laxis_native_handlers_current
+.set laxis_native_handlers_current,laxis_reader_condition_storage_current
+.hidden laxis_reader_condition_storage_current
+.global laxis_native_handlers_previous
+.hidden laxis_native_handlers_previous
+.set laxis_native_handlers_previous,laxis_reader_condition_storage_previous
+.hidden laxis_reader_condition_storage_previous
+.global laxis_native_handlers_bindings
+.hidden laxis_native_handlers_bindings
+.set laxis_native_handlers_bindings,laxis_reader_condition_storage_bindings
+.hidden laxis_reader_condition_storage_bindings
+.global laxis_native_handlers_publish
+.hidden laxis_native_handlers_publish
+.set laxis_native_handlers_publish,laxis_reader_condition_storage_publish
+.hidden laxis_reader_condition_storage_publish
+.global laxis_native_handlers_enter
+.hidden laxis_native_handlers_enter
+.set laxis_native_handlers_enter,laxis_reader_condition_storage_enter
+.hidden laxis_reader_condition_storage_enter
+.global laxis_native_handlers_leave
+.hidden laxis_native_handlers_leave
+.set laxis_native_handlers_leave,laxis_reader_condition_storage_leave
+.hidden laxis_reader_condition_storage_leave
+.global laxis_native_condition_matches
+.hidden laxis_native_condition_matches
+.set laxis_native_condition_matches,laxis_reader_condition_storage_match
+.hidden laxis_reader_condition_storage_match
+.hidden laxis_reader_condition_storage_colon
+.hidden laxis_reader_condition_storage_name_class
+.hidden laxis_reader_condition_storage_views
+.p2align 2
+.Lcondition_kinds:
+    .long .Lcondition_kind1-.Lcondition_kinds, 9
+    .long .Lcondition_kind2-.Lcondition_kinds, 7
+    .long .Lcondition_kind3-.Lcondition_kinds, 5
+    .long .Lcondition_kind4-.Lcondition_kinds, 7
+    .long .Lcondition_kind5-.Lcondition_kinds, 16
+    .long .Lcondition_kind6-.Lcondition_kinds, 16
+    .long .Lcondition_kind7-.Lcondition_kinds, 13
+    .long .Lcondition_kind8-.Lcondition_kinds, 14
+    .long .Lcondition_kind9-.Lcondition_kinds, 10
+    .long .Lcondition_kind10-.Lcondition_kinds, 11
+    .long .Lcondition_kind11-.Lcondition_kinds, 15
+    .long .Lcondition_kind12-.Lcondition_kinds, 14
+.Lcondition_kind1:
+    .ascii "condition"
+.Lcondition_kind2:
+    .ascii "default"
+.Lcondition_kind3:
+    .ascii "error"
+.Lcondition_kind4:
+    .ascii "warning"
+.Lcondition_kind5:
+    .ascii "arithmetic-error"
+.Lcondition_kind6:
+    .ascii "division-by-zero"
+.Lcondition_kind7:
+    .ascii "runtime-error"
+.Lcondition_kind8:
+    .ascii "unbound-symbol"
+.Lcondition_kind9:
+    .ascii "type-error"
+.Lcondition_kind10:
+    .ascii "arity-error"
+.Lcondition_kind11:
+    .ascii "assertion-error"
+.Lcondition_kind12:
+    .ascii "host-exception"

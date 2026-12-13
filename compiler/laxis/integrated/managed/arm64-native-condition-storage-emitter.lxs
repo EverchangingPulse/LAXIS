@@ -1,0 +1,58 @@
+; Match names by their exact byte spans; ordinals align with
+; native_condition_family_match in native_callable.lxs.
+(defn condition-known-names ()
+    '("condition" "default" "error" "warning" "arithmetic-error"
+      "division-by-zero" "runtime-error" "unbound-symbol" "type-error"
+      "arity-error" "assertion-error" "host-exception"))
+(defn condition-name-table (names index)
+    (if (null? names) ""
+        (text+ "    .long .Lcondition_kind" index "-.Lcondition_kinds, " (text-length (car names)) "\n"
+               (condition-name-table (cdr names) (+ index 1)))))
+(defn condition-name-labels (names index)
+    (if (null? names) ""
+        (text+ ".Lcondition_kind" index ":\n    .ascii \"" (car names) "\"\n"
+               (condition-name-labels (cdr names) (+ index 1)))))
+(defn condition-storage-aliases (pairs)
+    (if (null? pairs) ""
+        (let ((name (car (car pairs))) (target (car (cdr (car pairs)))))
+            (text+ ".global laxis_native_" name "\n.hidden laxis_native_" name
+                   "\n.set laxis_native_" name ",laxis_reader_condition_storage_" target
+                   "\n.hidden laxis_reader_condition_storage_" target "\n"
+                   (condition-storage-aliases (cdr pairs))))))
+
+(defn emit-condition-storage (source)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read source)
+                   '((condition_load 1 "laxis_condition_load") (condition_load_byte 1 "laxis_condition_ldrb")
+                     (condition_store 2 "laxis_condition_str") (condition_store_pair 3 "laxis_condition_stp")
+                     (condition_name_size 1 "laxis_condition_name_size") (condition_name_bytes 1 "laxis_condition_name_bytes")
+                     (condition_compare 3 "memcmp") (condition_read_actual 4 "laxis_condition_read_actual")
+                     (condition_family 3 "laxis_reader_native_condition_family_match")
+                     (condition_field 3 "laxis_reader_native_condition_field")))
+            ".text\n.p2align 2\n.hidden laxis_condition_load\nlaxis_condition_load:\n    ldr x0, [x0]\n    ret\n"
+            ".hidden laxis_condition_ldrb\nlaxis_condition_ldrb:\n    ldrb w0, [x0]\n    ret\n"
+            ".hidden laxis_condition_str\nlaxis_condition_str:\n    str x1, [x0]\n    mov x0, xzr\n    ret\n"
+            ".hidden laxis_condition_stp\nlaxis_condition_stp:\n    stp x1, x2, [x0]\n    mov x0, xzr\n    ret\n"
+            ".hidden laxis_condition_name_size\nlaxis_condition_name_size:\n"
+            "    adr x1, .Lcondition_kinds-4\n    add x1, x1, x0, lsl #3\n    ldr w0, [x1]\n    ret\n"
+            ".hidden laxis_condition_name_bytes\nlaxis_condition_name_bytes:\n"
+            "    adr x1, .Lcondition_kinds-8\n    add x2, x1, x0, lsl #3\n    ldrsw x2, [x2]\n    add x1, x1, #8\n    add x0, x1, x2\n    ret\n"
+            ".hidden laxis_condition_read_actual\nlaxis_condition_read_actual:\n"
+            "    str x30, [sp, #-32]!\n    stp x1, x2, [sp, #16]\n"
+            "    ldr x0, [x0]\n    mov x1, x3\n    bl laxis_arena_symbol_view\n"
+            "    mov x2, x0\n    mov x3, x1\n    ldp x0, x1, [sp, #16]\n"
+            "    ldr x30, [sp], #32\n    b laxis_reader_condition_storage_views\n"
+            ".global laxis_native_handler_matches\n.hidden laxis_native_handler_matches\n"
+            ".type laxis_native_handler_matches,%function\nlaxis_native_handler_matches:\n"
+            "    str x30, [sp, #-32]!\n    stp x0, x2, [sp, #16]\n"
+            "    ldr x0, [x0]\n    bl laxis_arena_symbol_view\n"
+            "    mov x2, x1\n    mov x1, x0\n    ldr x0, [sp, #16]\n    ldr x3, [sp, #24]\n"
+            "    ldr x30, [sp], #32\n    b laxis_reader_condition_storage_match\n"
+            ".size laxis_native_handler_matches,.-laxis_native_handler_matches\n"
+            (condition-storage-aliases '((handlers_current current) (handlers_previous previous)
+             (handlers_bindings bindings) (handlers_publish publish) (handlers_enter enter)
+             (handlers_leave leave) (condition_matches match)))
+            ".hidden laxis_reader_condition_storage_colon\n.hidden laxis_reader_condition_storage_name_class\n"
+            ".hidden laxis_reader_condition_storage_views\n.p2align 2\n.Lcondition_kinds:\n"
+            (condition-name-table (condition-known-names) 1)
+            (condition-name-labels (condition-known-names) 1))))

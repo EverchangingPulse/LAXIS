@@ -1,0 +1,40 @@
+; Native bindings borrow 16-byte groups from live compiled frames:
+; previous group then boxed bindings. The environment is a single owner;
+; keeping the borrowed addresses opaque prevents arena-identity confusion.
+(defn condition_storage_current ((env :i64)) :i64
+    (condition_load (+ env 18464)))
+(defn condition_storage_previous ((group :i64)) :i64
+    (condition_load group))
+(defn condition_storage_bindings ((group :i64)) :i64
+    (condition_load (+ group 8)))
+(defn condition_storage_publish ((env :i64) (group :i64)) :i64
+    (condition_store (+ env 18464) group))
+(defn condition_storage_enter ((env :i64) (group :i64) (bindings :i64)) :i64
+    (let ((previous (condition_storage_current env)))
+        (let ((initialized (condition_store_pair group previous bindings)))
+            (condition_storage_publish env group))))
+(defn condition_storage_leave ((env :i64) (group :i64) (result :i64)) :i64
+    (let ((restored (condition_storage_publish env (condition_storage_previous group))))
+        result))
+
+; Strip exactly one leading colon, preserving unknown conditions by exact
+; byte identity. Names, including colon normalization, never escape this call.
+(defn condition_storage_colon ((data :i64) (size :i64)) :i64
+    (if (if (= data 0) 0 (< 0 size)) (= (condition_load_byte data) 58) 0))
+(defn condition_storage_name_class ((data :i64) (size :i64) (index :i64)) :i64
+    (if (< 12 index) 0
+        (if (if (= (condition_name_size index) size)
+                (= (condition_compare data (condition_name_bytes index) size) 0) 0)
+            index (condition_storage_name_class data size (+ index 1)))))
+(defn condition_storage_views ((wanted :i64) (nw :i64) (actual :i64) (na :i64)) :i64
+    (if (= actual 0) -52
+        (let ((wt (condition_storage_colon wanted nw)) (ac (condition_storage_colon actual na)))
+            (let ((w (+ wanted wt)) (a (+ actual ac)) (wn (- nw wt)) (an (- na ac)))
+                (if (if (= wn an) (= (condition_compare w a wn) 0) 0) 1
+                    (condition_family (condition_storage_name_class w wn 1)
+                                      (condition_storage_name_class a an 1) 0))))))
+(defn condition_storage_match ((env :i64) (expected :i64) (size :i64) (value :i64)) :i64
+    (if (if (= expected 0) 0 (if (< 0 size) (< size 513) 0))
+        (let ((type (condition_field env value 0)))
+            (if (< type 0) type (condition_read_actual env expected size type)))
+        -52))
