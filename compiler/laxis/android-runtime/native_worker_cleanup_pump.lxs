@@ -1,12 +1,14 @@
 ; Process-lifetime pump, separate from the cleanup queue and worker arenas.
-; [binding claim, start state (0/1/2), wake flag, queue, last cleanup, last notify].
+; [binding claim, start state (0/1/2), wake flag, queue, last cleanup, last notify,
+;  admitted-receipt monitor enabled].
 ; Once bound, the queue address is immutable until process exit.
-(defn worker_pump_words () :i64 6)
-(defn worker_pump_storage () :i64 (static_word_buffer 6))
+(defn worker_pump_words () :i64 7)
+(defn worker_pump_storage () :i64 (static_word_buffer 7))
 (defn worker_pump_state ((pump :i64)) :i64 (+ pump 8))
 (defn worker_pump_event ((pump :i64)) :i64 (+ pump 16))
 (defn worker_pump_status ((pump :i64)) :i64 (+ pump 32))
 (defn worker_pump_schedule_status ((pump :i64)) :i64 (+ pump 40))
+(defn worker_pump_monitor ((pump :i64)) :i64 (+ pump 48))
 (defn worker_pump_queue ((pump :i64)) :i64 (word_buffer_get pump 3 (worker_pump_words)))
 
 (defn worker_pump_bind_locked ((pump :i64) (queue :i64)) :i64
@@ -89,19 +91,63 @@
                         (worker_pump_drain queue remaining (- retry 1)))
                     step)))))
 
+(defn worker_pump_pending_locked ((queue :i64)) :i64
+    (let ((phase (worker_cleanup_word queue 1)))
+        (if (if (< 0 phase) (< phase 6) 0)
+            (if (< 0 (worker_cleanup_word queue 3))
+                (if (< 0 (worker_cleanup_word queue 4)) (< 0 (worker_cleanup_word queue 6)) 0)
+                0)
+            0)))
+
+(defn worker_pump_pending ((queue :i64)) :i64
+    (if (= (worker_reservation_claim queue) 1)
+        (let ((pending (worker_pump_pending_locked queue)))
+            (let ((unlocked (worker_reservation_unlock queue))) pending))
+        -50))
+
+(defn worker_pump_drain_report ((pump :i64) (queue :i64)) :i64
+    (let ((status (worker_pump_drain queue 34 8)))
+        (worker_pump_store (worker_pump_status pump) status)))
+
+(defn worker_pump_wait_until ((event :i64) (deadline :i64)) :i64
+    (let ((now (worker_pump_monotonic_ns)))
+        (if (< now 0) -56
+            (if (< now deadline)
+                (let ((waited (worker_pump_timed_wait event (- deadline now))))
+                    (if (= waited -110) -110
+                        (if (if (= waited 0) 1 (if (= waited -11) 1 (= waited -4)))
+                            (if (= (worker_pump_load event) 1) 0
+                                (worker_pump_wait_until event deadline))
+                            waited)))
+                -110))))
+
+(defn worker_pump_retry_wait ((event :i64) (pending :i64)) :i64
+    ; A relative FUTEX_WAIT uses monotonic time. Keep a monotonic
+    ; deadline across EINTR and spurious success without an event.
+    (if (= pending 0) (worker_pump_wait event)
+        (let ((now (worker_pump_monotonic_ns)))
+            (if (if (< now 0) 1 (< 9223372036754775807 now)) -56
+                (worker_pump_wait_until event (+ now 100000000))))))
+
 (defn worker_pump_loop ((pump :i64) (queue :i64)) :i64
     (let ((event (worker_pump_event pump)))
         (if (= (worker_pump_consume event) 1)
-            (let ((status (worker_pump_drain queue 34 8)))
-                (let ((reported (worker_pump_store (worker_pump_status pump) status)))
-                    (worker_pump_loop pump queue)))
-            (let ((waited (worker_pump_wait event)))
-                (if (if (= waited 0) 1 (if (= waited -11) 1 (= waited -4)))
-                    (worker_pump_loop pump queue)
-                    ; A hard platform wait error cannot cause a busy loop.
-                    (let ((fault (worker_pump_store (worker_pump_status pump) -56))
-                          (paused (worker_pump_pause 50000000)))
-                        (worker_pump_loop pump queue)))))))
+            (let ((reported (worker_pump_drain_report pump queue)))
+                (worker_pump_loop pump queue))
+            (let ((pending (if (= (worker_pump_load (worker_pump_monitor pump)) 1)
+                               (worker_pump_pending queue) 0)))
+                (let ((waited (worker_pump_retry_wait event pending)))
+                    (if (= waited -110)
+                        (let ((reported (worker_pump_drain_report pump queue)))
+                            (worker_pump_loop pump queue))
+                        (if (if (= waited 0) 1 (if (= waited -11) 1 (= waited -4)))
+                            (worker_pump_loop pump queue)
+                            ; Hard platform errors are serviced on the same
+                            ; paced path, never a polling spin.
+                            (let ((fault (worker_pump_store (worker_pump_status pump) -56))
+                                  (paused (worker_pump_pause 100000000)))
+                                (let ((reported (if (= pending 0) 0 (worker_pump_drain_report pump queue))))
+                                    (worker_pump_loop pump queue))))))))))
 
 (defn worker_pump_entry ((pump :i64)) :i64
     (let ((queue (worker_pump_queue pump)))

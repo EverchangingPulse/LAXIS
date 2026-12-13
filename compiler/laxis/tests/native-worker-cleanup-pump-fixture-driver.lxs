@@ -18,8 +18,21 @@ fixture_pump_wake:
     add w10,w10,#1
     str w10,[x9,#4]
     cmp w10,#1
-    b.ne laxis_worker_pump_wake
+    b.eq 1f
+    add x9,x9,#16
+    ldar w10,[x9]
+    cbz w10,laxis_worker_pump_wake
+    stlr wzr,[x9]
+1:
     mov x0,#-5
+    ret
+fixture_pump_fail_next_wake:
+    adrp x9,.Ltest_pump
+    add x9,x9,:lo12:.Ltest_pump
+    add x9,x9,#16
+    mov w10,#1
+    stlr w10,[x9]
+    mov x0,#0
     ret
 fixture_pump_wait:
     adrp x9,.Ltest_pump
@@ -67,7 +80,7 @@ fixture_pump_wait_count:
 .bss
 .p2align 3
 .Ltest_pump:
-    .zero 16
+    .zero 24
 ")
 
 (defn emit-cleanup-pump-fixture (src)
@@ -98,6 +111,8 @@ fixture_pump_wait_count:
               (worker_pump_pause 1 "laxis_worker_pump_pause")
               (worker_pump_spawn 2 "fixture_pump_spawn") (worker_pump_wake 1 "fixture_pump_wake")
               (worker_pump_wait 1 "fixture_pump_wait")
+              (worker_pump_timed_wait 2 "laxis_worker_pump_timed_wait")
+              (worker_pump_monotonic_ns 0 "laxis_worker_pump_monotonic_ns")
               (cleanup_multi_launch_row 4 "laxis_reader_cleanup_multi_launch_row")
               (cleanup_multi_foreground 2 "laxis_reader_cleanup_multi_foreground")
               (fixture_release_attempts 0 "fixture_release_attempts")

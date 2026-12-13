@@ -36,6 +36,35 @@ laxis_worker_pump_wait:
     mov x8,#98
     svc #0
     ret
+.hidden laxis_worker_pump_timed_wait
+laxis_worker_pump_timed_wait:
+    stp xzr,x1,[sp,#-16]!
+    mov x1,#128
+    mov x2,#0
+    mov x3,sp
+    mov x4,#0
+    mov x5,#0
+    mov x8,#98
+    svc #0
+    add sp,sp,#16
+    ret
+.hidden laxis_worker_pump_monotonic_ns
+laxis_worker_pump_monotonic_ns:
+    stp x29,x30,[sp,#-32]!
+    mov w0,#1
+    add x1,sp,#16
+    bl clock_gettime
+    cbnz w0,1f
+    ldp x9,x10,[sp,#16]
+    movz x11,#0xca00
+    movk x11,#0x3b9a,lsl#16
+    madd x0,x9,x11,x10
+    b 2f
+1:
+    mov x0,#-1
+2:
+    ldp x29,x30,[sp],#32
+    ret
 .hidden laxis_worker_pump_wake
 laxis_worker_pump_wake:
     mov x1,#129

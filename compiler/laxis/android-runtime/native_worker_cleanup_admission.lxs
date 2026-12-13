@@ -34,6 +34,37 @@
             -50)
         -52))
 
+; Admission is fail-closed until the process pump is ready. Holding the
+; queue claim across wake AND publication makes the wake unambiguous: a
+; concurrent pump either sees the exact receipt or retries a busy claim.
+; No pthread may start until this returns a positive ticket.
+(defn worker_cleanup_pump_admit_locked ((pump :i64) (queue :i64) (table :i64)
+                                        (batch :i64) (actor :i64) (rows :i64)) :i64
+    (if (if (= (worker_cleanup_word queue 1) 0) (= (worker_cleanup_word queue 2) 0) 0)
+        (let ((monitored (worker_pump_store (worker_pump_monitor pump) 1)))
+            (let ((woken (worker_pump_notify_report pump (worker_pump_signal pump))))
+                (if (= woken 0)
+                    (worker_cleanup_admit_locked queue table batch actor rows)
+                    woken)))
+        -50))
+
+(defn worker_cleanup_pump_admit ((pump :i64) (queue :i64) (table :i64)
+                                 (batch :i64) (actor :i64) (rows :i64)) :i64
+    (if (if (if (< rows 0) 0 (< rows 32))
+            (if (worker_cleanup_admission_valid queue table batch)
+                (if (worker_retained_disjoint pump (worker_pump_words) queue (worker_cleanup_words))
+                    (if (worker_retained_disjoint pump (worker_pump_words) table (worker_reservation_words))
+                        (worker_retained_disjoint pump (worker_pump_words) batch (word_div (worker_batch_span_bytes) 8)) 0) 0) 0) 0)
+        (if (= (worker_pump_load (worker_pump_state pump)) 2)
+            (if (= (worker_pump_queue pump) queue)
+                (if (= (worker_reservation_claim queue) 1)
+                    (let ((ticket (worker_cleanup_pump_admit_locked pump queue table batch actor rows)))
+                        (let ((unlocked (worker_reservation_unlock queue))) ticket))
+                    -50)
+                -52)
+            -54)
+        -52))
+
 (defn worker_cleanup_seal_row ((queue :i64) (batch :i64) (row :i64) (fault :i64)
                                (seen :i64)) :i64
     (let ((token (worker_cleanup_token queue row))
