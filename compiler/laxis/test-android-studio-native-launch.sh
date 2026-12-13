@@ -3,6 +3,51 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
 
+if [[ ${1:-} == --production-wiki-catalogue ]]; then
+    if (( $# != 3 )); then echo "Usage: $0 --production-wiki-catalogue LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; fi
+    cli=$(realpath -- "$2")
+    qemu=$(realpath -- "$3")
+    w=$(mktemp -d)
+    trap 'rm -rf -- "$w"' EXIT
+    mkdir -p "$w"/{first,second}/lib
+    poison='not a Wiki catalogue; external file access must not override linked assets'
+    for workspace in first second; do
+        printf '%s\n' "$poison" > "$w/$workspace/lib/wiki-entries.lxd"
+        printf '%s\n' "$poison" > "$w/$workspace/lib/wiki-terms.lxd"
+    done
+    cd "$w/first"
+    timeout 30 "$qemu" "$cli" studio-request "$w/first" \
+        wiki-search 'code as data' '' wiki-close '' '' \
+        wiki-search delay '' wiki-markup '' '' wiki-topic force '' wiki-back '' '' \
+        wiki-close '' '' > "$w/first.lxd"
+    mapfile -t reply < "$w/first.lxd"
+    [[ ${#reply[@]} == 7 ]]
+    # These phrases come from the authoritative catalogue, not the reduced
+    # compatibility literals in studio.lxs. Verify engine, views, and both
+    # real regressions: the richer search and rendering again after Close.
+    [[ ${reply[0]} == *'The second returns the structured form'* ]]
+    [[ ${reply[1]} != *'The second returns the structured form'* ]]
+    [[ ${reply[2]} == *'Use delay when producing a value is expensive'* ]]
+    [[ ${reply[2]} == *'"wiki-topic","force"'* && ${reply[2]} == *'"wiki-markup"'* ]]
+    [[ ${reply[3]} == *'`(force (delay (+ 2 3)))` returns 5.'* ]]
+    [[ ${reply[4]} == *'Evaluates an ordinary promise on demand'* ]]
+    [[ ${reply[5]} == *'Use delay when producing a value is expensive'* ]]
+    [[ ${reply[2]} != "${reply[4]}" ]]
+    [[ ${reply[6]} != *'Use delay when producing a value is expensive'* ]]
+    cd "$w/second"
+    timeout 30 "$qemu" "$cli" studio-request "$w/second" \
+        wiki-back '' '' wiki-search 'lexical scope' '' > "$w/second.lxd"
+    mapfile -t reply < "$w/second.lxd"
+    [[ ${#reply[@]} == 2 && ${reply[0]} != *'Use delay when producing a value is expensive'* ]]
+    [[ ${reply[1]} == *'A new lexical frame holds the local names'* ]]
+    for workspace in first second; do
+        grep -Fxq -- "$poison" "$w/$workspace/lib/wiki-entries.lxd"
+        grep -Fxq -- "$poison" "$w/$workspace/lib/wiki-terms.lxd"
+    done
+    echo "PASS: authoritative linked Wiki catalogue, same-session navigation and isolated cold reload"
+    exit 0
+fi
+
 if [[ ${1:-} == --production-cli ]]; then
     if (( $# != 3 )); then echo "Usage: $0 --production-cli LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; fi
     cli=$(realpath -- "$2")
