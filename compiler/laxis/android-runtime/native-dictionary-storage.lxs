@@ -1,0 +1,35 @@
+; Native arena dictionary transport. The immutable wire stores consecutive
+; {key,value} handles, each an unboxed 64-bit word. Lookup policy is in
+; native_dictionary.lxs; this owner only validates and moves storage.
+(defn dictionary_storage_address ((rows :i64) (at :i64)) :i64
+    (+ rows (* at 16)))
+
+(defn dictionary_storage_buffer ((capacity :i64)) :i64
+    (if (if (< 0 capacity) (< capacity 8193) 0)
+        (dictionary_calloc capacity 16)
+        0))
+
+(defn dictionary_storage_store ((rows :i64) (at :i64) (key :i64) (value :i64)) :i64
+    (dictionary_store_pair (dictionary_storage_address rows at) key value))
+
+(defn dictionary_storage_scratch_key ((rows :i64) (at :i64)) :i64
+    (dictionary_load_word (dictionary_storage_address rows at)))
+
+(defn dictionary_storage_finish ((arena :i64) (rows :i64) (capacity :i64) (status :i64)) :i64
+    (let ((result (if (< status 0)
+                      status
+                      (dictionary_allocate arena rows (* capacity 16)))))
+        (let ((released (dictionary_free rows)))
+            (if (= result -1) -53 result))))
+
+(defn dictionary_storage_capacity ((data :i64) (size :i64)) :i64
+    (if (if (= data 0) 0
+            (if (< size 16) 0 (= (bit-and size 15) 0)))
+        (word_div size 16)
+        -52))
+
+(defn dictionary_storage_read ((data :i64) (size :i64) (at :i64) (field :i64)) :i64
+    (if (if (= data 0) 0 (if (< at 0) 0 (< at (word_div size 16))))
+        (let ((row (dictionary_storage_address data at)))
+            (dictionary_load_word (if (= field 0) row (+ row 8))))
+        -52))

@@ -246,6 +246,42 @@ LXS
               (native_text_byte 3 "laxis_native_text_byte"))))))
 LXS
     fi
+    if [[ $profile == default ]]; then
+        cat <<'LXS'
+(defn dictionary-storage-abi (name stack keep)
+    (text+ ".global laxis_native_dictionary_" name "\n.hidden laxis_native_dictionary_" name
+           "\n.type laxis_native_dictionary_" name ",%function\nlaxis_native_dictionary_" name ":\n"
+           "    str x30, [sp, #-" stack "]!\n"
+           (if keep "    stp x2, x3, [sp, #16]\n" "")
+           "    bl laxis_arena_dictionary_view\n"
+           (if keep "    ldp x2, x3, [sp, #16]\n" "")
+           "    ldr x30, [sp], #" stack "\n    b laxis_reader_dictionary_storage_" name "\n"
+           ".size laxis_native_dictionary_" name ",.-laxis_native_dictionary_" name "\n"))
+(defn dictionary-storage-aliases (names)
+    (if (null? names) ""
+        (let ((name (car names)))
+            (text+ ".global laxis_native_dictionary_" name "\n.hidden laxis_native_dictionary_" name
+                   "\n.set laxis_native_dictionary_" name ",laxis_reader_dictionary_storage_" name "\n"
+                   ".hidden laxis_reader_dictionary_storage_" name "\n"
+                   (dictionary-storage-aliases (cdr names))))))
+(defn emit-dictionary-storage (source)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read source)
+                   '((dictionary_calloc 2 "calloc") (dictionary_free 1 "free")
+                     (dictionary_allocate 3 "laxis_arena_dictionary_allocate")
+                     (dictionary_store_pair 3 "laxis_dictionary_storage_stp")
+                     (dictionary_load_word 1 "laxis_dictionary_storage_ldr")))
+            ".text\n.p2align 2\n.hidden laxis_dictionary_storage_stp\nlaxis_dictionary_storage_stp:\n"
+            "    stp x1, x2, [x0]\n    mov x0, xzr\n    ret\n"
+            ".hidden laxis_dictionary_storage_ldr\nlaxis_dictionary_storage_ldr:\n    ldr x0, [x0]\n    ret\n"
+            (dictionary-storage-aliases '("buffer" "store" "scratch_key" "finish"))
+            ".hidden laxis_reader_dictionary_storage_address\n"
+            ".hidden laxis_reader_dictionary_storage_capacity\n.hidden laxis_reader_dictionary_storage_read\n"
+            (dictionary-storage-abi "capacity" 16 false)
+            (dictionary-storage-abi "read" 32 true))))
+LXS
+    fi
+
 } > compiler.lxs
 if [[ $profile != default ]]; then
     inputs=("$root/android-runtime/native_sparse_bounded_queue.lxs")
@@ -283,5 +319,6 @@ fi
 )" "($(cat "$root/android-runtime/native_array_list.lxs")
 )" "($(cat "$root/android-runtime/native_bounded_queue.lxs")
 )" > generated.S
+"$bootstrap" call-task "$work/compiler.lxs" emit-dictionary-storage "$(printf '(%s\n)' "$(cat "$root/android-runtime/native-dictionary-storage.lxs")")" >> generated.S
 test -s generated.S
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
