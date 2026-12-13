@@ -908,9 +908,11 @@ shifted worker geometry instead of a standalone arena capsule. Its hidden
 on/off/emit entries use candidate-local symbol, closure, ID, and result
 handles. Registration verifies descriptor provenance without demanding
 unary arity; emit checks arity and preserves an already-raised callback status.
-The fixture uses the real native value allocator/cons and exact shifted lease,
-with explicit test implementations for the trusted catalogue lookup, unary
-invoke, and language error projection. It checks deferred arity, unchanged
-raised error, wrong topic/type/epoch, and reentrant removal/registration while
-the active result remains a proper list. This does not link the production
-catalogue, callback trampoline, or Studio dispatch.
+The fixture uses the native value allocator/cons, exact shifted lease and real
+`bcv_invoke_one` through the native closure frame. Compiled callbacks read
+and change a mutable captured cell; a later emission observes the changed
+value. It also checks deferred arity, unchanged raised condition and its
+fields, wrong topic/type/epoch, and removal/addition during emission while the
+result remains a proper list. Only catalogue lookup and language error
+projection have fixture implementations. This does not link the production
+catalogue or Studio dispatch.

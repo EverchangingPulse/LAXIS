@@ -1,42 +1,56 @@
-; Invoke/project are fixture seams. Registration and dispatch still use the
-; actual shifted geometry, closure admission, ordered table, and real conses.
+; Catalogue/project are fixture seams. The callback body and dispatch use the
+; real shifted geometry, native closure frame, ordered table, and real conses.
 (defn bceap_r () :i64 (static_word_buffer 5))
 (defn bceap_a () :i64 (static_word_buffer 4))
-(defn bceap_w () :i64 (static_word_buffer 8))
-(defn bceap_d () :i64 (static_word_buffer 6))
 (defn bceap_state () :i64 (static_word_buffer 6))
 (defn bceap_check ((actual :i64) (expected :i64) (failure :i64)) :i64
     (if (= actual expected) 0 (bceap_exit failure)))
 (defn bcea_catalogue ((a :i64) (g :i64) (env :i64) (closure :i64)) :i64
-    (let ((state (bceap_state)) (w (bceap_w)))
+    (let ((state (bceap_state)))
         (if (if (= a (bceap_a)) (= g 10) 0)
             (if (if (= closure (word_buffer_get state 1 6)) 1
                     (if (= closure (word_buffer_get state 2 6)) 1 (= closure (word_buffer_get state 3 6))))
-                w (if (= closure (word_buffer_get state 4 6)) (+ w 32) 0)) 0)))
+                (bceap_witness_addr)
+                (if (= closure (word_buffer_get state 4 6)) (bceap_nullary_witness_addr) 0)) 0)))
 (defn bcea_project ((env :i64) (op :i64) (status :i64)) :i64
     (+ (* -100 op) status))
 (defn bcea_bool ((arena :i64) (on :i64)) :i64 (bcv_scalar arena 4 on))
-(defn bcea_invoke ((a :i64) (g :i64) (env :i64) (closure :i64) (arg :i64) (w :i64)) :i64
-    (if (= (bcv_guest_arity a g env closure (word_buffer_get w 0 4)
-                 (word_buffer_get w 1 4) (word_buffer_get w 2 4) (word_buffer_get w 3 4)) 1)
-        (let ((state (bceap_state)) (arena (bcv_arena a g env)))
-            (if (if (= arg 0) (= closure (word_buffer_get state 1 6)) 0)
-                (let ((closed (bceap_check (boxed_candidate_event_owner_close (bceap_r) a g) -50 180))
-                      (removed (boxed_candidate_event_off (bceap_r) a g (word_buffer_get state 5 6)))
-                      (added (boxed_candidate_event_on (bceap_r) a g
-                             (word_buffer_get state 0 6) (word_buffer_get state 3 6))))
-                    (let ((ok (bceap_check (bceap_payload arena removed) 1 182))
-                          (id (bceap_check (bceap_payload arena added) 3 183)))
-                        closure))
-                (if (= arg (word_buffer_get state 5 6)) -197 closure)))
+(defn bceap_raise ((arena :i64) (name :i64) (data :i64)) :i64
+    (let ((text (bceap_text arena (bceap_topic_literal) 1)))
+        (let ((last (bcea_cons arena 0 0)))
+            (let ((value (bcea_cons arena data last)))
+                (let ((msg (bcea_cons arena text value)))
+                    (let ((fields (bcea_cons arena name msg)))
+                        (let ((raised (bceap_condition arena fields)))
+                            (- -1048576 raised))))))))
+(defn bceap_raised_check ((arena :i64) (status :i64) (name :i64) (data :i64)) :i64
+    (let ((h (- -1048576 status)))
+        (let ((present (bceap_check (< 0 h) 1 187))
+              (fields (bceap_condition_fields arena h)))
+            (let ((same_name (bceap_check (bceap_car arena fields) name 193))
+                  (tail (bceap_cdr arena fields)))
+                (let ((message (bceap_check (bcea_kind arena (bceap_car arena tail)) 1 194))
+                      (value_pair (bceap_cdr arena tail)))
+                    (let ((same_data (bceap_check (bceap_payload arena (bceap_car arena value_pair)) data 195))
+                          (cause (bceap_cdr arena value_pair)))
+                        (bceap_check (bceap_car arena cause) 0 196)))))))
+(defn bceap_callback_entry ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (let ((state (bceap_state)) (arena (+ env (bcg_arena_offset))) (a (bceap_a))
+              (arg (word_buffer_get args 0 2)) (cell (word_buffer_get args 1 2)))
+            (let ((captured (bceap_cell_read arena cell)))
+                (if (if (= arg 0) (= (bceap_payload arena captured) 11) 0)
+                    (let ((closed (bceap_check (boxed_candidate_event_owner_close (bceap_r) a 10) -50 180))
+                          (removed (boxed_candidate_event_off (bceap_r) a 10 (word_buffer_get state 5 6)))
+                          (added (boxed_candidate_event_on (bceap_r) a 10
+                                  (word_buffer_get state 0 6) (word_buffer_get state 3 6))))
+                        (let ((ok (bceap_check (bceap_payload arena removed) 1 182))
+                              (id (bceap_check (bceap_payload arena added) 3 183))
+                              (written (bceap_cell_write arena cell (bcv_scalar arena 3 111))))
+                            (let ((cell_ok (bceap_check (< 0 written) 1 191))) captured)))
+                    (if (= arg (word_buffer_get state 5 6))
+                        (bceap_raise arena (word_buffer_get state 0 6) captured) captured))))
         -51))
-(defn bceap_witness ((i :i64) (arity :i64)) :i64
-    (let ((w (+ (bceap_w) (* i 32))) (d (+ (bceap_d) (* i 24))))
-        (let ((a (word_buffer_set d 0 3 arity))
-              (b (word_buffer_set d 2 3 65536))
-              (c (word_buffer_set w 0 4 d))
-              (e (word_buffer_set w 1 4 arity)))
-            (word_buffer_set w 3 4 65536))))
 (defn bceap_shifted ((a :i64) (base :i64) (arena :i64)) :i64
     (let ((phase (word_buffer_set a 0 4 1)) (map (word_buffer_set a 1 4 base))
           (span (word_buffer_set a 2 4 (bcg_span))) (gen (word_buffer_set a 3 4 10))
@@ -54,8 +68,11 @@
     (let ((id (boxed_candidate_event_on r a 10 topic_handle f)))
         (let ((ok (bceap_check (bceap_payload arena id) expected 178))) id)))
 (defn bceap_one ((arena :i64) (v :i64) (head :i64)) :i64
-    (let ((h (bceap_check (bceap_car arena v) head 185)))
+    (let ((h (bceap_check (bceap_payload arena (bceap_car arena v)) head 185)))
         (bceap_check (bceap_cdr arena v) 0 186)))
+(defn bceap_two ((arena :i64) (v :i64) (head :i64) (tail :i64)) :i64
+    (let ((h (bceap_check (bceap_payload arena (bceap_car arena v)) head 192)))
+        (bceap_one arena (bceap_cdr arena v) tail)))
 (defn bceap_cases ((r :i64) (a :i64) (arena :i64) (topic_handle :i64)
                     (a_fn :i64) (b_fn :i64) (c_fn :i64) (nullary :i64)) :i64
     (let ((topic (word_buffer_set (bceap_state) 0 6 topic_handle))
@@ -71,9 +88,11 @@
               (first (bceap_add r a arena topic_handle a_fn 1))
               (second (bceap_add r a arena topic_handle b_fn 2)))
             (let ((v (word_buffer_set (bceap_state) 5 6 second))
-                  (once (bceap_one arena (boxed_candidate_event_emit r a 10 topic_handle 0) a_fn))
+                  (once (bceap_one arena (boxed_candidate_event_emit r a 10 topic_handle 0) 11))
+                  (again (bceap_two arena (boxed_candidate_event_emit r a 10 topic_handle topic_handle) 111 33))
                   (remove (boxed_candidate_event_off r a 10 first))
-                  (raised (bceap_check (boxed_candidate_event_emit r a 10 topic_handle second) -197 187))
+                  (raised (bceap_raised_check arena (boxed_candidate_event_emit r a 10 topic_handle second)
+                             topic_handle 33))
                   (four (bceap_add r a arena topic_handle nullary 4))
                   (arity (bceap_check (boxed_candidate_event_emit r a 10 topic_handle topic_handle) -51 188)))
                 (bceap_check (boxed_candidate_event_owner_close r a 10) 0 189)))))
@@ -82,14 +101,17 @@
     (let ((data (bceap_topic_literal)))
         (let ((byte (word_buffer_set data 0 1 97)))
             (bceap_symbol arena data 1))))
+(defn bceap_closure_new ((arena :i64) (i :i64)) :i64
+    (let ((cell (bceap_cell_new arena (bcv_scalar arena 3 i))))
+        (bceap_closure arena (bceap_descriptor_addr) (bcea_cons arena cell 0))))
 (defn bceap_run ((base :i64)) :i64
-    (let ((r (bceap_r)) (a (bceap_a)) (s (bceap_state))
-          (arena (+ base (bcg_arena_offset))) (d (bceap_d)))
+    (let ((r (bceap_r)) (a (bceap_a)) (arena (+ base (bcg_arena_offset))))
         (let ((setup (bceap_shifted a base arena))
-              (w0 (bceap_witness 0 1)) (w1 (bceap_witness 1 0))
               (topic (bceap_make_topic arena))
-              (f1 (bceap_closure arena d 0)) (f2 (bceap_closure arena d 0))
-              (f3 (bceap_closure arena d 0)) (f4 (bceap_closure arena (+ d 24) 0)))
+              (f1 (bceap_closure_new arena 11))
+              (f2 (bceap_closure_new arena 22))
+              (f3 (bceap_closure_new arena 33))
+              (f4 (bceap_closure arena (bceap_nullary_addr) 0)))
             (bceap_cases r a arena topic f1 f2 f3 f4))))
 (defn boxed_candidate_event_adapter_probe () :i64
     (let ((base (bce_map 0 (bcg_span) 3 34 -1 0)))

@@ -36,7 +36,7 @@
                 (if (word_buffer_valid w 4)
                     ; Authenticate again at invocation. Return raised conditions
                     ; untouched; arity is deliberately checked at emit, not on.
-                    (bcea_invoke a g env closure arg w) -52))) -52))
+                    (bcv_invoke_one a g env closure arg w) -52))) -52))
 (defn boxed_candidate_event_on ((r :i64) (a :i64) (g :i64)
                                 (topic :i64) (closure :i64)) :i64
     (let ((registry (boxed_candidate_event_owner_borrow r a g)))

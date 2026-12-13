@@ -156,9 +156,29 @@ cd "$work"
           (bcv_scalar 3 "laxis_arena_scalar") (bcea_cons 3 "laxis_arena_cons")
           (bceap_car 2 "laxis_arena_car") (bceap_cdr 2 "laxis_arena_cdr")
           (bceap_payload 2 "laxis_arena_scalar_payload")
-          (bceap_symbol 3 "laxis_arena_symbol_allocate")
-          (bceap_closure 3 "laxis_native_closure_slot_new") (bceap_exit 1 "_exit")))
-        ".text\n.hidden laxis_reader_boxed_candidate_event_on\n.hidden laxis_reader_boxed_candidate_event_off\n.hidden laxis_reader_boxed_candidate_event_emit\n.global main\n.set main,laxis_reader_boxed_candidate_event_adapter_probe\n")))
+          (bceap_symbol 3 "laxis_arena_symbol_allocate") (bceap_text 3 "laxis_arena_text")
+          (bceap_condition 2 "laxis_native_condition_slot_new")
+          (bceap_condition_fields 2 "laxis_native_condition_slot_fields")
+          (bceap_closure 3 "laxis_native_closure_slot_new") (bceap_exit 1 "_exit")
+          (bceap_cell_new 2 "laxis_native_cell_slot_new")
+          (bceap_cell_read 2 "laxis_native_cell_slot_read")
+          (bceap_cell_write 3 "laxis_native_cell_slot_store")
+          (bcv_dispatch_one 3 "laxis_fixture_bceap_dispatch_one")
+          (bceap_descriptor_addr 0 "laxis_fixture_bceap_descriptor_addr")
+          (bceap_witness_addr 0 "laxis_fixture_bceap_witness_addr")
+          (bceap_nullary_addr 0 "laxis_fixture_bceap_nullary_addr")
+          (bceap_nullary_witness_addr 0 "laxis_fixture_bceap_nullary_witness_addr")))
+        ".text\n.hidden laxis_reader_boxed_candidate_event_on\n.hidden laxis_reader_boxed_candidate_event_off\n.hidden laxis_reader_boxed_candidate_event_emit\n.global main\n.set main,laxis_reader_boxed_candidate_event_adapter_probe\n"
+        "laxis_fixture_bceap_dispatch_one:\n    stp x29,x30,[sp,#-32]!\n    str x2,[sp,#16]\n    add x2,sp,#16\n    mov x3,#1\n"
+        "    bl laxis_native_closure_dispatch\n    ldp x29,x30,[sp],#32\n    ret\n"
+        "laxis_fixture_bceap_descriptor_addr:\n    adrp x0,.Lbceap_descriptor\n    add x0,x0,:lo12:.Lbceap_descriptor\n    ret\n"
+        "laxis_fixture_bceap_witness_addr:\n    adrp x0,.Lbceap_witness\n    add x0,x0,:lo12:.Lbceap_witness\n    ret\n"
+        "laxis_fixture_bceap_nullary_addr:\n    adrp x0,.Lbceap_nullary\n    add x0,x0,:lo12:.Lbceap_nullary\n    ret\n"
+        "laxis_fixture_bceap_nullary_witness_addr:\n    adrp x0,.Lbceap_nullary_witness\n    add x0,x0,:lo12:.Lbceap_nullary_witness\n    ret\n"
+        ".section .rodata\n.balign 8\n.Lbceap_descriptor:\n.quad 1,1,laxis_reader_bceap_callback_entry\n"
+        ".Lbceap_witness:\n.quad .Lbceap_descriptor,1,1,laxis_reader_bceap_callback_entry\n"
+        ".Lbceap_nullary:\n.quad 0,0,laxis_reader_bceap_callback_entry\n"
+        ".Lbceap_nullary_witness:\n.quad .Lbceap_nullary,0,0,laxis_reader_bceap_callback_entry\n.text\n")))
 
 (defn emit-boxed-candidate-geometry-probe (src)
     (list true (text+ (arm64-standalone-reader-unit (read src)
@@ -603,7 +623,7 @@ elif [[ $profile == boxed-candidate-list-display-probe ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-list-display-probe "($(cat "$root/android-runtime/"{native_boxed_candidate_arena,native_boxed_candidate_list_display}.lxs "$root/tests/native-boxed-candidate-list-display-probe.lxs")
 )" > generated.S
 elif [[ $profile == boxed-candidate-event-adapter-probe ]]; then
-    "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-event-adapter-probe "($(cat "$root/android-runtime/"{event_registry,native_boxed_candidate_event,native_boxed_candidate_arena,native_boxed_candidate_geometry,native_boxed_candidate_values,native_boxed_candidate_event_owner,native_boxed_candidate_event_adapter}.lxs "$root/tests/native-boxed-candidate-event-adapter-probe.lxs")
+    "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-event-adapter-probe "($(cat "$root/android-runtime/"{event_registry,native_boxed_candidate_event,native_boxed_candidate_arena,native_boxed_candidate_geometry,native_boxed_candidate_values,native_boxed_candidate_call,native_boxed_candidate_event_owner,native_boxed_candidate_event_adapter}.lxs "$root/tests/native-boxed-candidate-event-adapter-probe.lxs")
 )" > generated.S
 elif [[ $profile == boxed-candidate-event-owner-probe ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-event-owner-probe "($(cat "$root/android-runtime/"{event_registry,native_boxed_candidate_event,native_boxed_candidate_arena,native_boxed_candidate_event_owner}.lxs "$root/tests/"native-boxed-candidate-event{,-owner}-probe.lxs)
