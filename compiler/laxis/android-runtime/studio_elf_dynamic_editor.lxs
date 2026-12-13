@@ -1,0 +1,170 @@
+; Native read-only contract for Editor role 3. This is intentionally not
+; accepted by the Studio/PIE verifier: Editor has two LOADs and PLT-only RELA.
+(defn elf_editor_header ((base :i64) (size :i64)) :i64
+    (if (if (< 0 base) (elf_local_between size 456 67108864) 0)
+        (if (if (= (elf_object_u32 base 0) 1179403647)
+                (if (= (elf_object_u32 base 4) 65794) (= (elf_object_small base 8) 0) 0) 0)
+            (if (if (= (elf_object_u32 base 16) 11993091) (= (elf_object_u32 base 20) 1) 0)
+                (if (if (= (elf_object_small base 24) 0) (= (elf_object_small base 32) 64) 0)
+                    (if (= (elf_object_u32 base 48) 0)
+                        (if (= (elf_object_u32 base 52) 3670080) (= (elf_object_u16 base 56) 7) 0) 0) 0) 0) 0) 0))
+
+(defn elf_editor_ph_row ((ph :i64) (size :i64) (kind :i64) (flags :i64)) :i64
+    (if (if (= (elf_object_u32 ph 0) kind) (= (elf_object_u32 ph 4) flags) 0)
+        (let ((off (elf_object_small ph 8)) (vaddr (elf_object_small ph 16))
+              (files (elf_object_small ph 32)) (mem (elf_object_small ph 40)))
+            (if (if (elf_object_range off files size) (elf_object_range vaddr mem 67108864) 0)
+                (if (= vaddr (elf_object_small ph 24)) (elf_object_not (< mem files)) 0) 0))
+        0))
+
+(defn elf_editor_loads ((rx :i64) (rw :i64) (size :i64)) :i64
+    (if (if (elf_editor_ph_row rx size 1 5) (elf_editor_ph_row rw size 1 6) 0)
+        (if (if (= (elf_object_small rx 8) 0) (= (elf_object_small rx 16) 0) 0)
+            (if (if (= (elf_object_small rx 48) 16384) (= (elf_object_small rw 48) 16384) 0)
+                (let ((file_end (elf_object_small rx 32)) (mem_end (elf_object_small rx 40))
+                      (rw_off (elf_object_small rw 8)) (rw_va (elf_object_small rw 16)))
+                    (if (if (elf_local_between file_end 456 mem_end)
+                            (if (< 0 (elf_object_small rw 32)) (elf_object_not (< rw_off file_end)) 0) 0)
+                        (if (= (bit-and rw_off 16383) (bit-and rw_va 16383))
+                            (elf_object_not (< (bit-and rw_va -16384) (elf_layout_round mem_end 16384))) 0) 0)) 0) 0) 0))
+
+(defn elf_editor_ph ((base :i64) (size :i64)) :i64
+    (let ((hdr (elf_dyn_ph base 0)) (rx (elf_dyn_ph base 1)) (rw (elf_dyn_ph base 2))
+          (dyn (elf_dyn_ph base 3)) (relro (elf_dyn_ph base 4))
+          (stack (elf_dyn_ph base 5)) (note (elf_dyn_ph base 6)))
+        (if (if (elf_editor_ph_row hdr size 6 4)
+                (if (= (elf_object_small hdr 8) 64)
+                    (if (= (elf_object_small hdr 16) 64) (= (elf_object_small hdr 32) 392) 0) 0) 0)
+            (if (if (elf_editor_loads rx rw size) (elf_editor_ph_row dyn size 2 6) 0)
+                (if (if (elf_editor_ph_row relro size 1685382482 4)
+                        (if (elf_editor_ph_row stack size 1685382481 6)
+                            (elf_editor_ph_row note size 4 4) 0) 0)
+                    (if (if (elf_dyn_sealed_ph base 7 dyn relro stack)
+                            (if (< 0 (elf_object_small note 32))
+                                (= (elf_dyn_file base 7 (elf_object_small note 16) (elf_object_small note 32) 4 0)
+                                    (elf_object_small note 8)) 0) 0)
+                        dyn 0) 0) 0) 0)))
+
+(defn elf_editor_only_plt_tags ((list :i64) (tags :i64)) :i64
+    (if (if (= (elf_dyn_value list tags 7) -1) (= (elf_dyn_value list tags 8) -1) 0)
+        (if (if (= (elf_dyn_value list tags 9) -1) (= (elf_dyn_value list tags 1879048185) -1) 0)
+            (if (if (= (elf_dyn_value list tags 26) -1) (= (elf_dyn_value list tags 28) -1) 0)
+                (= (elf_dyn_value list tags 21) -1) 0) 0) 0))
+
+(defn elf_editor_tag_walk ((list :i64) (tags :i64) (at :i64)) :i64
+    (let ((row (+ list (* at 16))))
+        (let ((tag (elf_object_small row 0)) (value (elf_object_small row 8)))
+            (if (= at (- tags 1)) (if (= tag 0) (= value 0) 0)
+                (if (if (< -1 value)
+                        (if (= at 0) (= tag 1) (elf_dyn_allowed_tag tag)) 0)
+                    (if (= value (elf_dyn_value list tags tag))
+                        (elf_editor_tag_walk list tags (+ at 1)) 0) 0)))))
+
+(defn elf_editor_tags ((list :i64) (tags :i64) (strings :i64) (len :i64)) :i64
+    (if (if (= tags 17) (elf_editor_tag_walk list tags 0) 0)
+        (if (if (= (elf_object_small list 0) 1)
+                (elf_dyn_string_id strings len (elf_object_small list 8) 2) 0)
+            (if (if (elf_dyn_lit_eq (+ strings (elf_dyn_value list tags 14)) 18 14)
+                    (if (= (elf_dyn_value list tags 30) 8) (= (elf_dyn_value list tags 1879048187) 1) 0) 0)
+                (if (if (= (elf_dyn_value list tags 11) 24) (= (elf_dyn_value list tags 20) 7) 0)
+                    (elf_editor_only_plt_tags list tags) 0) 0) 0) 0))
+
+(defn elf_editor_plt_rows ((rows :i64) (count :i64) (got :i64) (at :i64)) :i64
+    (if (= at count) 1
+        (let ((row (+ rows (* at 24))))
+            (if (if (= (elf_object_small row 0) (+ got (+ 24 (* at 8))))
+                    (if (= (elf_object_u32 row 16) 0) (= (elf_object_u32 row 20) 0) 0) 0)
+                (elf_editor_plt_rows rows count got (+ at 1)) 0))))
+
+(defn elf_editor_plt ((base :i64) (list :i64) (tags :i64) (symbols :i64)) :i64
+    (let ((relro (elf_dyn_one_ph base 7 1685382482 0 0)) (got (elf_dyn_value list tags 3))
+          (plt (elf_dyn_value list tags 23)) (bytes (elf_dyn_value list tags 2)))
+        (if (if (< 0 relro) (if (elf_local_between bytes 24 98304) (= (word_rem bytes 24) 0) 0) 0)
+            (let ((off (elf_dyn_file base 7 plt bytes 4 0)) (count (word_div bytes 24)))
+                (if (if (< -1 off)
+                        (elf_object_range (- got (elf_object_small relro 16))
+                            (+ 24 (* count 8)) (elf_object_small relro 32)) 0)
+                    (if (elf_dyn_check_relas base 7 (+ base off) 0 count 0 symbols 1)
+                        (elf_editor_plt_rows (+ base off) count got 0) 0) 0)) 0)))
+
+(defn elf_editor_owner_bit ((name :i64) (len :i64)) :i64
+    (if (elf_dyn_lit_eq name len 15) 1
+        (if (elf_dyn_lit_eq name len 16) 2 (if (elf_dyn_lit_eq name len 17) 4 0))))
+
+(defn elf_editor_owner_site ((base :i64) (size :i64) (row :i64)) :i64
+    (let ((section (elf_object_u16 row 6)) (count (elf_object_u16 base 60))
+          (table (elf_object_small base 40)) (addr (elf_object_small row 8)) (bytes (elf_object_small row 16)))
+        (if (if (= (literal_byte row 4) 18)
+                (if (= (literal_byte row 5) 0) (elf_local_between section 1 (- count 1)) 0) 0)
+            (if (if (elf_local_between count 1 256)
+                    (if (= (elf_object_u16 base 58) 64) (elf_object_range table (* count 64) size) 0) 0)
+                (let ((sh (elf_object_section (+ base table) section)))
+                    (if (if (= (elf_object_u32 sh 4) 1) (= (elf_object_small sh 8) 6) 0)
+                        (if (if (< 0 bytes) (= (bit-and addr 3) 0) 0)
+                            (let ((delta (- addr (elf_object_small sh 16))) (off (elf_dyn_file base 7 addr bytes 5 0)))
+                                (if (if (< -1 off) (elf_object_range delta bytes (elf_object_small sh 32)) 0)
+                                    (= off (+ (elf_object_small sh 24) delta)) 0)) 0) 0)) 0) 0)))
+
+(defn elf_editor_owners ((base :i64) (size :i64) (ctx :i64) (at :i64) (seen :i64)) :i64
+    (if (= at (word_buffer_get ctx 2 8)) (= seen 7)
+        (let ((row (+ (word_buffer_get ctx 1 8) (* at 24)))
+              (strsz (word_buffer_get ctx 4 8)))
+            (let ((off (elf_object_u32 row 0)))
+                (if (< off strsz)
+                    (let ((name (+ (word_buffer_get ctx 3 8) off)))
+                        (let ((len (elf_dyn_text_length name (- strsz off) 0)))
+                            (if (< -1 len)
+                                (let ((bit (elf_editor_owner_bit name len)))
+                                    (if (if (= bit 0) 1
+                                            (if (= (bit-and seen bit) 0) (elf_editor_owner_site base size row) 0))
+                                        (elf_editor_owners base size ctx (+ at 1) (bit-or seen bit)) 0)) 0))) 0)))))
+
+(defn elf_editor_context ((base :i64) (size :i64) (strings :i64) (strsz :i64)
+                          (list :i64) (tags :i64) (ctx :i64)) :i64
+    (let ((off (- strings base)))
+        (if (if (elf_editor_tags list tags strings strsz)
+                (elf_dyn_versions base 7 list tags strings strsz) 0)
+            (let ((count (elf_dyn_count_symbols base size 7 list tags off strsz)))
+                (if (if (elf_local_between count 5 4096)
+                        (if (elf_dyn_hash_span base 7 (elf_dyn_value list tags 1879047925) count)
+                            (elf_editor_plt base list tags count) 0) 0)
+                    (let ((sym (elf_dyn_file base 7 (elf_dyn_value list tags 6) (* count 24) 4 0))
+                          (ver (elf_dyn_file base 7 (elf_dyn_value list tags 1879048176) (* count 2) 4 0)))
+                        (if (if (< -1 sym) (if (< -1 ver) (elf_object_zero (+ base sym) 0 24) 0) 0)
+                            (if (= (elf_object_u16 base ver) 0)
+                                (let ((a (word_buffer_set ctx 0 8 base))
+                                      (b (word_buffer_set ctx 1 8 (+ base sym)))
+                                      (c (word_buffer_set ctx 2 8 count))
+                                      (d (word_buffer_set ctx 3 8 strings))
+                                      (e (word_buffer_set ctx 4 8 strsz))
+                                      (f (word_buffer_set ctx 5 8 (+ base ver)))
+                                      (g (word_buffer_set ctx 6 8 3)))
+                                    (elf_editor_owners base size ctx 1 0)) 0) 0)) 0)) 0)))
+
+(defn elf_editor_metadata ((base :i64) (size :i64) (dyn :i64) (ctx :i64)) :i64
+    (let ((list (+ base (elf_object_small dyn 8))) (tags (word_div (elf_object_small dyn 32) 16)))
+        (if (= tags 17)
+            (let ((strsz (elf_dyn_value list tags 10)))
+                (if (elf_local_between strsz 1 262144)
+                    (let ((off (elf_dyn_file base 7 (elf_dyn_value list tags 5) strsz 4 0))
+                          (soname (elf_dyn_value list tags 14)))
+                        (if (if (< -1 off) (elf_object_range soname 19 strsz) 0)
+                            (let ((strings (+ base off)))
+                                (if (if (= (literal_byte strings 0) 0)
+                                        (if (= (literal_byte strings (- strsz 1)) 0)
+                                            (= (literal_byte strings (+ soname 18)) 0) 0) 0)
+                                    (elf_editor_context base size strings strsz list tags ctx) 0)) 0)) 0)) 0)))
+
+; Return four only after both shape and owners are proven. Caller must then
+; compare all published import rows to the separate role-3 DIP1 pin.
+(defn elf_editor_import_plan ((base :i64) (size :i64) (ctx :i64) (out :i64)) :i64
+    (if (if (word_buffer_valid ctx 8) (word_buffer_valid out 768) 0)
+        (if (if (elf_editor_header base size)
+                (if (elf_cross_disjoint base size ctx 64)
+                    (if (elf_cross_disjoint base size out 6144)
+                        (elf_cross_disjoint ctx 64 out 6144) 0) 0) 0)
+            (let ((dyn (elf_editor_ph base size)))
+                (if (if (< 0 dyn) (elf_editor_metadata base size dyn ctx) 0)
+                    (if (= (elf_dyn_symbols ctx 1 0 0 0) 4) (elf_dyn_symbols ctx 1 0 0 out) -32) -31))
+            -30)
+        -5))

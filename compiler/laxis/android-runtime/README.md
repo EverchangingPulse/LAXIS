@@ -702,3 +702,37 @@ words (total bytes, hash offset, hash bytes, remap offset), followed by
 private GNU hash bytes and packed u32 remap entries. Compare the hash bytes
 with the same independently identified artifact; a test in which source
 order is changed should compare each name lookup and the stable remap.
+
+
+### Read-only Editor dynamic role proof
+
+The Editor DSO is a separate DIP1 role (3), not a relaxed Studio DSO.
+It verifies its two 16 KiB RX/RW loads, read-only notes, non-executable
+stack, RELRO, no interpreter or entry point, exact Editor SONAME, libc
+provider and PLT-only relocation layout. It requires unique, defined
+global functions for both Editor JNI entries and the LAXIS delimiter
+scanner, with each full span in a file-backed executable section/load.
+All four typed imports must match a separately pinned owner-approved
+DIP1 file. This is structural verification, not execution, source
+attribution, or a claim that the APK installs.
+
+```sh
+bash compiler/laxis/build-studio-source-reader-assembly.sh \
+  --elf-editor-role-probe "$LAXIS_BOOTSTRAP" "$WORK/editor-role.S"
+"$ANDROID_ARM64_CLANG" -static -nostdlib++ -Wl,--no-undefined "$WORK/editor-role.S" \
+  compiler/laxis/standalone-proof/bionic-test-tls.S -o "$WORK/editor-role"
+# Verify independently approved hashes of EDITOR_ELF and EDITOR_IMPORT_PIN first.
+"$QEMU_AARCH64" "$WORK/editor-role" "$EDITOR_ELF" "$EDITOR_IMPORT_PIN"
+```
+
+The pinned de7cf7a Editor ELF has SHA-256
+`232148b404fb853fe10b161234b7553a761474ebdc78cffdfb4c24d4946e7d7c`.
+Its 63-byte DIP1 pin has SHA-256
+`cd5a28a775e56fbdae3de752dd11efc5705fa1e817c157f3335f026d289044d4`.
+Independent NDK llvm-readelf symbol/version reports identify ordinals
+1–4 as malloc, free, memmove, and memcmp (GLOBAL, version index 2,
+provider libc.so/LIBC). Do not calculate the expected pin from a
+candidate being verified. The CLI exits 0 on success; 20 means bad
+arguments, 21 an unavailable ELF, 22 an invalid pin frame, 23 an invalid
+Editor shape/owner, 24 an import-pin mismatch, and 25 a teardown failure.
+This profile is opt-in. The default Gradle role checks are unchanged.

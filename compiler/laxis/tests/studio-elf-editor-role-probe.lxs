@@ -1,0 +1,59 @@
+; Read-only AArch64 verification probe. The supplied DIP1 rows must come
+; from an independent release inspection; this code never derives a pin.
+(defn editor_probe_pin ((pin :i64) (size :i64) (rows :i64) (at :i64) (index :i64)) :i64
+    (if (= index 4) (= at size)
+        (if (elf_object_range at 8 size)
+            (let ((ordinal (elf_object_u16 pin at)) (len (elf_object_u16 pin (+ at 2)))
+                  (bind (literal_byte pin (+ at 4))) (version (literal_byte pin (+ at 5)))
+                  (library (literal_byte pin (+ at 6))) (name (+ at 7)) (out (* index 6)))
+                (if (if (= ordinal (+ index 1))
+                        (if (elf_local_between len 1 32) (elf_object_range name (+ len 1) size) 0) 0)
+                    (if (if (= (literal_byte pin (+ name len)) 0)
+                            (if (= bind 1) (if (= version 2) (= library 1) 0) 0) 0)
+                        (let ((a (word_buffer_set rows out 768 ordinal))
+                              (b (word_buffer_set rows (+ out 1) 768 name))
+                              (c (word_buffer_set rows (+ out 2) 768 len))
+                              (d (word_buffer_set rows (+ out 3) 768 bind))
+                              (e (word_buffer_set rows (+ out 4) 768 version))
+                              (f (word_buffer_set rows (+ out 5) 768 library)))
+                            (editor_probe_pin pin size rows (+ (+ name len) 1) (+ index 1))) 0) 0)) 0)))
+
+(defn editor_probe_roles ((base :i64) (size :i64) (pin :i64) (pinsz :i64)) :i64
+    (let ((ctx (static_word_buffer 8)) (approved (static_word_buffer 768)) (rows (static_word_buffer 768)))
+        (if (if (elf_local_between pinsz 8 168)
+                (if (= (elf_object_u32 pin 0) 827345220)
+                    (= (elf_object_u32 pin 4) 262147) 0) 0)
+            (if (editor_probe_pin pin pinsz approved 8 0)
+                (let ((count (elf_editor_import_plan base size ctx rows)))
+                    (if (= count 4)
+                        (if (elf_dyn_compare_rows base size rows pin pinsz approved count 0) 0 24) 23)) 22) 22)))
+
+; Transport opens only these two externally pinned files. The fd is closed
+; before inspecting bytes and its mapping is never writable or executable.
+(defn editor_probe_map_path ((path :i64) (low :i64) (high :i64) (out :i64)) :i64
+    (let ((fd (dyn_probe_open path 559104)))
+        (if (< fd 2147483648)
+            (let ((stat (static_word_buffer 32)))
+                (let ((status (dyn_probe_stat fd stat)))
+                    (let ((size (word_buffer_get stat 6 32)) (mode (word_buffer_get stat 2 32)))
+                        (if (if (= status 0)
+                                (if (= (bit-and mode 61440) 32768) (elf_local_between size low high) 0) 0)
+                            (let ((base (dyn_probe_map 0 size 1 2 fd 0)))
+                                (let ((closed (dyn_probe_close fd)))
+                                    (if (if (< 0 base) (= closed 0) 0)
+                                        (let ((a (word_buffer_set out 0 2 base))
+                                              (b (word_buffer_set out 1 2 size))) 1)
+                                        (let ((freed (if (< 0 base) (dyn_probe_unmap base size) 0))) 0))))
+                            (let ((closed (dyn_probe_close fd))) 0))))) 0)))
+
+(defn editor_probe_main ((argc :i64) (argv :i64)) :i64
+    (if (= argc 3)
+        (let ((elf (static_word_buffer 2)) (pin (static_word_buffer 2)))
+            (if (editor_probe_map_path (word_buffer_get argv 1 3) 456 67108864 elf)
+                (let ((base (word_buffer_get elf 0 2)) (size (word_buffer_get elf 1 2)))
+                    (if (editor_probe_map_path (word_buffer_get argv 2 3) 8 168 pin)
+                        (let ((p (word_buffer_get pin 0 2)) (n (word_buffer_get pin 1 2)))
+                            (let ((status (editor_probe_roles base size p n)))
+                                (let ((a (dyn_probe_unmap p n)) (b (dyn_probe_unmap base size)))
+                                    (if (if (= a 0) (= b 0) 0) status 25))))
+                        (let ((closed (dyn_probe_unmap base size))) 22))) 21)) 20))
