@@ -18,18 +18,9 @@ extern int64_t laxis_reader_native_apply(struct laxis_environment*,int64_t,int64
 extern int64_t laxis_arena_scalar(void*,int64_t,int64_t);
 extern int64_t laxis_arena_scalar_payload(void*,int64_t);
 
-/* Transport for compiler-produced scalar entries, after generic admission. */
-INTERNAL int64_t laxis_native_unbox_i64(struct laxis_environment *env,int64_t handle,int64_t *value) {
-    if (laxis_arena_kind(env->arena,handle)!=3) return -52;
-    *value=laxis_arena_scalar_payload(env->arena,handle);
-    return 0;
-}
-INTERNAL int64_t laxis_native_startup_read_i64(struct laxis_environment *env,
-        const unsigned char *name,int64_t length,int64_t *value) {
-    if (!env->open) return -50;
-    const int64_t handle=laxis_environment_lookup(env,0,name,length,1);
-    return handle<0 ? handle : laxis_native_unbox_i64(env,handle,value);
-}
+extern int64_t laxis_native_startup_literal_text(struct laxis_environment*,const unsigned char*,int64_t);
+extern int64_t laxis_native_primitive_cons(struct laxis_environment*,const int64_t*,int64_t);
+
 struct laxis_native_text_view { const unsigned char *data; uint64_t length; };
 
 extern struct laxis_native_text_view laxis_arena_text_view(void*,int64_t);
@@ -51,19 +42,6 @@ INTERNAL int64_t laxis_native_condition_data(struct laxis_environment *env,int64
 }
 INTERNAL int64_t laxis_native_condition_cause(struct laxis_environment *env,int64_t value) {
     return laxis_reader_native_condition_field(env,value,3);
-}
-
-INTERNAL int64_t laxis_native_startup_read(struct laxis_environment *env,
-        const unsigned char *name,int64_t length) {
-    return env->open ? laxis_environment_lookup(env,0,name,length,1) : -50;
-}
-INTERNAL int64_t laxis_native_startup_literal_text(struct laxis_environment *env,
-        const unsigned char *bytes,int64_t length) {
-    const int64_t handle=laxis_arena_text(env->arena,bytes,length);
-    return handle<0 ? -53 : handle;
-}
-INTERNAL int64_t laxis_native_empty_syntax_text(struct laxis_environment *env) {
-    return laxis_native_startup_literal_text(env,NULL,0);
 }
 
 /* Compiler-provided stack storage. No arena allocation on entry or exit. */
@@ -131,12 +109,6 @@ INTERNAL int64_t laxis_native_startup_bool(struct laxis_environment *env,int64_t
     if (word<0 || word>1) return -53;
     return box_immutable_scalar(env,4,word,&env->boxed_boolean[word]);
 }
-INTERNAL int64_t laxis_native_startup_pair(struct laxis_environment *env,
-        int64_t head,int64_t tail) {
-    const int64_t handle=laxis_arena_cons(env->arena,head,tail);
-    return handle<0 ? -53 : handle;
-}
-
 INTERNAL int64_t laxis_native_box_unit(struct laxis_environment *env) {
     return box_immutable_scalar(env,14,0,&env->boxed_unit);
 }
@@ -492,7 +464,6 @@ STUDIO_BINARY_ADAPTER(equal,laxis_reader_native_numeric_equal)
 STUDIO_BINARY_ADAPTER(divide,laxis_reader_native_value_divide)
 STUDIO_BINARY_ADAPTER(remainder,laxis_reader_native_value_remainder)
 STUDIO_BINARY_ADAPTER(identity,laxis_reader_native_value_eq)
-STUDIO_BINARY_ADAPTER(cons,laxis_native_startup_pair)
 STUDIO_BINARY_ADAPTER(at,laxis_reader_native_value_at)
 STUDIO_BINARY_ADAPTER(dictionary_contains,laxis_reader_native_dictionary_contains)
 #undef STUDIO_BINARY_ADAPTER
@@ -879,7 +850,7 @@ INTERNAL int64_t laxis_native_studio_primitive_function(struct laxis_environment
         {2,0,studio_primitive_at_least},{2,0,studio_primitive_equal},
         {2,0,studio_primitive_divide},{2,0,studio_primitive_remainder},
         {2,0,studio_primitive_identity},{1,0,studio_primitive_not},
-        {2,0,studio_primitive_cons},{1,0,studio_primitive_cdr},
+        {2,0,laxis_native_primitive_cons},{1,0,studio_primitive_cdr},
         {NATIVE_VARIADIC_ARITY,0,studio_primitive_list},
         {1,0,studio_primitive_pair_p},{1,0,studio_primitive_null},
         {1,0,studio_primitive_proper_list},{1,0,studio_primitive_symbol},

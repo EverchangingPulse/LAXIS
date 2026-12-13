@@ -1,0 +1,37 @@
+; Native literals and startup root reads. The sealed loader still owns
+; import bounds, read-only page provenance, activation and the current
+; environment. These functions borrow only the admitted ABI arguments.
+(defn startup_owner_arena ((env :i64)) :i64
+    (startup_load_word env))
+
+(defn startup_storage_unbox_i64 ((env :i64) (handle :i64) (output :i64)) :i64
+    (let ((arena (startup_owner_arena env)))
+        (if (= (startup_arena_kind arena handle) 3)
+            (startup_store_word output (startup_arena_payload arena handle))
+            -52)))
+
+(defn startup_storage_read ((env :i64) (name :i64) (size :i64)) :i64
+    ; laxis_environment::open controls preview reads of staged root bindings.
+    (if (= (startup_load_word (+ env 72)) 0)
+        -50
+        (startup_environment_lookup env 0 name size 1)))
+
+(defn startup_storage_read_i64 ((env :i64) (name :i64) (size :i64) (output :i64)) :i64
+    (let ((handle (startup_storage_read env name size)))
+        (if (< handle 0) handle (startup_storage_unbox_i64 env handle output))))
+
+(defn startup_storage_literal_text ((env :i64) (bytes :i64) (size :i64)) :i64
+    (let ((handle (startup_arena_text (startup_owner_arena env) bytes size)))
+        (if (< handle 0) -53 handle)))
+
+(defn startup_storage_empty_text ((env :i64)) :i64
+    (startup_storage_literal_text env 0 0))
+
+(defn startup_storage_pair ((env :i64) (head :i64) (tail :i64)) :i64
+    (let ((handle (startup_arena_pair (startup_owner_arena env) head tail)))
+        (if (< handle 0) -53 handle)))
+
+(defn startup_storage_primitive_cons ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= count 2) (= (= args 0) 0) 0)
+        (startup_storage_pair env (startup_load_word args) (startup_load_word (+ args 8)))
+        -51))

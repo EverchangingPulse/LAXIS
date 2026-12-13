@@ -1,0 +1,26 @@
+(defn startup-storage-aliases (pairs)
+    (if (null? pairs) ""
+        (let ((name (car (car pairs))) (target (car (cdr (car pairs)))))
+            (text+ ".global laxis_native_" name "\n.hidden laxis_native_" name
+                   "\n.set laxis_native_" name ",laxis_reader_startup_storage_" target
+                   "\n.hidden laxis_reader_startup_storage_" target "\n"
+                   (startup-storage-aliases (cdr pairs))))))
+
+(defn emit-startup-storage (source)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read source)
+                   '((startup_load_word 1 "laxis_startup_storage_ldr")
+                     (startup_store_word 2 "laxis_startup_storage_str")
+                     (startup_arena_kind 2 "laxis_arena_kind")
+                     (startup_arena_payload 2 "laxis_arena_scalar_payload")
+                     (startup_environment_lookup 5 "laxis_environment_lookup")
+                     (startup_arena_text 3 "laxis_arena_text")
+                     (startup_arena_pair 3 "laxis_arena_cons")))
+            ".text\n.p2align 2\n.hidden laxis_startup_storage_ldr\nlaxis_startup_storage_ldr:\n"
+            "    ldr x0, [x0]\n    ret\n"
+            ".hidden laxis_startup_storage_str\nlaxis_startup_storage_str:\n"
+            "    str x1, [x0]\n    mov x0, xzr\n    ret\n"
+            ".hidden laxis_reader_startup_owner_arena\n"
+            (startup-storage-aliases '((unbox_i64 unbox_i64) (startup_read read)
+             (startup_read_i64 read_i64) (startup_literal_text literal_text)
+             (empty_syntax_text empty_text) (startup_pair pair) (primitive_cons primitive_cons))))))
