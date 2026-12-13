@@ -1,0 +1,96 @@
+; Offline SDK packaging policy. Parse a canonical Studio snapshot as data;
+; reuse LaxON's collection parser. These scalar adapters target the bounded
+; host bootstrap, not the compiled Studio reader or the packaged application.
+
+(defn laxon-skip-space (source at-byte)
+  (if (let ((c (laxon-char source at-byte))) (if (eq? c "") false (not (< (text-find " \n\t\r" c) 0))))
+    (laxon-skip-space source (+ at-byte 1)) at-byte))
+
+(defn linked-sdk-json-string-end (source pos)
+  (let ((char (laxon-char source pos)))
+    (cond
+      ((eq? char "") (laxon-invalid pos))
+      ((eq? char "\"") (+ pos 1))
+      ((eq? char "\\") (linked-sdk-json-string-end source (+ pos 2)))
+      (else (linked-sdk-json-string-end source (+ pos 1))))))
+
+(defn laxon-read-string (source start)
+  (let ((end (linked-sdk-json-string-end source (+ start 1))))
+    (list (read (text-slice source start end)) end)))
+
+(defn linked-sdk-digit? (char)
+  (if (eq? char "") false (not (< (text-find "0123456789" char) 0))))
+
+(defn linked-sdk-integer-end (source pos)
+  (if (linked-sdk-digit? (laxon-char source pos))
+    (linked-sdk-integer-end source (+ pos 1)) pos))
+
+(defn laxon-read-number (source start)
+  (let ((first (if (eq? (laxon-char source start) "-") (+ start 1) start)))
+    (let ((end (linked-sdk-integer-end source first)))
+      (if (if (< first end) (< (- end start) 12) false)
+        (let ((token (text-slice source start end))) (list token (read token) end))
+        (laxon-invalid start)))))
+
+(defn linked-sdk-package-parts (text pos count first)
+  (if (= pos (text-length text)) (if first false (< 0 count))
+    (let ((char (laxon-char text pos)))
+      (if (eq? char ".")
+        (if first false (linked-sdk-package-parts text (+ pos 1) (+ count 1) true))
+        (if (if first (not (< (text-find "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" char) 0))
+              (not (< (text-find "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789" char) 0)))
+          (linked-sdk-package-parts text (+ pos 1) count false) false)))))
+
+(defn linked-sdk-text-valid? (value limit)
+  (if (string? value)
+    (if (if (< 0 (text-length value)) (< (text-length value) (+ limit 1)) false)
+      (if (not (< (text-find "@?" (laxon-char value 0)) 0)) false
+        (reduce (fn (ok n)
+          (if ok (if (< 31 n) (if (= n 92) false (< n 1114112)) false) false))
+          (text->codepoints value) true)) false) false))
+
+(defn linked-sdk-xml (value)
+  (apply text+ (map (fn (n) (cond
+    ((= n 38) "&amp;") ((= n 60) "&lt;") ((= n 62) "&gt;")
+    ((= n 34) "&quot;") ((= n 39) "&apos;")
+    (else (codepoints->text (list n))))) (text->codepoints value))))
+
+(defn linked-sdk-replace (template from to)
+  (let ((at-byte (text-find template from)))
+    (if (< at-byte 0) (error "Linked Android manifest template mismatch")
+      (let ((tail (text-slice template (+ at-byte (text-length from)) (text-length template))))
+        (if (< (text-find tail from) 0)
+          (text+ (text-slice template 0 at-byte) to tail)
+          (error "Linked Android manifest contains a duplicate placeholder"))))))
+
+(defn linked-sdk-plan (snapshot)
+  (let ((values (laxon-items (laxon-parse (read-text-file snapshot)))))
+    (if (if (= (length values) 4)
+          (if (eq? (car values) "LAXIS-STANDALONE-INPUTS") (= (at values 1) 1) false) false)
+      (let ((plan (laxon-items (at values 2))))
+        (if (if (= (length plan) 10) (eq? (car plan) true) false)
+          (if (if (string? (at plan 1))
+                (if (< (text-length (at plan 1)) 151) (linked-sdk-package-parts (at plan 1) 0 0 true) false) false)
+            (if (if (linked-sdk-text-valid? (at plan 2) 128) (linked-sdk-text-valid? (at plan 4) 64) false)
+              (if (if (integer? (at plan 3)) (if (< 0 (at plan 3)) (< (at plan 3) 2100000001) false) false)
+                (if (if (eq? (at plan 5) "")
+                      (if (laxon-tag? (at plan 6) 'json-array) (null? (laxon-items (at plan 6))) false) false)
+                  plan (error "Unsigned SDK packaging currently requires no assets or replacement icon"))
+                (error "Invalid app version code"))
+              (error "Invalid app label or version name"))
+            (error "Invalid app package identifier"))
+          (error "Invalid standalone build plan")))
+      (error "Invalid native build snapshot header"))))
+
+(defn linked-sdk-manifest (snapshot template)
+  (let ((plan (linked-sdk-plan snapshot)) (original (read-text-file template)))
+    (let ((id (linked-sdk-replace original "package=\"org.nativelisp.laxis.template\""
+                 (text+ "package=\"" (at plan 1) "\"")))
+          (version (text+ "android:versionCode=\"" (at plan 3) "\"")))
+      (list true (linked-sdk-replace
+        (linked-sdk-replace (linked-sdk-replace id "android:versionCode=\"1\"" version)
+          "LAXIS_EXPORT_VERSION" (linked-sdk-xml (at plan 4)))
+        "LAXIS_EXPORT_LABEL" (linked-sdk-xml (at plan 2)))))))
+
+(defn linked-sdk-package-id (snapshot)
+  (list true (at (linked-sdk-plan snapshot) 1)))
