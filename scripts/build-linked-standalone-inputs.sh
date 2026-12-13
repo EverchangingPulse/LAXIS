@@ -2,8 +2,10 @@
 # Build the library for a Studio-generated snapshot on an authorized local SDK
 # machine. No project source is evaluated and no APK is assembled or signed.
 set -euo pipefail
+require_laxis_only=false
+if [[ ${1:-} == --require-laxis-only ]]; then require_laxis_only=true; shift; fi
 if (( $# != 5 )); then
-    echo "Usage: $0 INPUTS.json LAXIS_BOOTSTRAP ANDROID_SDK ANDROID_NDK NEW_OUTPUT_DIRECTORY" >&2
+    echo "Usage: $0 [--require-laxis-only] INPUTS.json LAXIS_BOOTSTRAP ANDROID_SDK ANDROID_NDK NEW_OUTPUT_DIRECTORY" >&2
     exit 2
 fi
 inputs=$(realpath -e -- "$1")
@@ -78,11 +80,27 @@ CMAKE
     -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 \
     -DLAXIS_REPOSITORY="$root" -DLAXIS_BOOTSTRAP="$bootstrap" -S "$work" -B "$work/build"
+if $require_laxis_only; then
+    # Ninja expands the target closure without compiling or executing it.
+    "$cmake/ninja" -C "$work/build" -t commands app_launcher > "$work/app-graph"
+    "$bootstrap" call-task "$root/scripts/linked-standalone-native-gate.lxs" sdk-native-audit-graph "$work/app-graph"
+fi
 "$cmake/cmake" --build "$work/build" --target app_launcher
 "$llvm/llvm-readelf" --dyn-syms --wide "$work/build/liblaxis_app.so" > "$work/symbols"
 grep -Eq ' GLOBAL .*Java_org_nativelisp_app_LaxisAppActivity_nativeRenderLinked$' "$work/symbols"
+if $require_laxis_only; then
+    "$llvm/llvm-readelf" --file-header --dynamic --dyn-syms --wide "$work/build/liblaxis_app.so" > "$work/app-elf"
+    "$bootstrap" call-task "$root/scripts/linked-standalone-native-gate.lxs" sdk-native-audit-elf "$work/app-elf"
+fi
 pending=$(mktemp -d -- "$(dirname -- "$out")/.laxis-linked.XXXXXXXX")
 install -m 0644 "$work/build/liblaxis_app.so" "$pending/liblaxis_app.so"
+if $require_laxis_only; then
+    graph_digest=$(sha256sum -- "$work/app-graph")
+    input_digest=$(cat "$work/snapshot.sha256")
+    library_digest=$(sha256sum -- "$pending/liblaxis_app.so")
+    printf '(lxd (kind standalone-apk-native-build-proof) (inputs-sha256 "%s") (library-sha256 "%s") (ninja-closure-sha256 "%s"))\n' \
+        "$input_digest" "${library_digest%% *}" "${graph_digest%% *}" > "$pending/native-proof.lxd"
+fi
 python3 - "$work" "$pending" <<'PY'
 import hashlib
 import json

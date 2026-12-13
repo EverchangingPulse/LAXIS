@@ -9,6 +9,33 @@ if [[ ${1:-} == --linked ]]; then profile=linked; shift; fi
 if [[ ${1:-} == --prepare-linked ]]; then profile=prepare; shift; fi
 if [[ ${1:-} == --prepare-linked-assets ]]; then profile=prepare-assets; shift; fi
 root=$(cd "$(dirname "$0")/.." && pwd)
+if [[ ${1:-} == --prepare-linked-package ]]; then
+    if (( $# != 8 )); then
+        echo "Usage: $0 --prepare-linked-package INPUTS.json LAXIS_BOOTSTRAP ANDROID_SDK ANDROID_NDK WORKSPACE TRUSTED_CAPTURE NEW_OUTPUT_DIRECTORY" >&2
+        exit 2
+    fi
+    inputs=$(realpath -e -- "$2")
+    bootstrap=$(realpath -e -- "$3")
+    out=$(realpath -e -- "$(dirname -- "$8")")/$(basename -- "$8")
+    [[ -f "$inputs" && -x "$bootstrap" && ! -e "$out" && ! -L "$out" ]]
+    pending=$(mktemp -d -- "$(dirname -- "$out")/.laxis-package.XXXXXXXX")
+    trap 'if [[ -n "$pending" ]]; then rm -rf -- "$pending"; fi' EXIT
+    head -c 1048577 -- "$inputs" > "$pending/input-snapshot"
+    digest=$(sha256sum -- "$pending/input-snapshot")
+    bash "$root/scripts/build-linked-standalone-inputs.sh" --require-laxis-only \
+        "$pending/input-snapshot" "$bootstrap" "$4" "$5" "$pending/native"
+    bash "$root/scripts/build-standalone-app-template.sh" --prepare-linked-assets \
+        "$pending/input-snapshot" "$bootstrap" "$4" "$6" "$7" "$pending/platform"
+    library_digest=$(sha256sum -- "$pending/native/liblaxis_app.so")
+    "$bootstrap" call-task "$root/scripts/linked-standalone-native-gate.lxs" sdk-native-check-package-proof \
+        "$pending/native/native-proof.lxd" "$pending/platform/inputs-sha256.lxd" "${digest%% *}" "${library_digest%% *}"
+    rm -- "$pending/input-snapshot"
+    mv -nT -- "$pending" "$out"
+    [[ ! -e "$pending" ]]
+    pending=
+    printf 'Prepared verified native library, Android resources, DEX and assets: %s (no APK built)\n' "$out"
+    exit 0
+fi
 if [[ ${1:-} == --inspect-linked-assets ]]; then
     if (( $# != 3 )); then
         echo "Usage: $0 --inspect-linked-assets INPUTS.json LAXIS_BOOTSTRAP" >&2
