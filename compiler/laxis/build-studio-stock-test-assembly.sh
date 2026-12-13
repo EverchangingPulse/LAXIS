@@ -19,6 +19,18 @@ mkdir -p project/src project/tests
 "$root/build-closed-source-assembly.sh" "$test_profile" project "$bootstrap" program.S \
     project/src/native.lxs project/tests/core.lxs
 
+{
+    for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+        closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
+        standalone-reader-backend closed-source-units closed-callbacks closed-startup closed-boxed-startup; do
+        cat -- "$root/integrated/managed/arm64-$unit.lxs"; printf '\n'
+    done
+    cat -- "$root/integrated/managed/arm64-studio-stock-test-owner-emitter.lxs"
+} > owner-compiler.lxs
+"$bootstrap" call-task owner-compiler.lxs emit-stock-test-owner \
+    "$(printf '(%s\n)' "$(cat "$root/android-runtime/studio-stock-test-owner.lxs")")" > owner.S
+test -s owner.S
+
 emit_bytes() {
     local name=$1 source=$2
     printf '.global %s\n.hidden %s\n%s:\n' "$name" "$name" "$name"
@@ -36,6 +48,7 @@ temporary=$(mktemp -- "$(dirname -- "$out")/.laxis-stock-test.XXXXXXXX")
     emit_bytes laxis_studio_stock_test_source project/tests/core.lxs
     emit_bytes laxis_studio_stock_test_dependency project/src/native.lxs
     printf '.popsection\n'
+    cat -- owner.S
 } >"$temporary"
 mv -fT -- "$temporary" "$out"
 temporary=

@@ -1,0 +1,31 @@
+; Only the exact bundled source/dependency pair may activate linked Test
+; code. The isolated test owner never receives the caller's environment.
+(defn stock_test_matches ((arena :i64) (value :i64) (expected :i64) (size :i64)) :i64
+    (let ((bytes (stock_text_address arena value)))
+        (if (= bytes 0) 0
+            (if (= (stock_text_length arena value) size)
+                (= (stock_compare bytes expected size) 0)
+                0))))
+
+(defn stock_test_pair ((env :i64) (message :i64) (passed :i64) (elapsed :i64)) :i64
+    (let ((time (stock_box_word env elapsed)))
+        (if (< time 0) time
+            (let ((flag (stock_box_flag env passed)))
+                (if (< flag 0) flag
+                    (let ((last (stock_pair env time 0)))
+                        (if (< last 0) last
+                            (let ((tail (stock_pair env message last)))
+                                (if (< tail 0) tail (stock_pair env flag tail))))))))))
+
+(defn stock_test_run ((env :i64) (program :i64) (dependency :i64) (record :i64)) :i64
+    (let ((arena (stock_arena env)))
+        (if (if (stock_test_matches arena program (stock_program_bytes) (stock_program_size))
+                (stock_test_matches arena dependency (stock_dependency_bytes) (stock_dependency_size))
+                0)
+            (let ((status (stock_execute record)))
+                (if (< status 0) status
+                    (let ((message (stock_copy_text env (stock_word record 0) (stock_word record 8)))
+                          (passed (stock_flag record)) (elapsed (stock_word record 16)))
+                        (stock_dispose record)
+                        (if (< message 0) message (stock_test_pair env message passed elapsed)))))
+            0)))

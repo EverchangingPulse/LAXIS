@@ -473,11 +473,26 @@ models = [json.loads(row) for row in Path(sys.argv[1]).read_text().splitlines()]
 assert len(models) == 2, models
 assert all("PASS tests/core.lxs\ntrue" in strings(model) for model in models), models
 PYTHON
+    timeout 70 "$qemu" "$cli" studio-request "$w/stock-workspace" panel Console '' \
+        eval "$register" '' test-selected tests/core.lxs '' panel Console '' eval "$tick" '' > "$w/stock-scoped.out"
+    sed -n '3p' "$w/stock-scoped.out" | grep -Fq 'PASS tests/core.lxs\u000atrue'
+    sed -n '5p' "$w/stock-scoped.out" | grep -Fq '(2 5 6 (16))'
+    cp -- "$w/stock-workspace/tests/core.lxs" "$w/stock-source.lxs"
+    # Same-length edits must fail the exact-byte gate, not just its size check.
+    sed 's/(sum 20 22)/(sum 21 21)/' "$w/stock-source.lxs" > "$w/stock-workspace/tests/core.lxs"
+    if cmp -s -- "$w/stock-source.lxs" "$w/stock-workspace/tests/core.lxs"; then
+        echo 'Missing expected stock Test fixture expression' >&2
+        exit 1
+    fi
+    timeout 30 "$qemu" "$cli" studio-request "$w/stock-workspace" \
+        test-selected tests/core.lxs '' > "$w/stale-stock-source.out"
+    grep -Fq 'Bundled native test image is unavailable or out of date.' "$w/stale-stock-source.out"
+    cp -- "$w/stock-source.lxs" "$w/stock-workspace/tests/core.lxs"
     printf '\n; stale dependency for bundled Test verification\n' >> "$w/stock-workspace/src/native.lxs"
     timeout 30 "$qemu" "$cli" studio-request "$w/stock-workspace" \
         test-selected tests/core.lxs '' > "$w/stale-stock-test.out"
     grep -Fq 'Bundled native test image is unavailable or out of date.' "$w/stale-stock-test.out"
-    echo "PASS: Studio runs the bundled native Test twice and rejects a changed dependency"
+    echo "PASS: Studio runs the bundled native Test twice and rejects changed source and dependency"
     echo "PASS: production CLI uses compiled Studio for Build/Test/Clean/Run/Mixed Run/Log and rejects untrusted input"
     echo "PASS: production IDE smoke check validates the linked startup view and leaves the workspace unchanged"
     timeout 30 "$qemu" "$cli" studio-request "$w" memory-status '' '' > "$w/stock-memory.out"
@@ -1358,7 +1373,7 @@ for mode in good fail dispatch; do
     "$root/build-native-workspace-seed-assembly.sh" --native-launch "$mode.lxs" "$bootstrap" "$studio" "$mode.S"
     "$llvm/aarch64-linux-android26-clang" -Wall -Wextra -Werror -static -Wl,--no-undefined \
         -DLAXIS_STOCK_NATIVE_TEST=1 -Dlisp_entry=laxis_studio_preference_lex_entry -I"$root/android-runtime" "$root/tests-android-studio-native-launch.c" "$mode.S" preferences.S source-reader.S workspace-enumeration.S stock-test.S \
-        "$root"/android-runtime/{native-test-session.c,studio-stock-test-transport.c,studio-launch-transport.c,studio-scalar-execution.c,studio-workspace-read.c,layout-preferences-transport.c,studio-first-stage-transport.c,workspace-seed-transport.c,timer-session.c,timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,event-registry.c,event-registry-generated.S,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,activation-data-generated.S,linked-calls-generated.S,linked-function-slots.S} \
+        "$root"/android-runtime/{native-test-session.c,studio-launch-transport.c,studio-scalar-execution.c,studio-workspace-read.c,layout-preferences-transport.c,studio-first-stage-transport.c,workspace-seed-transport.c,timer-session.c,timer-clock.c,timer-clock-policy-generated.S,timer-queue.c,timer-queue-generated.S,event-registry.c,event-registry-generated.S,native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S,activation-data-generated.S,linked-calls-generated.S,linked-function-slots.S} \
         "$root"/standalone-runtime/{value-arena.S,layout-lex-driver.S,studio-layout-lex-generated.S,layout-lexeme.S,layout-token-cursor.S,layout-token-buffer.S} "$root/standalone-proof/bionic-test-tls.S" -lm -o launch
     timeout 15 "$qemu" ./launch "$mode" "$mode"
     if [[ $mode == dispatch ]]; then

@@ -10,6 +10,19 @@ struct laxis_test_result {
     int64_t elapsed_ms;
     int passed;
 };
+#if defined(__aarch64__)
+#if defined(__cplusplus)
+static_assert(sizeof(struct laxis_test_result) == 32 &&
+    offsetof(struct laxis_test_result, length) == 8 &&
+    offsetof(struct laxis_test_result, elapsed_ms) == 16 &&
+    offsetof(struct laxis_test_result, passed) == 24, "LAXIS stock Test result ABI");
+#else
+_Static_assert(sizeof(struct laxis_test_result) == 32 &&
+    offsetof(struct laxis_test_result, length) == 8 &&
+    offsetof(struct laxis_test_result, elapsed_ms) == 16 &&
+    offsetof(struct laxis_test_result, passed) == 24, "LAXIS stock Test result ABI");
+#endif
+#endif
 
 /* The installer and catalogue indices come from a linked native test
  * image, not from user-provided addresses. Each execution owns its arena.

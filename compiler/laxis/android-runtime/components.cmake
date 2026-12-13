@@ -488,9 +488,9 @@ function(laxis_generate_workspace_seed target)
                     "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-closed-source-assembly.sh"
                     "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_test.lxs"
                     "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_stock_test_source.lxs"
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-stock-test-owner.lxs"
                 VERBATIM)
-            list(APPEND seed_sources "${stock_test}"
-                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-stock-test-transport.c")
+            list(APPEND seed_sources "${stock_test}")
         endif()
 
         set(preferences "${CMAKE_CURRENT_BINARY_DIR}/${target}-preferences.S")
