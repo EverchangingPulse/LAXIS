@@ -3914,10 +3914,19 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
 
 LXS
 } > compiler.lxs
-"$bootstrap" call-task "$work/compiler.lxs" emit "$profile" "$assets" "$sparse_queue" "$sparse_audit" > generated.S
-test -s generated.S
 pending=$(mktemp -- "$(dirname -- "$out")/.laxis-seed-assembly.XXXXXXXX")
-sed '$ {/^[[:space:]]*$/d;}' generated.S > "$pending"
+"$bootstrap" call-task "$work/compiler.lxs" emit "$profile" "$assets" "$sparse_queue" "$sparse_audit" > "$pending"
+test -s "$pending"
+# Preserve sed's old final-line rule without storing a second full seed.
+if tail -n 1 -- "$pending" | grep -aqx '[[:space:]]*'; then
+    last_bytes=$(tail -n 1 -- "$pending" | wc -c)
+    seed_bytes=$(wc -c < "$pending")
+    (( last_bytes > 0 && last_bytes <= seed_bytes )) || exit 2
+    truncate -s "$((seed_bytes - last_bytes))" -- "$pending"
+else
+    scan_status=("${PIPESTATUS[@]}")
+    (( scan_status[0] == 0 && scan_status[1] == 1 )) || exit 2
+fi
 if [[ $assets == true ]]; then
     cat console-asset-decoder.S console-asset-reader.S >> "$pending"
 fi
@@ -4001,6 +4010,19 @@ ASM
         printf '.Lwiki_%s_end:\n.p2align 3\n.Lwiki_%s_size:\n.quad .Lwiki_%s_end - .Lwiki_%s_data\n.popsection\n' \
             "$part" "$part" "$part" "$part" >> "$pending"
     done
+fi
+# Android Clang consumes the production seed directly as assembly. Reject
+# preprocessor directives (including digraph/trigraph spellings), C block
+# comments and line splices that could hide them, and assembler file inputs.
+# A grep I/O error is also a build failure. No second seed copy is created.
+if (( profile == 3 )); then
+    unsafe='^[[:space:]]*(#|%:|\?\?=)|/\*|(\\|\?\?/)[[:space:]]*$|(^|[;:])[[:space:]]*\.(include|incbin)([[:space:]]|$)'
+    scan=0
+    LC_ALL=C grep -Enm1 -- "$unsafe" "$pending" >&2 || scan=$?
+    if (( scan != 1 )); then
+        echo 'Production Studio seed is not self-contained assembly' >&2
+        exit 2
+    fi
 fi
 mv -fT -- "$pending" "$out"
 pending=
