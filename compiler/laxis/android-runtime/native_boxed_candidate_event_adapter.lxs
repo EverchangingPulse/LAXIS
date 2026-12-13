@@ -34,9 +34,14 @@
         (let ((a (bcea_backlink r 2)) (g (bcea_backlink r 3)) (env (bcea_env r)))
             (let ((w (bcea_catalogue a g env closure)))
                 (if (word_buffer_valid w 4)
-                    ; Authenticate again at invocation. Return raised conditions
-                    ; untouched; arity is deliberately checked at emit, not on.
-                    (bcv_invoke_one a g env closure arg w) -52))) -52))
+                    ; Only this dispatcher's arity failure is projected.
+                    ; A callback that raises any condition/status passes through.
+                    (let ((arity (bcv_guest_arity a g env closure
+                                   (word_buffer_get w 0 4) (word_buffer_get w 1 4)
+                                   (word_buffer_get w 2 4) (word_buffer_get w 3 4))))
+                        (if (< arity 0) arity
+                            (if (= arity 1) (bcv_invoke_one a g env closure arg w)
+                                (bcea_project env 8 -51)))) -52))) -52))
 (defn boxed_candidate_event_on ((r :i64) (a :i64) (g :i64)
                                 (topic :i64) (closure :i64)) :i64
     (let ((registry (boxed_candidate_event_owner_borrow r a g)))

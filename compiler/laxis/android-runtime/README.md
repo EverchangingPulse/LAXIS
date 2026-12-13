@@ -913,6 +913,15 @@ The fixture uses the native value allocator/cons, exact shifted lease and real
 and change a mutable captured cell; a later emission observes the changed
 value. It also checks deferred arity, unchanged raised condition and its
 fields, wrong topic/type/epoch, and removal/addition during emission while the
-result remains a proper list. Only catalogue lookup and language error
-projection have fixture implementations. This does not link the production
+result remains a proper list. Catalogue lookup still uses a fixture implementation. This does not link the production
 catalogue or Studio dispatch.
+
+The private event failure boundary uses the existing native event-condition
+projector and distinguishes its own arity error from errors returned by a
+callback. It copies encoded raised conditions through the bounded transfer
+before retiring the event map and then the child. Failed retirement restores
+both parent arena cursors, preserving the existing parent values and allowing
+an exact retry while the child remains sealed. The fixture injects each
+retirement fault separately, then verifies the copied condition in the parent
+after unmapping the child. The private child-retirement seam is still
+fixture-owned; this is not a switch of the Studio route.

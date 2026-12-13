@@ -1,0 +1,47 @@
+; Owner-only boundary after a private event failure. The parent arena is
+; exclusively borrowed until retirement returns. Cleanup order is event map,
+; then child map. The child release seam must leave the exact ready receipt
+; intact on failure so a retry can transfer again after parent rollback.
+(defn bcef_raised ((status :i64)) :i64
+    (if (< status -1048576) (= (< status (- -1048576 (bca_slots))) 0) 0))
+(defn bcef_parent_ok ((event :i64) (r :i64) (g :i64) (dst :i64) (words :i64)) :i64
+    (let ((session (bcg_borrow_session r g)) (bytes (* words 8)))
+        (if (if (< 0 session) (word_buffer_valid event 5) 0)
+            (let ((child (- session (bcg_session_offset))))
+                (if (if (bcr_disjoint event 40 child (bcg_span)) (bcr_disjoint event 40 r 32) 0)
+                    (bcef_parent_disjoint event r g dst words child bytes) 0)) 0)))
+(defn bcef_parent_disjoint ((event :i64) (r :i64) (g :i64) (dst :i64)
+                            (words :i64) (child :i64) (bytes :i64)) :i64
+    (if (if (bcr_dst_ok dst words) (bcr_disjoint child (bcg_span) dst bytes) 0)
+        (if (if (bcr_disjoint event 40 dst bytes) (bcr_disjoint r 32 dst bytes) 0)
+            (if (bceo_blank event 0) 1
+                (let ((m (word_buffer_get event 1 5))
+                      (phase (word_buffer_get event 0 5)))
+                    (if (if (= (word_buffer_get event 3 5) r)
+                            (if (= (word_buffer_get event 4 5) g)
+                                (= (word_buffer_get event 2 5) (bceo_span)) 0) 0)
+                        (if (if (bceo_map_ok event m) (bcr_disjoint m (bceo_span) dst bytes) 0)
+                            (if (= phase 2)
+                                (if (= (boxed_candidate_event_owner_borrow event r g) m)
+                                    (= (event_field m 3) 0) 0)
+                                (if (= phase 3)
+                                    (if (bceo_extents_ok m r (+ child (bcg_arena_offset)))
+                                        (bceo_witness m event r g) 0) 0)) 0) 0)))
+            0) 0))
+
+(defn bcef_restore ((dst :i64) (used :i64) (text :i64) (status :i64)) :i64
+    (let ((a (word_buffer_set dst 0 4 used)) (b (word_buffer_set dst 2 4 text))) status))
+(defn boxed_candidate_event_finish_failure ((event :i64) (r :i64) (g :i64)
+                                            (dst :i64) (words :i64) (status :i64)) :i64
+    (if (if (< status 0) (bcef_parent_ok event r g dst words) 0)
+        (let ((used (word_buffer_get dst 0 4)) (text (word_buffer_get dst 2 4)))
+            (let ((answer (if (< status -1048576)
+                             (if (bcef_raised status)
+                                 (boxed_candidate_copy_condition r g dst words status) -52)
+                             status)))
+                (let ((events (boxed_candidate_event_owner_close event r g)))
+                    (if (= events 0)
+                        (let ((child (bcef_release_child r g)))
+                            (if (= child 0) answer (bcef_restore dst used text child)))
+                        (bcef_restore dst used text events)))))
+        -52))
