@@ -234,6 +234,7 @@ LXS
     cp "$root/android-runtime/studio_project_test.lxs" project-test.lxs
     cp "$root/android-runtime/studio-test-explorer-discovery.lxs" test-explorer-discovery.lxs
     cp "$root/android-runtime/studio-test-explorer-run.lxs" test-explorer-run.lxs
+    cp "$root/android-runtime/studio-test-explorer-named.lxs" test-explorer-named.lxs
     cp "$root/android-runtime/studio-test-explorer-wire.lxs" test-explorer-wire.lxs
     cp "$root/../../android/app/src/main/assets/docs/editor-test-explorer-native.lxs" test-explorer-policy.lxs
     cp "$root/android-runtime/studio_project_export.lxs" project-export.lxs
@@ -3752,8 +3753,9 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                        (launch-renderer-declarations forms '(ps-test-path ps-test-paths) "project test paths")
                        (read (text+ "(" (read-text-file "project-test.lxs") "\n)"))
                        (if production? (read (text+ "(" (read-text-file "test-explorer-discovery.lxs") "\n)")) nil)
-                       (if production? (read (text+ "(" (read-text-file "test-explorer-run.lxs") "\n)")) nil)
-                       (if production? (read (text+ "(" (read-text-file "test-explorer-policy.lxs") "\n"
+                       (if production? (read (text+ "(" (read-text-file "test-explorer-named.lxs") "\n"
+                           (read-text-file "test-explorer-run.lxs") "\n"
+                           (read-text-file "test-explorer-policy.lxs") "\n"
                            (read-text-file "test-explorer-wire.lxs") "\n)")) nil)
                        (launch-app-policy)
                        (read (text+ "(" (read-text-file "project-export.lxs") "\n)"))

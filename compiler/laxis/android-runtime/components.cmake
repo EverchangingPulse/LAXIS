@@ -423,6 +423,7 @@ function(laxis_generate_workspace_seed target)
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_project_test.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-test-explorer-discovery.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-test-explorer-run.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-test-explorer-named.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-test-explorer-wire.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../android/app/src/main/assets/docs/editor-test-explorer-native.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_project_export.lxs"

@@ -3,7 +3,7 @@
           (passed "(assert-equal 42 (+ 20 22))")
           (failed "(assert-equal 43 (+ 20 22))")
           (unsupported "(assert-equal 42 (project-helper))")
-          (named "(defn test-check () (assert-equal 42 (+ 20 22)))"))
+          (named "(def fixture 1) (defn test-check () (set fixture 2))"))
         (let ((p (explorer-discover-file path passed))
               (f (explorer-discover-file path failed))
               (u (explorer-discover-file path unsupported))
