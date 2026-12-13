@@ -57,26 +57,26 @@
             0)
         0))
 
-(defn request_sha_byte ((input :i64) (count :i64) (index :i64) (end :i64)) :i64
-    ; Length is 64-bit big endian; the 4096-octet API bound keeps its
-    ; upper six octets zero and prevents arithmetic overflow.
-    (if (< index count) (word_buffer_get input index count)
+(defn request_sha_byte ((input :i64) (count :i64) (index :i64) (end :i64) (packed :i64)) :i64
+    ; The largest supported input (1 MiB) needs three big-endian length bytes.
+    (if (< index count) (if packed (literal_byte input index) (word_buffer_get input index count))
         (if (= index count) 128
-            (if (= index (- end 2)) (word_div (* count 8) 256)
-                (if (= index (- end 1)) (bit-and (* count 8) 255) 0)))))
+            (if (= index (- end 3)) (word_div (* count 8) 65536)
+                (if (= index (- end 2)) (bit-and (word_div (* count 8) 256) 255)
+                    (if (= index (- end 1)) (bit-and (* count 8) 255) 0))))))
 
-(defn request_sha_word ((input :i64) (count :i64) (at :i64) (end :i64)) :i64
-    (+ (+ (* (request_sha_byte input count at end) 16777216)
-          (* (request_sha_byte input count (+ at 1) end) 65536))
-       (+ (* (request_sha_byte input count (+ at 2) end) 256)
-          (request_sha_byte input count (+ at 3) end))))
+(defn request_sha_word ((input :i64) (count :i64) (at :i64) (end :i64) (packed :i64)) :i64
+    (+ (+ (* (request_sha_byte input count at end packed) 16777216)
+          (* (request_sha_byte input count (+ at 1) end packed) 65536))
+       (+ (* (request_sha_byte input count (+ at 2) end packed) 256)
+          (request_sha_byte input count (+ at 3) end packed))))
 
 (defn request_sha_seed_schedule ((input :i64) (count :i64) (offset :i64) (end :i64)
-                                 (scratch :i64) (index :i64)) :i64
+                                 (scratch :i64) (index :i64) (packed :i64)) :i64
     (if (= index 16) 0
         (let ((saved (word_buffer_set scratch index 80
-                       (request_sha_word input count (+ offset (* index 4)) end))))
-            (request_sha_seed_schedule input count offset end scratch (+ index 1)))))
+                       (request_sha_word input count (+ offset (* index 4)) end packed))))
+            (request_sha_seed_schedule input count offset end scratch (+ index 1) packed))))
 
 (defn request_sha_extend_schedule ((scratch :i64) (index :i64)) :i64
     (if (= index 64) 0
@@ -264,14 +264,14 @@
                     (request_sha_rounds scratch (+ index 1)))))))
 
 (defn request_sha_blocks ((input :i64) (count :i64) (scratch :i64)
-                          (offset :i64) (end :i64)) :i64
+                          (offset :i64) (end :i64) (packed :i64)) :i64
     (if (= offset end) 0
-        (let ((seed (request_sha_seed_schedule input count offset end scratch 0)))
+        (let ((seed (request_sha_seed_schedule input count offset end scratch 0 packed)))
             (let ((schedule (request_sha_extend_schedule scratch 16)))
                 (let ((copied (request_sha_copy_state scratch 0)))
                     (let ((compressed (request_sha_rounds scratch 0)))
                         (let ((fed (request_sha_feedforward scratch 0)))
-                            (request_sha_blocks input count scratch (+ offset 64) end))))))))
+                            (request_sha_blocks input count scratch (+ offset 64) end packed))))))))
 
 (defn request_sha_out ((scratch :i64) (output :i64) (index :i64)) :i64
     (if (= index 8) 0
@@ -282,6 +282,25 @@
     (if (request_sha_spans_ok input count scratch output)
         (let ((started (request_sha_initialize scratch))
               (end (* (word_div (+ count 72) 64) 64)))
-            (let ((hashed (request_sha_blocks input count scratch 0 end)))
+            (let ((hashed (request_sha_blocks input count scratch 0 end 0)))
                 (request_sha_out scratch output 0)))
+        -52))
+
+
+; Trusted native owner passes a private, aligned byte buffer and separate
+; word-aligned state and digest buffers. No textual conversion or file access.
+(defn request_sha256_packed ((input :i64) (count :i64) (scratch :i64) (output :i64)) :i64
+    (if (if (< count 0) 0 (< count 1048577))
+        (let ((span (word_div (+ count 7) 8)))
+            (if (if (word_buffer_valid input span)
+                    (if (word_buffer_valid scratch 80) (word_buffer_valid output 8) 0) 0)
+                (if (if (request_sha_disjoint input span scratch 80)
+                        (if (request_sha_disjoint input span output 8)
+                            (request_sha_disjoint scratch 80 output 8) 0) 0)
+                    (let ((started (request_sha_initialize scratch))
+                          (end (* (word_div (+ count 72) 64) 64)))
+                        (let ((hashed (request_sha_blocks input count scratch 0 end 1)))
+                            (request_sha_out scratch output 0)))
+                    -52)
+                -52))
         -52))

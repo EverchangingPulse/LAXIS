@@ -1,0 +1,9 @@
+; Internal capture object, linked only by the explicit standalone SDK owner.
+(defn emit-studio-apk-asset-capture (src)
+    (list true (text+ (arm64-standalone-reader-unit
+        (read src)
+        '((native_buffer_capability 0 "")
+          (asset_openat 4 "openat") (asset_close 1 "close") (asset_read 3 "read")
+          (asset_fstat 2 "fstat") (asset_memcmp 3 "memcmp")
+          (asset_memcpy 3 "memcpy") (asset_memset 3 "memset")))
+        ".hidden laxis_reader_apk_asset_capture_plan\n.hidden laxis_reader_apk_asset_capture_plan_row\n")))

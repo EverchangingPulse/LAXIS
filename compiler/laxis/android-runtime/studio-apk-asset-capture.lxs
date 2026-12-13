@@ -1,0 +1,171 @@
+; Trusted asset snapshot primitive; no general filesystem capability.
+; Owner supplies a project directory fd, a declared project-relative path,
+; and input descriptor [immutable JSON bytes, size, expected SHA-256 words].
+; The owner must use the exact ordered paths from the validated typed plan.
+; Caller pins non-aliasing, aligned private buffers during the operation:
+; work >= 1152 bytes, output >= cap, result 16 u64 words.
+; Success returns payload length, with [snapshot SHA, payload SHA] published
+; in result. On any failure result is cleared; discard all output bytes.
+
+(defn apk_asset_alnum ((byte :i64)) :i64
+    (if (if (< 96 byte) (< byte 123) 0) 1
+        (if (< 47 byte) (< byte 58) 0)))
+
+(defn apk_asset_path_byte ((byte :i64) (first :i64)) :i64
+    (if (apk_asset_alnum byte) 1
+        (if first 0 (if (= byte 45) 1 (if (= byte 46) 1 (= byte 95))))))
+
+(defn apk_asset_prefix ((path :i64) (index :i64)) :i64
+    (if (= index 7) 1
+        (if (= (literal_byte path index) (literal_byte "assets/" index))
+            (apk_asset_prefix path (+ index 1)) 0)))
+
+(defn apk_asset_copy_component ((path :i64) (start :i64) (scratch :i64) (index :i64)) :i64
+    (if (< (+ start index) 201)
+        (let ((byte (literal_byte path (+ start index))))
+            (if (if (= byte 0) 1 (= byte 47))
+                (if (< 0 index)
+                    (let ((terminated (asset_memset (+ scratch index) 0 1))) (+ start index))
+                    -1)
+                (if (if (< index 64) (apk_asset_path_byte byte (= index 0)) 0)
+                    (let ((written (asset_memset (+ scratch index) byte 1)))
+                        (apk_asset_copy_component path start scratch (+ index 1)))
+                    -1)))
+        -1))
+
+(defn apk_asset_fd_valid ((fd :i64)) :i64
+    (if (< -1 fd) (< fd 2147483648) 0))
+
+(defn apk_asset_open ((parent :i64) (path :i64) (at_byte :i64) (component :i64)) :i64
+    (let ((end (apk_asset_copy_component path at_byte component 0)))
+        (if (< end 0) -1
+            (if (= (literal_byte path end) 0)
+                ; O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK.
+                (asset_openat parent component 559104 0)
+                ; O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC; never follow a component.
+                (let ((dir (asset_openat parent component 573440 0)))
+                    (if (apk_asset_fd_valid dir)
+                        (let ((child (apk_asset_open dir path (+ end 1) component)))
+                            (let ((closed (asset_close dir))) child))
+                        -1))))))
+
+(defn apk_asset_regular ((stat :i64)) :i64
+    (let ((mode_and_links (word_buffer_get stat 2 16)))
+        (if (= (bit-and mode_and_links 61440) 32768)
+            (= (word_div mode_and_links 4294967296) 1) 0)))
+
+(defn apk_asset_same ((before :i64) (after :i64)) :i64
+    ; Compare device, inode, mode/nlink, owner, size, mtime and ctime.
+    ; Ignore atime, which this read itself can advance.
+    (if (= (asset_memcmp before after 32) 0)
+        (if (= (word_buffer_get before 6 16) (word_buffer_get after 6 16))
+            (= (asset_memcmp (+ before 88) (+ after 88) 32) 0) 0) 0))
+
+(defn apk_asset_read ((fd :i64) (dst :i64) (left :i64) (scratch :i64)) :i64
+    (if (= left 0) (= (asset_read fd scratch 1) 0)
+        (let ((n (asset_read fd dst left)))
+            (if (< 0 n) (apk_asset_read fd (+ dst n) (- left n) scratch) 0))))
+
+(defn apk_asset_path_same ((root :i64) (path :i64) (work :i64)) :i64
+    (let ((query (apk_asset_open root path 0 (+ work 256))))
+        (if (apk_asset_fd_valid query)
+            (let ((stat (asset_fstat query (+ work 128))))
+                (let ((closed (asset_close query)))
+                    (if (= stat 0) (apk_asset_same work (+ work 128)) 0)))
+            0)))
+
+(defn apk_asset_read_fd ((root :i64) (path :i64) (fd :i64) (output :i64) (cap :i64) (work :i64)) :i64
+    (if (if (= (asset_fstat fd work) 0) (apk_asset_regular work) 0)
+        (let ((size (word_buffer_get work 6 16)))
+            (if (if (< -1 size) (< size (+ cap 1)) 0)
+                (if (if (apk_asset_read fd output size (+ work 256)) (= (asset_fstat fd (+ work 128)) 0) 0)
+                    (if (if (apk_asset_same work (+ work 128)) (apk_asset_path_same root path work) 0)
+                        size -3)
+                    -3)
+                -4))
+        -1))
+
+(defn apk_asset_read_path ((root :i64) (path :i64) (output :i64) (cap :i64) (work :i64)) :i64
+    (let ((fd (apk_asset_open root path 0 (+ work 256))))
+        (if (apk_asset_fd_valid fd)
+            (let ((result (apk_asset_read_fd root path fd output cap work)))
+                (let ((closed (asset_close fd))) result))
+            -1)))
+
+(defn apk_asset_capture_bytes ((root :i64) (path :i64) (output :i64) (cap :i64) (work :i64) (result :i64)) :i64
+    (let ((size (apk_asset_read_path root path output cap work)))
+        (if (< size 0) size
+            (if (= (request_sha256_packed output size (+ work 320) (+ work 1024)) 0)
+                (let ((hashes (asset_memcpy result (+ work 960) 128))) size)
+                -3))))
+
+(defn apk_asset_capture ((root :i64) (path :i64) (input :i64) (output :i64)
+                          (cap :i64) (work :i64) (result :i64)) :i64
+    (let ((clear (asset_memset result 0 128)))
+        (if (if (< -1 cap) (if (< cap 1048577) (apk_asset_prefix path 0) 0) 0)
+            (let ((count (word_buffer_get input 1 3)) (expected (word_buffer_get input 2 3)))
+                (if (if (< 0 count) (if (< 0 expected)
+                        (= (request_sha256_packed (word_buffer_get input 0 3) count (+ work 320) (+ work 960)) 0)
+                        0) 0)
+                    (if (= (asset_memcmp expected (+ work 960) 64) 0)
+                        (apk_asset_capture_bytes root path output cap work result)
+                        -2)
+                    -2))
+            -1)))
+
+; The typed snapshot owner supplies a path table, never an arbitrary network
+; or IDE-provided path pointer. Plan has five machine words:
+; [immutable JSON bytes, size, expected SHA words, ordered declared path vector,
+; unique path count (including a distinct icon)]. No implicit missing rows.
+(defn apk_asset_capture_plan_row ((root :i64) (plan :i64) (index :i64)
+                                   (output :i64) (cap :i64) (work :i64) (result :i64)) :i64
+    (let ((count (word_buffer_get plan 4 5)) (table (word_buffer_get plan 3 5)))
+        (if (if (< -1 index) (if (< index count) (< count 130) 0) 0)
+            (let ((path (word_buffer_get table index count)))
+                (if (< 0 path)
+                    (apk_asset_capture root path plan output cap work result)
+                    (let ((clear (asset_memset result 0 128))) -1)))
+            (let ((clear (asset_memset result 0 128))) -1))))
+
+; The packaging owner uses this all-or-nothing entry. Each output row is
+; [private payload ptr, payload cap, private two-digest ptr, length or -1].
+; Every plan path must have exactly one output row, in plan order. On any
+; failure no lengths or digests remain published (private bytes are unusable).
+(defn apk_asset_batch_clear ((rows :i64) (count :i64) (index :i64)) :i64
+    (if (= count index) 0
+        (let ((row (+ rows (* index 32))))
+            (let ((empty (word_buffer_set row 3 4 -1))
+                  (cleared (asset_memset (word_buffer_get row 2 4) 0 128)))
+                (apk_asset_batch_clear rows count (+ index 1))))))
+
+(defn apk_asset_batch_rows ((root :i64) (plan :i64) (rows :i64) (work :i64)
+                            (count :i64) (index :i64) (remaining :i64)) :i64
+    (if (= count index) 0
+        (let ((row (+ rows (* index 32)))
+              (path (word_buffer_get (word_buffer_get plan 3 5) index count)))
+            (let ((cap (word_buffer_get row 1 4)))
+                (if (if (< 0 path) (if (< -1 cap) (if (< cap 1048577) (apk_asset_prefix path 0) 0) 0) 0)
+                    (let ((n (apk_asset_capture_bytes root path (word_buffer_get row 0 4)
+                            (if (< remaining cap) remaining cap) work (word_buffer_get row 2 4))))
+                        (if (< n 0) n
+                            (let ((saved (word_buffer_set row 3 4 n)))
+                                (apk_asset_batch_rows root plan rows work count (+ index 1) (- remaining n)))))
+                    -1)))))
+
+(defn apk_asset_capture_plan ((root :i64) (plan :i64) (rows :i64)
+                              (row_count :i64) (work :i64)) :i64
+    (if (if (< -1 row_count) (< row_count 130) 0)
+        (let ((cleared (apk_asset_batch_clear rows row_count 0)))
+            (if (= (word_buffer_get plan 4 5) row_count)
+                (let ((count (word_buffer_get plan 1 5)) (expected (word_buffer_get plan 2 5)))
+                    (if (if (< 0 count) (if (< 0 expected)
+                            (= (request_sha256_packed (word_buffer_get plan 0 5) count (+ work 320) (+ work 960)) 0)
+                            0) 0)
+                        (if (= (asset_memcmp expected (+ work 960) 64) 0)
+                            (let ((status (apk_asset_batch_rows root plan rows work row_count 0 8388608)))
+                                (if (= status 0) 0
+                                    (let ((ignored (apk_asset_batch_clear rows row_count 0))) status)))
+                            -2)
+                        -2))
+                -1))
+        -1))
