@@ -1,0 +1,78 @@
+; Lookup only inside the descriptor-authorized primary pack catalogue.
+; Four disjoint owned workspaces: catalogue 65536, index 1196032, bound
+; 1052672, and result 3153920 bytes. One budget of 2 MiB for all pair bytes
+; read per lookup. 0 exact bytes+OID; 1 absent from verified local packs;
+; 2 unavailable/moving, 3 malformed, 4 limit, 5 unsupported. Not Git-global
+; absence, not loose-object lookup; do not silently skip a corrupt pair.
+(defn git_pack_lookup_index ((dir :i64) (row :i64) (oid :i64)
+                             (width :i64) (stat :i64) (index :i64)) :i64
+    (let ((name (+ index 1049600)) (current (+ index 1049856)))
+        (let ((made (git_cat_name name row width 5)))
+            (let ((n (git_ref_read dir name index 1048576 current)))
+                (if (if (< 0 n) (git_read_same stat current) 0)
+                    (git_pack_idx_owned index n width row oid)
+                    2)))))
+
+(defn git_pack_lookup_pack ((dir :i64) (row :i64) (width :i64) (stat :i64)
+                            (index :i64) (bound :i64) (candidate :i64)) :i64
+    (let ((name (+ bound 1049600)) (current (+ bound 1049856)))
+        (let ((made (git_cat_name name row width 6)))
+            (let ((n (git_ref_read dir name bound 1048576 current)))
+                (if (if (< 0 n) (git_read_same stat current) 0)
+                    (if (= candidate 0)
+                        (git_pack_bind_owned (git_pack_state index) bound n)
+                        (git_pack_bind_verified_miss (git_pack_state index) bound n))
+                    2)))))
+
+; Context slots: catalogue, index, bound, result, OID, width, count.
+(defn git_pack_lookup_pair ((dir :i64) (ctx :i64) (row :i64) (stats :i64)) :i64
+    (let ((index (word_buffer_get ctx 1 7)) (bound (word_buffer_get ctx 2 7))
+          (oid (word_buffer_get ctx 4 7)) (width (word_buffer_get ctx 5 7)))
+        (let ((candidate (git_pack_lookup_index dir row oid width stats index)))
+            (if (< candidate 2)
+                (let ((r (git_pack_lookup_pack dir row width (+ stats 128) index bound candidate)))
+                    (if (= r 0)
+                        (git_packed_object_decode_snapshot index bound oid width (word_buffer_get ctx 3 7))
+                        r))
+                candidate))))
+
+(defn git_pack_lookup_pairs ((dir :i64) (ctx :i64) (i :i64) (budget :i64)) :i64
+    (if (< i (word_buffer_get ctx 6 7))
+        (let ((catalogue (word_buffer_get ctx 0 7)))
+            (let ((stats (+ catalogue (+ 16384 (* i 256)))))
+                (let ((bytes (+ (word_buffer_get stats 6 16) (word_buffer_get (+ stats 128) 6 16))))
+                    (if (< budget bytes) 4
+                        (let ((r (git_pack_lookup_pair dir ctx (git_cat_record catalogue i) stats)))
+                            (if (= r 1) (git_pack_lookup_pairs dir ctx (+ i 1) (- budget bytes)) r))))))
+        1))
+
+(defn git_pack_lookup_captured ((root :i64) (ctx :i64)) :i64
+    (let ((catalogue (word_buffer_get ctx 0 7)) (dir (git_cat_open_dir root)))
+        (if (git_read_fd_valid dir)
+            (let ((r (if (if (= (asset_fstat dir (+ catalogue 5184)) 0)
+                                (git_read_same (+ catalogue 5056) (+ catalogue 5184)) 0)
+                         (git_pack_lookup_pairs dir ctx 0 2097152) 2))
+                  (closed (asset_close dir)))
+                (if (= closed 0)
+                    (if (< r 2)
+                        (if (< (git_cat_finish root catalogue (word_buffer_get ctx 5 7)
+                                                (word_buffer_get ctx 6 7)) 0) 2 r)
+                        r)
+                    2))
+            2)))
+
+(defn git_pack_lookup_descriptor_owned ((root :i64) (oid :i64) (width :i64)
+                                         (catalogue :i64) (index :i64) (bound :i64)
+                                         (work :i64)) :i64
+    (let ((clear (git_packed_object_clear_result work))
+          (n (git_pack_catalogue_descriptor_owned root catalogue width))
+          (ctx (+ catalogue 6144)))
+        (if (< -1 n)
+            (let ((a (word_buffer_set ctx 0 7 catalogue)) (b (word_buffer_set ctx 1 7 index))
+                  (c (word_buffer_set ctx 2 7 bound)) (d (word_buffer_set ctx 3 7 work))
+                  (e (word_buffer_set ctx 4 7 oid)) (f (word_buffer_set ctx 5 7 width))
+                  (g (word_buffer_set ctx 6 7 n)))
+                (let ((r (git_pack_lookup_captured root ctx)))
+                    (if (= r 0) 0
+                        (let ((again (git_packed_object_clear_result work))) r))))
+            (- 0 n))))

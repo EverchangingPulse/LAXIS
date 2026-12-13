@@ -1,6 +1,104 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/build-diagnostics.sh"
+if [[ ${1:-} == --pack-lookup ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --pack-lookup LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    boot=$(realpath -- "$2")
+    bin=$(realpath -- "$3")/toolchains/llvm/prebuilt/linux-x86_64/bin
+    clang="$bin/aarch64-linux-android26-clang"
+    runner=$(realpath -- "$4")
+    bash "$root/compiler/laxis/build-standalone-aot-envelope-assembly.sh" \
+        --git-pack-lookup-proof "$boot" "$work/git-lookup.S"
+    "$clang" -static "$work/git-lookup.S" "$root/compiler/laxis/standalone-proof/bionic-test-tls.S" -lz -o "$work/git-lookup"
+    "$clang" -Wl,--no-undefined,-z,max-page-size=16384 "$work/git-lookup.S" -lz -o "$work/android-pie"
+    "$bin/llvm-readelf" --dynamic "$work/android-pie" > "$work/shared"
+    grep -Fq 'Shared library: [libz.so]' "$work/shared"
+    export LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    for algo in sha1 sha256; do
+        dir="$work/$algo"
+        width=20; [[ $algo == sha1 ]] || width=32
+        git init -q --template= -b main --object-format="$algo" -- "$dir"
+        (
+            cd -- "$dir"
+            packdir=.git/objects/pack
+            run() { "$runner" "$work/git-lookup" "$algo" "$@" > "$work/actual"; }
+            expect() {
+                local expected="$1" rc=0
+                shift
+                run "$@" || rc=$?
+                [[ "$rc" == "$expected" && ! -s "$work/actual" ]]
+            }
+            absent=$(printf absent | git hash-object --stdin)
+            expect 1 "$absent"
+            empty=$(git pack-objects "$packdir/pack" < /dev/null)
+            expect 1 "$absent"
+            rm -- "$packdir/pack-$empty.idx" "$packdir/pack-$empty.pack"
+            : > "$work/records"
+            for word in third first second; do
+                oid=$(printf '%s\n' "$word" | git hash-object -w --stdin)
+                id=$(printf '%s\n' "$oid" | git pack-objects "$packdir/pack")
+                printf '%s %s\n' "$id" "$oid" >> "$work/records"
+            done
+            sort -o "$work/records" "$work/records"
+            read -r first first_oid < "$work/records"
+            read -r last last_oid < <(tail -n1 "$work/records")
+            expected_blob() {
+                printf 'blob %s\n' "$(git cat-file -s "$1")" > "$work/expected"
+                git cat-file blob "$1" >> "$work/expected"
+                run "$1"; cmp -- "$work/expected" "$work/actual"
+            }
+            expected_blob "$first_oid"; expected_blob "$last_oid"
+            expect 1 "$absent"
+            pack="$packdir/pack-$first.pack"
+            idx="$packdir/pack-$first.idx"
+            chmod u+w "$pack" "$idx"
+            cp "$pack" "$work/restore.pack"
+            cp "$idx" "$work/restore.idx"
+            printf '\000' | dd of="$pack" bs=1 seek=12 conv=notrunc status=none
+            expect 3 "$last_oid"; expect 3 "$absent"
+            cat "$work/restore.pack" > "$pack"
+            printf '\000' | dd of="$idx" bs=1 conv=notrunc status=none
+            expect 3 "$last_oid"
+            # Internally valid, correctly checksummed index but impossible
+            # first offset. This too must fail even when the OID is not indexed.
+            size=$(wc -c < "$idx")
+            head -c "$((size-width))" "$work/restore.idx" > "$work/tampered"
+            printf '\000\000\000\015' | dd of="$work/tampered" bs=1 seek="$((1032+width+4))" conv=notrunc status=none
+            cat "$work/tampered" > "$idx"
+            openssl dgst "-$algo" -binary "$work/tampered" >> "$idx"
+            expect 3 "$last_oid"; expect 3 "$absent"
+            cat "$work/restore.idx" > "$idx"
+            expect 2 "$last_oid" race
+            cmp -s -- "$idx" "$work/restore.idx" && exit 1
+            cat "$work/restore.idx" > "$idx"
+            expected_blob "$last_oid"
+            expect 1 "$absent"
+            git config user.name Fixture
+            git config user.email native-fixture@example.invalid
+            seq 1 8000 > data; git add data; git commit -qm base
+            printf 'new line\n' >> data; git add data; git commit -qm next
+            delta_pack=$(git pack-objects --delta-base-offset --all "$packdir/pack")
+            git verify-pack -v -- "$packdir/pack-$delta_pack.idx" > "$work/delta-rows"
+            delta_oid=$(awk '$2=="blob" && NF==7 {print $1; exit}' "$work/delta-rows")
+            [[ -n "$delta_oid" ]]
+            expected_blob "$delta_oid"
+            expect 1 "$absent"
+
+            if [[ $algo == sha256 ]]; then
+                for ((i=1;i<=3;i++)); do
+                    oid=$(head -c 720896 /dev/urandom | git hash-object -w --stdin)
+                    printf '%s\n' "$oid" | git pack-objects "$packdir/pack" >/dev/null
+                done
+                expect 4 "$absent"
+            fi
+        )
+    done
+    printf '%s\n' 'Verified sorted SHA-1/SHA-256 packed object lookup and bounded primary-pack absence.'
+    exit 0
+fi
 if [[ ${1:-} == --pack-catalogue ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --pack-catalogue LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")/.." && pwd)

@@ -48,18 +48,29 @@
                       (c (word_buffer_set (+ work 1048576) 2 3 limit))) 0)
                 3))))
 
-(defn git_pack_bind_owned ((state :i64) (work :i64) (size :i64)) :i64
+(defn git_pack_verified_frame ((state :i64) (work :i64) (size :i64)) :i64
     (let ((width (word_buffer_get state 0 12)) (count (word_buffer_get state 1 12)))
         (let ((limit (- size width)))
-            (if (if (if (< 12 limit) (< size 1048577) 0)
+            (if (if (if (if (= count 0) (= limit 12) (< 12 limit)) (< size 1048577) 0)
                     (if (= (git_index_u32 work) 1346454347)
                         (if (if (= (git_index_u32 (+ work 4)) 2)
                                 1 (= (git_index_u32 (+ work 4)) 3))
                             (= (git_index_u32 (+ work 8)) count) 0) 0) 0)
                 (if (if (= (git_ref_compare (+ work limit) (word_buffer_get state 7 12) width) 0)
                         (git_index_expected_hash work limit width (+ work 1048704) (+ work 1049472)) 0)
-                    (git_pack_verify_span state work limit count) 3)
-                3))))
+                    limit -1)
+                -1))))
+
+(defn git_pack_bind_owned ((state :i64) (work :i64) (size :i64)) :i64
+    (let ((limit (git_pack_verified_frame state work size)))
+        (if (< 0 limit)
+            (git_pack_verify_span state work limit (word_buffer_get state 1 12)) 3)))
+
+(defn git_pack_bind_verified_miss ((state :i64) (work :i64) (size :i64)) :i64
+    (let ((limit (git_pack_verified_frame state work size)) (n (word_buffer_get state 1 12)))
+        (if (< 0 limit)
+            (if (if (= n 0) 1 (= (git_pack_span_end state 0 n limit limit limit limit) limit)) 1 3)
+            3)))
 
 (defn git_pack_bind_file ((root :i64) (index :i64) (work :i64) (name :i64)) :i64
     (let ((dir (git_pack_open_dir root)))

@@ -21,7 +21,8 @@ if [[ ${1:-} == --git-pack-index-proof ]]; then profile=git-pack-index-proof; sh
 if [[ ${1:-} == --git-packed-object-proof ]]; then profile=git-packed-object-proof; shift; fi
 if [[ ${1:-} == --git-delta-proof ]]; then profile=git-delta-proof; shift; fi
 if [[ ${1:-} == --git-pack-catalogue-proof ]]; then profile=git-pack-catalogue-proof; shift; fi
-if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--compiled-cli|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--closed-library-owner|--studio-jni|--studio-apk-asset-capture|--studio-sdk-asset-owner|--studio-git-local-refs|--git-index-v2-proof|--git-loose-object-proof|--git-staged-proof|--git-pack-index-proof|--git-packed-object-proof|--git-delta-proof|--git-pack-catalogue-proof] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if [[ ${1:-} == --git-pack-lookup-proof ]]; then profile=git-pack-lookup-proof; shift; fi
+if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--compiled-cli|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--closed-library-owner|--studio-jni|--studio-apk-asset-capture|--studio-sdk-asset-owner|--studio-git-local-refs|--git-index-v2-proof|--git-loose-object-proof|--git-staged-proof|--git-pack-index-proof|--git-packed-object-proof|--git-delta-proof|--git-pack-catalogue-proof|--git-pack-lookup-proof] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 if [[ ${1:-} == --git-loose-object-proof ]]; then profile=git-loose-object-proof; shift; fi
 if [[ ${1:-} == --git-index-v2-proof ]]; then profile=git-index-v2-proof; shift; fi
 if [[ ${1:-} == --git-loose-object-proof ]]; then profile=git-loose-object-proof; shift; fi
@@ -61,7 +62,7 @@ cd "$work"
         cat -- "$managed"/arm64-{studio-sdk-asset-owner,git-pack-catalogue}-emitter.lxs
     elif [[ $profile == git-delta-proof ]]; then
         cat -- "$managed/arm64-git-delta-emitter.lxs"
-    elif [[ $profile == git-pack-index-proof || $profile == git-packed-object-proof ]]; then
+    elif [[ $profile == git-pack-index-proof || $profile == git-packed-object-proof || $profile == git-pack-lookup-proof ]]; then
         cat -- "$managed"/arm64-{studio-sdk-asset-owner,git-pack-index}-emitter.lxs
     elif [[ $profile == git-loose-object-proof || $profile == git-staged-proof ]]; then
         cat -- "$managed"/arm64-{studio-sdk-asset-owner,git-loose-fixture}-emitter.lxs
@@ -108,12 +109,16 @@ if [[ $profile == git-delta-proof ]]; then
         "$root/standalone-proof/git-delta-fixture.lxs" > git-delta.lxs
     source="$work/git-delta.lxs"
 fi
-if [[ $profile == git-pack-index-proof || $profile == git-packed-object-proof ]]; then
+if [[ $profile == git-pack-index-proof || $profile == git-packed-object-proof || $profile == git-pack-lookup-proof ]]; then
     cat "$root"/android-runtime/{native_request_sha256,native_git_sha1,studio-git-ref-descriptor,native_git_index_v2,native_git_index_owner,native_git_pack_index_v2,native_git_pack_index_owner,native_git_pack_binding}.lxs > git-pack-index.lxs
-    if [[ $profile == git-packed-object-proof ]]; then
-        cat "$root"/android-runtime/{native_git_object_inflate,native_git_packed_object,native_git_delta,native_git_packed_delta}.lxs "$root/standalone-proof/git-packed-object-fixture.lxs" >> git-pack-index.lxs
+    if [[ $profile == git-packed-object-proof || $profile == git-pack-lookup-proof ]]; then
+        cat "$root"/android-runtime/{native_git_object_inflate,native_git_packed_object,native_git_delta,native_git_packed_delta}.lxs "$root/standalone-proof/git-packed-object-fixture.lxs" > git-pack-decoder.lxs
     else
         cat "$root/standalone-proof/git-pack-index-fixture.lxs" >> git-pack-index.lxs
+    fi
+    if [[ $profile == git-pack-lookup-proof ]]; then
+        cat "$root"/android-runtime/{native_git_pack_catalogue,native_git_pack_lookup}.lxs \
+            "$root/standalone-proof/git-pack-lookup-fixture.lxs" > git-pack-lookup.lxs
     fi
     source="$work/git-pack-index.lxs"
 fi
@@ -179,8 +184,14 @@ elif [[ $profile == git-delta-proof ]]; then
 elif [[ $profile == git-pack-index-proof ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-git-pack-index-v2-proof "($(cat "$source")
 )" > generated.S
+elif [[ $profile == git-pack-lookup-proof ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-git-pack-lookup-proof "($(cat "$source")
+)" "($(cat "$work/git-pack-decoder.lxs")
+)" "($(cat "$work/git-pack-lookup.lxs")
+)" > generated.S
 elif [[ $profile == git-packed-object-proof ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-git-packed-object-proof "($(cat "$source")
+)" "($(cat "$work/git-pack-decoder.lxs")
 )" > generated.S
 elif [[ $profile == git-staged-proof ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-git-staged-proof "($(cat "$work/git-staged-core.lxs")
