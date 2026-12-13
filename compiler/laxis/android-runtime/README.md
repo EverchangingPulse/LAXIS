@@ -949,3 +949,16 @@ Guest code registers a captured callback and sees its proper ordered list,
 unregisters it and observes an empty second emission, then the fixture closes
 events before releasing the expanded worker and sealed image. This profile
 is not selected by the installed Studio route.
+
+The private compiled-guest event probe can also inspect the child result just
+before the unchanged parent transfer. It checks every cons and result, not a
+formatted substitute. Two stable captured callbacks produced 10,000 ordered
+items in the child (5,000 of each value) using 32,022 arena slots when the
+guest registered ten callbacks per loop step. A register-one-per-step guest
+fit 8,186 items (32,766 slots); the next item exhausted the 32,768-slot arena.
+The compact typed parent still transfers 512 items but rejects 513 or more
+with the same inputs. That is a distinct transfer limit, not a limit on the
+event registry. The 10,001st registration produces the exact language error
+without changing the 10,000-row registry or consuming an ID. A compiled
+reentrant callback also verifies the outer snapshot skips a removed
+subscriber and excludes a newly added one while the nested emission sees it.
