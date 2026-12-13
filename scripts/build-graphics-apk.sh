@@ -379,6 +379,9 @@ case ${1:-} in
         # Full seed code generation is memory and scratch intensive; use a fixed
         # single worker for the same bounded schedule as the release proof.
         "$cm/cmake" --build "$work/native" --target lisp_studio laxis_editor lisp --parallel 1
+        # The linked binaries and the build plan are final. Drop the largest
+        # private generated listing before staging a second copy of the binaries.
+        rm -f -- "$work/native/laxis_studio_seed-seed.S"
         pending=$(mktemp -d -- "$(dirname -- "$out")/.laxis-gradle-core.XXXXXXXX")
         mkdir -p "$pending/jniLibs/arm64-v8a"
         core="$pending/jniLibs/arm64-v8a"
