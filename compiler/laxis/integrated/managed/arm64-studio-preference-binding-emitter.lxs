@@ -39,6 +39,12 @@
                   (preference_reader_tree 2 "laxis_reader_layout_tree")
                   (preference_reader_malloc 1 "malloc")
                   (preference_reader_free 1 "free")
+                  (preference_catalogue_lex 4 "laxis_catalogue_lex")
+                  (preference_catalogue_build_symbol 3 "laxis_native_intern_build_symbol")
+                  (preference_catalogue_begin 1 "laxis_environment_begin")
+                  (preference_catalogue_commit 1 "laxis_environment_commit")
+                  (preference_catalogue_rollback 1 "laxis_environment_rollback")
+                  (preference_catalogue_datum 3 "laxis_reader_studio_wiki_datum")
                   (preference_reader_view 3 ".Lpreference_reader_view")))
             ".text\n.p2align 2\n"
             ".global laxis_studio_preference_read_document\n.hidden laxis_studio_preference_read_document\n"
@@ -49,6 +55,20 @@
             "    ldr x30,[sp],#64\n    ret\n"
             ".size laxis_studio_preference_read_document,.-laxis_studio_preference_read_document\n"
             ".hidden laxis_reader_preference_reader_document\n"
+            ".global laxis_native_wiki_read_data\n.hidden laxis_native_wiki_read_data\n"
+            ".type laxis_native_wiki_read_data,%function\nlaxis_native_wiki_read_data:\n"
+            "    str x30,[sp,#-64]!\n    add x2,sp,#8\n"
+            "    bl laxis_reader_preference_catalogue_read\n"
+            "    ldr x30,[sp],#64\n    ret\n"
+            ".size laxis_native_wiki_read_data,.-laxis_native_wiki_read_data\n"
+            ".hidden laxis_reader_preference_catalogue_read\n"
+            ".global laxis_native_wiki_catalogue_symbol\n.hidden laxis_native_wiki_catalogue_symbol\n"
+            ".type laxis_native_wiki_catalogue_symbol,%function\nlaxis_native_wiki_catalogue_symbol:\n"
+            "    str x30,[sp,#-32]!\n    add x3,sp,#8\n"
+            "    bl laxis_reader_preference_catalogue_intern\n"
+            "    ldr x30,[sp],#32\n    ret\n"
+            ".size laxis_native_wiki_catalogue_symbol,.-laxis_native_wiki_catalogue_symbol\n"
+            ".hidden laxis_reader_preference_catalogue_intern\n"
             ".Lpreference_reader_view:\n    stp x2,x30,[sp,#-16]!\n"
             "    bl laxis_arena_text_view\n    ldp x2,x30,[sp],#16\n"
             "    str x1,[x2,#8]\n    ret\n")))

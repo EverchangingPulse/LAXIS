@@ -4,21 +4,9 @@
 #include <stdlib.h>
 
 #define INTERNAL __attribute__((visibility("hidden")))
-enum { SOURCE_LIMIT=32768, SLOTS=8192 };
+enum { SOURCE_LIMIT=32768 };
 struct text_view { const unsigned char *data; uint64_t length; };
-struct layout_cursor { const uint16_t *tokens; size_t count,position; };
-struct layout_pack {
-    const unsigned char *source;
-    const uint16_t *events;
-    size_t bytes;
-    uint16_t *tokens;
-    size_t capacity,count;
-    void *arena;
-};
 extern struct text_view laxis_arena_text_view(void*,int64_t);
-extern int64_t laxis_arena_init(void*,size_t,size_t,size_t);
-extern int64_t laxis_reader_pack_layout(struct layout_pack*);
-extern int64_t laxis_reader_layout_tree(void*,struct layout_cursor*);
 extern int64_t laxis_reader_studio_chat_token_budget(void*,int64_t);
 extern int64_t laxis_reader_studio_chat_optimization(void*,int64_t);
 extern int64_t laxis_reader_studio_layout_preferences(void*,int64_t);
@@ -86,55 +74,6 @@ INTERNAL int64_t laxis_studio_preference_load(struct laxis_environment *env) {
     return text<0 ? text : decode_preferences(env,text,READ_LAYOUT_TREE,laxis_reader_studio_layout_preferences);
 }
 extern int64_t laxis_studio_preference_mode_symbol(struct laxis_environment*,int64_t);
-
-/* Scratch-only scan of a Wiki catalogue. It retains the existing grammar
- * and token-count cap; only the input byte and scratch text budgets differ. */
-extern int64_t laxis_catalogue_lex(const unsigned char *,size_t,uint16_t *,size_t);
-extern int64_t laxis_reader_studio_wiki_datum(struct laxis_environment *,void *,int64_t);
-extern int64_t laxis_native_intern_build_symbol(struct laxis_environment *,const unsigned char *,int64_t);
-
-INTERNAL int64_t laxis_native_wiki_catalogue_symbol(struct laxis_environment *env,
-        void *scratch,int64_t key) {
-    const struct text_view name=laxis_arena_text_view(scratch,key);
-    if (!env->open || !name.data || !name.length || name.length>128) return -52;
-    return laxis_native_intern_build_symbol(env,name.data,(int64_t)name.length);
-}
-
-INTERNAL int64_t laxis_native_wiki_read_data(struct laxis_environment *env,int64_t text) {
-    enum { WIKI_SOURCE_LIMIT=262144, WIKI_TOKEN_LIMIT=32768 };
-    if (!env || !env->arena || env->open) return -50;
-    const struct text_view source=laxis_arena_text_view(env->arena,text);
-    if (!source.data || !source.length) return -52;
-    if (source.length>WIKI_SOURCE_LIMIT) return -53;
-    const size_t token_cap=source.length<WIKI_TOKEN_LIMIT ? (size_t)source.length : WIKI_TOKEN_LIMIT;
-    const size_t arena_bytes=32+SLOTS*32+WIKI_SOURCE_LIMIT;
-    void *work=malloc(arena_bytes+((size_t)source.length+token_cap)*sizeof(uint16_t));
-    if (!work) return -53;
-    uint16_t *events=(uint16_t *)((unsigned char *)work+arena_bytes);
-    uint16_t *tokens=events+source.length;
-    int64_t value=-52;
-    if (laxis_arena_init(work,arena_bytes,SLOTS,WIKI_SOURCE_LIMIT)==0 &&
-            laxis_catalogue_lex(source.data,source.length,events,source.length)>=0) {
-        struct layout_pack pack={source.data,events,source.length,tokens,token_cap,0,work};
-        if (laxis_reader_pack_layout(&pack)==0) {
-            struct layout_cursor cursor={tokens,pack.count,0};
-            const int64_t root=laxis_reader_layout_tree(work,&cursor);
-            if (root>0) {
-                value=laxis_environment_begin(env);
-                if (value>=0) {
-                    value=laxis_reader_studio_wiki_datum(env,work,root);
-                    const int64_t status=value<0 ? value : laxis_environment_commit(env);
-                    if (status<0) {
-                        (void)laxis_environment_rollback(env);
-                        value=status;
-                    }
-                }
-            }
-        }
-    }
-    free(work);
-    return value;
-}
 
 extern int64_t laxis_native_startup_pair(struct laxis_environment *,int64_t,int64_t);
 extern int64_t laxis_reader_studio_layout_panel_data(struct laxis_environment *,void *,int64_t);

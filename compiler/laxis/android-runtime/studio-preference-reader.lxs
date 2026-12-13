@@ -13,11 +13,26 @@
             1)
         (let ((released (preference_reader_free work))) 0)))
 
+(defn preference_reader_init_arena ((work :i64) (catalogue :i64)) :i64
+    (preference_reader_init work (preference_reader_arena_bytes catalogue) 8192
+        (if catalogue 262144 32768)))
+
+(defn preference_reader_arena_bytes ((catalogue :i64)) :i64
+    (+ (+ 32 (* 8192 32)) (if catalogue 262144 32768)))
+
+(defn preference_reader_capacity ((length :i64) (catalogue :i64)) :i64
+    (if (if catalogue (< 32768 length) 0) 32768 length))
+
+(defn preference_reader_lex_buffer ((source :i64) (length :i64) (events :i64)
+                                   (catalogue :i64)) :i64
+    (if catalogue (preference_catalogue_lex source length events length)
+        (preference_reader_lex source length events length)))
+
 (defn preference_reader_parse ((work :i64) (source :i64) (length :i64)
-                              (arena_bytes :i64) (single :i64) (record :i64)) :i64
-    (let ((events (+ work arena_bytes)))
-        (if (= (preference_reader_init work arena_bytes 8192 32768) 0)
-            (if (< (preference_reader_lex source length events length) 0) -1
+                              (catalogue :i64) (single :i64) (record :i64)) :i64
+    (let ((events (+ work (preference_reader_arena_bytes catalogue))))
+        (if (= (preference_reader_init_arena work catalogue) 0)
+            (if (< (preference_reader_lex_buffer source length events catalogue) 0) -1
                 (let ((tokens (+ events (* 2 length))))
                     ; The seven-word layout pack and three-word cursor occupy
                     ; the same stack record, used in sequence, never retained.
@@ -25,7 +40,8 @@
                           (lexed (preference_reader_store record 8 events))
                           (bytes (preference_reader_store record 16 length))
                           (dst (preference_reader_store record 24 tokens))
-                          (cap (preference_reader_store record 32 length))
+                          (cap (preference_reader_store record 32
+                                   (preference_reader_capacity length catalogue)))
                           (count (preference_reader_store record 40 0))
                           (arena (preference_reader_store record 48 work)))
                         (if (= (preference_reader_pack record) 0)
@@ -38,6 +54,11 @@
                             -1))))
             -1)))
 
+(defn preference_reader_allocate ((length :i64) (catalogue :i64)) :i64
+    (preference_reader_malloc
+        (+ (preference_reader_arena_bytes catalogue)
+           (* 2 (+ length (preference_reader_capacity length catalogue))))))
+
 (defn preference_reader_document ((env :i64) (text :i64) (single :i64)
                                  (admit_nil :i64) (out_work :i64) (out_datum :i64)
                                  (record :i64)) :i64
@@ -46,10 +67,44 @@
             (if (= source 0) -52
                 (let ((length (preference_reader_word record 8)))
                     (if (if (= length 0) 1 (< 32768 length)) 0
-                        (let ((arena_bytes (+ (+ 32 (* 8192 32)) 32768)))
-                            (let ((work (preference_reader_malloc (+ arena_bytes (* 4 length)))))
-                                (if (= work 0) -53
-                                    (preference_reader_finish work
-                                        (preference_reader_parse work source length arena_bytes single record)
-                                        admit_nil out_work out_datum))))))))
+                        (let ((work (preference_reader_allocate length 0)))
+                            (if (= work 0) -53
+                                (preference_reader_finish work
+                                    (preference_reader_parse work source length 0 single record)
+                                    admit_nil out_work out_datum)))))))
         -3))
+
+; Wiki uses the same layout datum reader but a larger lexeme source and a
+; capped packed token stream. Only a complete projected catalogue is committed.
+(defn preference_catalogue_intern ((env :i64) (scratch :i64) (key :i64)
+                                   (record :i64)) :i64
+    (let ((name (preference_reader_view scratch key record)))
+        (let ((length (preference_reader_word record 8)))
+            (if (= (preference_reader_word env 72) 0) -52
+                (if (= name 0) -52
+                    (if (if (= length 0) 1 (< 128 length)) -52
+                        (preference_catalogue_build_symbol env name length)))))))
+
+(defn preference_catalogue_publish ((env :i64) (work :i64) (root :i64)) :i64
+    (if (< 0 root)
+        (let ((begun (preference_catalogue_begin env)))
+            (if (< begun 0) begun
+                (let ((value (preference_catalogue_datum env work root)))
+                    (let ((status (if (< value 0) value (preference_catalogue_commit env))))
+                        (if (< status 0)
+                            (let ((undone (preference_catalogue_rollback env))) status)
+                            value)))))
+        -52))
+
+(defn preference_catalogue_read ((env :i64) (text :i64) (record :i64)) :i64
+    (if (preference_reader_open env)
+        (let ((source (preference_reader_view (preference_reader_word env 0) text record)))
+            (let ((length (preference_reader_word record 8)))
+                (if (if (= source 0) 1 (= length 0)) -52
+                    (if (< 262144 length) -53
+                        (let ((work (preference_reader_allocate length 1)))
+                            (if (= work 0) -53
+                                (let ((result (preference_catalogue_publish env work
+                                                  (preference_reader_parse work source length 1 0 record))))
+                                    (let ((released (preference_reader_free work))) result))))))))
+        -50))
