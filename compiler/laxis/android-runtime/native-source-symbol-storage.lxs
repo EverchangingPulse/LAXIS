@@ -1,0 +1,18 @@
+; Non-evaluating reader transport. Preserve byte offsets and the original
+; 128-byte symbol limit. Classification and UTF-8 validation are owned by
+; the Studio reader before this slice is interned.
+(defn source_symbol_slice ((data :i64) (size :i64) (env :i64)
+                           (begin :i64) (end :i64)) :i64
+    (if (if (= data 0) 0
+            (if (< -1 begin)
+                (if (< begin end) (= (< size end) 0) 0) 0))
+        (let ((length (- end begin)))
+            (if (< length 129) (source_intern env (+ data begin) length) -52)) -52))
+
+(defn source_prefix_symbol ((env :i64) (kind :i64)) :i64
+    (if (if (< -1 kind) (< kind 4) 0)
+        (let ((table (source_prefix_table)) (offset (* kind 16)))
+            (let ((relative (source_read_word table offset))
+                  (length (source_read_word table (+ offset 8))))
+                (source_intern env (+ table relative) length)))
+        -52))

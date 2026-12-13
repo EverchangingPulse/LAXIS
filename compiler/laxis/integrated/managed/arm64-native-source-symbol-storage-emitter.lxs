@@ -1,0 +1,36 @@
+; Prefix names are build-owned read-only data, never read from a workspace.
+(defn source-prefix-table ()
+    (let ((names '("quote" "quasiquote" "unquote" "unquote-splicing"))
+          (index 0))
+        (let ((rows (for/list ((name names))
+                        (let ((row (text+ "    .quad .Lsource_prefix_" index
+                                          "-.Lsource_prefix_names, " (text-length name) "\n")))
+                            (set index (+ index 1)) row))))
+            (set index 0)
+            (text+ ".pushsection .rodata,\"a\",%progbits\n.p2align 3\n.Lsource_prefix_names:\n"
+                   (apply text+ rows)
+                   (apply text+ (for/list ((name names))
+                       (let ((bytes (text+ ".Lsource_prefix_" index ":\n    .ascii \"" name "\"\n")))
+                           (set index (+ index 1)) bytes)))
+                   ".popsection\n"))))
+
+(defn emit-native-source-symbol-storage (source)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read source)
+                   '((source_intern 3 "laxis_native_intern_build_symbol")
+                     (source_prefix_table 0 "laxis_source_prefix_table")
+                     (source_read_word 2 "laxis_native_arena_load_word_at")))
+            ".text\n.p2align 2\n.hidden laxis_source_prefix_table\nlaxis_source_prefix_table:\n"
+            "    adrp x0, .Lsource_prefix_names\n    add x0, x0, :lo12:.Lsource_prefix_names\n    ret\n"
+            (source-prefix-table)
+            ".global laxis_native_source_prefix\n.hidden laxis_native_source_prefix\n"
+            ".set laxis_native_source_prefix,laxis_reader_source_prefix_symbol\n"
+            ".hidden laxis_reader_source_prefix_symbol\n.hidden laxis_reader_source_symbol_slice\n"
+            ".p2align 2\n.global laxis_native_source_symbol\n.hidden laxis_native_source_symbol\n"
+            ".type laxis_native_source_symbol,%function\nlaxis_native_source_symbol:\n"
+            "    cbz x0, 1f\n    stp x30, x0, [sp, #-48]!\n    str x1, [sp, #16]\n"
+            "    stp x2, x3, [sp, #24]\n    bl laxis_native_arena\n    ldr x1, [sp, #16]\n"
+            "    bl laxis_arena_text_view\n    ldr x2, [sp, #8]\n    ldp x3, x4, [sp, #24]\n"
+            "    ldr x30, [sp], #48\n    b laxis_reader_source_symbol_slice\n"
+            "1:  mov x0, #-52\n    ret\n"
+            ".size laxis_native_source_symbol, .-laxis_native_source_symbol\n")))

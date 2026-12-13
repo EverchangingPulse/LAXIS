@@ -1,5 +1,5 @@
 ; Non-evaluating whole-form source reader for Studio declaration discovery.
-; C only supplies byte views, text copying, and arena pair construction.
+; Native helpers supply byte views, text copying, and arena pair construction.
 ; Offsets are bytes. A negative result means the current form is incomplete
 ; or invalid. Earlier complete forms remain available to the caller.
 

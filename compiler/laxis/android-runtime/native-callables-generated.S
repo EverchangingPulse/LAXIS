@@ -45136,3 +45136,270 @@ laxis_native_bigint_equal:
 .hidden laxis_reader_bigint_storage_redundant_sign
 .hidden laxis_reader_bigint_storage_byte
 .hidden laxis_reader_bigint_storage_equal
+
+.text
+.p2align 2
+.global laxis_reader_source_symbol_slice
+.type laxis_reader_source_symbol_slice,%function
+laxis_reader_source_symbol_slice:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+.Llaxis_reader_source_symbol_slice_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_source_symbol_slice_qf
+    movz x0, #0
+    b .Llaxis_reader_source_symbol_slice_qj
+.Llaxis_reader_source_symbol_slice_qf:
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_source_symbol_slice_qef
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_source_symbol_slice_qetf
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_source_symbol_slice_qetj
+.Llaxis_reader_source_symbol_slice_qetf:
+    movz x0, #0
+.Llaxis_reader_source_symbol_slice_qetj:
+    b .Llaxis_reader_source_symbol_slice_qej
+.Llaxis_reader_source_symbol_slice_qef:
+    movz x0, #0
+.Llaxis_reader_source_symbol_slice_qej:
+.Llaxis_reader_source_symbol_slice_qj:
+    cbz x0, .Llaxis_reader_source_symbol_slice_f
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #129
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_source_symbol_slice_tlf
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_intern_build_symbol
+    add sp, sp, #48
+    b .Llaxis_reader_source_symbol_slice_body_return
+.Llaxis_reader_source_symbol_slice_tlf:
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_source_symbol_slice_body_return
+.Llaxis_reader_source_symbol_slice_f:
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_source_symbol_slice_body_return
+.Llaxis_reader_source_symbol_slice_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_source_symbol_slice, .-laxis_reader_source_symbol_slice
+.p2align 2
+.global laxis_reader_source_prefix_symbol
+.type laxis_reader_source_prefix_symbol,%function
+laxis_reader_source_prefix_symbol:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_source_prefix_symbol_body:
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_source_prefix_symbol_qf
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #4
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    b .Llaxis_reader_source_prefix_symbol_qj
+.Llaxis_reader_source_prefix_symbol_qf:
+    movz x0, #0
+.Llaxis_reader_source_prefix_symbol_qj:
+    cbz x0, .Llaxis_reader_source_prefix_symbol_f
+    bl laxis_source_prefix_table
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #16
+    ldr x9, [sp], #16
+    mul x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_arena_load_word_at
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #8
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_arena_load_word_at
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_intern_build_symbol
+    add sp, sp, #48
+    b .Llaxis_reader_source_prefix_symbol_body_return
+.Llaxis_reader_source_prefix_symbol_f:
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_source_prefix_symbol_body_return
+.Llaxis_reader_source_prefix_symbol_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_source_prefix_symbol, .-laxis_reader_source_prefix_symbol
+.section .note.GNU-stack,"",%progbits
+.text
+.p2align 2
+.hidden laxis_source_prefix_table
+laxis_source_prefix_table:
+    adrp x0, .Lsource_prefix_names
+    add x0, x0, :lo12:.Lsource_prefix_names
+    ret
+.pushsection .rodata,"a",%progbits
+.p2align 3
+.Lsource_prefix_names:
+    .quad .Lsource_prefix_0-.Lsource_prefix_names, 5
+    .quad .Lsource_prefix_1-.Lsource_prefix_names, 10
+    .quad .Lsource_prefix_2-.Lsource_prefix_names, 7
+    .quad .Lsource_prefix_3-.Lsource_prefix_names, 16
+.Lsource_prefix_0:
+    .ascii "quote"
+.Lsource_prefix_1:
+    .ascii "quasiquote"
+.Lsource_prefix_2:
+    .ascii "unquote"
+.Lsource_prefix_3:
+    .ascii "unquote-splicing"
+.popsection
+.global laxis_native_source_prefix
+.hidden laxis_native_source_prefix
+.set laxis_native_source_prefix,laxis_reader_source_prefix_symbol
+.hidden laxis_reader_source_prefix_symbol
+.hidden laxis_reader_source_symbol_slice
+.p2align 2
+.global laxis_native_source_symbol
+.hidden laxis_native_source_symbol
+.type laxis_native_source_symbol,%function
+laxis_native_source_symbol:
+    cbz x0, 1f
+    stp x30, x0, [sp, #-48]!
+    str x1, [sp, #16]
+    stp x2, x3, [sp, #24]
+    bl laxis_native_arena
+    ldr x1, [sp, #16]
+    bl laxis_arena_text_view
+    ldr x2, [sp, #8]
+    ldp x3, x4, [sp, #24]
+    ldr x30, [sp], #48
+    b laxis_reader_source_symbol_slice
+1:  mov x0, #-52
+    ret
+.size laxis_native_source_symbol, .-laxis_native_source_symbol

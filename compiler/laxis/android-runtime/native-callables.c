@@ -43,20 +43,6 @@ INTERNAL int64_t laxis_native_condition_cause(struct laxis_environment *env,int6
     return laxis_reader_native_condition_field(env,value,3);
 }
 
-/* Source reader transport: semantics and classification stay in LAXIS. */
-extern int64_t laxis_native_intern_build_symbol(struct laxis_environment*,const unsigned char*,int64_t);
-INTERNAL int64_t laxis_native_source_symbol(struct laxis_environment *env,int64_t source,int64_t begin,int64_t end) {
-    if (!env || !env->arena || begin<0 || end<=begin || end-begin>128) return -52;
-    const struct laxis_native_text_view view=laxis_arena_text_view(env->arena,source);
-    if (!view.data || (uint64_t)end>view.length) return -52;
-    return laxis_native_intern_build_symbol(env,view.data+begin,end-begin);
-}
-INTERNAL int64_t laxis_native_source_prefix(struct laxis_environment *env,int64_t kind) {
-    static const char *const names[]={"quote","quasiquote","unquote","unquote-splicing"};
-    if (kind<0 || kind>3) return -52;
-    return laxis_native_intern_build_symbol(env,(const unsigned char*)names[kind],(int64_t)strlen(names[kind]));
-}
-
 /* Condition construction uses the same canonical symbol and condition ABI
  * as a raise from compiled source. */
 extern int64_t laxis_native_intern_build_symbol(struct laxis_environment*,const unsigned char*,int64_t);
