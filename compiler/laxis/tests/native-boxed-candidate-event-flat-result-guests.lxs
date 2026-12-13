@@ -1,0 +1,24 @@
+; Send each selected form to the closed boxed compiler. Each case names the
+; expected result mode in the private event-service ARM64 fixture.
+((10003
+   (let ((topic 'fixture) (i 0) (limit 1000) (split 500) (left 41) (right 42))
+     (let ((a (fn (arg) left)) (b (fn (arg) right)))
+       (do (loop (< i limit)
+             (let ((callback (if (< i split) a b)))
+               (on-event topic callback) (on-event topic callback)
+               (on-event topic callback) (on-event topic callback)
+               (on-event topic callback) (on-event topic callback)
+               (on-event topic callback) (on-event topic callback)
+               (on-event topic callback) (on-event topic callback)
+               (set i (+ i 1))))
+           (emit-event topic 1)))))
+ (99
+   (let ((topic 'fixture) (id-b 0) (delta 40) (extra 100))
+     (do (on-event topic (fn (x)
+           (if (= x 1)
+               (do (off-event id-b)
+                   (on-event topic (fn (y) (+ y extra)))
+                   (emit-event topic 2))
+               (+ x delta))))
+         (set id-b (on-event topic (fn (x) 99)))
+         (emit-event topic 1)))))
