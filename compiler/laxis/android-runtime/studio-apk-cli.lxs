@@ -1,0 +1,58 @@
+; Android shell action only. Do not expose this entry through the generic
+; task loader. The authentication value comes from process environment, never argv.
+
+(defn apk_cli_port ((source :i64) (offset :i64) (value :i64)) :i64
+    (let ((byte (literal_byte source offset)))
+        (if (= byte 0)
+            value
+            (if (if (< offset 5) (if (< 47 byte) (< byte 58) 0) 0)
+                (apk_cli_port source (+ offset 1) (+ (* value 10) (- byte 48)))
+                0))))
+
+(defn apk_cli_write ((fd :i64) (pos :i64) (left :i64)) :i64
+    (if (= left 0) 1
+        (let ((written (apk_write fd pos left)))
+            (if (< 0 written)
+                (apk_cli_write fd (+ pos written) (- left written))
+                0))))
+
+(defn apk_cli_message ((kind :i64)) :i64
+    (let ((message (apk_cli_literal kind)))
+        (apk_cli_write 2 message (apk_strlen message))))
+
+(defn apk_cli_reply ((reply :i64) (received :i64)) :i64
+    (if (< 0 received)
+        (let ((success (= (literal_byte reply 0) 79)))
+            (let ((header (if success 3 5)))
+                (if (apk_cli_write (if success 1 2) (+ reply header) (- received header))
+                    (let ((line (apk_cli_literal 5)))
+                        (let ((printed (apk_cli_write (if success 1 2) line 1)))
+                            (if (if success printed 0) 0 1)))
+                    1)))
+        (let ((message (apk_cli_message (if (= received -1) 3 (if (= received -3) 6
+                        (if (= received -4) 7 4))))))
+            1)))
+
+(defn apk_cli_request ((argv :i64) (auth :i64) (port :i64) (area :i64)) :i64
+    (let ((credential (word_buffer_set area 0 5 auth))
+          (project (word_buffer_set area 1 5 (word_buffer_get argv 2 6)))
+          (suffix (word_buffer_set area 2 5 (word_buffer_get argv 3 6)))
+          (entry (word_buffer_set area 3 5 (word_buffer_get argv 4 6)))
+          (profile (word_buffer_set area 4 5 (word_buffer_get argv 5 6))))
+        (let ((reply (+ area 4096)))
+            (let ((received (studio_apk_loopback port area (+ area 40) reply 1048576 120000)))
+                (apk_cli_reply reply received)))))
+
+(defn studio_apk_cli ((argc :i64) (argv :i64)) :i64
+    (if (= argc 6)
+        (let ((port_text (apk_getenv (apk_cli_literal 0))) (auth (apk_getenv (apk_cli_literal 1))))
+            (let ((port (if (= port_text 0) 0 (apk_cli_port port_text 0 0))))
+                (if (if (< 0 port) (if (< port 65536)
+                        (if (= auth 0) 0 (< 0 (literal_byte auth 0))) 0) 0)
+                    (let ((area (apk_mmap 0 1052672 3 34 -1 0)))
+                        (if (< 0 area)
+                            (let ((result (apk_cli_request argv auth port area)))
+                                (let ((released (apk_munmap area 1052672))) result))
+                            (let ((message (apk_cli_message 4))) 1)))
+                    (let ((message (apk_cli_message 2))) 2))))
+        (let ((message (apk_cli_message 8))) 2)))

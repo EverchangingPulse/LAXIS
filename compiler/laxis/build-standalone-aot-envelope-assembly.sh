@@ -7,7 +7,8 @@ if [[ ${1:-} == --boxed-restart-abi ]]; then profile=boxed-restart-abi; shift; f
 if [[ ${1:-} == --compiled-cli ]]; then profile=compiled-cli; shift; fi
 if [[ ${1:-} == --closed-library-verify ]]; then profile=closed-library-verify; shift; fi
 if [[ ${1:-} == --closed-library-activation ]]; then profile=closed-library-activation; shift; fi
-if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--compiled-cli|--closed-library-verify|--closed-library-activation] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if [[ ${1:-} == --studio-apk-cli ]]; then profile=studio-apk-cli; shift; fi
+if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--compiled-cli|--closed-library-verify|--closed-library-activation|--studio-apk-cli] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -29,6 +30,8 @@ cd "$work"
         cat -- "$managed/arm64-owned-event-emitter.lxs"
     elif [[ $profile == compiled-cli ]]; then
         cat -- "$managed/arm64-compiled-cli-emitter.lxs"
+    elif [[ $profile == studio-apk-cli ]]; then
+        cat -- "$managed/arm64-studio-apk-loopback-emitter.lxs"
     elif [[ $profile == closed-library-activation ]]; then
         cat -- "$managed/arm64-closed-library-activation-emitter.lxs"
     elif [[ $profile == closed-library-verify ]]; then
@@ -43,6 +46,10 @@ source="$root/standalone-runtime/studio-aot-envelope.lxs"
 if [[ $profile == compiled-cli ]]; then
     cat "$root"/android-runtime/studio-compiled-cli{,-output,-task}.lxs > cli.lxs
     source="$work/cli.lxs"
+fi
+if [[ $profile == studio-apk-cli ]]; then
+    cat "$root"/android-runtime/studio-apk-{loopback,cli}.lxs > apk-cli.lxs
+    source="$work/apk-cli.lxs"
 fi
 if [[ $profile == closed-library-activation ]]; then
     cat "$root"/android-runtime/native_closed_library_{envelope,activation}.lxs > library.lxs
@@ -63,6 +70,9 @@ if [[ $profile == boxed-restart-abi ]]; then
         "$work/restart-producer.lxs" "$root/android-runtime/native_boxed_restart_producer.lxs" > generated.S
     "$bootstrap" call-task "$work/compiler.lxs" emit-owned-event-runtime "($(cat "$root"/android-runtime/{event_registry,native_timer_event_layout,native_owned_event,native_owned_event_activation,native_disposable_services}.lxs)
 )" >> generated.S
+elif [[ $profile == studio-apk-cli ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-studio-apk-loopback "($(cat "$source")
+)" > generated.S
 else
     "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$source")
 )" > generated.S

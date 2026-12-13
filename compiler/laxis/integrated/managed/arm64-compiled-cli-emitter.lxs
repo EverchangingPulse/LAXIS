@@ -36,7 +36,7 @@
                 "call-task: task must return a list of Boolean and Text\n"
                 "call-task: input unreadable, unsafe or too large\n"
                 "call-task: native compilation or execution failed\n"
-                "defn" "fn" "let")))
+                "defn" "fn" "let" "kit-apk")))
         (list true (text+
             (arm64-standalone-reader-unit
                 (read src)
@@ -60,6 +60,7 @@
                   (cli_run 6 "laxis_reader_boxed_producer_run_file")
                   (cli_save 5 "laxis_reader_boxed_producer_save_file") (cli_json 3 "laxis_reader_studio_json_model")
                   (cli_studio_main 2 "laxis_legacy_studio_cli_main")
+                  (cli_apk 2 "laxis_reader_studio_apk_cli")
                   (cli_task_forms 2 "laxis_reader_native_source_forms")
                   (cli_task_symbol 3 "laxis_native_intern_build_symbol")
                   (cli_task_pair 3 "laxis_native_startup_pair")

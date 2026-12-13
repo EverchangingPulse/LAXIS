@@ -31,7 +31,7 @@ final class LocalBuildService implements AutoCloseable {
             String supplied=line(in);
             if(!MessageDigest.isEqual(credential.getBytes(StandardCharsets.UTF_8),supplied.getBytes(StandardCharsets.UTF_8)))throw new IOException("Unauthorized local service request");
             String project=line(in),suffix=line(in),entry=line(in),profile=line(in);
-            if(!project.matches("[A-Za-z0-9_-]{0,40}")||!suffix.matches("[a-z][a-z0-9]{5}")||suffix.equals("studio")||(!entry.isEmpty()&&!entry.matches("(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.lisp"))||!(profile.equals("Debug")||profile.equals("Release")))throw new IOException("Invalid export arguments");
+            if(!project.matches("[A-Za-z0-9_-]{0,40}")||!suffix.matches("[a-z][a-z0-9]{5}")||suffix.equals("studio")||(!entry.isEmpty()&&!entry.matches("(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.(?:lxs|lisp)"))||!(profile.equals("Debug")||profile.equals("Release")))throw new IOException("Invalid export arguments");
             response="OK\n"+handler.export(project,suffix,entry,profile);
         }catch(Exception e){response="FAIL\nFAIL APK export: "+(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage());}
         out.write(response.getBytes(StandardCharsets.UTF_8));out.flush();

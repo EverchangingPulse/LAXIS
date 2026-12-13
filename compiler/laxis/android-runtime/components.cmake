@@ -588,7 +588,15 @@ function(laxis_add_studio_request_cli target seed_target)
             COMMAND "${laxis_cli_bash}" "${driver}" --compiled-cli "${bootstrap}" "${generated}"
             DEPENDS "${driver}" "${bootstrap}" "${source}" ${cli_compiler_inputs}
             VERBATIM)
-        target_sources("${target}" PRIVATE "${generated}")
+        set(apk_generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-studio-apk-cli.S")
+        add_custom_command(
+            OUTPUT "${apk_generated}"
+            COMMAND "${laxis_cli_bash}" "${driver}" --studio-apk-cli "${bootstrap}" "${apk_generated}"
+            DEPENDS "${driver}" "${bootstrap}" ${cli_compiler_inputs}
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-apk-cli.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-apk-loopback.lxs"
+            VERBATIM)
+        target_sources("${target}" PRIVATE "${generated}" "${apk_generated}")
         target_compile_definitions("${target}" PRIVATE
             "$<$<COMPILE_LANGUAGE:C>:main=laxis_legacy_studio_cli_main>")
     endif()
