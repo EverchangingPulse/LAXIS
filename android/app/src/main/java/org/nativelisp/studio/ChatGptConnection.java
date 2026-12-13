@@ -597,9 +597,18 @@ final class ChatGptConnection implements AutoCloseable {
             }
         });
     }
+    private static native byte[] nativeCurrentConversation(byte[] catalog);
+    private String currentConversation(String base)throws IOException {
+        String catalogScope=base+"-catalog";
+        byte[] catalog=archive.readGoalCheckpoint(catalogScope,journals.getString(catalogScope,""));
+        byte[] response=nativeCurrentConversation(catalog);
+        if(response==null)throw new IOException("Unable to read the current conversation. The saved catalog may be damaged, oversized, or from an unsupported version. No saved data was changed.");
+        return new String(response,StandardCharsets.US_ASCII);
+    }
     private String conversationKey(String project,boolean shell,String operation,String argument)throws Exception {
         String base=journalKey(project,shell,android.os.Environment.isExternalStorageManager());
-        String id=conversationCatalog(project,shell,operation,argument).getString(0);
+        String id=operation.equals("current")?currentConversation(base):
+            conversationCatalog(project,shell,operation,argument).getString(0);
         require(id.matches("[0-9]{1,18}"),"Invalid conversation identifier");
         return id.equals("0")?base:base+"-chat-"+id;
     }

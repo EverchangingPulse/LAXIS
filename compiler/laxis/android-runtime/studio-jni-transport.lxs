@@ -237,3 +237,29 @@
                 (let ((reply (sj_goal_stage jni array memory)))
                     (let ((released (sj_unmap memory 8675328))) reply))
                 0))))
+
+; The Java account/workspace adapter supplies only its selected catalogue
+; bytes. The native owner returns the existing numeric scope suffix.
+(defn sj_current_reply ((jni :i64) (memory :i64) (id :i64)) :i64
+    (let ((size (sj_format memory 32 (sj_current_format) id 0)))
+        (if (if (< 0 size) (< size 19) 0)
+            (let ((reply (sj_new_bytes jni size)))
+                (if (= reply 0) 0
+                    (let ((copied (sj_set_bytes jni reply size memory)))
+                        (if (= (sj_exception jni) 0) reply 0))))
+            0)))
+
+(defn sj_current_stage ((jni :i64) (array :i64) (memory :i64)) :i64
+    (let ((data (+ memory 4096)))
+        (let ((size (sj_copy jni array 1048576 data)))
+            (if (< size 0) 0
+                (let ((id (sj_current_parse data size)))
+                    (if (< id 0) 0 (sj_current_reply jni memory id)))))))
+
+(defn sj_current_conversation ((jni :i64) (type :i64) (array :i64)) :i64
+    (if (= array 0) 0
+        (let ((memory (sj_map 0 1052672 3 34 -1 0)))
+            (if (< 0 memory)
+                (let ((reply (sj_current_stage jni array memory)))
+                    (let ((released (sj_unmap memory 1052672))) reply))
+                0))))

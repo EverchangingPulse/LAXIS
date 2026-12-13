@@ -1,0 +1,107 @@
+; Read-only projection of the version-1 conversation catalogue.
+; The authenticated Android adapter selects the catalogue snapshot; no
+; scope/path/write APIs are present in this worker.
+(defn current_catalog_id_step ((source :i64) (size :i64) (at :i64)
+                               (value :i64) (digits :i64)) :i64
+    (if (= at size)
+        (if (< 0 digits) value -52)
+        (let ((digit (- (literal_byte source at) 48)))
+            (if (if (< -1 digit) (if (< digit 10) (< digits 18) 0) 0)
+                (current_catalog_id_step source size (+ at 1) (+ (* value 10) digit) (+ digits 1))
+                -52))))
+
+(defn current_catalog_id ((source :i64) (start :i64) (end :i64)) :i64
+    (if (< start end) (current_catalog_id_step (+ source start) (- end start) 0 0 0) -52))
+
+(defn current_catalog_close ((byte :i64)) :i64
+    (if (= byte 40) 41 (if (= byte 91) 93 -52)))
+
+(defn current_catalog_row_title ((source :i64) (size :i64) (start :i64)
+                                 (close :i64)) :i64
+    (if (< start size)
+        (if (= (literal_byte source start) 34)
+            (let ((end (catalog_value source size start 1)))
+                (if (< end 0) end
+                    (let ((last (catalog_gap source size end)))
+                        (if (< last size)
+                            (if (= (literal_byte source last) close) (+ last 1) -52) -52))))
+            -52)
+        -52))
+
+(defn current_catalog_row ((source :i64) (size :i64) (first :i64)
+                              (close :i64) (active :i64)) :i64
+    (let ((end (catalog_value source size first 1)))
+        (if (< end 0) end
+            (let ((id (current_catalog_id source first end)))
+                (if (< id 0) id
+                    (let ((next (current_catalog_row_title source size
+                                             (catalog_gap source size end) close)))
+                        ; The bounded offset leaves one bit for a match.
+                        (if (< next 0) next (+ (* 2 next) (= id active)))))))))
+
+; Bit 0 retains the enclosing delimiter, bit 1 whether the active ID was
+; already seen. A duplicate active row or missing target cannot publish.
+(defn current_catalog_rows ((source :i64) (size :i64) (at :i64)
+                              (active :i64) (state :i64)) :i64
+    (let ((start (catalog_gap source size at)) (close (if (bit-and state 1) 93 41)))
+        (if (< start size)
+            (let ((byte (literal_byte source start)))
+                (if (= byte close)
+                    (if (bit-and state 2) (+ start 1) -52)
+                    (let ((row_close (current_catalog_close byte)))
+                        (if (< row_close 0) row_close
+                            (let ((row (current_catalog_row source size
+                                                (catalog_gap source size (+ start 1)) row_close active)))
+                                (if (< row 0) row
+                                    (if (if (bit-and row 1) (bit-and state 2) 0) -52
+                                        (current_catalog_rows source size (word_div row 2) active
+                                            (if (bit-and row 1) (bit-or state 2) state)))))))))
+            -52)))
+
+(defn current_catalog_finish ((source :i64) (size :i64) (at :i64)
+                               (close :i64) (active :i64)) :i64
+    (let ((start (catalog_gap source size at)))
+        (if (< start size)
+            (let ((opening (literal_byte source start)))
+                (if (if (= opening 40) 1 (= opening 91))
+                    (let ((end (current_catalog_rows source size (+ start 1) active (= opening 91))))
+                        (if (< end 0) end
+                            (let ((last (catalog_gap source size end)))
+                                (if (< last size)
+                                    (if (= (literal_byte source last) close)
+                                        (if (= (catalog_gap source size (+ last 1)) size) active -52)
+                                        -52) -52))))
+                    -52))
+            -52)))
+
+(defn current_catalog_next ((source :i64) (size :i64) (at :i64)
+                             (close :i64) (active :i64)) :i64
+    (let ((start (catalog_gap source size at)))
+        (let ((end (catalog_value source size start 1)))
+            (if (< end 0) end
+                (if (< 0 (current_catalog_id source start end))
+                    (current_catalog_finish source size end close active) -52)))))
+
+(defn current_catalog_read ((source :i64) (size :i64) (at :i64)
+                             (close :i64)) :i64
+    (let ((version (catalog_gap source size at)))
+        (let ((end (catalog_value source size version 1)))
+            (if (if (= end (+ version 1)) (= (literal_byte source version) 49) 0)
+                (let ((start (catalog_gap source size end)))
+                    (let ((id_end (catalog_value source size start 1)))
+                        (if (< id_end 0) id_end
+                            (let ((active (current_catalog_id source start id_end)))
+                                (if (< active 0) active
+                                    (current_catalog_next source size id_end close active))))))
+                -52))))
+
+(defn studio_current_conversation ((source :i64) (size :i64)) :i64
+    (if (= size 0) 0
+        (if (if (< 0 size) (< size 1048577) 0)
+            (if (= source 0) -52
+                (let ((start (catalog_gap source size 0)))
+                    (if (< start size)
+                        (let ((close (current_catalog_close (literal_byte source start))))
+                            (if (< close 0) close
+                                (current_catalog_read source size (+ start 1) close))) -52)))
+            -53)))

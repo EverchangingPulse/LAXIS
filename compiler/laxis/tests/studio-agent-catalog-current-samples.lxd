@@ -1,0 +1,13 @@
+; Catalog snapshots only, paired with the read-only selection or error.
+((kind studio-agent-catalog-current-samples)
+ (rows
+   (no-catalog "" "0")
+   (active "(1 19 20 ((19 \"Current ☃\") (0 \"Legacy\")))" "19")
+   (brackets "[1 19 20 [[19 \"Scoped\"]]]" "19")
+   (max-id "(1 999999999999999999 999999999999999999 ((999999999999999999 \"Max\")))"
+           "999999999999999999")
+   (unknown-version "(2 19 20 ((19 \"Unknown version\")))" invalid)
+   (incomplete "(1 19" invalid)
+   (missing-active "(1 19 20 ((20 \"Not active\")))" invalid)
+   (duplicate-active "(1 19 20 ((19 \"One\") (19 \"Two\")))" invalid)
+   (negative-id "(1 -1 20 ((19 \"Invalid\")))" invalid)))

@@ -1,0 +1,8 @@
+(defn emit-agent-catalog-current (source)
+    (list true
+        (text+
+            (arm64-standalone-reader-unit (read source)
+                '((catalog_gap 3 "laxis_reader_checkpoint_gap")
+                  (catalog_value 4 "laxis_reader_checkpoint_value")))
+            ".global laxis_studio_current_conversation\n.hidden laxis_studio_current_conversation\n"
+            ".set laxis_studio_current_conversation,laxis_reader_studio_current_conversation\n")))

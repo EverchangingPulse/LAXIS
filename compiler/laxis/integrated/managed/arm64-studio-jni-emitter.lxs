@@ -56,6 +56,8 @@
         (sj_export "Java_org_nativelisp_studio_StudioActivity_nativeReadDiagnosticsLinked" "laxis_reader_sj_query")
         (sj_export "Java_org_nativelisp_studio_StudioActivity_nativeCloseLinked" "laxis_reader_sj_close")
         (sj_export "Java_org_nativelisp_studio_ChatGptConnection_nativeSavedGoal" "laxis_reader_sj_saved_goal")
+        (sj_export "Java_org_nativelisp_studio_ChatGptConnection_nativeCurrentConversation" "laxis_reader_sj_current_conversation")
+        (sj_address "laxis_sj_current_format" ".Lsj_current_format")
         (sj_label "laxis_sj_goal_text_view")
         "    stp x2,x30,[sp,#-16]!\n    bl laxis_arena_text_view\n"
         "    ldp x2,x30,[sp],#16\n    str x1,[x2,#8]\n    ret\n"
@@ -64,6 +66,7 @@
         "    stp x29, x30, [sp, #-64]!\n    add x1, sp, #16\n    bl laxis_reader_sj_read_memory\n"
         "    ldp x29, x30, [sp], #64\n    ret\n"
         ".section .rodata\n.Lsj_memory_name: .asciz \"studioMemoryWords\"\n.Lsj_memory_type: .asciz \"()[J\"\n"
+        ".Lsj_current_format: .asciz \"%lld\"\n"
         ".Lsj_error_format: .asciz \"Compiled Studio request failed (phase %lld, status %lld)\"\n"
         ".data\n.p2align 3\n.Lsj_slots: .zero 256\n    .quad 1\n.Lsj_tls_key: .word -1\n"
         ".bss\n.p2align 3\n.Lsj_gate: .zero 40\n.Lsj_tls_once: .zero 4\n"
@@ -77,6 +80,8 @@
               (sj_goal_arena_init 4 "laxis_arena_init")
               (sj_goal_env_init 6 "laxis_environment_init")
               (sj_goal_checkpoint 3 "laxis_studio_checkpoint_goal_view")
+              (sj_current_parse 2 "laxis_studio_current_conversation")
+              (sj_current_format 0 "laxis_sj_current_format")
               (sj_goal_text_view 3 "laxis_sj_goal_text_view")
               (sj_zero 3 "memchr")
               (sj_memcpy 3 "memcpy")
