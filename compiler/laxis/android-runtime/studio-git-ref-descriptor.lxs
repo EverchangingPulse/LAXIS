@@ -19,15 +19,27 @@
         (let ((n (asset_read fd dst left)))
             (if (< 0 n) (git_read_read fd (+ dst n) (- left n) scratch) 0))))
 
-(defn git_ref_read ((dir :i64) (name :i64) (out :i64) (cap :i64)
-                    (stat :i64)) :i64
+(defn git_ref_charge_bytes ((budget :i64) (size :i64)) :i64
+    (if (= budget 0) 1
+        (let ((left (word_buffer_get budget 0 1)))
+            (if (< left size) 0
+                (let ((a (word_buffer_set budget 0 1 (- left size)))) 1)))))
+
+(defn git_ref_read_limited ((dir :i64) (name :i64) (out :i64) (cap :i64)
+                            (stat :i64) (budget :i64)) :i64
     (let ((fd (asset_openat dir name 559104 0)))
         (if (git_read_fd_valid fd)
             (let ((n (if (if (= (asset_fstat fd stat) 0) (git_read_regular stat) 0)
                          (let ((size (word_buffer_get stat 6 16)))
                              (if (if (< -1 size) (< size (+ cap 1)) 0)
-                                 (if (if (git_read_read fd out size (+ stat 256))
-                                         (= (asset_fstat fd (+ stat 128)) 0) 0)
-                                     (if (git_read_same stat (+ stat 128)) size -3) -3) -3)) -3)))
-                (let ((closed (asset_close fd))) n))
+                                 (if (git_ref_charge_bytes budget size)
+                                     (if (if (git_read_read fd out size (+ stat 256))
+                                             (= (asset_fstat fd (+ stat 128)) 0) 0)
+                                         (if (git_read_same stat (+ stat 128)) size -3) -3)
+                                     -4) -3)) -3)))
+                (let ((closed (asset_close fd))) (if (= closed 0) n -3)))
             (if (= (literal_byte (git_ref_errno) 0) 2) -2 -3))))
+
+(defn git_ref_read ((dir :i64) (name :i64) (out :i64) (cap :i64)
+                    (stat :i64)) :i64
+    (git_ref_read_limited dir name out cap stat 0))

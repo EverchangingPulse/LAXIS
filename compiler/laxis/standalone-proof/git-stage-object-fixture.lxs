@@ -1,0 +1,93 @@
+; Fixture-only: collect two verified object bodies privately, finish the
+; shared transaction, then emit the whole result. CWD is an isolated repo.
+(defn git_stage_object_fixture_decode ((text :i64) (oid :i64) (width :i64)) :i64
+    (if (= (git_pack_fixture_length text 65) (* width 2))
+        (git_pack_fixture_oid text oid width 0) 0))
+
+(defn git_stage_object_fixture_save ((loose :i64) (out :i64)) :i64
+    (let ((meta (+ loose 2097152)))
+        (let ((kind (word_buffer_get meta 0 3)) (n (word_buffer_get meta 2 3)))
+            (let ((a (word_buffer_set out 0 2 kind)) (b (word_buffer_set out 1 2 n))
+                  (c (git_stage_object_copy (+ out 16) (+ loose (word_buffer_get meta 1 3)) n))) 0))))
+
+(defn git_stage_object_fixture_write_record ((record :i64) (line :i64)) :i64
+    (let ((kind (word_buffer_get record 0 2)) (len (word_buffer_get record 1 2)))
+        (let ((n (git_pack_fixture_format line 32 (git_pack_literal 11) kind len)))
+            (if (if (< 0 n) (< n 32) 0)
+                (if (= (git_pack_fixture_write 1 line n) n)
+                    (if (= (git_pack_fixture_write 1 (+ record 16) len) len) 0 6) 6)
+                6))))
+
+(defn git_stage_object_fixture_race ((tx :i64)) :i64
+    (let ((cat (word_buffer_get tx 3 12)) (width (word_buffer_get tx 1 12)))
+        (let ((dir (git_cat_open_dir -100)) (name (+ cat 5888)))
+            (if (if (git_read_fd_valid dir) (< 0 (word_buffer_get tx 10 12)) 0)
+                (let ((a (git_cat_name name (git_cat_record cat 0) width 5)))
+                    (let ((fd (asset_openat dir name 559105 0)))
+                        (let ((closed (asset_close dir)))
+                            (if (if (= closed 0) (git_read_fd_valid fd) 0)
+                                (let ((w (git_pack_fixture_write fd (git_pack_literal 6) 1)))
+                                    (let ((done (asset_close fd)))
+                                        (if (if (= done 0) (= w 1) 0) 0 6))) 6))))
+                (if (git_read_fd_valid dir) (let ((closed (asset_close dir))) 6) 6)))))
+
+(defn git_stage_object_fixture_finish ((tx :i64) (loose :i64) (records :i64)
+                                        (line :i64) (race :i64)) :i64
+    (let ((raced (if (= race 1) (git_stage_object_fixture_race tx) 0)))
+        (if (= raced 0)
+            (let ((r (git_stage_object_finish tx)))
+                (if (= r 0)
+                    (let ((first (git_stage_object_fixture_write_record records line)))
+                        (if (= first 0) (git_stage_object_fixture_write_record (+ records 1052672) line) first))
+                    r))
+            raced)))
+
+(defn git_stage_object_fixture_twice ((tx :i64) (loose :i64) (records :i64)
+                                      (oids :i64) (option :i64)) :i64
+    (let ((first (git_stage_object_owned tx oids)))
+        (if (= first 0)
+            (let ((saved (git_stage_object_fixture_save loose records)))
+                (let ((second (git_stage_object_owned tx (+ oids 32))))
+                    (if (= second 0)
+                        (let ((s (git_stage_object_fixture_save loose (+ records 1052672))))
+                            (git_stage_object_fixture_finish tx loose records (+ tx 256) option))
+                        (if (= (git_stage_object_finish tx) second) second 6))))
+            first)))
+
+(defn git_stage_object_fixture_mapped ((work :i64) (width :i64) (first :i64)
+                                        (second :i64) (option :i64)) :i64
+    (let ((loose (+ work 4096)) (catalogue (+ work 2105344)) (index (+ work 2170880))
+          (bound (+ work 3366912)) (packed (+ work 4419584)) (records (+ work 7573504)))
+        (let ((oids (+ work 512)))
+            (if (if (git_stage_object_fixture_decode first oids width)
+                    (git_stage_object_fixture_decode second (+ oids 32) width) 0)
+                (let ((ready (git_stage_object_init work -100 width loose catalogue index bound packed)))
+                    ; Test budget probes deliberately debit one shared read
+                    ; budget across both legitimate object reads.
+                    (let ((cap (if (= option 2) (word_buffer_set work 9 12 4000)
+                                (if (= option 3) (word_buffer_set work 8 12 100) 0))))
+                        (git_stage_object_fixture_twice work loose records oids option)))
+                3))))
+
+(defn git_stage_object_fixture_run ((width :i64) (first :i64) (second :i64)
+                                     (option :i64)) :i64
+    (let ((work (git_pack_fixture_map 0 9678848 3 34 -1 0)))
+        (if (= work -1) 4
+            (let ((r (git_stage_object_fixture_mapped work width first second option)))
+                (let ((closed (git_pack_fixture_unmap work 9678848))) r)))))
+
+(defn git_stage_object_fixture_main ((argc :i64) (argv :i64)) :i64
+    (if (if (= argc 4) 1 (= argc 5))
+        (let ((algo (word_buffer_get argv 1 argc)) (first (word_buffer_get argv 2 argc))
+              (second (word_buffer_get argv 3 argc)))
+            (let ((option (if (= argc 4) 0
+                            (let ((mode (word_buffer_get argv 4 argc)))
+                                (if (= (git_pack_fixture_compare mode (git_pack_literal 38)) 0) 1
+                                    (if (= (git_pack_fixture_compare mode (git_pack_literal 46)) 0) 2
+                                        (if (= (git_pack_fixture_compare mode (git_pack_literal 47)) 0) 3 -1)))))))
+                (if (< option 0) 3
+                    (if (= (git_pack_fixture_compare algo (git_pack_literal 6)) 0)
+                        (git_stage_object_fixture_run 20 first second option)
+                        (if (= (git_pack_fixture_compare algo (git_pack_literal 7)) 0)
+                            (git_stage_object_fixture_run 32 first second option) 3)))))
+        3))

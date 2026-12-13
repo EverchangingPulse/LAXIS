@@ -1,6 +1,91 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/build-diagnostics.sh"
+if [[ ${1:-} == --stage-object ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stage-object LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    boot=$(realpath -- "$2")
+    bin=$(realpath -- "$3")/toolchains/llvm/prebuilt/linux-x86_64/bin
+    clang="$bin/aarch64-linux-android26-clang"
+    runner=$(realpath -- "$4")
+    bash "$root/compiler/laxis/build-standalone-aot-envelope-assembly.sh" \
+        --git-stage-object-proof "$boot" "$work/stage-object.S"
+    "$clang" -static "$work/stage-object.S" "$root/compiler/laxis/standalone-proof/bionic-test-tls.S" -lz -o "$work/stage-object"
+    "$clang" -Wl,--no-undefined,-z,max-page-size=16384 "$work/stage-object.S" -lz -o "$work/android-pie"
+    "$bin/llvm-readelf" --dynamic "$work/android-pie" > "$work/shared"
+    grep -Fq 'Shared library: [libz.so]' "$work/shared"
+    export LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    for algo in sha1 sha256; do
+        dir="$work/$algo"
+        git init -q --template= -b main --object-format="$algo" -- "$dir"
+        (
+            cd -- "$dir"
+            git config user.name Fixture
+            git config user.email native-fixture@example.invalid
+            mkdir -p x/y
+            printf '%s\n' fixture > x/y/a
+            git add x; git commit -qm base
+            commit=$(git rev-parse HEAD)
+            tree=$(git rev-parse HEAD:x/y)
+            blob=$(git rev-parse HEAD:x/y/a)
+            git tag -am fixture current-tag
+            tag=$(git rev-parse current-tag)
+            filler=$(head -c 1000 /dev/urandom | git hash-object -w --stdin)
+            pack=$(printf '%s\n' "$commit" "$tree" "$blob" "$tag" "$filler" | git pack-objects --window=0 .git/objects/pack/pack)
+            index=".git/objects/pack/pack-$pack.idx"
+            bytes=$(( $(wc -c < "$index") + $(wc -c < ".git/objects/pack/pack-$pack.pack") ))
+            (( bytes <= 4000 && 2*bytes > 4000 ))
+            file() { printf '.git/objects/%s/%s\n' "${1:0:2}" "${1:2}"; }
+            run() { "$runner" "$work/stage-object" "$algo" "$@" > "$work/actual"; }
+            expect() {
+                local expected="$1" rc=0
+                shift
+                run "$@" || rc=$?
+                [[ "$rc" == "$expected" && ! -s "$work/actual" ]]
+            }
+            oracle() {
+                local oid kind num
+                : > "$work/expected"
+                for oid in "$@"; do
+                    kind=$(git cat-file -t "$oid")
+                    case "$kind" in blob) num=1;; tree) num=2;; commit) num=3;; tag) num=4;; esac
+                    printf '%s %s\n' "$num" "$(git cat-file -s "$oid")" >> "$work/expected"
+                    git cat-file "$kind" "$oid" >> "$work/expected"
+                done
+                run "$@"; cmp -- "$work/expected" "$work/actual"
+            }
+            # Distinct routes in one exact transaction, and no stage parser
+            # changes: same normalized result shape in either direction.
+            oracle "$commit" "$tree" # both loose
+            rm -- "$(file "$tree")"
+            oracle "$commit" "$tree"
+            oracle "$tree" "$commit"
+            absent=$(printf absent | git hash-object --stdin)
+            expect 1 "$tree" "$absent"
+            chmod u+w "$(file "$commit")"
+            printf '\000' | dd of="$(file "$commit")" bs=1 conv=notrunc status=none
+            expect 3 "$tree" "$commit" # corrupt loose must not silently use pack
+            rm -- "$(file "$commit")" "$(file "$blob")" "$(file "$tag")"
+            oracle "$commit" "$tree"
+            oracle "$tag" "$blob"
+            expect 4 "$commit" "$tree" pack-budget
+            first=$(head -c 60 /dev/urandom | git hash-object -w --stdin)
+            second=$(head -c 60 /dev/urandom | git hash-object -w --stdin)
+            (( $(wc -c < "$(file "$first")") < 100 && $(wc -c < "$(file "$second")") < 100 ))
+            (( $(wc -c < "$(file "$first")") + $(wc -c < "$(file "$second")") > 100 ))
+            oracle "$first" "$second"
+            expect 4 "$first" "$second" loose-budget
+            chmod u+w "$index"
+            expect 2 "$commit" "$tree" race # catalogue verified after both reads
+            run "$first" "$second" # unused malformed pack cannot affect loose hits
+            cmp -- "$work/expected" "$work/actual"
+        )
+    done
+    printf '%s\n' 'Verified mixed Git staged object transactions for SHA-1/SHA-256; no stage comparator wiring.'
+    exit 0
+fi
 if [[ ${1:-} == --pack-lookup ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --pack-lookup LAXIS_BOOTSTRAP NDK QEMU_AARCH64" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")/.." && pwd)

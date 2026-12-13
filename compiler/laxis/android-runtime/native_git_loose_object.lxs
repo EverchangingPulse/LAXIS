@@ -20,8 +20,8 @@
                   (lo (git_loose_byte (+ dst (+ (* 2 at) 1)) (literal_byte digits (word_rem byte 16)) 1)))
                 (git_loose_dump_hex oid width (+ at 1) dst)))))
 
-(defn git_loose_capture_object ((dir :i64) (name :i64) (work :i64)) :i64
-    (git_ref_read dir name (+ work 1048576) 1048576 (+ work 2098176)))
+(defn git_loose_capture_object ((dir :i64) (name :i64) (work :i64) (budget :i64)) :i64
+    (git_ref_read_limited dir name (+ work 1048576) 1048576 (+ work 2098176) budget))
 
 (defn git_loose_open_prefix ((root :i64) (prefix :i64)) :i64
     (let ((git (asset_openat root (git_loose_literal 1) 573440 0)))
@@ -95,13 +95,13 @@
                 (git_index_words_match digest oid 0 (word_div width 4)) 0))))
 
 (defn git_loose_admit ((root :i64) (oid :i64) (width :i64) (work :i64)
-                      (prefix :i64) (name :i64)) :i64
+                      (prefix :i64) (name :i64) (budget :i64)) :i64
     (let ((dir (git_loose_open_prefix root prefix)))
         (if (git_read_fd_valid dir)
-            (let ((n (git_loose_capture_object dir name work))
+            (let ((n (git_loose_capture_object dir name work budget))
                   (closed (asset_close dir)))
                 (if (= closed 0)
-                    (if (< n 0) (if (= n -2) 1 2)
+                    (if (< n 0) (if (= n -2) 1 (if (= n -4) 4 2))
                         (let ((inflated (git_loose_inflate_exact work n)))
                             (if (< inflated 0) 3
                                 (if (if (git_loose_digest_ok work inflated width oid)
@@ -110,12 +110,16 @@
                     2))
             (- 0 dir))))
 
-(defn git_loose_descriptor_owned ((root :i64) (oid :i64) (width :i64) (work :i64)) :i64
+(defn git_loose_descriptor_budget_owned ((root :i64) (oid :i64) (width :i64) (work :i64)
+                                        (budget :i64)) :i64
     (if (if (= width 20) 1 (= width 32))
         (let ((hex (+ work 2098816)) (prefix (+ work 2098888)))
             (let ((encoded (git_loose_dump_hex oid width 0 hex)))
                 (let ((a (git_loose_byte prefix (literal_byte hex 0) 1))
                       (b (git_loose_byte (+ prefix 1) (literal_byte hex 1) 1))
                       (nul (git_loose_byte (+ prefix 2) 0 1)))
-                    (git_loose_admit root oid width work prefix (+ hex 2)))))
+                    (git_loose_admit root oid width work prefix (+ hex 2) budget))))
         2))
+
+(defn git_loose_descriptor_owned ((root :i64) (oid :i64) (width :i64) (work :i64)) :i64
+    (git_loose_descriptor_budget_owned root oid width work 0))

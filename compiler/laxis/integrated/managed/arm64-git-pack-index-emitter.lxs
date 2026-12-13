@@ -4,7 +4,8 @@
                       "sha1" "sha256" "%lld %08x\n" "index" ".pack" "%lld %lld\n" "bind" "commit" "tree" "blob" "tag" "%s %lld" "%s %lld\n" "delta"
                       "0123456789abcdef" ".git" "objects" "pack" "pack-" ".idx" ".pack"
                       ".rev" ".bitmap" ".mtimes" ".keep" ".promisor" "multi-pack-index"
-                      "tmp_pack_" "sha1" "sha256" "multi-pack-index.d" "tmp_idx_" "race")))
+                      "tmp_pack_" "sha1" "sha256" "multi-pack-index.d" "tmp_idx_" "race"
+                      "0123456789abcdef" ".git" "objects" "blob" "tree" "commit" "tag" "pack-budget" "loose-budget")))
         (list true (text+ (arm64-standalone-reader-unit
             (read source)
             '((native_buffer_capability 0 "")
@@ -54,7 +55,7 @@
     (list true (text+ (at (emit-git-pack-fixture pack true) 1) (emit-git-pack-decoder-unit decoder)
         ".global main\n.set main,laxis_reader_git_packed_fixture_main\n")))
 
-(defn emit-git-pack-lookup-proof (pack decoder lookup)
+(defn emit-git-pack-lookup-units (pack decoder lookup)
     (let ((first (emit-git-pack-fixture pack true)))
         (list true (text+ (at first 1) (emit-git-pack-decoder-unit decoder)
             "\n.text\n.p2align 2\nlaxis_git_cat_literal:\n    add x0,x0,#20\n    b laxis_sdk_asset_literal\n"
@@ -70,6 +71,7 @@
                   (git_pack_literal 1 "laxis_sdk_asset_literal") (git_pack_fixture_compare 2 "strcmp")
                   (git_pack_fixture_length 2 "strnlen") (git_pack_fixture_write 3 "write")
                   (git_pack_fixture_map 6 "mmap") (git_pack_fixture_unmap 2 "munmap")
+                  (git_ref_charge_bytes 2 "laxis_reader_git_ref_charge_bytes")
                   (git_read_same 2 "laxis_reader_git_read_same")
                   (git_read_regular 1 "laxis_reader_git_read_regular")
                   (git_read_fd_valid 1 "laxis_reader_git_read_fd_valid")
@@ -83,4 +85,35 @@
                   (git_packed_object_clear_result 1 "laxis_reader_git_packed_object_clear_result")
                   (git_pack_fixture_oid 4 "laxis_reader_git_pack_fixture_oid")
                   (git_packed_fixture_out 1 "laxis_reader_git_packed_fixture_out")))
-            ".global main\n.set main,laxis_reader_git_pack_lookup_fixture_main\n"))))
+            ""))))
+
+(defn emit-git-pack-lookup-proof (pack decoder lookup)
+    (list true (text+ (at (emit-git-pack-lookup-units pack decoder lookup) 1)
+        ".global main\n.set main,laxis_reader_git_pack_lookup_fixture_main\n")))
+
+(defn emit-git-stage-object-proof (pack decoder lookup stage)
+    (list true (text+ (at (emit-git-pack-lookup-units pack decoder lookup) 1)
+        (arm64-standalone-reader-unit
+            (read stage)
+            '((native_buffer_capability 0 "")
+              (asset_openat 4 "openat") (asset_close 1 "close") (asset_fstat 2 "fstat")
+              (git_ref_compare 3 "memcmp") (git_ref_find 3 "memchr") (git_ref_errno 0 "__errno")
+              (git_loose_byte 3 "memset") (git_loose_literal 1 "laxis_git_stage_loose_literal")
+              (git_stage_object_copy 3 "memcpy")
+              (git_read_same 2 "laxis_reader_git_read_same") (git_read_fd_valid 1 "laxis_reader_git_read_fd_valid")
+              (git_ref_read_limited 6 "laxis_reader_git_ref_read_limited")
+              (git_index_words_match 4 "laxis_reader_git_index_words_match")
+              (git_sha1_packed 4 "laxis_reader_git_sha1_packed")
+              (request_sha256_packed 4 "laxis_reader_request_sha256_packed")
+              (git_object_inflate_exact 5 "laxis_reader_git_object_inflate_exact")
+              (git_pack_catalogue_descriptor_owned 3 "laxis_reader_git_pack_catalogue_descriptor_owned")
+              (git_pack_lookup_snapshot_owned 8 "laxis_reader_git_pack_lookup_snapshot_owned")
+              (git_cat_finish 4 "laxis_reader_git_cat_finish")
+              (git_cat_open_dir 1 "laxis_reader_git_cat_open_dir")
+              (git_cat_record 2 "laxis_reader_git_cat_record") (git_cat_name 4 "laxis_reader_git_cat_name")
+              (git_pack_literal 1 "laxis_sdk_asset_literal") (git_pack_fixture_compare 2 "strcmp")
+              (git_pack_fixture_oid 4 "laxis_reader_git_pack_fixture_oid")
+              (git_pack_fixture_format 5 "snprintf") (git_pack_fixture_write 3 "write")
+              (git_pack_fixture_length 2 "strnlen") (git_pack_fixture_map 6 "mmap") (git_pack_fixture_unmap 2 "munmap")))
+        "\n.text\n.p2align 2\nlaxis_git_stage_loose_literal:\n    add x0,x0,#39\n    b laxis_sdk_asset_literal\n"
+        ".global main\n.set main,laxis_reader_git_stage_object_fixture_main\n")))
