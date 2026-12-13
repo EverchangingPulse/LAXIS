@@ -9,6 +9,70 @@ if [[ ${1:-} == --linked ]]; then profile=linked; shift; fi
 if [[ ${1:-} == --prepare-linked ]]; then profile=prepare; shift; fi
 if [[ ${1:-} == --prepare-linked-assets ]]; then profile=prepare-assets; shift; fi
 root=$(cd "$(dirname "$0")/.." && pwd)
+if [[ ${1:-} == --unsigned-linked-apk ]]; then
+    if (( $# != 8 )); then
+        echo "Usage: $0 --unsigned-linked-apk INPUTS.json LAXIS_BOOTSTRAP ANDROID_SDK ANDROID_NDK WORKSPACE TRUSTED_CAPTURE NEW_OUTPUT.apk" >&2
+        exit 2
+    fi
+    inputs=$(realpath -e -- "$2")
+    bootstrap=$(realpath -e -- "$3")
+    sdk=$(realpath -e -- "$4")
+    out=$(realpath -e -- "$(dirname -- "$8")")/$(basename -- "$8")
+    [[ -f "$inputs" && -x "$bootstrap" && "$out" == *.apk && ! -e "$out" && ! -L "$out" ]]
+    pending=$(mktemp -d -- "$(dirname -- "$out")/.laxis-archive.XXXXXXXX")
+    trap 'rm -rf -- "$pending"' EXIT
+    head -c 1048577 -- "$inputs" > "$pending/input-snapshot"
+    digest=$(sha256sum -- "$pending/input-snapshot")
+    # There is no input option for a prebuilt library or bypass receipt.
+    bash "$root/scripts/build-standalone-app-template.sh" --prepare-linked-package \
+        "$pending/input-snapshot" "$bootstrap" "$sdk" "$5" "$6" "$7" "$pending/prepared"
+    cat "$root/lib/laxon.lxs" "$root/android/app/src/main/assets/docs/standalone-app-plan.lxs" \
+        "$root/scripts/linked-standalone-manifest.lxs" > "$pending/archive-policy.lxs"
+    "$bootstrap" call-task "$pending/archive-policy.lxs" linked-sdk-archive-plan \
+        "$pending/input-snapshot" "$pending/prepared/platform/captured-assets.lxd" "${digest%% *}" > "$pending/asset-map"
+    "$bootstrap" call-task "$pending/archive-policy.lxs" linked-sdk-captured-checksums \
+        "$pending/input-snapshot" "$pending/prepared/platform/captured-assets.lxd" "${digest%% *}" > "$pending/asset-hashes"
+    if [[ -s "$pending/asset-hashes" ]]; then
+        (cd -- "$pending/prepared/platform/payloads" && sha256sum --quiet --strict -c "$pending/asset-hashes")
+    fi
+    resource_zip="$pending/prepared/platform/platform-resources.zip"
+    unzip -Z1 "$resource_zip" > "$pending/resource-entries"
+    cp -- "$resource_zip" "$pending/unsigned-base.zip"
+    mkdir "$pending/files"
+    install -D -m 0644 "$pending/prepared/platform/classes.dex" "$pending/files/classes.dex"
+    install -D -m 0644 "$pending/prepared/native/liblaxis_app.so" "$pending/files/lib/arm64-v8a/liblaxis_app.so"
+    mkdir -p "$pending/files/assets"
+    printf 'LAXIS-LINKED-APP-1\n' > "$pending/files/assets/laxis-linked"
+    printf '%s\n' classes.dex lib/arm64-v8a/liblaxis_app.so assets/laxis-linked > "$pending/additions"
+    while IFS=$'\t' read -r payload entry; do
+        [[ -n "$payload" && -n "$entry" ]] || continue
+        install -D -m 0644 "$pending/prepared/platform/payloads/$payload" "$pending/files/$entry"
+        printf '%s\n' "$entry" >> "$pending/additions"
+    done < "$pending/asset-map"
+    (cd -- "$pending/files" && zip -q -0 "$pending/unsigned-base.zip" -@ < "$pending/additions")
+    tools="$sdk/build-tools/35.0.0"
+    "$tools/zipalign" -f -P 16 4 "$pending/unsigned-base.zip" "$pending/unsigned-aligned.zip"
+    "$tools/zipalign" -c -P 16 4 "$pending/unsigned-aligned.zip"
+    unzip -tq "$pending/unsigned-aligned.zip" >/dev/null
+    unzip -Z1 "$pending/unsigned-aligned.zip" > "$pending/final-entries"
+    "$bootstrap" call-task "$pending/archive-policy.lxs" linked-sdk-check-unsigned-apk-entries \
+        "$pending/input-snapshot" "$pending/resource-entries" "$pending/final-entries"
+    while IFS= read -r entry; do
+        unzip -p "$pending/unsigned-aligned.zip" "$entry" | cmp -- "$pending/files/$entry" -
+    done < "$pending/additions"
+    expected_package=$("$bootstrap" call-task "$pending/archive-policy.lxs" linked-sdk-package-id "$pending/input-snapshot")
+    badging=$("$tools/aapt2" dump badging "$pending/unsigned-aligned.zip")
+    [[ $badging == *"package: name='$expected_package'"* ]]
+    grep -q "launchable-activity: name='org.nativelisp.app.LaxisAppActivity'" <<<"$badging"
+    if grep -q '^uses-permission:' <<<"$badging"; then
+        echo 'Unsigned linked APK declared unexpected permissions' >&2
+        exit 1
+    fi
+    # Link only after validation; an existing destination is never replaced.
+    ln -T -- "$pending/unsigned-aligned.zip" "$out"
+    printf 'Unsigned linked APK verified: %s\n' "$out"
+    exit 0
+fi
 if [[ ${1:-} == --prepare-linked-package ]]; then
     if (( $# != 8 )); then
         echo "Usage: $0 --prepare-linked-package INPUTS.json LAXIS_BOOTSTRAP ANDROID_SDK ANDROID_NDK WORKSPACE TRUSTED_CAPTURE NEW_OUTPUT_DIRECTORY" >&2

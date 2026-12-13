@@ -203,3 +203,58 @@
       (list true (apply text+ (map (fn (row)
         (text+ (at row 3) "  " (at row 1) "\n")) (cdr (at capture 3)))))
       (error "Native asset capture does not match the typed input snapshot"))))
+
+; The archive is created only after the actual native build gate. The icon
+; is a compiled Android resource, not a duplicate project asset unless the
+; caller explicitly also declared that same PNG as a project asset.
+(defn linked-sdk-archive-row (rows path)
+  (if (null? rows) (error "Missing captured asset for unsigned APK")
+    (if (eq? (car (car rows)) path) (car rows)
+      (linked-sdk-archive-row (cdr rows) path))))
+
+(defn linked-sdk-archive-plan (snapshot index digest)
+  (let ((plan (linked-sdk-plan snapshot))
+        (capture (read (read-text-file index))))
+    (if (if (linked-sdk-sha256? digest) (linked-sdk-check-capture plan capture digest) false)
+      (list true (apply text+ (map (fn (path)
+        (let ((row (linked-sdk-archive-row (cdr (at capture 3)) path)))
+          (text+ (at row 1) "\tassets/project/" path "\n"))) (laxon-items (at plan 6)))))
+      (error "Cannot archive assets for a different build snapshot"))))
+
+(defn linked-sdk-file-lines (source offset reversed)
+  (if (= offset (text-length source)) (reverse reversed)
+    (let ((tail (text-slice source offset (text-length source))))
+      (let ((newline (text-find tail "\n")))
+        (if (< newline 0) (reverse (cons tail reversed))
+          (linked-sdk-file-lines source (+ offset (+ newline 1))
+            (cons (text-slice tail 0 newline) reversed)))))))
+
+(defn linked-sdk-resource-entries? (paths seen)
+  (if (null? paths)
+    (if (sa-member? "AndroidManifest.xml" seen) (sa-member? "resources.arsc" seen) false)
+    (let ((path (car paths)))
+      (if (if (sa-member? path seen) false
+            (if (sa-member? path '("AndroidManifest.xml" "resources.arsc")) true
+              (if (text-prefix? path "res/") (sa-path? path true) false)))
+        (linked-sdk-resource-entries? (cdr paths) (cons path seen))
+        false))))
+
+(defn linked-sdk-exact-entries? (rows expected seen)
+  (if (null? rows) (= (length seen) (length expected))
+    (let ((path (car rows)))
+      (if (if (sa-member? path expected) (not (sa-member? path seen)) false)
+        (linked-sdk-exact-entries? (cdr rows) expected (cons path seen))
+        false))))
+
+(defn linked-sdk-check-unsigned-apk-entries (snapshot base-report apk-report)
+  (let ((plan (linked-sdk-plan snapshot))
+        (base (linked-sdk-file-lines (read-text-file base-report) 0 nil))
+        (final (linked-sdk-file-lines (read-text-file apk-report) 0 nil)))
+    (if (linked-sdk-resource-entries? base nil)
+      (let ((expected (append base
+        (append '("classes.dex" "lib/arm64-v8a/liblaxis_app.so" "assets/laxis-linked")
+          (map (fn (path) (text+ "assets/project/" path)) (laxon-items (at plan 6)))))))
+        (if (linked-sdk-exact-entries? final expected nil)
+          (list true "Unsigned APK entries match the native app and declared assets")
+          (list false "Unsigned APK has missing, duplicate, or unexpected entries")))
+      (list false "Android resource archive contains unexpected or missing entries"))))
