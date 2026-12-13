@@ -1,6 +1,166 @@
 #!/usr/bin/env bash
 # Accept a command prefix such as qemu-aarch64 followed by the Android CLI.
 set -euo pipefail
+if [[ ${1:-} == --emit-closed-library-owner-fixture ]]; then
+    (( $# == 3 )) || { echo 'Usage: --emit-closed-library-owner-fixture LAXIS_BOOTSTRAP EXISTING_OUTPUT_DIR' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    output=$(realpath -- "$3")
+    [[ -d "$output" ]]
+    # Relink the production ARM64 Studio CLI seed with owner + fixture
+    # instead of studio-cli.c.o. The probe calls real production native reader
+    # and bare worker arena, never the Studio interpreter or Android startup.
+    bash "$root/build-standalone-aot-envelope-assembly.sh" --closed-library-owner "$bootstrap" "$output/owner.S"
+    cat > "$output/owner-probe.S" <<'ASM'
+.section .rodata
+.macro raw label, value
+    .p2align 3
+\label:
+    .ascii "\value"
+\label\()_end:
+.endm
+raw entry_name,entry.lxs
+raw base_name,base.lxs
+raw left_name,left.lxs
+raw right_name,right.lxs
+.p2align 3
+entry_source:
+    .ascii "(load \"left.lxs\") (load \"right.lxs\") (defn answer () :i64 (+ (left 3) (right 2)))"
+entry_source_end:
+.p2align 3
+base_source:
+    .ascii "; café\r\n(defn step ((n :i64)) :i64 (+ n 1))\r\n"
+base_source_end:
+.p2align 3
+left_source:
+    .ascii "(load \"\\u0062ase.lxs\") (defn left ((n :i64)) :i64 (step n))"
+left_source_end:
+.p2align 3
+right_source:
+    .ascii "(load \"base.lxs\") (defn right ((n :i64)) :i64 (step n))"
+right_source_end:
+.p2align 3
+bad_source:
+    .ascii "(defn answer () :i64 3) (load \"left.lxs\")"
+bad_source_end:
+.p2align 3
+cycle_source:
+    .ascii "(load \"entry.lxs\") (defn step ((n :i64)) :i64 n)"
+cycle_source_end:
+.p2align 3
+effect_source:
+    .ascii "(host-read \"/outside\")"
+effect_source_end:
+ .p2align 3
+invalid_utf8:
+    .byte 255
+invalid_utf8_end:
+.section .data.rel.ro,"aw",%progbits
+.macro row name, source
+    .quad \name,\name\()_end-\name,\source,\source\()_end-\source
+.endm
+.p2align 3
+good:
+    row entry_name,entry_source
+    row right_name,right_source
+    row base_name,base_source
+    row left_name,left_source
+    .zero 896
+.p2align 3
+bad:
+    row entry_name,bad_source
+    row left_name,left_source
+    row base_name,base_source
+    .zero 928
+.p2align 3
+cycle:
+    row entry_name,entry_source
+    row right_name,right_source
+    row base_name,cycle_source
+    row left_name,left_source
+    .zero 896
+.p2align 3
+effect:
+    row entry_name,effect_source
+    .zero 992
+ .p2align 3
+duplicate:
+    row entry_name,entry_source
+    row left_name,left_source
+    row left_name,left_source
+    row base_name,base_source
+    .zero 896
+.p2align 3
+utf8:
+    row entry_name,invalid_utf8
+    .zero 992
+.bss
+.p2align 3
+published:
+    .zero 8968
+.text
+.global main
+.macro start table, count, status, failure
+    adrp x0,\table
+    add x0,x0,:lo12:\table
+    mov x1,#\count
+    mov x2,#0
+    adrp x3,published
+    add x3,x3,:lo12:published
+    mov x9,#90
+    str x9,[x3]
+    bl laxis_reader_closed_library_owner_plan_snapshot_set
+    mov x10,#\status
+    cmp x0,x10
+    b.eq 1f
+    mov x0,#\failure
+    b end
+1:
+    adrp x3,published
+    add x3,x3,:lo12:published
+.endm
+.macro expect_word offset,value,fail
+    ldr x9,[x3,#\offset]
+    cmp x9,#\value
+    b.eq 1f
+    mov x0,#\fail
+    b end
+1:
+.endm
+main:
+    stp x29,x30,[sp,#-16]!
+    mov x29,sp
+    start good,4,0,1
+    expect_word 0,4,2
+    expect_word 8,2,3
+    expect_word 288,3,4
+    expect_word 312,2,5
+    expect_word 568,1,6
+    expect_word 848,0,7
+    expect_word 856,2,8
+    expect_word 864,1,18
+    expect_word 872,3,9
+    expect_word 880,1,10
+    start bad,3,-52,11
+    expect_word 0,90,12
+    start cycle,4,-56,13
+    expect_word 0,90,14
+    start effect,1,-52,15
+    expect_word 0,90,16
+    start good,2,-54,19
+    expect_word 0,90,20
+    start duplicate,4,-52,21
+    expect_word 0,90,22
+    start utf8,1,-52,23
+    expect_word 0,90,24
+    mov x0,#0
+end:
+    ldp x29,x30,[sp],#16
+    ret
+.section .note.GNU-stack,"",%progbits
+ASM
+    exit
+fi
 if [[ ${1:-} == --verify-closed-library-activation ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-closed-library-activation LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)

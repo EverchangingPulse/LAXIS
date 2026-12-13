@@ -1,0 +1,199 @@
+; Native read/plan stage for the packaged compiler, not a file loader or
+; execution path. The caller supplies immutable-in-request byte snapshots.
+; Input rows: (basename-pointer, basename-bytes, source-pointer, source-bytes).
+; Result: count then 35 words per dependency-first row:
+; (input ordinal, direct edge count, definition count, 32 edge ordinals).
+; AST handles stay in the disposable worker and never leave this boundary.
+
+(defn library_owner_input_field ((input :i64) (ordinal :i64) (field :i64)) :i64
+    (word_buffer_get input (+ (* ordinal 4) field) 128))
+
+(defn library_owner_current_matches ((input :i64) (name :i64) (size :i64) (previous :i64)) :i64
+    (if (< previous 0) 0
+        (if (if (= (library_owner_input_field input previous 1) size)
+                (library_envelope_same name (library_owner_input_field input previous 0) size 0) 0)
+            1 (library_owner_current_matches input name size (- previous 1)))))
+
+(defn library_owner_spans ((input :i64) (count :i64) (out :i64) (at :i64) (total :i64)) :i64
+    (if (= count at) 0
+        (let ((name (library_owner_input_field input at 0))
+              (size (library_owner_input_field input at 1))
+              (source (library_owner_input_field input at 2))
+              (bytes (library_owner_input_field input at 3)))
+            (if (if (if (< 4 size) (< size 73) 0)
+                    (if (if (< 0 bytes) (< bytes 65537) 0) (< (+ bytes total) 262145) 0) 0)
+                (if (if (word_buffer_valid name (word_div (+ size 7) 8))
+                        (word_buffer_valid source (word_div (+ bytes 7) 8)) 0)
+                    (if (if (library_envelope_basename name 0 size)
+                            (if (library_envelope_disjoint out 8968 name size)
+                                (library_envelope_disjoint out 8968 source bytes) 0) 0)
+                        (if (library_owner_current_matches input name size (- at 1)) -52
+                            (library_owner_spans input count out (+ at 1) (+ bytes total)))
+                        -52)
+                    -52)
+                -52))))
+
+(defn library_owner_name_equal ((arena :i64) (value :i64) (ptr :i64) (size :i64)
+                               (at :i64)) :i64
+    (if (= at size) 1
+        (if (= (library_owner_lexeme_byte arena value at) (literal_byte ptr at))
+            (library_owner_name_equal arena value ptr size (+ at 1)) 0)))
+
+(defn library_owner_find ((arena :i64) (value :i64) (input :i64) (n :i64)
+                          (size :i64) (at :i64)) :i64
+    (if (= at n) -54
+        (if (if (= (library_owner_input_field input at 1) size)
+                (library_owner_name_equal arena value (library_owner_input_field input at 0) size 0) 0)
+            at
+            (library_owner_find arena value input n size (+ at 1)))))
+
+(defn library_owner_param_names ((arena :i64) (items :i64) (left :i64)) :i64
+    (if (= items 0) 1
+        (if (if (< 0 left) (= (library_owner_kind arena items) 2) 0)
+            (let ((param (library_owner_car arena items)))
+                (if (= (library_owner_kind arena param) 2)
+                    (let ((tail (library_owner_cdr arena param)))
+                        (if (if (= (library_owner_kind arena (library_owner_car arena param)) 7)
+                                (= (library_owner_kind arena tail) 2) 0)
+                            (if (if (library_owner_symbol_tag arena (library_owner_car arena tail) 2)
+                                    (= (library_owner_cdr arena tail) 0) 0)
+                                (library_owner_param_names arena (library_owner_cdr arena items) (- left 1)) 0)
+                            0))
+                    0))
+            0)))
+
+(defn library_owner_declaration ((arena :i64) (form :i64)) :i64
+    (if (library_owner_symbol_tag arena (library_owner_car arena form) 1)
+        (let ((tail (library_owner_cdr arena form)))
+            (if (= (library_owner_kind arena tail) 2)
+                (let ((rest (library_owner_cdr arena tail)))
+                    (if (if (= (library_owner_kind arena (library_owner_car arena tail)) 7)
+                            (= (library_owner_kind arena rest) 2) 0)
+                        (let ((ending (library_owner_cdr arena rest)))
+                            (if (= (library_owner_kind arena ending) 2)
+                                (if (if (= (library_owner_kind arena (library_owner_car arena ending)) 7)
+                                        (library_owner_symbol_tag arena (library_owner_car arena ending) 2) 0)
+                                    (let ((body (library_owner_cdr arena ending)))
+                                        (if (if (= (library_owner_kind arena body) 2)
+                                                (= (library_owner_cdr arena body) 0) 0)
+                                            (library_owner_param_names arena (library_owner_car arena rest) 8) 0))
+                                    0)
+                                0))
+                        0))
+                0))
+        0))
+
+; Scratch layout: control words 0..7, visit states 8..39, AST handles
+; 40..71, per-input 35-word records at 72..1191 and final plan after that.
+(defn library_owner_row ((ctx :i64) (index :i64)) :i64
+    (+ ctx (* 8 (+ 72 (* index 35)))))
+
+(defn library_owner_publish_row ((ctx :i64) (index :i64) (edges :i64) (defs :i64)) :i64
+    (if (if (< 0 defs) (< defs 129) 0)
+        (let ((row (library_owner_row ctx index))
+              (rank (word_buffer_get ctx 5 8)))
+            (let ((a (word_buffer_set row 0 35 index))
+                  (b (word_buffer_set row 1 35 edges))
+                  (c (word_buffer_set row 2 35 defs))
+                  (d (word_buffer_set ctx (+ 8 index) 40 2))
+                  (copied (library_owner_copy (+ ctx (* 8 (+ 1193 (* rank 35)))) row 280)))
+                (word_buffer_set ctx 5 8 (+ rank 1))))
+        -52))
+
+(defn library_owner_work_rows ((ctx :i64) (index :i64) (forms :i64)
+                               (edges :i64) (defs :i64) (mask :i64)) :i64
+    (if (= forms 0) (library_owner_publish_row ctx index edges defs)
+        (let ((arena (word_buffer_get ctx 3 8)))
+            (if (if (= (library_owner_kind arena forms) 2) (< (+ edges defs) 160) 0)
+                (let ((row (library_owner_car arena forms)))
+                    (let ((form (library_owner_car arena (library_owner_cdr arena (library_owner_cdr arena row)))))
+                        (if (= (library_owner_kind arena form) 2)
+                            (if (library_owner_symbol_tag arena (library_owner_car arena form) 0)
+                                (if (if (= defs 0) (< edges 32) 0)
+                                    (library_owner_work_edge ctx index forms form edges mask) -52)
+                                (if (library_owner_declaration arena form)
+                                    (library_owner_work_rows ctx index (library_owner_cdr arena forms) edges (+ defs 1) mask)
+                                    -52))
+                            -52)))
+                -52))))
+
+(defn library_owner_work_edge ((ctx :i64) (index :i64) (forms :i64)
+                               (form :i64) (edges :i64) (mask :i64)) :i64
+    (let ((arena (word_buffer_get ctx 3 8)))
+        (let ((tail (library_owner_cdr arena form)))
+            (if (if (= (library_owner_kind arena tail) 2) (= (library_owner_cdr arena tail) 0) 0)
+                (let ((name (library_owner_car arena tail)))
+                    (if (= (library_owner_kind arena name) 1)
+                        (let ((found (library_owner_find arena name (word_buffer_get ctx 0 8)
+                                        (word_buffer_get ctx 1 8)
+                                        (library_owner_lexeme_length arena name) 0)))
+                            (if (< found 0) found
+                                (let ((bit (library_envelope_mask found 1)))
+                                    (if (= (bit-and mask bit) 0)
+                                        (let ((edge (word_buffer_set (library_owner_row ctx index) (+ 3 edges) 35 found))
+                                              (status (library_owner_visit ctx found)))
+                                            (if (< status 0) status
+                                                (library_owner_work_rows ctx index (library_owner_cdr arena forms)
+                                                    (+ edges 1) 0 (bit-or mask bit))))
+                                        -52))))
+                        -52))
+                -52))))
+
+(defn library_owner_parse ((ctx :i64) (index :i64)) :i64
+    (let ((input (word_buffer_get ctx 0 8)) (env (word_buffer_get ctx 2 8))
+          (arena (word_buffer_get ctx 3 8)))
+        (let ((source (library_owner_text env (library_owner_input_field input index 2)
+                                                (library_owner_input_field input index 3))))
+            (if (< source 0) source
+                (let ((reply (library_owner_forms env source)))
+                    (if (< reply 0) reply
+                        (let ((ok (library_owner_car arena reply)))
+                            (if (if (= (library_owner_kind arena ok) 4)
+                                    (= (library_owner_scalar arena ok) 1) 0)
+                                (let ((rows (library_owner_car arena (library_owner_cdr arena reply))))
+                                    (let ((saved (word_buffer_set ctx (+ 40 index) 72 rows)))
+                                        (library_owner_work_rows ctx index rows 0 0 0)))
+                                -52))))))))
+
+(defn library_owner_visit ((ctx :i64) (index :i64)) :i64
+    (let ((state (word_buffer_get ctx (+ 8 index) 40)))
+        (if (= state 1) -56
+            (if (= state 2) 0
+                (let ((mark (word_buffer_set ctx (+ 8 index) 40 1)))
+                    (library_owner_parse ctx index))))))
+
+(defn library_owner_execute_plan ((ctx :i64) (input :i64) (count :i64) (root :i64)
+                                 (out :i64) (env :i64)) :i64
+    (let ((a (word_buffer_set ctx 0 8 input)) (b (word_buffer_set ctx 1 8 count))
+          (c (word_buffer_set ctx 2 8 env)) (d (word_buffer_set ctx 3 8 (word_buffer_get env 0 1))))
+        (let ((status (library_owner_visit ctx root)))
+            (if (< status 0) status
+                (if (= (word_buffer_get ctx 5 8) count)
+                    (let ((count_saved (word_buffer_set (+ ctx (* 8 1192)) 0 1 count)))
+                        (let ((copied (library_owner_copy out (+ ctx (* 8 1192)) (* 8 (+ 1 (* count 35)))))) 0))
+                    -57)))))
+
+(defn library_owner_isolated ((input :i64) (count :i64) (root :i64) (out :i64)
+                             (ctx :i64)) :i64
+    (let ((env (library_owner_open)))
+        (if (< env 0) env
+            (let ((result (library_owner_execute_plan ctx input count root out env)))
+                (let ((released (library_owner_unmap env (library_owner_span))))
+                    (if (= released 0) result -53))))))
+
+(defn closed_library_owner_plan_snapshot_set ((input :i64) (count :i64)
+                                              (root :i64) (out :i64)) :i64
+    (if (if (if (< 0 count) (< count 33) 0)
+            (if (if (< -1 root) (< root count) 0)
+                (if (word_buffer_valid input 128) (word_buffer_valid out 1121) 0) 0) 0)
+        (if (library_envelope_disjoint input 1024 out 8968)
+            (let ((valid (library_owner_spans input count out 0 0)))
+                (if (< valid 0) valid
+                    (let ((ctx (library_owner_map 0 32768 3 34 -1 0)))
+                        (if (< 0 ctx)
+                            (let ((status (library_owner_isolated input count root out ctx)))
+                                (let ((closed (library_owner_unmap ctx 32768)))
+                                    (if (= closed 0) status -53)))
+                            -53))))
+            -52)
+        -52))

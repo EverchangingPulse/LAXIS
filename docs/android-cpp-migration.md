@@ -252,8 +252,12 @@ root export by exact name and i64 arity. It copies only independently
 generated text into a new mapping, seals it read-executable, calls it once
 and unmaps it. Imports, dependency-only names, and arbitrary code pointers
 are not exposed. The packaged CLI still needs a trusted source compiler
-owner and a disposable process or equivalent execution budget; the isolated
-ARM64 probe does not wire `compile-library` or change the closed CLI path.
+owner and a disposable process or equivalent execution budget. Its first
+native owner stage now reads independent source snapshots with Studio's
+compiled datum reader, rejects dynamic or late loads, and prepares a
+dependency-first plan in a bare worker arena. Function lowering from that
+arena and packaged artifact publication still need wiring. The isolated
+ARM64 probes do not wire `compile-library` or change the closed CLI path.
 
 ## Android binary PPM codec
 
