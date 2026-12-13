@@ -1,0 +1,54 @@
+; The descriptor walker owns only OS traversal and populates a bounded
+; drop-on-failure list. This owner sorts and publishes atomically.
+(defn workspace_listing_word ((base :i64) (word :i64)) :i64
+    (workspace_listing_load base (* word 8)))
+
+(defn workspace_listing_box ((env :i64) (names :i64) (count :i64) (tail :i64)) :i64
+    (if (= count 0) tail
+        (let ((index (- count 1)))
+            (let ((name (workspace_listing_word names index)))
+                (let ((path (workspace_listing_text env name (workspace_listing_strlen name))))
+                    (if (< path 0) path
+                        (let ((pair (workspace_listing_pair env path tail)))
+                            (if (< pair 0) pair (workspace_listing_box env names index pair)))))))))
+
+(defn workspace_listing_publish ((env :i64) (names :i64) (count :i64)) :i64
+    (let ((sorted (workspace_listing_sort names count))
+          (begun (workspace_listing_begin env)))
+        (if (< begun 0) begun
+            (let ((body (workspace_listing_box env names count 0)))
+                (let ((status (if (< body 0) body (workspace_listing_commit env))))
+                    (if (< status 0)
+                        (let ((rolled (workspace_listing_rollback env))) status)
+                        body))))))
+
+(defn workspace_listing_release ((names :i64) (count :i64)) :i64
+    (if (= count 0) 0
+        (let ((index (- count 1)))
+            (let ((released (workspace_listing_free (workspace_listing_word names index))))
+                (workspace_listing_release names index)))))
+
+(defn workspace_listing_run ((env :i64) (fd :i64) (storage :i64)) :i64
+    ; AArch64: four pointer/size words then a 4096-byte path scratch.
+    ; The trailing 10000 pointers share the one bounded allocation.
+    (let ((names (+ storage 4128)))
+        (let ((name_base (workspace_listing_store storage 0 names))
+              (budget (workspace_listing_store storage 24 10000)))
+            (let ((walk (workspace_listing_collect (- fd 1) storage)))
+                (let ((count (workspace_listing_word storage 1)))
+                    (let ((result (if (if (= walk 0) (< 0 count) 0)
+                                      (workspace_listing_publish env names count) walk)))
+                        (let ((released (workspace_listing_release names count)))
+                            result)))))))
+
+(defn workspace_listing_files ((env :i64)) :i64
+    (if (= env 0) -3
+        (if (if (= (workspace_listing_word env 0) 0) 0 (= (workspace_listing_word env 9) 0))
+            (let ((fd (workspace_listing_fd env)))
+                (if (= fd 0) -3
+                    (let ((storage (workspace_listing_calloc 1 84128)))
+                        (if (= storage 0) -53
+                            (let ((result (workspace_listing_run env fd storage)))
+                                (let ((released (workspace_listing_free storage)))
+                                    result))))))
+            -3)))

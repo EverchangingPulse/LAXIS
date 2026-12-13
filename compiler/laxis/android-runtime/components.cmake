@@ -315,6 +315,15 @@ function(laxis_generate_workspace_seed target)
         else()
             message(FATAL_ERROR "Explicit NATIVE_ENTRY must be an absolute build path")
         endif()
+        set(workspace_enum "${CMAKE_CURRENT_BINARY_DIR}/${target}-workspace-enumeration.S")
+        set(workspace_enum_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-source-reader-assembly.sh")
+        add_custom_command(
+            OUTPUT "${workspace_enum}"
+            COMMAND "${laxis_seed_bash}" "${workspace_enum_driver}" --workspace-enumeration "${seed_BOOTSTRAP}" "${workspace_enum}"
+            DEPENDS "${workspace_enum_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-workspace-enumeration.lxs"
+            VERBATIM)
+        list(APPEND seed_sources "${workspace_enum}")
         list(APPEND seed_sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-launch-transport.c"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-workspace-read.c"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-session-owner.c")

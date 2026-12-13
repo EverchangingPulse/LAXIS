@@ -5,11 +5,12 @@ case ${1:-} in
     --voice-lexer) profile=voice; shift ;;
     --structure-spans) profile=structure; shift ;;
     --active-probe) profile=active; shift ;;
+    --workspace-enumeration) profile=workspace-enumeration; shift ;;
     --heap-live-owner-test) profile=heap-live-test; shift ;;
     --heap-roots-test) profile=heap-test; shift ;;
     --heap-sparse-test) profile=heap-sparse-test; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --heap-roots-test | --heap-live-owner-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -70,6 +71,32 @@ cd "$work"
           (native_text_size 2 "laxis_native_text_size")
           (native_text_byte 3 "laxis_native_text_byte")
           (native_box_bool 2 "laxis_native_startup_bool")))))
+
+(defn emit-workspace-enumeration (src)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read src)
+                   '((workspace_listing_load 2 "laxis_native_arena_load_word_at")
+                     (workspace_listing_store 3 "laxis_native_arena_store_word_at")
+                     (workspace_listing_fd 1 "laxis_workspace_listing_fd")
+                     (workspace_listing_calloc 2 "calloc") (workspace_listing_free 1 "free")
+                     (workspace_listing_strlen 1 "strlen")
+                     (workspace_listing_sort 2 "laxis_workspace_listing_sort")
+                     (workspace_listing_collect 2 "laxis_workspace_listing_collect")
+                     (workspace_listing_text 3 "laxis_native_startup_literal_text")
+                     (workspace_listing_pair 3 "laxis_native_startup_pair")
+                     (workspace_listing_begin 1 "laxis_environment_begin")
+                     (workspace_listing_commit 1 "laxis_environment_commit")
+                     (workspace_listing_rollback 1 "laxis_environment_rollback")))
+            ".text\n.global laxis_native_studio_workspace_files\n.hidden laxis_native_studio_workspace_files\n"
+            ".set laxis_native_studio_workspace_files,laxis_reader_workspace_listing_files\n"
+            (apply text+ (map (fn (name) (text+ ".hidden laxis_reader_workspace_listing_" name "\n"))
+                '("word" "box" "publish" "release" "run" "files")))
+            ".p2align 2\n.hidden laxis_workspace_listing_fd\nlaxis_workspace_listing_fd:\n"
+            "    ldr w0,[x0,#120]\n    ret\n"
+            ".p2align 2\n.hidden laxis_workspace_listing_compare\nlaxis_workspace_listing_compare:\n"
+            "    ldr x0,[x0]\n    ldr x1,[x1]\n    b strcmp\n"
+            ".p2align 2\n.hidden laxis_workspace_listing_sort\nlaxis_workspace_listing_sort:\n"
+            "    mov x2,#8\n    adr x3,laxis_workspace_listing_compare\n    b qsort\n")))
 
 (defn heap-test-support (forms)
     (if (null? forms) nil
@@ -155,6 +182,9 @@ elif [[ $profile == structure ]]; then
 )" > generated.S
 elif [[ $profile == active ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-active-probe "($(cat "$root/android-runtime/studio_workspace_active_probe.lxs")
+)" > generated.S
+elif [[ $profile == workspace-enumeration ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-workspace-enumeration "($(cat "$root/android-runtime/studio-workspace-enumeration.lxs")
 )" > generated.S
 elif [[ $profile == heap-live-test ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-heap-live-test "($(cat "$root/native_circular_cons.lxs")

@@ -228,36 +228,11 @@ static int list_directory(int parent,const char *directory,
     return status==0 && closed!=0 ? WORKSPACE_IO : status;
 }
 
-static int compare_paths(const void *a,const void *b) {
-    return strcmp(*(const char *const *)a,*(const char *const *)b);
-}
-
-INTERNAL int64_t laxis_native_studio_workspace_files(struct laxis_environment *env) {
-    if (!env || !env->arena || env->open || !env->studio_entry_fd_plus_one) return -3;
-    struct workspace_listing listing={.remaining=SCAN_ENTRIES};
-    listing.names=calloc(SCAN_ENTRIES,sizeof(*listing.names));
-    if (!listing.names) return -53;
-    int64_t result=list_directory(env->studio_entry_fd_plus_one-1,".",&listing,0,0);
-    if (result==0 && listing.count) {
-        qsort(listing.names,listing.count,sizeof(*listing.names),compare_paths);
-        result=laxis_environment_begin(env);
-        if (result==0) {
-            /* The arena's canonical empty list is handle zero. */
-            for (size_t i=listing.count; i>0 && result>=0; --i) {
-                const char *name=listing.names[i-1];
-                const int64_t path=laxis_native_startup_literal_text(env,(const unsigned char *)name,(int64_t)strlen(name));
-                result=path<0 ? path : laxis_native_startup_pair(env,path,result);
-            }
-            if (result>=0) {
-                const int64_t committed=laxis_environment_commit(env);
-                if (committed<0) result=committed;
-            }
-            if (result<0) (void)laxis_environment_rollback(env);
-        }
-    }
-    for (size_t i=0;i<listing.count;++i) free(listing.names[i]);
-    free(listing.names);
-    return result;
+/* The compiled owner supplies and releases this bounded scratch. */
+_Static_assert(sizeof(struct workspace_listing)==4128,"workspace listing storage ABI");
+_Static_assert(offsetof(struct workspace_listing,remaining)==24,"workspace listing budget ABI");
+INTERNAL int64_t laxis_workspace_listing_collect(int fd,struct workspace_listing *listing) {
+    return list_directory(fd,".",listing,0,0);
 }
 
 static int workspace_parent(struct laxis_environment *env,char *path,char **leaf,int create) {
