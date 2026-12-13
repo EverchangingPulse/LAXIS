@@ -1,0 +1,74 @@
+; Private timer admission accessors. Neither guest integers nor guest
+; pointers authorize an arena or descriptor. The caller supplies the
+; exact external receipt, generation and env, plus a compiler-owned
+; immutable descriptor witness. This file never jumps to a guest entry.
+(defn bcv_arena ((r :i64) (generation :i64) (env :i64)) :i64
+    (let ((session (bcg_borrow_session r generation)))
+        (if (if (< 0 session) (= env (- session (bcg_session_offset))) 0)
+            (if (= (word_buffer_get env 9 15) 0) (+ env (bcg_arena_offset)) 0)
+            0)))
+(defn bcv_slot ((arena :i64) (h :i64)) :i64
+    (if (< 0 arena)
+        (if (if (< 0 h) (= (< (word_buffer_get arena 0 4) h) 0) 0)
+            (+ arena (* h 32)) 0) 0))
+(defn bcv_positive_word ((r :i64) (generation :i64) (env :i64) (handle :i64)) :i64
+    (let ((slot (bcv_slot (bcv_arena r generation env) handle)))
+        (if (< 0 slot)
+            (if (if (= (word_buffer_get slot 0 4) 3)
+                    (if (= (word_buffer_get slot 2 4) 0) (= (word_buffer_get slot 3 4) 0) 0) 0)
+                (let ((value (word_buffer_get slot 1 4))) (if (< 0 value) value -52))
+                -52) -52)))
+(defn bcv_box_id ((r :i64) (generation :i64) (env :i64) (id :i64)) :i64
+    (let ((arena (bcv_arena r generation env)))
+        (if (if (< 0 arena) (< 0 id) 0)
+            (let ((v (bcv_scalar arena 3 id))) (if (< v 0) -53 v))
+            -52)))
+(defn bcv_cell_ok ((arena :i64) (handle :i64)) :i64
+    (let ((cell (bcv_slot arena handle)))
+        (if (< 0 cell)
+            (if (if (= (word_buffer_get cell 0 4) 12)
+                    (if (= (word_buffer_get cell 2 4) 0) (= (word_buffer_get cell 3 4) 0) 0) 0)
+                (let ((value (word_buffer_get cell 1 4)))
+                    (if (= value 0) 1 (< 0 (bcv_slot arena value))))
+                0) 0)))
+(defn bcv_cells ((arena :i64) (handle :i64) (count :i64)) :i64
+    (if (= count 0) (= handle 0)
+        (let ((pair (bcv_slot arena handle)))
+            (if (< 0 pair)
+                (if (if (= (word_buffer_get pair 0 4) 2)
+                        (= (word_buffer_get pair 3 4) 0) 0)
+                    (if (bcv_cell_ok arena (word_buffer_get pair 1 4))
+                        (bcv_cells arena (word_buffer_get pair 2 4) (- count 1)) 0)
+                    0) 0))))
+(defn bcv_outside ((first :i64) (length :i64) (base :i64) (span :i64)) :i64
+    (if (< first base) (= (< (- base first) length) 0)
+        (= (< (- first base) span) 0)))
+(defn bcv_descriptor_geometry ((r :i64) (env :i64) (d :i64) (entry :i64)) :i64
+    (if (word_buffer_valid d 3)
+        (if (if (bcv_outside d 24 env (bcg_span)) (bcv_outside d 24 r 32) 0)
+            (if (< 0 entry)
+                (if (bcv_outside entry 4 env (bcg_span)) (bcv_outside entry 4 r 32) 0) 0) 0)
+        0))
+(defn bcv_descriptor_ok ((d :i64) (arity :i64) (captures :i64) (entry :i64)) :i64
+    (if (if (< 0 entry) (= (bit-and entry 3) 0) 0)
+        (if (if (< -1 arity) (< arity 9) 0)
+            (if (if (< -1 captures) (= (< (- 8 arity) captures) 0) 0)
+                (if (word_buffer_valid d 3)
+                    (if (= (word_buffer_get d 0 3) arity)
+                        (if (= (word_buffer_get d 1 3) captures) (= (word_buffer_get d 2 3) entry) 0)
+                        0) 0) 0) 0) 0))
+; A local handle is meaningful only with its owner's capability. The backing
+; allocator/emitter supplies the descriptor facts independently of the slot
+; being checked. Fixed guest closure only: variadic linker builtins need a
+; separate exact catalogue lookup; never mark arbitrary addresses callable.
+(defn bcv_guest_arity ((r :i64) (generation :i64) (env :i64) (handle :i64)
+                      (descriptor :i64) (arity :i64) (captures :i64) (entry :i64)) :i64
+    (let ((arena (bcv_arena r generation env)))
+        (let ((slot (bcv_slot arena handle)))
+            (if (< 0 slot)
+                (if (if (= (word_buffer_get slot 0 4) 11)
+                        (if (= (word_buffer_get slot 3 4) 0) (= (word_buffer_get slot 1 4) descriptor) 0) 0)
+                    (if (if (bcv_descriptor_geometry r env descriptor entry)
+                            (if (bcv_descriptor_ok descriptor arity captures entry)
+                                (bcv_cells arena (word_buffer_get slot 2 4) captures) 0) 0)
+                        arity -52) -52) -52))))
