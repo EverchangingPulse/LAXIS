@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Build the trusted installation shell once on the SDK build machine. Studio
 # exports signed projects from it without running AAPT or D8 on the phone.
+# TRUSTED_CAPTURE is the SDK machine runner for the ARM64 executable generated
+# by --studio-sdk-asset-owner. This mode prepares resources/DEX, never an APK.
 set -euo pipefail
 profile=legacy
 if [[ ${1:-} == --linked ]]; then profile=linked; shift; fi
 if [[ ${1:-} == --prepare-linked ]]; then profile=prepare; shift; fi
+if [[ ${1:-} == --prepare-linked-assets ]]; then profile=prepare-assets; shift; fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 if [[ ${1:-} == --inspect-linked-assets ]]; then
     if (( $# != 3 )); then
@@ -23,13 +26,21 @@ if [[ ${1:-} == --inspect-linked-assets ]]; then
     "$bootstrap" call-task "$work/manifest-policy.lxs" linked-sdk-asset-requirements "$work/snapshot" "${digest%% *}"
     exit 0
 fi
-if [[ $profile == prepare && $# == 4 ]]; then
+if [[ $profile == prepare-assets && $# == 6 ]]; then
+    inputs=$(realpath -e -- "$1")
+    bootstrap=$(realpath -e -- "$2")
+    sdk=$(realpath -e -- "$3")
+    workspace=$(realpath -e -- "$4")
+    capture=$(realpath -e -- "$5")
+    out=$(realpath -e -- "$(dirname -- "$6")")/$(basename -- "$6")
+    [[ -f "$inputs" && -x "$bootstrap" && -d "$workspace" && -f "$capture" && -x "$capture" && ! -e "$out" && ! -L "$out" ]]
+elif [[ $profile == prepare && $# == 4 ]]; then
     inputs=$(realpath -e -- "$1")
     bootstrap=$(realpath -e -- "$2")
     sdk=$(realpath -e -- "$3")
     out=$(realpath -e -- "$(dirname -- "$4")")/$(basename -- "$4")
     [[ -f "$inputs" && -x "$bootstrap" && ! -e "$out" && ! -L "$out" ]]
-elif [[ $profile != prepare && $# == 3 ]]; then
+elif [[ $profile != prepare && $profile != prepare-assets && $# == 3 ]]; then
     sdk=$(realpath "$1")
     native=$(realpath "$2")
     out=$(realpath -m "$3")
@@ -37,6 +48,7 @@ elif [[ $profile != prepare && $# == 3 ]]; then
 else
     echo "Usage: $0 [--linked] ANDROID_SDK ARM64_LIBLAXIS_APP_SO OUTPUT.apk" >&2
     echo "       $0 --prepare-linked INPUTS.json LAXIS_BOOTSTRAP ANDROID_SDK NEW_OUTPUT_DIRECTORY" >&2
+    echo "       $0 --prepare-linked-assets INPUTS.json LAXIS_BOOTSTRAP ANDROID_SDK WORKSPACE TRUSTED_CAPTURE NEW_OUTPUT_DIRECTORY" >&2
     exit 2
 fi
 tools="$sdk/build-tools/35.0.0"
@@ -75,13 +87,39 @@ fi
 [[ ${#sources[@]} -gt 0 ]]
 manifest=android/standalone/AndroidManifest.xml
 expected_package=org.nativelisp.laxis.template
-if [[ $profile == prepare ]]; then
+resource_dir=android/standalone/res
+if [[ $profile == prepare || $profile == prepare-assets ]]; then
     # Capture once so the manifest and expected identity see the same bytes.
     head -c 1048577 -- "$inputs" > "$work/snapshot"
     cat lib/laxon.lxs android/app/src/main/assets/docs/standalone-app-plan.lxs \
         scripts/linked-standalone-manifest.lxs > "$work/manifest-policy.lxs"
-    "$bootstrap" call-task "$work/manifest-policy.lxs" linked-sdk-manifest \
-        "$work/snapshot" "$manifest" > "$work/AndroidManifest.xml"
+    if [[ $profile == prepare-assets ]]; then
+        digest=$(sha256sum -- "$work/snapshot")
+        "$bootstrap" call-task "$work/manifest-policy.lxs" linked-sdk-capture-plan "$work/snapshot" > "$work/capture-plan"
+        mapfile -t asset_plan < "$work/capture-plan"
+        mkdir "$work/payloads"
+        if ! (cd -- "$workspace" && "$capture" "$work/snapshot" "$work/payloads" "${digest%% *}" \
+            "${asset_plan[0]}" "${asset_plan[@]:2}") > "$work/captured-assets.lxd"; then
+            echo "Native asset capture failed; no resources or APK were published." >&2
+            exit 1
+        fi
+        "$bootstrap" call-task "$work/manifest-policy.lxs" linked-sdk-manifest-with-captured-assets \
+            "$work/snapshot" "$manifest" "$work/captured-assets.lxd" "${digest%% *}" > "$work/AndroidManifest.xml"
+        "$bootstrap" call-task "$work/manifest-policy.lxs" linked-sdk-captured-checksums \
+            "$work/snapshot" "$work/captured-assets.lxd" "${digest%% *}" > "$work/capture-checksums"
+        if [[ -s "$work/capture-checksums" ]]; then
+            (cd -- "$work/payloads" && sha256sum --quiet --strict -c "$work/capture-checksums")
+        fi
+        if [[ ${asset_plan[1]} == asset000 ]]; then
+            cp -R -- "$resource_dir" "$work/private-res"
+            install -m 0644 "$work/payloads/asset000" "$work/private-res/drawable-nodpi/laxis_icon.png"
+            cmp -- "$work/payloads/asset000" "$work/private-res/drawable-nodpi/laxis_icon.png"
+            resource_dir="$work/private-res"
+        fi
+    else
+        "$bootstrap" call-task "$work/manifest-policy.lxs" linked-sdk-manifest \
+            "$work/snapshot" "$manifest" > "$work/AndroidManifest.xml"
+    fi
     expected_package=$("$bootstrap" call-task "$work/manifest-policy.lxs" linked-sdk-package-id "$work/snapshot")
     manifest="$work/AndroidManifest.xml"
 fi
@@ -98,10 +136,10 @@ fi
 "${javac[@]}" -cp "$jar" -d "$work/classes" "${sources[@]}"
 "${jar_tool[@]}" cf "$work/classes.jar" -C "$work/classes" .
 "$tools/d8" --min-api 26 --lib "$jar" --output "$work/dex" "$work/classes.jar"
-"$tools/aapt2" compile --dir android/standalone/res -o "$work/res.zip"
+"$tools/aapt2" compile --dir "$resource_dir" -o "$work/res.zip"
 "$tools/aapt2" link -I "$jar" --manifest "$manifest" \
     --no-resource-deduping --no-resource-removal -o "$work/resources.apk" "$work/res.zip"
-if [[ $profile == prepare ]]; then
+if [[ $profile == prepare || $profile == prepare-assets ]]; then
     badging=$("$tools/aapt2" dump badging "$work/resources.apk")
     [[ $badging == *"package: name='$expected_package'"* ]]
     grep -q "launchable-activity: name='org.nativelisp.app.LaxisAppActivity'" <<<"$badging"
@@ -112,6 +150,13 @@ if [[ $profile == prepare ]]; then
     pending=$(mktemp -d -- "$(dirname -- "$out")/.laxis-sdk.XXXXXXXX")
     install -m 0644 "$work/resources.apk" "$pending/platform-resources.zip"
     install -m 0644 "$work/dex/classes.dex" "$pending/classes.dex"
+    if [[ $profile == prepare-assets ]]; then
+        if [[ -s "$work/capture-checksums" ]]; then
+            (cd -- "$work/payloads" && sha256sum --quiet --strict -c "$work/capture-checksums")
+        fi
+        install -m 0644 "$work/captured-assets.lxd" "$pending/captured-assets.lxd"
+        mv -- "$work/payloads" "$pending/payloads"
+    fi
     digest=$(sha256sum -- "$work/snapshot")
     printf '(sha256 "%s")\n' "${digest%% *}" > "$pending/inputs-sha256.lxd"
     mv -nT -- "$pending" "$out"

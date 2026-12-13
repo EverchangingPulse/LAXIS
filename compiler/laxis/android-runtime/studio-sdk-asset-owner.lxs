@@ -1,0 +1,145 @@
+; Dedicated SDK capture executable. Cwd must be the authorized workspace.
+; The SDK adapter supplies argv exclusively from linked-sdk-capture-plan:
+; snapshot (private), staging directory (private), snapshot digest, project,
+; followed by the validated ordered, unique asset paths.
+; Output directory must be discarded on any failure. No APK is assembled here.
+(defn sdk_asset_write ((fd :i64) (ptr :i64) (count :i64)) :i64
+    (if (= count 0) 1
+        (let ((n (sdk_write fd ptr count)))
+            (if (< 0 n) (sdk_asset_write fd (+ ptr n) (- count n)) 0))))
+
+(defn sdk_asset_hex ((byte :i64)) :i64
+    (if (if (< 47 byte) (< byte 58) 0) (- byte 48)
+        (if (if (< 96 byte) (< byte 103) 0) (- byte 87) -1)))
+
+(defn sdk_asset_digest_read ((text :i64) (words :i64) (i :i64) (value :i64)) :i64
+    (if (= i 64) (= (literal_byte text 64) 0)
+        (let ((digit (sdk_asset_hex (literal_byte text i))))
+            (if (< digit 0) 0
+                (let ((next (+ (* value 16) digit)))
+                    (if (= (word_rem i 8) 7)
+                        (let ((saved (word_buffer_set words (word_div i 8) 8 next)))
+                            (sdk_asset_digest_read text words (+ i 1) 0))
+                        (sdk_asset_digest_read text words (+ i 1) next)))))))
+
+(defn sdk_asset_project_name ((text :i64) (i :i64)) :i64
+    (let ((byte (literal_byte text i)))
+        (if (= byte 0) (< 0 i)
+            (if (< i 40)
+                (if (if (apk_asset_alnum byte) 1
+                        (if (if (< 64 byte) (< byte 91) 0) 1
+                            (if (= i 0) 0 (if (= byte 95) 1 (= byte 45)))))
+                    (sdk_asset_project_name text (+ i 1))
+                    0)
+                0))))
+
+(defn sdk_asset_file_snapshot ((fd :i64) (page :i64) (buf :i64)) :i64
+    (if (if (= (asset_fstat fd page) 0) (apk_asset_regular page) 0)
+        (let ((n (word_buffer_get page 6 16)))
+            (if (if (< 0 n) (< n 1048577) 0)
+                (if (if (apk_asset_read fd buf n (+ page 256)) (= (asset_fstat fd (+ page 128)) 0) 0)
+                    (if (apk_asset_same page (+ page 128)) n -1)
+                    -1)
+                -1))
+        -1))
+
+(defn sdk_asset_snapshot ((file :i64) (page :i64) (buf :i64)) :i64
+    (let ((fd (asset_openat -100 file 559104 0)))
+        (if (apk_asset_fd_valid fd)
+            (let ((n (sdk_asset_file_snapshot fd page buf)))
+                (let ((closed (asset_close fd))) n))
+            -1)))
+
+(defn sdk_asset_open_project ((name :i64)) :i64
+    (if (sdk_asset_project_name name 0)
+        (let ((projects (asset_openat -100 (sdk_literal 0) 573440 0)))
+            (if (apk_asset_fd_valid projects)
+                (let ((project (asset_openat projects name 573440 0)))
+                    (let ((released (asset_close projects))) project))
+                -1))
+        -1))
+
+(defn sdk_asset_name ((ptr :i64) (index :i64)) :i64
+    (= (sdk_snprintf_name ptr 16 (sdk_literal 1) index) 8))
+
+(defn sdk_asset_publish ((dir :i64) (name :i64) (bytes :i64) (n :i64)) :i64
+    (let ((fd (asset_openat dir name 557249 384)))
+        (if (apk_asset_fd_valid fd)
+            (let ((written (sdk_asset_write fd bytes n)))
+                (let ((closed (asset_close fd))) (if written (= closed 0) 0)))
+            0)))
+
+(defn sdk_asset_write_hex ((dest :i64) (words :i64) (i :i64)) :i64
+    (if (= i 8) 1
+        (if (= (sdk_snprintf_name (+ dest (* i 8)) 9 (sdk_literal 2) (word_buffer_get words i 8)) 8)
+            (sdk_asset_write_hex dest words (+ i 1))
+            0)))
+
+(defn sdk_asset_report ((page :i64) (path :i64) (n :i64)) :i64
+    (let ((buffer (+ page 2048)) (name (+ page 1152)) (digest (+ page 1184)))
+        (if (sdk_asset_write_hex digest (+ page 1024) 0)
+            (let ((length (sdk_snprintf_row buffer 512 (sdk_literal 3) path name n digest)))
+                (if (if (< 0 length) (< length 512) 0) (sdk_asset_write 1 buffer length) 0))
+            0)))
+
+(defn sdk_asset_capture_one ((root :i64) (dest :i64) (path :i64) (page :i64)
+                             (index :i64) (remaining :i64)) :i64
+    (let ((bytes (+ page 1052672)))
+        (if (apk_asset_prefix path 0)
+            (let ((n (apk_asset_read_path root path bytes (if (< remaining 1048576) remaining 1048576) page)))
+                (if (< n 0) -1
+                    (if (= (request_sha256_packed bytes n (+ page 320) (+ page 1024)) 0)
+                        (if (sdk_asset_name (+ page 1152) index)
+                            (if (sdk_asset_publish dest (+ page 1152) bytes n)
+                                (if (sdk_asset_report page path n) n -1)
+                                -1)
+                            -1)
+                        -1)))
+            -1)))
+
+(defn sdk_asset_capture_args ((root :i64) (dest :i64) (argc :i64) (argv :i64)
+                              (page :i64) (i :i64) (remaining :i64)) :i64
+    (if (= argc i) 1
+        (let ((n (sdk_asset_capture_one root dest (word_buffer_get argv i argc) page (- i 5) remaining)))
+            (if (< n 0) 0 (sdk_asset_capture_args root dest argc argv page (+ i 1) (- remaining n))))))
+
+(defn sdk_asset_index_open ((page :i64) (digest :i64)) :i64
+    (let ((area (+ page 2048)))
+        (let ((length (sdk_snprintf_name area 512 (sdk_literal 4) digest)))
+            (if (if (< 0 length) (< length 512) 0) (sdk_asset_write 1 area length) 0))))
+
+(defn sdk_asset_run_project ((root :i64) (dest :i64) (nc :i64) (argv :i64) (page :i64)) :i64
+    (let ((digest (word_buffer_get argv 3 nc)))
+        (if (sdk_asset_index_open page digest)
+            (if (sdk_asset_capture_args root dest nc argv page 5 8388608)
+                (sdk_asset_write 1 (sdk_literal 5) 3)
+                0)
+            0)))
+
+(defn sdk_asset_stage ((argc :i64) (argv :i64) (page :i64)) :i64
+    (let ((snapshot (+ page 4096)) (expected (+ page 1280)))
+        (let ((n (sdk_asset_snapshot (word_buffer_get argv 1 argc) page snapshot)))
+            (if (if (< 0 n) (sdk_asset_digest_read (word_buffer_get argv 3 argc) expected 0 0) 0)
+                (if (if (= (request_sha256_packed snapshot n (+ page 320) (+ page 960)) 0)
+                        (= (asset_memcmp expected (+ page 960) 64) 0) 0)
+                    (let ((root (sdk_asset_open_project (word_buffer_get argv 4 argc))))
+                        (if (apk_asset_fd_valid root)
+                            (let ((dest (asset_openat -100 (word_buffer_get argv 2 argc) 573440 0)))
+                                (let ((passed
+                                        (if (apk_asset_fd_valid dest)
+                                            (let ((result (sdk_asset_run_project root dest argc argv page)))
+                                                (let ((closed (asset_close dest))) result))
+                                            0)))
+                                    (let ((closed (asset_close root))) passed)))
+                            0))
+                    0)
+                0))))
+
+(defn studio_sdk_asset_main ((argc :i64) (argv :i64)) :i64
+    (if (if (< 4 argc) (< argc 135) 0)
+        (let ((page (sdk_mmap 0 2101248 3 34 -1 0)))
+            (if (< 0 page)
+                (let ((passed (sdk_asset_stage argc argv page)))
+                    (let ((released (sdk_munmap page 2101248))) (if passed 0 1)))
+                1))
+        2))

@@ -118,3 +118,88 @@
         (list 'icon (at plan 5))
         (list 'assets (laxon-items (at plan 6)))
         (list 'binary-payloads (if (linked-sdk-needs-assets? plan) 'missing 'not-needed)))))))))
+
+; Project owner is derived from the exact prefix in the validated SDK plan.
+; Relative binary declarations never select a workspace or an outside path.
+(defn linked-sdk-capture-project (plan)
+  (let ((prefix (at plan 7)))
+    (if (if (string? prefix)
+          (if (text-prefix? prefix "projects/") (sa-suffix? prefix "/") false) false)
+      (let ((slug (text-utf8-slice prefix 9 (- (text-length prefix) 1))))
+        (if (if (sa-project? slug) (eq? prefix (text+ "projects/" slug "/")) false)
+          slug (error "Invalid standalone project owner")))
+      (error "Invalid standalone project owner"))))
+
+(defn linked-sdk-capture-paths (plan)
+  (let ((icon (at plan 5)) (assets (laxon-items (at plan 6))))
+    (if (eq? icon "") assets
+      (cons icon (filter (fn (path) (not (eq? path icon))) assets)))))
+
+(defn linked-sdk-capture-plan (source)
+  (let ((plan (linked-sdk-plan source)))
+    (list true (text+ (linked-sdk-capture-project plan) "\n"
+      (if (eq? (at plan 5) "") "-" "asset000")
+      (apply text+ (map (fn (path) (text+ "\n" path)) (linked-sdk-capture-paths plan)))))))
+
+(defn linked-sdk-payload-name (index)
+  (text+ "asset" (if (< index 10) "00" (if (< index 100) "0" "")) index))
+
+(defn linked-sdk-sha256? (text)
+  (if (if (string? text) (= (text-length text) 64) false)
+    (reduce (fn (ok n) (if ok (if (sa-digit? n) true (sa-between? n 97 102)) false))
+      (text->codepoints text) true)
+    false))
+
+(defn linked-sdk-check-captured-rows (paths rows index remaining)
+  (if (null? paths) (null? rows)
+    (if (null? rows) false
+      (let ((row (car rows)))
+        (if (if (list? row) (= (length row) 4) false)
+          (let ((size (at row 2)))
+            (if (if (eq? (car row) (car paths))
+                  (if (eq? (at row 1) (linked-sdk-payload-name index))
+                    (if (integer? size)
+                      (if (< -1 size) (if (< size 1048577) (< size (+ remaining 1)) false) false)
+                      false)
+                    false) false)
+              (if (linked-sdk-sha256? (at row 3))
+                (linked-sdk-check-captured-rows (cdr paths) (cdr rows) (+ index 1) (- remaining size))
+                false)
+              false))
+          false)))))
+
+(defn linked-sdk-index-field? (row field expected)
+  (if (if (list? row) (= (length row) 2) false)
+    (if (eq? (car row) field) (eq? (at row 1) expected) false)
+    false))
+
+(defn linked-sdk-check-capture (plan capture digest)
+  (if (if (list? capture) (= (length capture) 4) false)
+    (if (if (eq? (car capture) 'lxd)
+          (if (linked-sdk-index-field? (at capture 1) 'kind 'standalone-apk-captured-assets)
+            (linked-sdk-index-field? (at capture 2) 'inputs-sha256 digest)
+            false)
+          false)
+      (let ((rows (at capture 3)))
+        (if (if (list? rows) (eq? (car rows) 'rows) false)
+          (linked-sdk-check-captured-rows (linked-sdk-capture-paths plan) (cdr rows) 0 8388608)
+          false))
+      false)
+    false))
+
+(defn linked-sdk-manifest-with-captured-assets (snapshot template index digest)
+  (let ((plan (linked-sdk-plan snapshot))
+        (capture (read (read-text-file index))))
+    (if (if (linked-sdk-sha256? digest) (linked-sdk-check-capture plan capture digest) false)
+      (linked-sdk-render-manifest plan (read-text-file template))
+      (error "Native asset capture does not match the typed input snapshot"))))
+
+; Exact private stage filenames only. A second channel checks output bytes
+; against the digest emitted by the generated native capture owner.
+(defn linked-sdk-captured-checksums (snapshot index digest)
+  (let ((plan (linked-sdk-plan snapshot))
+        (capture (read (read-text-file index))))
+    (if (if (linked-sdk-sha256? digest) (linked-sdk-check-capture plan capture digest) false)
+      (list true (apply text+ (map (fn (row)
+        (text+ (at row 3) "  " (at row 1) "\n")) (cdr (at capture 3)))))
+      (error "Native asset capture does not match the typed input snapshot"))))

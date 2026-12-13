@@ -12,7 +12,8 @@ if [[ ${1:-} == --studio-apk-cli ]]; then profile=studio-apk-cli; shift; fi
 if [[ ${1:-} == --standalone-app-jni ]]; then profile=standalone-app-jni; shift; fi
 if [[ ${1:-} == --studio-jni ]]; then profile=studio-jni; shift; fi
 if [[ ${1:-} == --studio-apk-asset-capture ]]; then profile=studio-apk-asset-capture; shift; fi
-if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--compiled-cli|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--closed-library-owner|--studio-jni|--studio-apk-asset-capture] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if [[ ${1:-} == --studio-sdk-asset-owner ]]; then profile=studio-sdk-asset-owner; shift; fi
+if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--compiled-cli|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--closed-library-owner|--studio-jni|--studio-apk-asset-capture|--studio-sdk-asset-owner] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -44,6 +45,8 @@ cd "$work"
         cat -- "$managed/arm64-closed-library-owner-emitter.lxs"
     elif [[ $profile == studio-apk-asset-capture ]]; then
         cat -- "$managed/arm64-studio-apk-asset-capture-emitter.lxs"
+    elif [[ $profile == studio-sdk-asset-owner ]]; then
+        cat -- "$managed/arm64-studio-sdk-asset-owner-emitter.lxs"
     elif [[ $profile == closed-library-activation ]]; then
         cat -- "$managed/arm64-closed-library-activation-emitter.lxs"
     elif [[ $profile == closed-library-verify ]]; then
@@ -70,6 +73,10 @@ fi
 if [[ $profile == studio-apk-asset-capture ]]; then
     cat "$root"/android-runtime/{native_request_sha256,studio-apk-asset-capture}.lxs > apk-asset-capture.lxs
     source="$work/apk-asset-capture.lxs"
+fi
+if [[ $profile == studio-sdk-asset-owner ]]; then
+    cat "$root"/android-runtime/{native_request_sha256,studio-apk-asset-capture,studio-sdk-asset-owner}.lxs > sdk-asset-owner.lxs
+    source="$work/sdk-asset-owner.lxs"
 fi
 if [[ $profile == closed-library-activation ]]; then
     cat "$root"/android-runtime/native_closed_library_{envelope,activation}.lxs > library.lxs
@@ -99,6 +106,9 @@ elif [[ $profile == studio-apk-cli ]]; then
 )" > generated.S
 elif [[ $profile == studio-apk-asset-capture ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-studio-apk-asset-capture "($(cat "$source")
+)" > generated.S
+elif [[ $profile == studio-sdk-asset-owner ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-studio-sdk-asset-owner "($(cat "$source")
 )" > generated.S
 else
     "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$source")
