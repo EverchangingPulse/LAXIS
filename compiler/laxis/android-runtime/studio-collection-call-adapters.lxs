@@ -1,0 +1,150 @@
+; Studio first-class call adapters preserve the immutable primitive catalogue ABI.
+
+; Arity is checked before dereferencing the argument span. The existing typed
+
+; owners validate and operate on the arena values, including the collection kind.
+
+(defn collection_codepoint_length ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 1))
+        (collection_native_text_codepoint_length env (collection_arg args 0)) -51))
+
+(defn collection_codepoint_ref ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 2))
+        (collection_native_text_codepoint_ref env (collection_arg args 0) (collection_arg args 1)) -51))
+
+(defn collection_codepoint_slice ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 3))
+        (collection_native_text_codepoint_slice env (collection_arg args 0) (collection_arg args 1) (collection_arg args 2)) -51))
+
+(defn collection_vector ((env :i64) (args :i64) (count :i64)) :i64
+    (collection_indexed_values env args count 22))
+
+(defn collection_list_to_vector ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 1))
+        (collection_indexed_list env (collection_arg args 0) 22) -51))
+
+(defn collection_vector_to_list ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 1))
+        (collection_indexed_to_list env (collection_arg args 0) 22) -51))
+
+(defn collection_vector_p ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 1))
+        (collection_indexed_predicate env (collection_arg args 0) 22) -51))
+
+(defn collection_vector_size ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 1))
+        (collection_indexed_count_value env (collection_arg args 0) 22 0) -51))
+
+(defn collection_vector_empty ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 1))
+        (collection_indexed_count_value env (collection_arg args 0) 22 1) -51))
+
+(defn collection_vector_ref ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 2))
+        (collection_indexed_ref env (collection_arg args 0) (collection_arg args 1) 22) -51))
+
+(defn collection_vector_set ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 3))
+        (collection_indexed_set env (collection_arg args 0) (collection_arg args 1) (collection_arg args 2) 22) -51))
+
+(defn collection_array ((env :i64) (args :i64) (count :i64)) :i64
+    (collection_indexed_values env args count 23))
+
+(defn collection_list_to_array ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 1))
+        (collection_indexed_list env (collection_arg args 0) 23) -51))
+
+(defn collection_array_to_list ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 1))
+        (collection_indexed_to_list env (collection_arg args 0) 23) -51))
+
+(defn collection_array_p ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 1))
+        (collection_indexed_predicate env (collection_arg args 0) 23) -51))
+
+(defn collection_array_size ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 1))
+        (collection_indexed_count_value env (collection_arg args 0) 23 0) -51))
+
+(defn collection_array_empty ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 1))
+        (collection_indexed_count_value env (collection_arg args 0) 23 1) -51))
+
+(defn collection_array_ref ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 2))
+        (collection_indexed_ref env (collection_arg args 0) (collection_arg args 1) 23) -51))
+
+(defn collection_array_set ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 3))
+        (collection_indexed_set env (collection_arg args 0) (collection_arg args 1) (collection_arg args 2) 23) -51))
+
+(defn collection_make_vector ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (if (= count 1) 1 (= count 2)))
+        (collection_indexed_make_vector env (collection_arg args 0) (if (= count 2) (collection_arg args 1) 0)) -51))
+
+(defn collection_array_append ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 2))
+        (collection_indexed_array_insert env (collection_arg args 0) 0 (collection_arg args 1) 1) -51))
+
+(defn collection_array_insert ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 3))
+        (collection_indexed_array_insert env (collection_arg args 0) (collection_arg args 1) (collection_arg args 2) 0) -51))
+
+(defn collection_array_remove ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 2))
+        (collection_indexed_array_remove env (collection_arg args 0) (collection_arg args 1) 0) -51))
+
+(defn collection_array_pop ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 1))
+        (collection_indexed_array_remove env (collection_arg args 0) 0 1) -51))
+
+(defn collection_array_list ((env :i64) (args :i64) (count :i64)) :i64
+    (collection_array_list_from_values env args count))
+
+(defn collection_list_to_array_list ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 1))
+        (collection_array_list_from_list env (collection_arg args 0)) -51))
+
+(defn collection_array_list_to_list ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 1))
+        (collection_array_list_to_list_value env (collection_arg args 0)) -51))
+
+(defn collection_array_list_p ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 1))
+        (collection_array_list_p_value env (collection_arg args 0)) -51))
+
+(defn collection_array_list_size ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 1))
+        (collection_array_list_size_value env (collection_arg args 0)) -51))
+
+(defn collection_array_list_ref ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 2))
+        (collection_array_list_ref_value env (collection_arg args 0) (collection_arg args 1)) -51))
+
+(defn collection_array_list_set ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 3))
+        (collection_array_list_set_value env (collection_arg args 0) (collection_arg args 1) (collection_arg args 2)) -51))
+
+(defn collection_array_list_add ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 2))
+        (collection_array_list_add_value env (collection_arg args 0) (collection_arg args 1)) -51))
+
+(defn collection_array_list_pop ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 1))
+        (collection_array_list_pop_value env (collection_arg args 0)) -51))
+
+(defn collection_array_list_reserve ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 2))
+        (collection_array_list_reserve_value env (collection_arg args 0) (collection_arg args 1)) -51))
+
+(defn collection_bounded_queue ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 1))
+        (collection_bounded_queue_make_value env (collection_arg args 0)) -51))
+
+(defn collection_bounded_queue_enqueue ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 2))
+        (collection_bounded_queue_enqueue_value env (collection_arg args 0) (collection_arg args 1)) -51))
+
+(defn collection_bounded_queue_dequeue ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= args 0) 0 (= count 1))
+        (collection_bounded_queue_dequeue_value env (collection_arg args 0)) -51))

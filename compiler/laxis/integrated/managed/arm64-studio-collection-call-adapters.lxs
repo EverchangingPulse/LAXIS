@@ -1,0 +1,45 @@
+(defn studio-collection-call-alias (name)
+    (text+ ".global studio_primitive_" name "\n.hidden studio_primitive_" name
+           "\n.set studio_primitive_" name ",laxis_reader_collection_" name
+           "\n.hidden laxis_reader_collection_" name "\n"))
+
+(defn emit-studio-collection-call-adapters (source)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read source)
+                   '((collection_arg 2 "laxis_native_text_arg")
+                     (collection_native_text_codepoint_length 2 "laxis_reader_native_text_codepoint_length")
+                     (collection_native_text_codepoint_ref 3 "laxis_reader_native_text_codepoint_ref")
+                     (collection_native_text_codepoint_slice 4 "laxis_reader_native_text_codepoint_slice")
+                     (collection_indexed_values 4 "laxis_reader_indexed_values")
+                     (collection_indexed_list 3 "laxis_reader_indexed_list")
+                     (collection_indexed_to_list 3 "laxis_reader_indexed_to_list")
+                     (collection_indexed_predicate 3 "laxis_reader_indexed_predicate")
+                     (collection_indexed_count_value 4 "laxis_reader_indexed_count_value")
+                     (collection_indexed_ref 4 "laxis_reader_indexed_ref")
+                     (collection_indexed_set 5 "laxis_reader_indexed_set")
+                     (collection_indexed_make_vector 3 "laxis_reader_indexed_make_vector")
+                     (collection_indexed_array_insert 5 "laxis_reader_indexed_array_insert")
+                     (collection_indexed_array_remove 4 "laxis_reader_indexed_array_remove")
+                     (collection_array_list_from_values 3 "laxis_reader_array_list_from_values")
+                     (collection_array_list_from_list 2 "laxis_reader_array_list_from_list")
+                     (collection_array_list_to_list_value 2 "laxis_reader_array_list_to_list_value")
+                     (collection_array_list_p_value 2 "laxis_reader_array_list_p_value")
+                     (collection_array_list_size_value 2 "laxis_reader_array_list_size_value")
+                     (collection_array_list_ref_value 3 "laxis_reader_array_list_ref_value")
+                     (collection_array_list_set_value 4 "laxis_reader_array_list_set_value")
+                     (collection_array_list_add_value 3 "laxis_reader_array_list_add_value")
+                     (collection_array_list_pop_value 2 "laxis_reader_array_list_pop_value")
+                     (collection_array_list_reserve_value 3 "laxis_reader_array_list_reserve_value")
+                     (collection_bounded_queue_make_value 2 "laxis_reader_bounded_queue_make_value")
+                     (collection_bounded_queue_enqueue_value 3 "laxis_reader_bounded_queue_enqueue_value")
+                     (collection_bounded_queue_dequeue_value 2 "laxis_reader_bounded_queue_dequeue_value")))
+            ".text\n"
+            (apply text+ (map studio-collection-call-alias
+                '("codepoint_length" "codepoint_ref" "codepoint_slice" "vector" "list_to_vector"
+                "vector_to_list" "vector_p" "vector_size" "vector_empty" "vector_ref"
+                "vector_set" "array" "list_to_array" "array_to_list" "array_p"
+                "array_size" "array_empty" "array_ref" "array_set" "make_vector"
+                "array_append" "array_insert" "array_remove" "array_pop" "array_list"
+                "list_to_array_list" "array_list_to_list" "array_list_p" "array_list_size" "array_list_ref"
+                "array_list_set" "array_list_add" "array_list_pop" "array_list_reserve" "bounded_queue"
+                "bounded_queue_enqueue" "bounded_queue_dequeue"))))))
