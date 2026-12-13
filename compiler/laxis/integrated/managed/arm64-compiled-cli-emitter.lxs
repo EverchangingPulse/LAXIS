@@ -36,7 +36,7 @@
                 "call-task: task must return a list of Boolean and Text\n"
                 "call-task: input unreadable, unsafe or too large\n"
                 "call-task: native compilation or execution failed\n"
-                "defn" "fn" "let" "kit-apk" "ide-export-plan")))
+                "defn" "fn" "let" "kit-apk" "ide-export-plan" ":i64" "+" "*")))
         (list true (text+
             (arm64-standalone-reader-unit
                 (read src)

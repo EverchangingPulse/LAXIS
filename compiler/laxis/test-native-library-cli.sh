@@ -464,6 +464,20 @@ if [[ ${1:-} == --verify-compile-native ]]; then
     cmp contested.lxc "$canonical"
     [[ -z $(ls -A "$TMPDIR") ]]
     [[ -z $(find . -maxdepth 1 -name '.laxis-out-*' -print) ]]
+    printf '(+ 19 23)\n' > scalar.lxs
+    [[ -z $(run_cli compile-native scalar.lxs scalar.lxc) ]]
+    [[ $(run_cli run-compiled scalar.lxs scalar.lxc) == 42 ]]
+    printf '(* (+ 19 23) 2)\n' > nested.lxs
+    [[ -z $(run_cli compile-native nested.lxs nested.lxc) ]]
+    [[ $(run_cli run-compiled nested.lxs nested.lxc) == 84 ]]
+    printf '(+ 19 24)\n' > scalar.lxs
+    status=0
+    run_cli run-compiled scalar.lxs scalar.lxc > "$work/out" 2> "$work/error" || status=$?
+    [[ $status == 1 && ! -s "$work/out" && -s "$work/error" ]]
+    printf '(defn typed ((n :i64)) :i64 (+ n 2))\n' > typed.lxs
+    reject_compile 1 typed.lxs typed.lxc
+    [[ ! -e typed.lxc && -z $(ls -A "$TMPDIR") ]]
+    echo 'PASS: plain scalar arithmetic emits verified native records, not preview assembly'
     echo 'PASS: compile-native byte-identical verified records round-trip, fail closed, and publish without clobbering'
     exit
 fi

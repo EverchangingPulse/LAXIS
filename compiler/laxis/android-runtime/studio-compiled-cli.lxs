@@ -58,18 +58,76 @@
             (if (< n 0) n
                 (if (= n (word_buffer_get page 2 3)) 0 -52)))))
 
-(defn compiled_cli_execute_report ((owner :i64) (report :i64) (page :i64)
+; UI selection can emit a raw scalar preview, while a saved compiler record
+; requires a boxed entry ABI. Re-emit only closed, nonnegative addition and multiplication
+; through the native expression compiler; never box the UI's machine words
+; or reinterpret typed definitions. Already-boxed listings are unchanged.
+(defn compiled_cli_literal_symbol ((owner :i64) (name :i64)) :i64
+    (let ((text (cli_message name))) (cli_task_symbol owner text (cli_strlen text))))
+
+(defn compiled_cli_arithmetic ((arena :i64) (form :i64) (ops :i64) (left :i64)) :i64
+    (if (< 0 form)
+        (let ((kind (cli_kind arena form)))
+            (if (= kind 3) (= (< (cli_scalar arena form) 0) 0)
+                (if (if (= kind 2) (< 0 left) 0)
+                    (let ((op (cli_car arena form)) (args (cli_cdr arena form)))
+                        (if (if (= op (word_buffer_get ops 0 2)) 1
+                                (= op (word_buffer_get ops 1 2)))
+                            (if (= (cli_kind arena args) 2)
+                                (let ((tail (cli_cdr arena args)))
+                                    (if (if (= (cli_kind arena tail) 2) (= (cli_cdr arena tail) 0) 0)
+                                        (if (compiled_cli_arithmetic arena (cli_car arena args) ops (- left 1))
+                                            (compiled_cli_arithmetic arena (cli_car arena tail) ops (- left 1)) 0)
+                                        0))
+                                0)
+                            0))
+                    0)))
+        0))
+
+(defn compiled_cli_scalar_record ((owner :i64) (arena :i64) (page :i64) (input :i64)) :i64
+    (let ((parsed (cli_task_forms owner input)))
+        (if (= (cli_kind arena parsed) 2)
+            (let ((flag (cli_car arena parsed)) (rows (cli_car arena (cli_cdr arena parsed))))
+                (if (if (= (cli_kind arena flag) 4)
+                        (if (= (cli_scalar arena flag) 1)
+                            (if (= (cli_kind arena rows) 2) (= (cli_cdr arena rows) 0) 0) 0) 0)
+                    (let ((form (task_decl arena (cli_car arena rows))) (ops (+ page 832)))
+                        (let ((add (compiled_cli_literal_symbol owner 38))
+                              (mul (compiled_cli_literal_symbol owner 39)))
+                            (if (if (< 0 add) (< 0 mul) 0)
+                                (let ((a (word_buffer_set ops 0 2 add))
+                                      (b (word_buffer_set ops 1 2 mul)))
+                                    (if (compiled_cli_arithmetic arena form ops 32)
+                                        (let ((written (word_buffer_set page 12 13 form)))
+                                            (cli_task_compile owner (+ page 96) 1))
+                                        -60))
+                                -53)))
+                    -60))
+            -60)))
+
+(defn compiled_cli_record_report ((owner :i64) (arena :i64) (report :i64)
+                                 (page :i64) (source :i64) (n :i64)
+                                 (image :i64) (size :i64)) :i64
+    (if (< 0 report)
+        (let ((flag (cli_car arena report)))
+            (if (if (= (cli_kind arena flag) 4) (= (cli_scalar arena flag) 1) 0)
+                (let ((listing (cli_car arena (cli_cdr arena (cli_cdr arena report)))))
+                    (if (= (word_buffer_get page 14 15) 1)
+                        (compiled_cli_save_listing owner listing page source n image)
+                        (let ((value (cli_run owner listing source n image size)))
+                            (if (< value 0) value (compiled_cli_encode_result arena value page)))))
+                -54))
+        -54))
+
+(defn compiled_cli_execute_report ((owner :i64) (input :i64) (report :i64) (page :i64)
                                   (source :i64) (n :i64) (image :i64) (size :i64)) :i64
     (let ((arena (word_buffer_get owner 0 1)))
-        (if (< 0 report)
-            (let ((flag (cli_car arena report)))
-                (if (if (= (cli_kind arena flag) 4) (= (cli_scalar arena flag) 1) 0)
-                    (let ((listing (cli_car arena (cli_cdr arena (cli_cdr arena report)))))
-                        (if (= (word_buffer_get page 14 15) 1)
-                            (compiled_cli_save_listing owner listing page source n image)
-                            (let ((value (cli_run owner listing source n image size)))
-                                (if (< value 0) value (compiled_cli_encode_result arena value page)))))
-                    -54))
+        (if (if (< 0 report) (= (cli_kind arena report) 2) 0)
+            (let ((tag (cli_car arena (cli_cdr arena report))))
+                (if (if (= (cli_kind arena tag) 7) (= tag (compiled_cli_literal_symbol owner 37)) 0)
+                    (compiled_cli_record_report owner arena
+                        (compiled_cli_scalar_record owner arena page input) page source n image size)
+                    (compiled_cli_record_report owner arena report page source n image size)))
             -54)))
 
 (defn compiled_cli_execute ((owner :i64) (page :i64) (source :i64) (n :i64)
@@ -77,7 +135,7 @@
     (let ((input (cli_text owner source n)))
         (if (< 0 input)
             (let ((written (word_buffer_set page 12 13 input)))
-                (compiled_cli_execute_report owner (cli_compile owner (+ page 96) 1)
+                (compiled_cli_execute_report owner input (cli_compile owner (+ page 96) 1)
                     page source n image size))
             -53)))
 
