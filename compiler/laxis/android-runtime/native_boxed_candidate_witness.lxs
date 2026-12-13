@@ -1,0 +1,99 @@
+; Non-owning typed image borrow for the already-sealed private activation.
+; The coordinator alone supplies [r,generation,env,image,map-bytes,cat,words]
+; after canonical staging and RX/R protection. No pointer here owns or
+; releases a mapping. The coordinator retires this view before releasing the
+; image or changing the existing child receipt. No guest has this interface.
+; ctl = [phase,r,gen,env,image,map-bytes,catalogue,words,magic].
+; Catalogue = [text-bytes,ro-offset,ro-bytes,count,then 4 words per row].
+(defn bcw_tag () :i64 5498704197976141152)
+(defn bcw_get ((ctl :i64) (i :i64)) :i64 (word_buffer_get ctl i 9))
+(defn bcw_cat ((cat :i64) (i :i64) (words :i64)) :i64 (word_buffer_get cat i words))
+(defn bcw_words_ok ((cat :i64) (words :i64)) :i64
+    (if (if (< 3 words) (< words 2053) 0)
+        (if (word_buffer_valid cat words)
+            (let ((count (bcw_cat cat 3 words)))
+                (if (if (< -1 count) (< count 513) 0) (= words (+ 4 (* count 4))) 0))
+            0) 0))
+(defn bcw_image_ok ((image :i64) (bytes :i64) (cat :i64) (words :i64)) :i64
+    (if (if (< 0 bytes) (if (< bytes 294913) (= (bit-and bytes 16383) 0) 0) 0)
+        (if (if (word_buffer_valid image (word_div bytes 8)) (= (bit-and image 16383) 0) 0)
+            (let ((text (bcw_cat cat 0 words)) (ro (bcw_cat cat 1 words)) (size (bcw_cat cat 2 words)))
+                (if (if (< 0 text) (if (< text 131073) (= (bit-and text 3) 0) 0) 0)
+                    (if (= ro (* (word_div (+ text 16383) 16384) 16384))
+                        (if (if (< 0 size) (< size 131073) 0) (= (< bytes (+ ro size)) 0) 0)
+                        0) 0))
+            0) 0))
+(defn bcw_row_ok ((image :i64) (cat :i64) (words :i64) (at :i64) (least :i64)) :i64
+    (let ((d (bcw_cat cat at words)) (arity (bcw_cat cat (+ at 1) words))
+          (captures (bcw_cat cat (+ at 2) words)) (entry (bcw_cat cat (+ at 3) words))
+          (text (bcw_cat cat 0 words)) (ro (bcw_cat cat 1 words)) (size (bcw_cat cat 2 words)))
+        (if (if (= (< d least) 0) (= (< (- (+ ro size) 24) d) 0) 0)
+            (if (if (< -1 entry) (if (< entry text) (= (bit-and entry 3) 0) 0) 0)
+                (bcv_descriptor_ok (+ image d) arity captures (+ image entry)) 0)
+            0)))
+(defn bcw_rows_ok ((image :i64) (cat :i64) (words :i64) (at :i64) (least :i64)) :i64
+    (if (= at words) 1
+        (if (bcw_row_ok image cat words at least)
+            (bcw_rows_ok image cat words (+ at 4) (+ (bcw_cat cat at words) 24)) 0)))
+(defn bcw_disjoint_owner ((p :i64) (n :i64) (ctl :i64) (r :i64) (env :i64)) :i64
+    (if (bcv_outside p n env (bcg_span))
+        (if (bcv_outside p n ctl 72) (bcv_outside p n r 32) 0) 0))
+(defn bcw_publish ((ctl :i64) (r :i64) (generation :i64) (env :i64)) :i64
+    (if (if (< 0 (bcv_arena r generation env)) (word_buffer_valid ctl 9) 0)
+        (if (if (bcv_outside ctl 72 env (bcg_span)) (bcv_outside ctl 72 r 32) 0)
+            (if (if (= (bcw_get ctl 0) 1)
+                    (if (= (bcw_get ctl 8) 0)
+                        (if (= (bcw_get ctl 1) r)
+                            (if (= (bcw_get ctl 2) generation) (= (bcw_get ctl 3) env) 0) 0) 0) 0)
+                (let ((image (bcw_get ctl 4)) (bytes (bcw_get ctl 5))
+                      (cat (bcw_get ctl 6)) (words (bcw_get ctl 7)))
+                    (if (if (bcw_words_ok cat words) (bcw_image_ok image bytes cat words) 0)
+                        (if (if (bcw_disjoint_owner image bytes ctl r env)
+                                (if (bcw_disjoint_owner cat (* words 8) ctl r env)
+                                    (bcv_outside cat (* words 8) image bytes) 0) 0)
+                            (if (bcw_rows_ok image cat words 4 (bcw_cat cat 1 words))
+                                (let ((sealed (word_buffer_set ctl 8 9 (bcw_tag))))
+                                    (word_buffer_set ctl 0 9 2)) -52) -52) -52))
+                -52) -52) -52))
+(defn bcw_ready ((ctl :i64) (r :i64) (generation :i64) (env :i64)) :i64
+    (if (word_buffer_valid ctl 9)
+        (if (if (= (bcw_get ctl 0) 2) (= (bcw_get ctl 8) (bcw_tag)) 0)
+            (if (if (= (bcw_get ctl 1) r)
+                    (if (= (bcw_get ctl 2) generation) (= (bcw_get ctl 3) env) 0) 0)
+                (< 0 (bcv_arena r generation env)) 0) 0) 0))
+(defn bcw_retire ((ctl :i64) (r :i64) (generation :i64) (env :i64)) :i64
+    (if (bcw_ready ctl r generation env) (word_buffer_set ctl 0 9 3) -52))
+(defn bcw_find ((cat :i64) (words :i64) (offset :i64) (lo :i64) (hi :i64)) :i64
+    (if (< lo hi)
+        (let ((pivot (word_div (+ lo hi) 2)))
+            (let ((slot (+ 4 (* pivot 4))))
+                (let ((point (bcw_cat cat slot words)))
+                    (if (= offset point) slot
+                        (if (< offset point) (bcw_find cat words offset lo pivot)
+                            (bcw_find cat words offset (+ pivot 1) hi)))))) 0))
+(defn bcw_store_out ((out :i64) (d :i64) (arity :i64) (captures :i64) (entry :i64)) :i64
+    (let ((a (word_buffer_set out 0 4 d)) (b (word_buffer_set out 1 4 arity))
+          (c (word_buffer_set out 2 4 captures)))
+        (word_buffer_set out 3 4 entry)))
+(defn bcw_checked_row ((ctl :i64) (r :i64) (generation :i64) (env :i64) (handle :i64)
+                      (d :i64) (out :i64)) :i64
+    (let ((image (bcw_get ctl 4)) (bytes (bcw_get ctl 5))
+          (cat (bcw_get ctl 6)) (words (bcw_get ctl 7)))
+        (if (if (bcw_words_ok cat words) (bcw_image_ok image bytes cat words) 0)
+            (if (if (bcw_disjoint_owner out 32 ctl r env)
+                    (if (bcv_outside out 32 image bytes) (bcv_outside out 32 cat (* words 8)) 0) 0)
+                (if (if (< 0 d) (= (< d image) 0) 0)
+                    (let ((at (bcw_find cat words (- d image) 0 (bcw_cat cat 3 words))))
+                        (if (if (< 0 at) (bcw_row_ok image cat words at (bcw_cat cat 1 words)) 0)
+                            (let ((arity (bcw_cat cat (+ at 1) words)) (caps (bcw_cat cat (+ at 2) words))
+                                  (entry (+ image (bcw_cat cat (+ at 3) words))))
+                                (if (= (bcv_guest_arity r generation env handle d arity caps entry) arity)
+                                    (bcw_store_out out d arity caps entry) -52))
+                            -52))
+                    -52) -52) -52)))
+(defn bcw_acquire ((ctl :i64) (r :i64) (generation :i64) (env :i64) (handle :i64) (out :i64)) :i64
+    (if (if (bcw_ready ctl r generation env) (word_buffer_valid out 4) 0)
+        (let ((slot (bcv_slot (bcv_arena r generation env) handle)))
+            (if (if (< 0 slot) (= (word_buffer_get slot 0 4) 11) 0)
+                (bcw_checked_row ctl r generation env handle (word_buffer_get slot 1 4) out)
+                -52)) -52))
