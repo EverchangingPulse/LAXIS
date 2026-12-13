@@ -1,10 +1,12 @@
 ; Single bounded process cleanup slot for one fully handed-off batch.
 ; [claim, next step, in flight, table, batch, unused, reaper ticket,
 ;  latest cleanup status, original error, pending bitmap, reserved rows],
-; then one fixed private retention record per spawnable batch row.
+; then one fixed private retention record per spawnable batch row and the
+; admitted owner's terminal bitmap at word 352. Steps 4/5 are reservation/
+; seal receipts; the existing dispatcher cannot reap them yet.
 ; Join/unmap never run under a claim and are background-dispatch only.
-(defn worker_cleanup_words () :i64 352)
-(defn worker_cleanup_storage () :i64 (static_word_buffer 352))
+(defn worker_cleanup_words () :i64 353)
+(defn worker_cleanup_storage () :i64 (static_word_buffer 353))
 (defn worker_cleanup_token ((queue :i64) (row :i64)) :i64 (+ queue (+ 88 (* row 88))))
 (defn worker_cleanup_word ((queue :i64) (slot :i64)) :i64
     (word_buffer_get queue slot (worker_cleanup_words)))
@@ -38,7 +40,8 @@
             0)))
 
 (defn worker_cleanup_rows_disjoint ((a :i64) (b :i64)) :i64
-    (if (= (word_buffer_get a 4 11) (word_buffer_get b 4 11)) 0
+    (if (if (= (word_buffer_get a 4 11) 0) 0
+            (= (word_buffer_get a 4 11) (word_buffer_get b 4 11))) 0
         (worker_retained_disjoint (word_buffer_get a 9 11) (word_div (word_buffer_get a 10 11) 8)
             (word_buffer_get b 9 11) (word_div (word_buffer_get b 10 11) 8))))
 
@@ -115,7 +118,7 @@
                 (let ((claimed (if (= (worker_cleanup_word queue 2) 0)
                                     (if (if (< 0 step) (< step 4) 0)
                                         (let ((saved (worker_cleanup_put queue 2 1))) step)
-                                        (if (= step 0) 0 -52))
+                                        (if (if (= step 0) 1 (if (= step 4) 1 (= step 5))) 0 -52))
                                     -50)))
                     (let ((unlocked (worker_reservation_unlock queue))) claimed)))
             -50)

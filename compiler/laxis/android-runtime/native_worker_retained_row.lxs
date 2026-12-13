@@ -81,19 +81,43 @@
                         -52))))
         -52))
 
+(defn worker_retained_first_fault ((failed :i64)) :i64
+    (if (= failed -55) 1 (= failed -53)))
+
+; A stock terminal record has consumed its pthread/lease. Preserve the
+; original mapping but mark the retention token joined before any retry.
+(defn worker_retained_park_terminal ((token :i64) (batch :i64) (index :i64) (failed :i64)) :i64
+    (if (if (worker_retained_first_fault failed) (worker_retained_layout token batch index) 0)
+        (let ((job (worker_batch_job batch index)))
+            (let ((record (worker_batch_record job)))
+                (let ((child (word_buffer_get record 0 5)))
+                    (if (if (= (word_buffer_get token 0 11) 0)
+                            (if (= (word_buffer_get record 3 5) 3)
+                                (if (if (= (word_buffer_get job 0 4) 0) (= (word_buffer_get job 1 4) 0) 0)
+                                    (if (= (word_buffer_get job 2 4) 0) (< 0 child) 0) 0) 0) 0)
+                        (let ((parked (worker_retained_publish token batch index 0 0 child failed)))
+                            (if (= parked 0) (word_buffer_set token 0 11 2) parked))
+                        -52))))
+        -52))
+
+(defn worker_retained_identity ((token :i64) (job :i64) (record :i64)) :i64
+    (let ((lease (word_buffer_get token 3 11)) (thread (word_buffer_get token 4 11)))
+        (if (if (= (word_buffer_get job 0 4) lease) (= (word_buffer_get job 1 4) thread) 0)
+            (if (= lease 0)
+                (if (if (= thread 0) (= (word_buffer_get token 0 11) 2) 0)
+                    (if (= (word_buffer_get job 2 4) 0) (= (word_buffer_get record 3 5) 3) 0) 0)
+                (if (= (word_buffer_get job 3 4) record) (= (word_buffer_get record 3 5) 2) 0))
+            0)))
+
 (defn worker_retained_matches ((token :i64) (batch :i64) (index :i64)) :i64
     (if (if (= (word_buffer_get token 1 11) batch) (= (word_buffer_get token 2 11) index) 0)
         (let ((job (worker_batch_job batch index)))
-            (let ((record (worker_batch_record job)))
-                (if (if (= (word_buffer_get job 0 4) (word_buffer_get token 3 11))
-                        (= (word_buffer_get job 1 4) (word_buffer_get token 4 11)) 0)
-                    (if (if (= (word_buffer_get job 3 4) record) (= (word_buffer_get record 3 5) 2) 0)
-                        (let ((child (word_buffer_get token 5 11)))
-                            (if (= (word_buffer_get record 0 5) child)
-                                (worker_retained_free_extent token batch child
-                                    (word_buffer_get token 8 11) (word_buffer_get token 9 11)
-                                    (word_buffer_get token 10 11)) 0))
-                        0)
+            (let ((record (worker_batch_record job)) (child (word_buffer_get token 5 11)))
+                (if (worker_retained_identity token job record)
+                    (if (= (word_buffer_get record 0 5) child)
+                        (worker_retained_free_extent token batch child
+                            (word_buffer_get token 8 11) (word_buffer_get token 9 11)
+                            (word_buffer_get token 10 11)) 0)
                     0)))
         0))
 
@@ -110,7 +134,7 @@
     (if (if (worker_retained_layout token batch index)
             (if (= (word_buffer_get token 1 11) batch)
                 (if (= (word_buffer_get token 2 11) index)
-                    (= (word_buffer_get token 6 11) -55) 0) 0) 0)
+                    (worker_retained_first_fault (word_buffer_get token 6 11)) 0) 0) 0)
         (let ((phase (word_buffer_get token 0 11)))
             (if (= phase 3) -50
                 (if (if (= phase 1) 1 (= phase 2))
