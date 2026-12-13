@@ -3125,7 +3125,7 @@ fi
         '(arm64-class-module-name? arm64-class-module-names? arm64-class-module-form?
           arm64-class-module-arguments arm64-class-module-peer arm64-class-module-expression
           arm64-class-module-method-slot arm64-class-module-method arm64-class-module-budget
-          arm64-class-module-plan arm64-class-module-listing-body arm64-class-module-owned-listing
+          arm64-class-module-checked arm64-class-module-plan arm64-class-module-listing-body arm64-class-module-owned-listing
           studio-class-module-candidate? studio-class-module-preview studio-native-run-class
           studio-native-run-boxed? studio-native-run-form
           studio-selection-public-restart-form? studio-boxed-restart-preview

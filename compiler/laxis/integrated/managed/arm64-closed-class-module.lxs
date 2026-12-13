@@ -118,9 +118,9 @@
             (arm64-class-module-budget (cdr value) next (+ depth 1)))
         (- remaining 1)))
 
-(defn arm64-class-module-plan (forms)
-    (arm64-require (if (list? forms) (if (< 4 (length forms)) (< (length forms) 36) false) false)
-        "Closed class module requires a class, generic, method, functions and an entry")
+(defn arm64-class-module-checked (forms unit?)
+    (arm64-require (if (list? forms) (if (< (if unit? 3 4) (length forms)) (< (length forms) 36) false) false)
+        "Closed class module requires a class, generic, method and functions")
     (arm64-class-module-budget forms 2048 0)
     (let ((declaration (car forms)) (generic-form (at forms 1)) (method-form (at forms 2)))
         (arm64-require (arm64-class-module-form? declaration 'defclass 4) "Expected one leading defclass")
@@ -139,7 +139,7 @@
                 "Expected one unreserved generic argument")
             (let ((program (reverse (cdr (cdr (cdr forms)))))
                   (peers nil) (decls nil))
-                (for/list ((defn-form (reverse (cdr program))))
+                (for/list ((defn-form (reverse (if unit? program (cdr program)))))
                     (arm64-require (arm64-class-module-form? defn-form 'defn 4)
                         "Closed class module requires a plain single-expression defn")
                     (let ((name (at defn-form 1)) (parameters (at defn-form 2)))
@@ -153,13 +153,18 @@
                         (set peers (cons (list name (length parameters)) peers))))
                 (let ((method (arm64-class-module-method method-form class generic slots
                                     (cons class (cons generic (map car peers)))))
-                      (entry (arm64-class-module-expression (car program) nil class generic slots peers 0)))
-                    (append (cons method (reverse decls))
-                        (list (list 'defn 'native-class-module-entry nil
-                            (list 'let (list (list 'native-class-module-owner
-                                (list 'class (list 'quote class) nil
+                      (construct (list 'class (list 'quote class) nil
                                     (cons 'list (map (fn (slot) (list 'quote slot)) slots)))))
-                                entry)))))))))
+                    (list (cons method (reverse decls)) (reverse peers) construct
+                        (if unit? nil
+                            (arm64-class-module-expression (car program) nil class generic slots peers 0))))))))
+
+(defn arm64-class-module-plan (forms)
+    (let ((plan (arm64-class-module-checked forms false)))
+        (append (car plan)
+            (list (list 'defn 'native-class-module-entry nil
+                (list 'let (list (list 'native-class-module-owner (at plan 2)))
+                    (at plan 3)))))))
 
 (defn arm64-class-module-listing-body (forms)
     (let ((plan (arm64-class-module-plan forms)) (index 2) (targets nil) (assembly nil))

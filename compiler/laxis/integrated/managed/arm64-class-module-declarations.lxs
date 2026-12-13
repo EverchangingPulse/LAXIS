@@ -1,0 +1,59 @@
+; Named boxed exports only. The method and descriptor are never exported.
+; The trusted owner below keeps the initializer's object in its private arena.
+(defn arm64-class-module-export-ids (peers index)
+    (if (null? peers) nil
+        (cons (list (car (car peers)) (at (car peers) 1) index)
+            (arm64-class-module-export-ids (cdr peers) (+ index 1)))))
+
+; Body functions use the existing boxed ABI, with the privately retained class
+; as first argument. The resolver supplies only declarations from this file.
+(defn arm64-class-module-export-table (exports index)
+    (let ((label (text+ ".Lclass_export_name_" index)))
+        (if (null? exports) ""
+            (let ((row (car exports)) (name (text+ (car (car exports)))))
+                (text+ ".pushsection .rodata,\"a\",%progbits\n" label ":\n"
+                    (arm64-startup-emit-bytes (arm64-startup-text-bytes (text->codepoints name)))
+                    ".popsection\n"
+                    (arm64-class-module-export-table (cdr exports) (+ index 1)))))))
+
+(defn arm64-class-module-export-pointer-table (exports index)
+    (if (null? exports) ""
+        (let ((row (car exports)))
+            (text+ "    .quad .Lclass_export_name_" index ", " (text-length (text+ (car row)))
+                ", " (at row 1) ", .Llinked_boxed_" (at row 2) "\n"
+                (arm64-class-module-export-pointer-table (cdr exports) (+ index 1))))))
+
+(defn arm64-class-module-declarations-assembly (forms)
+    (let ((plan (arm64-class-module-checked forms true)))
+        (let ((declarations (car plan))
+              (exports (arm64-class-module-export-ids (at plan 1) 3))
+              (targets nil) (index 2) (out nil))
+            (for/list ((form declarations))
+                (set out (cons (arm64-boxed-linked-entry-with-policy form index targets nil false) out))
+                (set targets (cons (list (at form 1) (length (at form 2)) index nil) targets))
+                (set index (+ index 1)))
+            (text+ (apply text+ (reverse out))
+                (arm64-boxed-linked-entry-with-policy
+                    (list 'defn 'native-class-module-entry nil (at plan 2)) 1 nil nil false)
+                "\n.text\n.global laxis_native_class_declarations_init\n.hidden laxis_native_class_declarations_init\n"
+                ".set laxis_native_class_declarations_init,.Llinked_boxed_1\n"
+                (arm64-class-module-export-table exports 0)
+                ".pushsection .data.rel.ro.laxis_class_module,\"aw\",%progbits\n.p2align 3\n"
+                ".global laxis_native_class_declarations_exports\n.hidden laxis_native_class_declarations_exports\n"
+                "laxis_native_class_declarations_exports:\n"
+                "    .quad " (length exports) "\n"
+                (arm64-class-module-export-pointer-table exports 0)
+                ".popsection\n"))))
+
+(defn arm64-class-module-owner-assembly (source)
+    (text+
+        ".text\n.p2align 2\n.Lclass_unit_exports:\n"
+        "    adrp x0, laxis_native_class_declarations_exports\n"
+        "    add x0, x0, :lo12:laxis_native_class_declarations_exports\n    ret\n"
+        ".Lclass_unit_invoke:\n    mov x16, x0\n    mov x0, x1\n    mov x1, x2\n    mov x2, x3\n    br x16\n"
+        (arm64-standalone-reader-unit source
+            '((native_buffer_capability 0 "")
+              (class_unit_exports 0 ".Lclass_unit_exports")
+              (class_unit_initialize_linked 3 "laxis_native_class_declarations_init")
+              (class_unit_invoke_linked 4 ".Lclass_unit_invoke")
+              (class_unit_kind 2 "laxis_arena_kind")))))

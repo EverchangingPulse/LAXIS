@@ -1,0 +1,92 @@
+; Single serialized trusted owner. The non-public initializer and RELRO
+; export table are bound by the linker, never accepted from guest source.
+; Storage is one-shot: closed sessions cannot be reopened/reused.
+(defn class_unit_arena ((env :i64)) :i64 (word_buffer_get env 0 1))
+(defn class_unit_state ((owner :i64)) :i64 (word_buffer_get owner 0 4))
+(defn class_unit_store ((owner :i64) (field :i64) (value :i64)) :i64
+    (word_buffer_set owner field 4 value))
+
+(defn class_unit_initialize ((owner :i64) (env :i64)) :i64
+    (if (if (word_buffer_valid owner 4) (= (class_unit_state owner) 0) 0)
+        (if (if (= (word_buffer_get owner 1 4) 0)
+                (if (= (word_buffer_get owner 2 4) 0) (= (word_buffer_get owner 3 4) 0) 0) 0)
+            (if (if (< 0 env) (= (class_unit_store owner 0 -3) 0) 0)
+                (let ((class (class_unit_initialize_linked env 0 0)))
+                    (if (if (< 0 class) (= (class_unit_kind (class_unit_arena env) class) 16) 0)
+                        (if (if (= (class_unit_store owner 1 env) 0)
+                                (if (= (class_unit_store owner 2 class) 0)
+                                    (= (class_unit_store owner 0 1) 0) 0) 0)
+                            0 -53)
+                        (if (< class 0) class -52)))
+                -53)
+            -51)
+        -51))
+
+(defn class_unit_same_name ((a :i64) (b :i64) (i :i64) (n :i64)) :i64
+    (if (= i n) 1
+        (if (= (literal_byte a i) (literal_byte b i))
+            (class_unit_same_name a b (+ i 1) n) 0)))
+
+(defn class_unit_find ((table :i64) (words :i64) (at :i64)
+                       (name :i64) (length :i64) (n :i64)) :i64
+    (if (= at words) -60
+        (let ((candidate (word_buffer_get table at words))
+              (size (word_buffer_get table (+ at 1) words)))
+            (if (if (= size length) (class_unit_same_name candidate name 0 length) 0)
+                (if (= n (word_buffer_get table (+ at 2) words))
+                    (word_buffer_get table (+ at 3) words) -51)
+                (class_unit_find table words (+ at 4) name length n)))))
+
+(defn class_unit_words_disjoint ((a :i64) (an :i64) (b :i64) (bn :i64)) :i64
+    (if (< (- (+ a (* 8 an)) 1) b) 1 (< (- (+ b (* 8 bn)) 1) a)))
+
+(defn class_unit_call_storage ((owner :i64) (args :i64) (n :i64) (scratch :i64)) :i64
+    (if (if (< -1 n) (if (< n 8) (word_buffer_valid scratch 8) 0) 0)
+        (if (class_unit_words_disjoint scratch 8 owner 4)
+            (if (= n 0) 1
+                (if (word_buffer_valid args n)
+                    (class_unit_words_disjoint scratch 8 args n) 0)) 0)
+        0))
+
+(defn class_unit_invoke ((owner :i64) (name :i64) (length :i64)
+                         (args :i64) (n :i64) (scratch :i64)) :i64
+    (if (if (word_buffer_valid owner 4) (= (class_unit_state owner) 1) 0)
+        (if (if (< 0 name) (if (< 0 length) (< length 65) 0) 0)
+            (if (class_unit_call_storage owner args n scratch)
+                (let ((table (class_unit_exports)))
+                    (let ((exports (word_buffer_get table 0 1)))
+                        (if (if (< 0 exports) (< exports 33) 0)
+                            (let ((target (class_unit_find table (+ 1 (* exports 4)) 1 name length n)))
+                                (if (< target 0) target
+                                    (let ((env (word_buffer_get owner 1 4)))
+                                        (if (= (word_buffer_set scratch 0 8 (word_buffer_get owner 2 4)) 0)
+                                            (class_unit_invoke_arguments env target args n scratch 0)
+                                            -53))))
+                            -52)))
+                -51)
+            -52)
+        -51))
+
+(defn class_unit_invoke_arguments ((env :i64) (target :i64) (args :i64)
+                                   (n :i64) (scratch :i64) (index :i64)) :i64
+    (if (= index n)
+        (let ((result (class_unit_invoke_linked target env scratch (+ n 1))))
+            (if (< result 0) result
+                (let ((kind (class_unit_kind (class_unit_arena env) result)))
+                    (if (if (= kind 3) 1 (= kind 4)) result -52))))
+        (if (word_buffer_valid args n)
+            (let ((value (word_buffer_get args index n))
+                  (arena (class_unit_arena env)))
+                (if (= (class_unit_kind arena value) 3)
+                    (if (= (word_buffer_set scratch (+ index 1) 8 value) 0)
+                        (class_unit_invoke_arguments env target args n scratch (+ index 1))
+                        -53)
+                    -52))
+            -52)))
+
+(defn class_unit_close ((owner :i64)) :i64
+    (if (if (word_buffer_valid owner 4) (= (class_unit_state owner) 1) 0)
+        (if (if (= (class_unit_store owner 2 0) 0)
+                (if (= (class_unit_store owner 1 0) 0) (= (class_unit_store owner 0 -1) 0) 0) 0)
+            0 -53)
+        -51))
