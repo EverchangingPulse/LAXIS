@@ -143,16 +143,20 @@
                         52))))
         51))
 
+(defn cleanup_multi_foreground_held ((queue :i64) (table :i64) (held :i64)) :i64
+    (let ((free (- 31 held)))
+        (if (= (worker_reservation_claim queue) 1)
+            (let ((unlocked (worker_reservation_unlock queue)))
+                (if (= (worker_cleanup_take queue) -50)
+                    (if (= (worker_reserve_rows table 14 25 (+ free 1)) -53)
+                        (let ((other (worker_reserve_rows table 14 25 free)))
+                            (if (< 0 other) (worker_release_rows table 14 25 other free) -52))
+                        -52)
+                    -52))
+            -52)))
+
 (defn cleanup_multi_foreground ((queue :i64) (table :i64)) :i64
-    (if (= (worker_reservation_claim queue) 1)
-        (let ((unlocked (worker_reservation_unlock queue)))
-            (if (= (worker_cleanup_take queue) -50)
-                (if (= (worker_reserve_rows table 14 25 30) -53)
-                    (let ((other (worker_reserve_rows table 14 25 29)))
-                        (if (< 0 other) (worker_release_rows table 14 25 other 29) -52))
-                    -52)
-                -52))
-        -52))
+    (cleanup_multi_foreground_held queue table 2))
 
 (defn cleanup_multi_first ((queue :i64) (table :i64) (batch :i64)
                            (first :i64) (second :i64)) :i64

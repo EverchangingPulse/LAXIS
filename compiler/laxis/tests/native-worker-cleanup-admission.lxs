@@ -26,7 +26,7 @@
             (if (= (fixture_mapped first) 0) (= (fixture_mapped second) 1) 0) 0)
         (if (= (fixture_cleanup_start queue) 0)
             (let ((waiting (fixture_cleanup_wait_for_join 3))
-                  (unlocked (cleanup_multi_foreground queue (worker_cleanup_word queue 3))))
+                  (unlocked (cleanup_multi_foreground_held queue (worker_cleanup_word queue 3) 1)))
                 (let ((opened (fixture_cleanup_open_second_gate)))
                     (let ((result (fixture_cleanup_wait)))
                         (if (if (= waiting 1) (= unlocked 0) 0)
@@ -142,11 +142,19 @@
                     (- 0 ticket)))
             1)))
 
+(defn adoption_test_all_rows_open ((queue :i64)) :i64
+    (let ((table (worker_cleanup_word queue 3)))
+        (if (= (worker_cleanup_word queue 10) 0)
+            (let ((all (worker_reserve_rows table 9001 9002 31)))
+                (if (< 0 all) (= (worker_release_rows table 9001 9002 all 31) 0) 0))
+            0)))
+
 (defn adoption_test_empty_pump ((pump :i64) (queue :i64) (table :i64) (batch :i64)) :i64
     (let ((waits (fixture_pump_wait_count)) (spawns (fixture_pump_spawn_count)))
         (if (= (worker_cleanup_pump_notify pump queue) 0)
             (if (pump_test_expect pump (+ waits 1) -53)
-                (if (if (= (worker_cleanup_word queue 1) 2) (= (fixture_mapped batch) 1) 0)
+                (if (if (= (worker_cleanup_word queue 1) 2)
+                        (if (= (fixture_mapped batch) 1) (adoption_test_all_rows_open queue) 0) 0)
                     (if (= (worker_cleanup_pump_notify pump queue) 0)
                         (if (pump_test_expect pump (+ waits 2) 0)
                             (if (if (= (worker_cleanup_word queue 1) 0)
@@ -183,7 +191,9 @@
             28)))
 
 (defn adoption_test_inline_drain ((queue :i64) (batch :i64) (child :i64)) :i64
-    (if (if (= (fixture_cleanup_call queue) -53) (= (fixture_cleanup_call queue) -53) 0)
+    (if (if (= (fixture_cleanup_call queue) -53)
+            (if (= (fixture_mapped child) 1)
+                (if (adoption_test_all_rows_open queue) (= (fixture_cleanup_call queue) -53) 0) 0) 0)
         (if (= (fixture_cleanup_call queue) 0)
             (if (if (= (fixture_mapped child) 0) (= (fixture_join_attempts) 0) 0)
                 (adoption_test_batch queue batch -53) 45)

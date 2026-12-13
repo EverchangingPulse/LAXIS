@@ -197,6 +197,7 @@ fixture_cleanup_wait_for_join:
               (worker_release_rows 5 "laxis_reader_worker_release_rows")
               (worker_release_inline_receipt 4 "laxis_reader_worker_release_inline_receipt")
               (worker_transfer_exact_rows 6 "laxis_reader_worker_transfer_exact_rows")
+              (worker_transfer_shrink_exact_rows 7 "laxis_reader_worker_transfer_shrink_exact_rows")
               (worker_retained_park 4 "laxis_reader_worker_retained_park")
               (worker_retained_reap 3 "laxis_reader_worker_retained_reap")
               (worker_retained_words 0 "laxis_reader_worker_retained_words")

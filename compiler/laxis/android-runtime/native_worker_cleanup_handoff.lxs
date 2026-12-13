@@ -119,6 +119,10 @@
         (worker_cleanup_stage_rows queue table batch (worker_cleanup_bit index) actor ticket)
         -52))
 
+(defn worker_cleanup_mask_count ((mask :i64) (count :i64)) :i64
+    (if (= mask 0) count
+        (worker_cleanup_mask_count (word_div mask 2) (+ count (bit-and mask 1)))))
+
 (defn worker_cleanup_adoption_masks ((live :i64) (terminal :i64) (fault :i64)) :i64
     (if (if (if (< live 0) 0 (< live 2147483648))
             (if (< terminal 0) 0 (< terminal 4294967296)) 0)
@@ -147,13 +151,19 @@
             (let ((pending (if (if (= rows 0) (worker_cleanup_inline_masks live terminal fault) 1)
                                (worker_cleanup_adoption_masks live terminal fault) -52)))
                 (if (< pending 0) pending
-                    (let ((moved (worker_transfer_exact_rows table batch actor ticket queue rows)))
-                        (if (< 0 moved)
-                            (let ((authority (worker_cleanup_put queue 6 moved))
-                                  (old_actor (worker_cleanup_put queue 5 0))
-                                  (merged (worker_cleanup_put queue 9 pending)))
-                                (worker_cleanup_put queue 1 (if (= pending 0) 2 1)))
-                            moved)))))))
+                    ; Only the frozen live tokens still own pthreads.
+                    ; Terminal tokens retain mappings and the exact batch
+                    ; receipt, but must stop reserving unused worker lanes.
+                    (let ((live_rows (worker_cleanup_mask_count live 0)))
+                        (let ((moved (worker_transfer_shrink_exact_rows table batch actor ticket queue rows live_rows)))
+                            (if (< 0 moved)
+                                (let ((authority (worker_cleanup_put queue 6 moved))
+                                      (old_actor (worker_cleanup_put queue 5 0))
+                                      (held (worker_cleanup_put queue 10 live_rows))
+                                      (merged (worker_cleanup_put queue 9 pending)))
+                                    (worker_cleanup_put queue 1 (if (= pending 0) 2 1)))
+                                moved))))))))
+
 
 (defn worker_cleanup_claim_step ((queue :i64)) :i64
     (if (= (worker_cleanup_word queue 2) 0)
