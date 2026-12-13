@@ -974,3 +974,21 @@ arguments. Actual compiled fixtures cover indirect and `funcall` calls,
 `apply` with a nonempty list and prefix, a unary event alias that removes
 itself when used as a callback, and exact wrong-arity/improper-tail statuses.
 No stock or joined direct-service profile opts into these bindings.
+
+The separate `--boxed-candidate-joint-callable-abi` and
+`--boxed-candidate-joint-callable-probe` pair extends the private joint
+profile only with the first-class timer/event factories (26/27) and
+shared indirect call/apply (28/29). Both locators must independently
+validate and describe the same worker, owner and generation before the
+dispatcher classifies a handle by its exact descriptor. Opcode zero
+is valid. Compiler-issued closures still require their image witness.
+The direct-only joint, event-only, timer-only and default profiles do
+not pick up the joint callable resolver.
+
+The focused ARM64 replay schedules through `funcall`, advances
+through `apply`, emits through a captured event alias inside the
+timer callback, and reads the clock through a zero-argument alias.
+It also preserves nested-advance and deferred callback-arity errors
+and retries poisoned service teardown without rerunning the callback.
+This does not yet admit opposite-family aliases as direct registered
+callbacks or add expanded restart imports or production routing.

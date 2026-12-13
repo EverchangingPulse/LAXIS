@@ -8,6 +8,7 @@ compiler_catalogue=no
 candidate_events=no
 candidate_joint=no
 if [[ ${1:-} == --boxed-candidate-joint-abi ]]; then profile=boxed-restart-abi; compiler_catalogue=yes; candidate_joint=yes; shift; fi
+if [[ ${1:-} == --boxed-candidate-joint-callable-abi ]]; then profile=boxed-restart-abi; compiler_catalogue=yes; candidate_joint=values; shift; fi
 if [[ ${1:-} == --boxed-candidate-event-values-abi ]]; then profile=boxed-restart-abi; compiler_catalogue=yes; candidate_events=values; shift; fi
 if [[ ${1:-} == --boxed-candidate-events-abi ]]; then profile=boxed-restart-abi; compiler_catalogue=yes; candidate_events=yes; shift; fi
 candidate_timers=no
@@ -235,6 +236,7 @@ if [[ $profile == boxed-restart-abi ]]; then
         if [[ $candidate_timers == yes ]]; then resolver=emit-with-catalogue-timer-resolver; fi
         if [[ $candidate_timer_aliases == yes ]]; then resolver=emit-with-candidate-timer-alias-resolver; fi
         if [[ $candidate_joint == yes ]]; then resolver=emit-with-candidate-joint-resolver; fi
+        if [[ $candidate_joint == values ]]; then resolver=emit-with-candidate-joint-values-resolver; fi
         if [[ $candidate_events == values ]]; then resolver=emit-with-candidate-event-value-resolver; fi
         cat "$root/integrated/boxed-closure-catalogue.lxs" >> restart-producer.lxs
         cat "$producer" "$root/android-runtime/native_boxed_candidate_producer.lxs" > candidate-producer.lxs

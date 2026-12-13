@@ -1,0 +1,17 @@
+; Shared indirect calls in the joint profile borrow both existing owners.
+; Retain the authenticated event registry for compiler witnesses.
+(defn bcjc_scope ((env :i64)) :i64
+    (let ((event (bcee_locate env)))
+        (if (if (< 0 event) (< 0 (bct_queue env)) 0)
+            (let ((timer (bct_locator env)))
+                (if (if (= (word_buffer_get event 2 5) (word_buffer_get timer 1 32))
+                        (if (= (word_buffer_get event 3 5) (word_buffer_get timer 2 32))
+                            (= (word_buffer_get event 4 5) (word_buffer_get timer 3 32)) 0) 0)
+                    event 0)) 0)))
+(defn bcjc_kind ((arena :i64) (callee :i64) (env :i64)) :i64
+    (let ((op (bcfa_op arena callee)))
+        (if (< -1 op) op (bct_alias_op env callee))))
+(defn bcjc_arity ((op :i64)) :i64
+    (if (< op 6) (bcta_arity op) (bcfa_arity op)))
+(defn bcjc_call ((env :i64) (op :i64) (args :i64) (argc :i64)) :i64
+    (if (< op 6) (bct_alias_call env op args argc) (bcfa_alias_call env op args argc)))

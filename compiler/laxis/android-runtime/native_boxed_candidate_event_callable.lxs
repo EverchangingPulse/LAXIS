@@ -38,6 +38,11 @@
     (bcfa_alias_call env 7 args argc))
 (defn bcfa_alias_emit_entry ((env :i64) (args :i64) (argc :i64)) :i64
     (bcfa_alias_call env 8 args argc))
+(defn bcfa_scope ((env :i64)) :i64 (bcee_locate env))
+(defn bcfa_kind ((arena :i64) (callee :i64) (env :i64)) :i64 (bcfa_op arena callee))
+(defn bcfa_kind_arity ((op :i64)) :i64 (bcfa_arity op))
+(defn bcfa_kind_call ((env :i64) (op :i64) (args :i64) (argc :i64)) :i64
+    (bcfa_alias_call env op args argc))
 (defn bcfa_registry ((at :i64)) :i64
     (boxed_candidate_event_owner_borrow (word_buffer_get at 1 5)
         (word_buffer_get at 2 5) (word_buffer_get at 3 5)))
@@ -55,21 +60,21 @@
         (let ((arena (+ env (bcg_arena_offset))))
             (if (bcfa_args_valid arena args argc 0)
                 (let ((result (bcfa_dispatch env callee args argc)))
-                    (if (= (bcee_locate env) at)
+                    (if (= (bcfa_scope env) at)
                         (if (< result 0) result
                             (if (bcv_local_value arena result) result -52)) -52)) -52))
         -51))
 (defn bcfa_call ((env :i64) (callee :i64) (args :i64) (argc :i64)) :i64
     (if (if (< -1 argc) (< argc 33) 0)
-        (let ((at (bcee_locate env)))
+        (let ((at (bcfa_scope env)))
             (if (< 0 at)
                 (let ((registry (bcfa_registry at)) (arena (+ env (bcg_arena_offset))))
                     (if (if (= argc 0) 1 (word_buffer_valid args argc))
-                        (let ((op (bcfa_op arena callee)))
-                            (if (< 0 op)
-                                (if (= argc (bcfa_arity op))
+                        (let ((op (bcfa_kind arena callee env)))
+                            (if (< -1 op)
+                                (if (= argc (bcfa_kind_arity op))
                                     (if (bcfa_args_valid arena args argc 0)
-                                        (bcfa_alias_call env op args argc) -52) -51)
+                                        (bcfa_kind_call env op args argc) -52) -51)
                                 (let ((w (bcfa_guest_witness env at registry callee)))
                                     (if (< 0 w) (bcfa_dispatch_code env at callee w args argc) -50)))) -52)) -50))
         -51))
@@ -92,12 +97,12 @@
                 (bcfa_copy_tail arena (word_buffer_get slot 2 4) out (+ i 1))))))
 (defn bcfa_apply_into ((env :i64) (arguments :i64) (count :i64) (out :i64)) :i64
     (if (if (< 1 count) (if (< count 33) (word_buffer_valid arguments count) 0) 0)
-        (let ((at (bcee_locate env)))
+        (let ((at (bcfa_scope env)))
             (if (if (< 0 at) (word_buffer_valid out 32) 0)
                 (let ((callee (word_buffer_get arguments 0 count))
                       (arena (+ env (bcg_arena_offset))) (registry (bcfa_registry at))
                       (tail (word_buffer_get arguments (- count 1) count)) (prefix (- count 2)))
-                    (if (if (< 0 (bcfa_op arena callee)) 1
+                    (if (if (< -1 (bcfa_kind arena callee env)) 1
                             (< 0 (bcfa_guest_witness env at registry callee)))
                         (let ((length (bcfa_list_count arena tail 0)))
                             (if (< length 0) length
