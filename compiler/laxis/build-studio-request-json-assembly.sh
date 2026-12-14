@@ -143,8 +143,10 @@ cd "$work"
               (app_session_input_pool_valid 1 "laxis_reader_app_session_input_pool_valid")
               (app_session_input_at 2 "laxis_reader_app_session_input_at")
               (app_retire_vacant 3 "laxis_reader_app_retire_vacant")
-              (session_dense_closure 3 "__real_laxis_native_closure_new")))
-        (launch-owner-alias "__wrap_laxis_native_closure_new" "app_session_closure_new"))))
+              (session_dense_closure 3 "__real_laxis_native_closure_new")
+              (session_dense_pair 3 "__real_laxis_native_startup_pair")))
+        (launch-owner-alias "__wrap_laxis_native_closure_new" "app_session_closure_new")
+        (launch-owner-alias "__wrap_laxis_native_startup_pair" "app_session_capture_pair"))))
 
 (defn emit-launch-owner-retained (owner-source retained-source heap-source)
     (let ((forms (append (read owner-source) (read retained-source))))

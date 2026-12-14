@@ -1,27 +1,45 @@
-; Only the retained standalone target wraps the closure constructor. An
+; Only retained standalone links intercept these two constructors. An
 ; ordinary/stateless environment never owns this mapping's vacancy pool.
+(defn app_session_retained_arena ((env :i64) (arena :i64)) :i64
+    (if (= arena (+ env (launch_scope_bytes)))
+        (if (= (word_buffer_get env 9 15) 0)
+            (= (word_buffer_get env 14 15) (+ env (launch_owner_bytes))) 0) 0))
+
+(defn app_session_alloc_vacant ((env :i64) (arena :i64) (tag :i64)
+                                (first :i64) (second :i64)) :i64
+    (let ((free (app_session_input_slots env)))
+        (if (app_session_input_pool_valid free)
+            (let ((handle (app_session_input_at free 0))
+                  (aw (word_div (launch_arena_bytes) 8)))
+                (if (= handle 0) 0
+                    (if (if (< 0 handle) (< handle (word_buffer_get arena 0 aw)) 0)
+                        (if (app_retire_vacant arena aw handle)
+                            ; Commit before publishing. Dispatch may register a callback
+                            ; even if reply serialization subsequently fails.
+                            (if (= (word_buffer_set free 0 2 (+ 1 (word_buffer_get free 0 2))) 0)
+                                (let ((slot (* handle 4)))
+                                    (if (= (word_buffer_set arena (+ slot 1) aw first) 0)
+                                        (if (= (word_buffer_set arena (+ slot 2) aw second) 0)
+                                            (if (= (word_buffer_set arena slot aw tag) 0)
+                                                handle -53) -53) -53))
+                                -53)
+                            -53) -53)))
+            -53)))
+
 (defn app_session_closure_new ((env :i64) (code :i64) (captures :i64)) :i64
     (let ((arena (word_buffer_get env 0 15)))
-        (if (if (= arena (+ env (launch_scope_bytes)))
-                (if (= (word_buffer_get env 9 15) 0)
-                    (= (word_buffer_get env 14 15) (+ env (launch_owner_bytes))) 0) 0)
-            (let ((free (app_session_input_slots env)))
-                (if (app_session_input_pool_valid free)
-                    (let ((handle (app_session_input_at free 0))
-                          (aw (word_div (launch_arena_bytes) 8)))
-                        (if (= handle 0)
-                            (session_dense_closure env code captures)
-                            (if (if (< 0 handle) (< handle (word_buffer_get arena 0 aw)) 0)
-                                (if (app_retire_vacant arena aw handle)
-                                    ; Commit before publishing. Dispatch may register this
-                                    ; closure even if reply serialization subsequently fails.
-                                    (if (= (word_buffer_set free 0 2 (+ 1 (word_buffer_get free 0 2))) 0)
-                                        (let ((slot (* handle 4)))
-                                            (if (= (word_buffer_set arena (+ slot 1) aw code) 0)
-                                                (if (= (word_buffer_set arena (+ slot 2) aw captures) 0)
-                                                    (if (= (word_buffer_set arena slot aw 11) 0)
-                                                        handle -53) -53) -53))
-                                        -53)
-                                    -53) -53)))
-                    -53))
+        (if (app_session_retained_arena env arena)
+            (let ((slot (app_session_alloc_vacant env arena 11 code captures)))
+                (if (= slot 0) (session_dense_closure env code captures) slot))
             (session_dense_closure env code captures))))
+
+(defn app_session_capture_pair ((env :i64) (head :i64) (tail :i64)) :i64
+    ; A compiled closure assembles a spine of private tag-12 lexical cells.
+    ; Ordinary lists and the canonical state's dense private spine are unchanged.
+    (let ((arena (word_buffer_get env 0 15)))
+        (if (if (app_session_retained_arena env arena)
+                (if (= (arena_kind arena head) 12)
+                    (if (= tail 0) 1 (= (arena_kind arena tail) 2)) 0) 0)
+            (let ((slot (app_session_alloc_vacant env arena 2 head tail)))
+                (if (= slot 0) (session_dense_pair env head tail) slot))
+            (session_dense_pair env head tail))))
