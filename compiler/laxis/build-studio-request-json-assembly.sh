@@ -7,6 +7,7 @@ case ${1:-} in
     --standalone-launch-owner) profile=owner; shift ;;
     --standalone-owner-retained) profile=owner-retained; shift ;;
     --standalone-owner-retained-test) profile=owner-retained-test; shift ;;
+    --standalone-owner-services) profile=owner-services; shift ;;
     --studio-json-owner) profile=json-owner; shift ;;
     --studio-json-owner-probe) profile=json-owner-probe; shift ;;
     --studio-session-owner) profile=session-owner; shift ;;
@@ -15,7 +16,7 @@ case ${1:-} in
     --sparse-studio-session-owner) profile=sparse-session-owner; shift ;;
     --text-view) profile=view; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--standalone-app|--standalone-launch-owner|--standalone-owner-retained|--standalone-owner-retained-test|--studio-json-owner|--studio-json-owner-probe|--studio-session-owner|--joint-studio-session-owner|--studio-session-owner-probe|--sparse-studio-session-owner|--text-view] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--standalone-app|--standalone-launch-owner|--standalone-owner-retained|--standalone-owner-retained-test|--standalone-owner-services|--studio-json-owner|--studio-json-owner-probe|--studio-session-owner|--joint-studio-session-owner|--studio-session-owner-probe|--sparse-studio-session-owner|--text-view] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -40,7 +41,18 @@ cd "$work"
         printf '%s\n' '(defn emit-joint-session-owner (src joint) (list true (arm64-studio-session-owner-with-joint src false (read joint))))'
         printf '%s\n' '(defn emit-session-owner-probe (src) (list true (arm64-studio-session-owner-probe src)))'
     fi
+    if [[ $profile == owner-services ]]; then
+        cat -- "$managed/arm64-owned-event-emitter.lxs"
+    fi
     cat <<'LXS'
+(defn emit-standalone-arena-readers (source)
+    (list true
+        (arm64-standalone-reader-unit
+            (filter (fn (form) (arm64-control-name-member? (at form 1)
+                                   '(cc_arena_ok cc_handle_ok cc_kind cc_field)))
+                    (read source))
+            '((native_buffer_capability 0 "")))))
+
 (defn emit-studio-source-call (entry target count)
     (text+ ".weak " target "\n.text\n.p2align 2\n.hidden " entry "\n" entry ":\n"
         "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n"
@@ -277,6 +289,17 @@ if [[ $profile == *session-owner ]]; then
 )" "$sparse" > generated.S
     test -s generated.S
     sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
+    exit
+fi
+if [[ $profile == owner-services ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-owned-event-runtime \
+        "($(cat "$root"/android-runtime/{event_registry,native_timer_event_layout,native_owned_event,native_owned_event_activation}.lxs)
+)" > generated.S
+    "$bootstrap" call-task "$work/compiler.lxs" emit-standalone-arena-readers \
+        "($(cat "$root/native_circular_cons.lxs")
+)" >> generated.S
+    test -s generated.S
+    cp generated.S "$out"
     exit
 fi
 if [[ $profile == owner-retained || $profile == owner-retained-test ]]; then

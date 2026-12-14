@@ -791,7 +791,7 @@ endfunction()
 # Build-owned native application entry, not an APK or a dynamic workspace
 # compiler. The Android launcher must supply the arena and platform ABI.
 function(laxis_add_standalone_native_entry target)
-    cmake_parse_arguments(PARSE_ARGV 1 app "" "BOOTSTRAP" "SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 1 app "RETAINED_SESSION" "BOOTSTRAP" "SOURCES")
     if(app_UNPARSED_ARGUMENTS OR app_KEYWORDS_MISSING_VALUES OR
             NOT IS_ABSOLUTE "${app_BOOTSTRAP}" OR NOT app_SOURCES)
         message(FATAL_ERROR "Standalone native entry requires an absolute BOOTSTRAP and explicit SOURCES")
@@ -806,9 +806,13 @@ function(laxis_add_standalone_native_entry target)
     file(GLOB compiler_inputs CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-*.lxs")
     set(generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-standalone-entry.S")
+    set(entry_profile --boxed-app)
+    if(app_RETAINED_SESSION)
+        set(entry_profile --boxed-app-session)
+    endif()
     add_custom_command(
         OUTPUT "${generated}"
-        COMMAND "${laxis_app_bash}" "${driver}" --boxed-app
+        COMMAND "${laxis_app_bash}" "${driver}" ${entry_profile}
             "${app_BOOTSTRAP}" "${generated}" ${app_SOURCES}
         DEPENDS "${driver}" "${app_BOOTSTRAP}" ${compiler_inputs} ${app_SOURCES}
         VERBATIM)
@@ -819,7 +823,7 @@ endfunction()
 
 # Standalone Android wire contract; separate from Studio's IDE response.
 function(laxis_add_standalone_native_reply target)
-    cmake_parse_arguments(PARSE_ARGV 1 app "" "BOOTSTRAP" "")
+    cmake_parse_arguments(PARSE_ARGV 1 app "RETAINED_SESSION" "BOOTSTRAP" "")
     if(app_UNPARSED_ARGUMENTS OR app_KEYWORDS_MISSING_VALUES OR NOT IS_ABSOLUTE "${app_BOOTSTRAP}")
         message(FATAL_ERROR "Standalone native reply requires an absolute BOOTSTRAP")
     endif()
@@ -840,14 +844,55 @@ function(laxis_add_standalone_native_reply target)
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-state.lxs"
         VERBATIM)
     set(launch_owner "${CMAKE_CURRENT_BINARY_DIR}/${target}-standalone-owner.S")
+    set(owner_profile --standalone-launch-owner)
+    set(service_sources)
+    set(owner_inputs "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-owner.lxs")
+    if(app_RETAINED_SESSION)
+        set(owner_profile --standalone-owner-retained)
+        foreach(input IN ITEMS owner retire registry)
+            list(APPEND owner_inputs
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-session-${input}.lxs")
+        endforeach()
+        list(APPEND owner_inputs
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_heap_mark.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_heap_roots.lxs")
+        set(services "${CMAKE_CURRENT_BINARY_DIR}/${target}-standalone-services.S")
+        set(timer "${CMAKE_CURRENT_BINARY_DIR}/${target}-standalone-timer.S")
+        list(APPEND service_sources "${services}" "${timer}")
+        add_custom_command(
+            OUTPUT "${services}"
+            COMMAND "${laxis_app_bash}" "${driver}" --standalone-owner-services
+                "${app_BOOTSTRAP}" "${services}"
+            DEPENDS "${driver}" "${app_BOOTSTRAP}" ${compiler_inputs}
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../native_circular_cons.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/event_registry.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_timer_event_layout.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_owned_event.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_owned_event_activation.lxs"
+            VERBATIM)
+        set(timer_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-native-timer-queue-assembly.sh")
+        add_custom_command(
+            OUTPUT "${timer}"
+            COMMAND "${laxis_app_bash}" "${timer_driver}" --owned-virtual-runtime
+                "${app_BOOTSTRAP}" "${timer}"
+            DEPENDS "${timer_driver}" "${app_BOOTSTRAP}" ${compiler_inputs}
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/timer_queue.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/timer_condition_literals.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_timer_event_layout.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_owned_virtual_timer.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_owned_wall_clock.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/timer_clock_policy.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_interpreter_wall_clock.lxs"
+            VERBATIM)
+    endif()
     add_custom_command(
         OUTPUT "${launch_owner}"
-        COMMAND "${laxis_app_bash}" "${driver}" --standalone-launch-owner
+        COMMAND "${laxis_app_bash}" "${driver}" ${owner_profile}
             "${app_BOOTSTRAP}" "${launch_owner}"
         DEPENDS "${driver}" "${app_BOOTSTRAP}" ${compiler_inputs}
-            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-owner.lxs"
+            ${owner_inputs}
         VERBATIM)
-    add_library("${target}" STATIC "${generated}" "${launch_owner}"
+    add_library("${target}" STATIC "${generated}" "${launch_owner}" ${service_sources}
         "${laxis_standalone}/studio-wire-buffer.S")
     target_link_libraries("${target}" PRIVATE laxis_android_native_callables laxis_android_loader_frames c)
     set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
@@ -856,7 +901,7 @@ endfunction()
 # Separate build-owned Android launcher. No legacy JNI symbols or source
 # assets are required. The packaging caller chooses the app source inputs.
 function(laxis_add_standalone_linked_app_library target)
-    cmake_parse_arguments(PARSE_ARGV 1 app "" "BOOTSTRAP" "SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 1 app "RETAINED_SESSION" "BOOTSTRAP" "SOURCES")
     if(app_UNPARSED_ARGUMENTS OR app_KEYWORDS_MISSING_VALUES OR
             NOT IS_ABSOLUTE "${app_BOOTSTRAP}" OR NOT app_SOURCES)
         message(FATAL_ERROR "Linked app library requires an absolute BOOTSTRAP and explicit SOURCES")
@@ -864,24 +909,37 @@ function(laxis_add_standalone_linked_app_library target)
     if(NOT ANDROID OR NOT ANDROID_ABI STREQUAL "arm64-v8a")
         message(FATAL_ERROR "Linked app launcher requires ARM64 Android")
     endif()
-    laxis_add_standalone_native_entry("${target}_entry" BOOTSTRAP "${app_BOOTSTRAP}" SOURCES ${app_SOURCES})
-    laxis_add_standalone_native_reply("${target}_reply" BOOTSTRAP "${app_BOOTSTRAP}")
+    set(session_option)
+    if(app_RETAINED_SESSION)
+        set(session_option RETAINED_SESSION)
+    endif()
+    laxis_add_standalone_native_entry("${target}_entry" ${session_option}
+        BOOTSTRAP "${app_BOOTSTRAP}" SOURCES ${app_SOURCES})
+    laxis_add_standalone_native_reply("${target}_reply" ${session_option} BOOTSTRAP "${app_BOOTSTRAP}")
     find_program(laxis_app_bash bash REQUIRED)
     set(jni_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-standalone-aot-envelope-assembly.sh")
     set(jni_source "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-jni.lxs")
     file(GLOB jni_compiler_inputs CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-*.lxs")
     set(jni_generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-standalone-jni.S")
+    set(jni_profile --standalone-app-jni)
+    if(app_RETAINED_SESSION)
+        set(jni_profile --standalone-app-session-jni)
+        list(APPEND jni_source "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-session-jni.lxs")
+    endif()
     add_custom_command(
         OUTPUT "${jni_generated}"
-        COMMAND "${laxis_app_bash}" "${jni_driver}" --standalone-app-jni
+        COMMAND "${laxis_app_bash}" "${jni_driver}" ${jni_profile}
             "${app_BOOTSTRAP}" "${jni_generated}"
-        DEPENDS "${jni_driver}" "${app_BOOTSTRAP}" "${jni_source}" ${jni_compiler_inputs}
+        DEPENDS "${jni_driver}" "${app_BOOTSTRAP}" ${jni_source} ${jni_compiler_inputs}
         VERBATIM)
     add_library("${target}" SHARED "${jni_generated}")
     set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C)
     target_link_libraries("${target}" PRIVATE "${target}_reply" "${target}_entry" c)
     target_link_options("${target}" PRIVATE -Wl,--no-undefined,--exclude-libs,ALL,-z,max-page-size=16384)
+    if(app_RETAINED_SESSION)
+        target_link_libraries("${target}" PRIVATE m)
+    endif()
     set_target_properties("${target}" PROPERTIES OUTPUT_NAME laxis_app C_VISIBILITY_PRESET hidden)
 endfunction()
 

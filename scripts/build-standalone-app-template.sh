@@ -5,6 +5,8 @@
 # by --studio-sdk-asset-owner. This mode prepares resources/DEX, never an APK.
 set -euo pipefail
 profile=legacy
+retained=()
+if [[ ${1:-} == --retained-session ]]; then retained=(--retained-session); shift; fi
 if [[ ${1:-} == --linked ]]; then profile=linked; shift; fi
 if [[ ${1:-} == --prepare-linked ]]; then profile=prepare; shift; fi
 if [[ ${1:-} == --prepare-linked-assets ]]; then profile=prepare-assets; shift; fi
@@ -38,7 +40,7 @@ if [[ ${1:-} == --unsigned-linked-apk ]]; then
     head -c 1048577 -- "$inputs" > "$pending/input-snapshot"
     digest=$(sha256sum -- "$pending/input-snapshot")
     # There is no input option for a prebuilt library or bypass receipt.
-    bash "$root/scripts/build-standalone-app-template.sh" --prepare-linked-package \
+    bash "$root/scripts/build-standalone-app-template.sh" "${retained[@]}" --prepare-linked-package \
         "$pending/input-snapshot" "$bootstrap" "$sdk" "$5" "$6" "$7" "$pending/prepared"
     cat "$root/lib/laxon.lxs" "$root/android/app/src/main/assets/docs/standalone-app-plan.lxs" \
         "$root/scripts/linked-standalone-manifest.lxs" > "$pending/archive-policy.lxs"
@@ -101,9 +103,9 @@ if [[ ${1:-} == --prepare-linked-package ]]; then
     trap 'if [[ -n "$pending" ]]; then rm -rf -- "$pending"; fi' EXIT
     head -c 1048577 -- "$inputs" > "$pending/input-snapshot"
     digest=$(sha256sum -- "$pending/input-snapshot")
-    bash "$root/scripts/build-linked-standalone-inputs.sh" --require-laxis-only \
+    bash "$root/scripts/build-linked-standalone-inputs.sh" --require-laxis-only "${retained[@]}" \
         "$pending/input-snapshot" "$bootstrap" "$4" "$5" "$pending/native"
-    bash "$root/scripts/build-standalone-app-template.sh" --prepare-linked-assets \
+    bash "$root/scripts/build-standalone-app-template.sh" "${retained[@]}" --prepare-linked-assets \
         "$pending/input-snapshot" "$bootstrap" "$4" "$6" "$7" "$pending/platform"
     library_digest=$(sha256sum -- "$pending/native/liblaxis_app.so")
     "$bootstrap" call-task "$root/scripts/linked-standalone-native-gate.lxs" sdk-native-check-package-proof \
@@ -165,11 +167,20 @@ trap 'rm -rf -- "$work"; if [[ -n "$pending" ]]; then rm -rf -- "$pending"; fi' 
 cd "$root"
 mkdir -p "$work/classes" "$work/dex"
 mapfile -t sources < <(find android/standalone/src/main/java -type f -name '*.java' -print | sort)
+if [[ $profile == legacy && ${#retained[@]} != 0 ]]; then
+    echo 'Retained sessions require a linked standalone app profile' >&2
+    exit 2
+fi
 if [[ $profile == linked ]]; then
     # The linked profile does not package app.lxs/app.lxc and must not
     # accept the historical standalone JNI library.
     LC_ALL=C "${READELF:-readelf}" --dyn-syms --wide "$native" > "$work/symbols"
     grep -Eq ' GLOBAL .*Java_org_nativelisp_app_LaxisAppActivity_nativeRenderLinked$' "$work/symbols"
+    if (( ${#retained[@]} )); then
+        for entry in Start Request Close; do
+            grep -Eq " GLOBAL .*Java_org_nativelisp_app_LaxisAppActivity_native${entry}LinkedSession$" "$work/symbols"
+        done
+    fi
     if grep -Eq 'Java_org_nativelisp_app_LaxisAppActivity_nativeRender(Compiled)?$' "$work/symbols"; then
         echo 'Linked standalone app cannot expose historical render entry points' >&2
         exit 1
@@ -184,6 +195,9 @@ if [[ $profile != legacy ]]; then
     profile_source="$work/StandaloneBuildProfile.java"
     sed 's/LINKED_ONLY = false/LINKED_ONLY = true/' \
         android/standalone/src/main/java/org/nativelisp/app/StandaloneBuildProfile.java > "$profile_source"
+    if (( ${#retained[@]} )); then
+        sed -i 's/RETAINED_SESSION = false/RETAINED_SESSION = true/' "$profile_source"
+    fi
     for index in "${!sources[@]}"; do
         if [[ "${sources[$index]}" == */StandaloneBuildProfile.java ]]; then
             sources[$index]="$profile_source"

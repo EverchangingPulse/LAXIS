@@ -44,6 +44,10 @@ public final class LaxisAppActivity extends Activity {
     });
 
     private static volatile boolean nativeLoaded;
+    private static native long nativeStartLinkedSession();
+    private static native long nativeCloseLinkedSession(long handle);
+    private static native byte[] nativeRequestLinkedSession(long handle, byte[] event, byte[] argument,
+                                                             byte[] previousState);
     private static native byte[] nativeRenderLinked(byte[] event, byte[] argument, byte[] previousState);
     private static native byte[] nativeRender(byte[] source, byte[] event, byte[] argument, byte[] previousState);
     private static native byte[] nativeRenderCompiled(byte[] source, byte[] image, byte[] event, byte[] argument,
@@ -66,6 +70,8 @@ public final class LaxisAppActivity extends Activity {
     private NodeView rendered;
     private boolean destroyed, busy, ready;
     private long request;
+    // Accessed only by the serial Android worker, including disposal.
+    private long linkedSession;
     // Main-thread state only. The worker receives immutable snapshots.
     private StandaloneProgramAssets program;
     private byte[] diskState;
@@ -79,7 +85,29 @@ public final class LaxisAppActivity extends Activity {
     @Override public void onDestroy() {
         destroyed = true;
         ui.removeCallbacksAndMessages(null);
+        if (StandaloneBuildProfile.RETAINED_SESSION) WORKER.execute(this::closeLinkedSession);
         super.onDestroy();
+    }
+
+    private void closeLinkedSession() {
+        if (StandaloneBuildProfile.RETAINED_SESSION && linkedSession > 0) {
+            long status = nativeCloseLinkedSession(linkedSession);
+            if (status != 0) status = nativeCloseLinkedSession(linkedSession);
+            if (status == 0) linkedSession = 0;
+            else android.util.Log.e("LaxisApp", "Standalone session close failed: " + status);
+        }
+    }
+
+    private byte[] requestLinkedSession(byte[] event, byte[] argument, byte[] state) throws IOException {
+        if (StandaloneBuildProfile.RETAINED_SESSION) {
+            if (linkedSession <= 0) {
+                long handle = nativeStartLinkedSession();
+                if (handle <= 0) throw new IOException("Unable to start the LAXIS session: " + handle);
+                linkedSession = handle;
+            }
+            return nativeRequestLinkedSession(linkedSession, event, argument, state);
+        }
+        throw new IOException("This APK does not have a retained LAXIS session.");
     }
 
     private void createScreen() {
@@ -170,9 +198,11 @@ public final class LaxisAppActivity extends Activity {
                 byte[] eventBytes = StandaloneModel.bytes(event, 64);
                 byte[] argumentBytes = StandaloneModel.bytes(argument, 4096);
                 byte[] previousState = saved == null ? new byte[0] : saved;
-                byte[] response = StandaloneBuildProfile.LINKED_ONLY
-                    ? nativeRenderLinked(eventBytes, argumentBytes, previousState)
-                    : source.render(RUNTIME,eventBytes,argumentBytes,previousState);
+                byte[] response = StandaloneBuildProfile.RETAINED_SESSION
+                    ? requestLinkedSession(eventBytes, argumentBytes, previousState)
+                    : StandaloneBuildProfile.LINKED_ONLY
+                        ? nativeRenderLinked(eventBytes, argumentBytes, previousState)
+                        : source.render(RUNTIME,eventBytes,argumentBytes,previousState);
                 StandaloneModel next = StandaloneModel.decode(response);
                 StandaloneStateStore.Save outcome = store.save(saved, next.state);
                 String notice = stale ? "App state changed in another window. This action was not applied." : "";

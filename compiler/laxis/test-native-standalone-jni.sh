@@ -30,7 +30,7 @@ CMAKE
 "$llvm/llvm-readelf" --dyn-syms --wide "$w/build/liblaxis_app.so" > symbols
 "$llvm/llvm-readelf" -d "$w/build/liblaxis_app.so" > dynamic
 grep -Eq ' GLOBAL .*Java_org_nativelisp_app_LaxisAppActivity_nativeRenderLinked$' symbols
-if grep -Eq 'Java_org_nativelisp_app_LaxisAppActivity_native(Render(Compiled)?|(Create|Render|Close)LinkedSession)$' symbols ||
+if grep -Eq 'Java_org_nativelisp_app_LaxisAppActivity_native(Render(Compiled)?|(Create|Start|Request|Render|Close)LinkedSession)$' symbols ||
     grep 'NEEDED' dynamic | grep -Eqv '\[(libc|libm|libdl)[.]so\]'; then
     echo 'Default standalone library exposes a legacy/opt-in renderer or non-platform dependency' >&2
     exit 1
@@ -46,8 +46,36 @@ sed 's/LINKED_ONLY = false/LINKED_ONLY = true/' "$app/StandaloneBuildProfile.jav
 "$java/bin/javap" -p -c -classpath linked org.nativelisp.app.LaxisAppActivity > linked-bytecode
 grep -Eq 'invoke.*StandaloneProgramAssets[.]render' legacy-bytecode
 grep -Eq 'invokestatic.*nativeRenderLinked' linked-bytecode
-if grep -Eq 'invoke.*StandaloneProgramAssets[.](render|load)|native(Create|Render|Close)LinkedSession' linked-bytecode; then
+if grep -Eq 'invoke.*StandaloneProgramAssets[.](render|load)|invokestatic.*native(Create|Start|Request|Render|Close)LinkedSession' linked-bytecode; then
     echo 'Default linked Activity unexpectedly uses source assets or opt-in session JNI' >&2
     exit 1
 fi
 echo "PASS: ARM64 Android JNI uses the linked runtime and the linked Activity cannot fall back to source"
+cat > project-entry.lxs <<'LXS'
+(defn dispatch (event argument state)
+    (list (after-ms 1 (fn (due) due)) (list "label" "Retained standalone")))
+LXS
+sed -i 's/(app_launcher BOOTSTRAP/(app_launcher RETAINED_SESSION BOOTSTRAP/' CMakeLists.txt
+printf '%s\n' 'laxis_assert_android_release_assembly_graph(app_launcher)' >> CMakeLists.txt
+"$cmake/cmake" --build "$w/build" --target app_launcher
+"$llvm/llvm-readelf" --dyn-syms --wide "$w/build/liblaxis_app.so" > retained-symbols
+for entry in Start Request Close; do
+    grep -Eq " GLOBAL .*Java_org_nativelisp_app_LaxisAppActivity_native${entry}LinkedSession$" retained-symbols
+done
+"$llvm/llvm-readelf" -d "$w/build/liblaxis_app.so" > retained-dynamic
+if grep 'NEEDED' retained-dynamic | grep -Eqv '\[(libc|libm|libdl)[.]so\]'; then
+    echo 'Retained Android app has an unexpected native library dependency' >&2
+    exit 1
+fi
+mkdir retained
+sed -i 's/RETAINED_SESSION = false/RETAINED_SESSION = true/' StandaloneBuildProfile.java
+"$java/bin/javac" --release 8 -cp "$jar" -d retained "${sources[@]}" StandaloneBuildProfile.java
+"$java/bin/javap" -p -c -classpath retained org.nativelisp.app.LaxisAppActivity > retained-bytecode
+for entry in Start Request Close; do
+    grep -Eq "invokestatic.*native${entry}LinkedSession" retained-bytecode
+done
+if grep -Eq 'invokestatic.*nativeRenderLinked:|invoke.*StandaloneProgramAssets[.](render|load)' retained-bytecode; then
+    echo 'Retained Activity unexpectedly uses the stateless or legacy launcher' >&2
+    exit 1
+fi
+echo 'PASS: retained Android Activity uses linked session JNI without legacy or stateless fallback.'

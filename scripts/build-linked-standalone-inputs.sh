@@ -3,9 +3,16 @@
 # machine. No project source is evaluated and no APK is assembled or signed.
 set -euo pipefail
 require_laxis_only=false
-if [[ ${1:-} == --require-laxis-only ]]; then require_laxis_only=true; shift; fi
+retained_session=false
+while (( $# )); do
+    case $1 in
+        --require-laxis-only) require_laxis_only=true; shift ;;
+        --retained-session) retained_session=true; shift ;;
+        *) break ;;
+    esac
+done
 if (( $# != 5 )); then
-    echo "Usage: $0 [--require-laxis-only] INPUTS.json LAXIS_BOOTSTRAP ANDROID_SDK ANDROID_NDK NEW_OUTPUT_DIRECTORY" >&2
+    echo "Usage: $0 [--require-laxis-only] [--retained-session] INPUTS.json LAXIS_BOOTSTRAP ANDROID_SDK ANDROID_NDK NEW_OUTPUT_DIRECTORY" >&2
     exit 2
 fi
 inputs=$(realpath -e -- "$1")
@@ -44,12 +51,17 @@ project(laxis_linked_standalone LANGUAGES C ASM)
 include("${LAXIS_REPOSITORY}/compiler/laxis/android-runtime/components.cmake")
 file(GLOB snapshot_sources "${CMAKE_CURRENT_SOURCE_DIR}/sources/*.lxs")
 list(SORT snapshot_sources)
-laxis_add_standalone_linked_app_library(app_launcher BOOTSTRAP "${LAXIS_BOOTSTRAP}" SOURCES ${snapshot_sources})
+set(session_option)
+if(LAXIS_RETAINED_SESSION)
+    set(session_option RETAINED_SESSION)
+endif()
+laxis_add_standalone_linked_app_library(app_launcher ${session_option}
+    BOOTSTRAP "${LAXIS_BOOTSTRAP}" SOURCES ${snapshot_sources})
 CMAKE
 "$cmake/cmake" -G Ninja -DCMAKE_MAKE_PROGRAM="$cmake/ninja" \
     -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 \
-    -DLAXIS_REPOSITORY="$root" -DLAXIS_BOOTSTRAP="$bootstrap" -S "$work" -B "$work/build"
+    -DLAXIS_REPOSITORY="$root" -DLAXIS_BOOTSTRAP="$bootstrap" -DLAXIS_RETAINED_SESSION="$retained_session" -S "$work" -B "$work/build"
 if $require_laxis_only; then
     # Ninja expands the target closure without compiling or executing it.
     "$cmake/ninja" -C "$work/build" -t commands app_launcher > "$work/app-graph"
@@ -58,6 +70,11 @@ fi
 "$cmake/cmake" --build "$work/build" --target app_launcher
 "$llvm/llvm-readelf" --dyn-syms --wide "$work/build/liblaxis_app.so" > "$work/symbols"
 grep -Eq ' GLOBAL .*Java_org_nativelisp_app_LaxisAppActivity_nativeRenderLinked$' "$work/symbols"
+if $retained_session; then
+    for entry in Start Request Close; do
+        grep -Eq " GLOBAL .*Java_org_nativelisp_app_LaxisAppActivity_native${entry}LinkedSession$" "$work/symbols"
+    done
+fi
 if $require_laxis_only; then
     "$llvm/llvm-readelf" --file-header --dynamic --dyn-syms --wide "$work/build/liblaxis_app.so" > "$work/app-elf"
     "$bootstrap" call-task "$root/scripts/linked-standalone-native-gate.lxs" sdk-native-audit-elf "$work/app-elf"
