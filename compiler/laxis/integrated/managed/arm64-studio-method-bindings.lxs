@@ -1,0 +1,50 @@
+; Count explicit (list 'name implementation) constructor rows. Skip quoted
+; data so a spelling in diagnostics or documentation cannot attest a binding.
+(defn launch-method-binding-rows (form name found)
+    (if (cons? form)
+        (if (arm64-source-head? form 'quote) found
+            (if (if (arm64-source-head? form 'list)
+                    (if (= (length form) 3) (= (at form 1) (list 'quote name)) false)
+                    false)
+                (cons (at form 2) found)
+                (launch-method-binding-rows (cdr form) name
+                    (launch-method-binding-rows (car form) name found))))
+        found))
+
+(defn launch-method-bindings-in (forms)
+    (let ((common (launch-scalar-definition forms '%li-common-environment))
+          (data (launch-scalar-definition forms '%li-data-primitives))
+          (host (launch-scalar-definition forms '%li-host-runtime-bindings))
+          (service (launch-scalar-definition forms '%li-runtime-environment)))
+        (let ((pairs '((+ +) (- -) (* *) (= =) (< <) (> >)
+                       (class (new %li-object-entry 'class))
+                       (generic %li-make-generic)
+                       (add-method %li-add-method)
+                       (raw-slot %li-guest-slot-read))))
+            (map (fn (row)
+                    (let ((name (car row)) (expected (at row 1)))
+                        (arm64-require (if (= (launch-method-binding-rows common name nil) (list expected))
+                                (if (null? (launch-method-binding-rows data name nil))
+                                    (if (null? (launch-method-binding-rows host name nil))
+                                        (null? (launch-method-binding-rows service name nil)) false)
+                                    false)
+                                false)
+                            (text+ "Extract Method stock binding changed: " name))
+                        name))
+                pairs))))
+
+(defn launch-refactor-method-declarations ()
+    (append
+        (launch-renderer-declarations
+            (read (text+ "(" (read-text-file "refactor-function-reference.lxs") "\n)"))
+            '(rf-ast=?) "Extract Method AST equality")
+        (launch-renderer-declarations
+            (read (text+ "(" (read-text-file "refactor-method-reference.lxs") "\n)"))
+            '(rm-method-shape? rm-method-parameters rm-known-classes?
+              rm-class-shape? rm-generic-shape? rm-generic-arity
+              rm-scan-declarations rm-end-of-line?) "Extract Method lexical rules")
+        (list (list 'defn 'studio-method-stock-bindings nil
+            (list 'quote (launch-method-bindings-in
+                (read (text+ "(" (read-text-file "macro-interpreter.lxs") "\n)"))))))
+        (read (text+ "(" (read-text-file "refactor-method-formatter.lxs") "\n"
+                        (read-text-file "refactor-method-scope.lxs") "\n)"))))

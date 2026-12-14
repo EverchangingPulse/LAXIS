@@ -1,0 +1,127 @@
+; A narrow fresh-project proof, never a proof for a persistent Console:
+; all top-level forms are structural declarations, and none of their bodies
+; may modify bindings or call user code. The backend supplies its known
+; canonical operations; the document cannot supply its own list.
+(defn studio-refactor-method-bodies-stable? (body parameters canonical)
+    (if (null? body) true
+        (if (rmn-safe? (car body) parameters canonical)
+            (studio-refactor-method-bodies-stable? (cdr body) parameters canonical)
+            false)))
+
+(defn studio-refactor-method-declaration-stable? (form reserved canonical)
+    (if (if (list? form) (< 1 (length form)) false)
+        (let ((head (car form)) (name (at form 1)))
+            (if (if (symbol? name) (studio-refactor-unreserved? (text+ name) reserved) false)
+                (cond
+                    ((eq? head 'defmethod)
+                        (if (rm-method-shape? form)
+                            (let ((params (rm-method-parameters (at form 2) nil nil)))
+                                (if (eq? (car params) 'ok)
+                                    (studio-refactor-method-bodies-stable?
+                                        (cdr (cdr (cdr form))) (at params 1) canonical)
+                                    false))
+                            false))
+                    ((eq? head 'defn)
+                        (if (rf-plain-defn? form)
+                            (studio-refactor-method-bodies-stable?
+                                (cdr (cdr (cdr form))) (at form 2) canonical)
+                            false))
+                    ; rm-scan-declarations proves the remaining shape,
+                    ; declaration order, specializers, name uniqueness and
+                    ; class-parent identity before the edits are generated.
+                    ((eq? head 'defclass) true)
+                    ((eq? head 'defgeneric) true)
+                    (else false))
+                false))
+        false))
+
+(defn studio-refactor-method-scope? (forms reserved canonical)
+    (if (null? forms) true
+        (if (studio-refactor-method-declaration-stable? (car forms) reserved canonical)
+            (studio-refactor-method-scope? (cdr forms) reserved canonical)
+            false)))
+
+(defn studio-refactor-method-edits (source rows definition children index range name canonical)
+    (let ((checked (rm-scan-declarations rows definition canonical nil nil nil 0)))
+        (if (eq? (car checked) 'ok)
+            (let ((params (rm-method-parameters (at definition 2) nil nil)))
+                (if (if (eq? (car params) 'ok) (not (null? (at params 2))) false)
+                    (let ((pattern (at children 2)) (first (car range)) (after (at range 1)))
+                        (let ((selected (text-slice source first after)))
+                            (rf-native-extract-method-preview
+                                (list true "" name nil selected (text-prefix? selected "[")
+                                    (if (text-contains? source "\r\n") "\r\n" "\n") first after (at range 2)
+                                    (text-slice source (car pattern) (at pattern 1)))
+                                (at definition index) (at params 1) canonical)))
+                    (rf-fail "Select a method with at least one named class specializer.")))
+            checked)))
+
+(defn studio-refactor-method-format (source rows owner span name canonical)
+    (let ((row (car owner)) (first (car span)) (after (at span 1)))
+        (let ((start (car row)) (end (at row 1)) (definition (at row 2)))
+            (let ((shape (studio-structural-spans source start end)))
+                (if (if (rm-method-shape? definition) (not (at shape 1)) false)
+                    (let ((children (at shape 2)))
+                        (let ((index (studio-refactor-body-index children first after 0)))
+                            (if (if (< 2 index)
+                                    (if (< index (length definition))
+                                        (rm-end-of-line? (text->codepoints (text-slice source end (text-length source))))
+                                        false)
+                                    false)
+                                (studio-refactor-method-edits source rows definition children index
+                                    (list first after end) name canonical)
+                                (rf-fail "Select a complete method-body expression without a trailing inline comment or form."))))
+                    (rf-fail "Select a top-level defmethod with ordinary parameters."))))))
+
+(defn studio-refactor-verified-method (source first after name reserved canonical)
+    (if (if (rf-valid-source? source)
+            (if (< -1 first)
+                (if (< first after)
+                    (if (not (< (text-length source) after))
+                        (= (studio-structural-source-status source) 0) false)
+                    false)
+                false)
+            false)
+        (let ((parsed (studio-source-forms source))
+              (span (studio-structural-range source first after)))
+            (if (if (car parsed)
+                    (if (< -1 (car span)) (not (at span 2)) false)
+                    false)
+                (let ((rows (at parsed 1)))
+                    (let ((forms (studio-refactor-row-forms rows nil)))
+                        (let ((problem (studio-refactor-binding-problem name forms reserved canonical)))
+                            (if (null? problem)
+                                (if (studio-refactor-method-scope? forms reserved canonical)
+                                    (let ((owner (studio-refactor-enclosing-definition rows (car span) (at span 1) 0)))
+                                        (if (null? owner) (rf-fail "Select a complete method-body expression.")
+                                            (studio-refactor-method-format source forms owner span name canonical)))
+                                    (rf-fail "Cannot prove the method's bindings stay unchanged."))
+                                (rf-fail problem)))))
+                (rf-fail "Select one complete parsed expression at UTF-8 boundaries.")))
+        (rf-fail "Extract Method needs a bounded UTF-8 source and a nonempty selection.")))
+
+(defn studio-refactor-method-preview (argument edited)
+    (let ((fields (studio-refactor-preview-arguments argument)))
+        (if (null? fields) (list false "Invalid Extract Method request")
+            (let ((lease (studio-refactor-function-lease (car fields))))
+                (if (car lease)
+                    ; Plan over the editor snapshot, but authorize Apply against
+                    ; the independent saved scope. Android also checks the
+                    ; editor still has the exact bytes used for this preview.
+                    (let ((plan (studio-refactor-verified-method edited
+                                    (at fields 1) (at fields 2) (at fields 3)
+                                    (studio-refactor-stock-reserved) (studio-method-stock-bindings))))
+                        (if (eq? (car plan) 'ok) (list true (list (at lease 1) plan))
+                            (list false (at plan 1))))
+                    lease)))))
+
+(defn studio-refactor-method-request (event argument edited)
+    (try
+        (if (if (null? studio-console-session) (null? studio-debug-session) false)
+            (if (eq? event "extract-method-preview")
+                (studio-refactor-method-preview argument edited)
+                (if (eq? event "extract-method-lease")
+                    (studio-refactor-check-function-lease argument edited)
+                    (list false "Unknown Extract Method request.")))
+            (list false "Extract Method needs a fresh project without a running Console or Debug session."))
+        (catch condition failure (list false (ex-message failure)))))

@@ -395,6 +395,9 @@ LXS
         cp "$root/android-runtime/studio_refactor_refresh.lxs" refactor-refresh.lxs
         cp "$root/../../ide/editor-refactor.lxs" refactor-function-reference.lxs
         cp "$root/../../android/app/src/main/assets/docs/editor-refactor-native.lxs" refactor-function-formatter.lxs
+        cp "$root/../../ide/editor-refactor-method.lxs" refactor-method-reference.lxs
+        cp "$root/../../android/app/src/main/assets/docs/editor-refactor-method-native.lxs" refactor-method-formatter.lxs
+        cp "$root/android-runtime/studio_refactor_method_scope.lxs" refactor-method-scope.lxs
         for unit in lease authority wire; do
             cp "$root/android-runtime/studio_refactor_function_$unit.lxs" "refactor-function-$unit.lxs"
         done
@@ -428,6 +431,7 @@ fi
     done
     cat "$managed/arm64-studio-first-stage-emitter.lxs"; printf '\n'
     cat "$managed/arm64-studio-refactor-emitter.lxs"; printf '\n'
+    cat "$managed/arm64-studio-method-bindings.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_real_power_kernel.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_worker_platform.lxs"; printf '\n'
     if [[ $mixed_retention == true ]]; then
@@ -3545,6 +3549,7 @@ fi
         (launch-production-dispatchers forms)
         (read (text+ "(" (read-text-file "refactor-refresh.lxs") "\n)"))
         (launch-refactor-function-declarations)
+        (launch-refactor-method-declarations)
         (read (text+ "(" (read-text-file "voice-words.lxs") "\n"
                         (read-text-file "voice-policy.lxs") "\n"
                         (read-text-file "voice-preview.lxs") "\n)"))
@@ -3567,14 +3572,16 @@ fi
                   (studio-layout-initialize) (chat-load-access) unit))
             '(defn studio-dispatch (event argument edited)
                 (if (eq? event "refactor-refresh") (studio-refactor-refresh argument)
-                    (if (if (eq? event "extract-function-preview") true (eq? event "extract-function-lease"))
+                    (if (if (eq? event "extract-method-preview") true (eq? event "extract-method-lease"))
+                        (studio-refactor-method-request event argument edited)
+                        (if (if (eq? event "extract-function-preview") true (eq? event "extract-function-lease"))
                         (studio-refactor-function-request event argument edited)
                         (if (eq? event "dictation-preview") (studio-dictation-preview-scoped argument)
                             (if (eq? event "structural-edit") (studio-structural-edit-scoped edited argument)
                                 (if (if (eq? event "test-explorer-discover") true
                                         (if (eq? event "test-explorer-run") true (eq? event "test-explorer-failures")))
                                     (studio-test-explorer-request event argument edited)
-                                    (dispatch event argument edited))))))))))
+                                    (dispatch event argument edited)))))))))))
 
 (defn launch-private-restart ()
     (arm64-standalone-reader-unit

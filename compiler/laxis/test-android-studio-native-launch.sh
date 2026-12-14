@@ -3,6 +3,88 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
 
+if [[ ${1:-} == --production-extract-method ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-extract-method LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; }
+    python3 - "$(realpath -- "$3")" "$(realpath -- "$2")" <<'PYTHON'
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+qemu, cli = sys.argv[1:]
+manifest = '''(project (name "method") (version "1.0.0") (entry "src/main.lxs")
+  (sources ("src/main.lxs")) (dependencies nil) (modules nil)
+  (profiles ((Debug mixed) (Release interpreted))) (exports nil) (tests nil))
+'''
+source = ("; Héllo\r\n(defclass item () (key))\r\n(defgeneric rank (x y))\r\n"
+          "(defmethod rank ((x item) (y item))\r\n"
+          "  [+ (raw-slot x 'key) (raw-slot y 'key)])\r\n")
+selected = "[+ (raw-slot x 'key) (raw-slot y 'key)]"
+path = "projects/method/src/main.lxs"
+manifest_path = "projects/method/method.lxp"
+
+def run(*events, opened=source):
+    args = [qemu, cli, "studio-request", str(work), "switch-project", "method", "",
+            "open", path, opened]
+    for event in events:
+        args.extend(event)
+    result = subprocess.run(args, text=True, capture_output=True, timeout=90)
+    if result.returncode:
+        raise AssertionError((result.returncode, result.stdout, result.stderr))
+    lines = result.stdout.splitlines()
+    assert len(lines) == len(events) + 2, lines
+    return [json.loads(row) for row in lines[-len(events):]]
+
+def compact(obj):
+    return json.dumps(obj, separators=(",", ":"), ensure_ascii=False)
+
+def fields(text):
+    raw = text.encode("utf-8")
+    first = raw.index(selected.encode())
+    return compact([path, first, first + len(selected.encode()), "extract-rank"])
+
+with tempfile.TemporaryDirectory() as tmp:
+    work = pathlib.Path(tmp)
+    root = work / path
+    root.parent.mkdir(parents=True)
+    (work / manifest_path).write_bytes(manifest.encode())
+    root.write_bytes(source.encode())
+    good, = run(("extract-method-preview", fields(source), source))
+    assert good[0] is True and good[1][0] is True, good
+    receipt, plan = good[1][1]
+    assert receipt == [manifest_path, manifest, path, source], receipt
+    assert plan[0] == "ok" and plan[1] == ["x", "y"], plan
+    left, right = plan[2]
+    first = source.encode().index(selected.encode())
+    end = first + len(selected.encode())
+    assert left == [end + 1, end + 1, "",
+                    "\r\n\r\n(defgeneric extract-rank (x y))\r\n"
+                    "(defmethod extract-rank ((x item) (y item))\r\n  " + selected + ")"], left
+    assert right == [first, end, selected, "[extract-rank x y]"], right
+    edited = "; unsaved\r\n" + source
+    same, unsaved = run(("extract-method-lease", path, compact(receipt)),
+                         ("extract-method-preview", fields(edited), edited))
+    assert same == [True, [True, True]], same
+    assert unsaved[0] is True and unsaved[1][0] is True, unsaved
+    unsaved_lease, unsaved_plan = unsaved[1][1]
+    shift = len("; unsaved\r\n".encode())
+    assert unsaved_lease == receipt and root.read_bytes() == source.encode(), unsaved
+    assert unsaved_plan[2][1][:2] == [first + shift, end + shift], unsaved
+    modified = source.replace("  [+ ", "  (set raw-slot x)\r\n  [+ ")
+    root.write_bytes(modified.encode())
+    stale, unsafe = run(("extract-method-lease", path, compact(receipt)),
+                        ("extract-method-preview", fields(modified), modified), opened=modified)
+    assert stale[1][0] is False and "changed" in stale[1][1], stale
+    assert unsafe[1][0] is False and "bindings" in unsafe[1][1], unsafe
+    computed = source.replace("((x item) (y item))", "((x (factory)) (y item))")
+    computed_reply, = run(("extract-method-preview", fields(computed), computed), opened=modified)
+    assert computed_reply[0] is True and computed_reply[1][0] is False, computed_reply
+print("PASS: linked Method preview, exact UTF-8/CRLF edits, unsaved buffer, stale lease and unsafe declaration refusals")
+PYTHON
+    exit
+fi
+
 if [[ ${1:-} == --production-joint-run ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-joint-run STATIC_LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; }
     cli=$(realpath -- "$2")
