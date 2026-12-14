@@ -271,3 +271,37 @@
                         (heap_mark_drain arena aw scratch sw used 0
                             (heap_mark_roots roots rw scratch sw used 0 0))) -53)))
         -53))
+
+; Consume the exact bitmap returned by the quiescent root inventory.
+; Keep input and work space separate so invalid input cannot alter its roots.
+(defn heap_mark_bitmap_roots ((roots :i64) (rw :i64) (scratch :i64) (sw :i64)
+                             (used :i64) (at :i64) (next :i64)) :i64
+    (if (< next 0) next
+        (if (= at rw) next
+            (let ((bit (word_buffer_get roots at rw)))
+                (if (= bit 0)
+                    (heap_mark_bitmap_roots roots rw scratch sw used (+ at 1) next)
+                    (if (= bit 1)
+                        (heap_mark_bitmap_roots roots rw scratch sw used (+ at 1)
+                            (heap_mark_enqueue scratch sw used next at))
+                        -52))))))
+
+(defn native_heap_mark_root_bitmap ((arena :i64) (aw :i64) (roots :i64) (rw :i64)
+                                   (scratch :i64) (sw :i64)) :i64
+    (if (cc_arena_ok arena aw)
+        (let ((used (word_buffer_get arena 0 aw)))
+            (if (if (= rw (+ used 1))
+                    (if (word_buffer_valid roots rw)
+                        (if (word_buffer_valid scratch sw)
+                            (if (heap_mark_disjoint arena aw roots rw)
+                                (if (heap_mark_disjoint arena aw scratch sw)
+                                    (heap_mark_disjoint roots rw scratch sw) 0) 0) 0) 0) 0)
+                (if (< sw (+ 1 (* used 2))) -53
+                    (if (= (word_buffer_get roots 0 rw) 0)
+                        (if (= (heap_mark_clear scratch sw used) 0)
+                            (heap_mark_finish scratch sw used
+                                (heap_mark_drain arena aw scratch sw used 0
+                                    (heap_mark_bitmap_roots roots rw scratch sw used 1 0))) -53)
+                        -52))
+                -53))
+        -53))
