@@ -87,6 +87,16 @@
                 (studio-boxed-restart-preview form))
             (if services (studio-boxed-virtual-timer-preview form) (studio-scalar-preview form)))))
 
+; Public call-task retains the stock closed-module preview except when the
+; opt-in owner supports the exact combined restart, timer and event profile.
+(defn studio-closed-task-joint-preview (form)
+    (if (if (studio-selection-public-restart-form? form 0)
+            (if (studio-selection-service-form? form 0 true)
+                (studio-selection-service-form? form 0 false) false)
+            false)
+        (studio-boxed-restart-profile-preview form 'services)
+        (studio-boxed-virtual-timer-preview form)))
+
 ; A distinct closed-module lane. Parser rows are stock source forms; no
 ; macro expansion, evaluator, reinterpretation or bytecode enters this lane.
 (defn studio-class-module-candidate? (rows)

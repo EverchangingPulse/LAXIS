@@ -210,7 +210,7 @@ endfunction()
 # Separate build-owned seed routine. Call only during authoritative startup
 # with the Android-owned workspace descriptor, never during source preview.
 function(laxis_generate_workspace_seed target)
-    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;OWNED_SERVICES;MIXED_RETENTION;JOINT_RUN;CONSOLE_ASSETS;SPARSE_QUEUE;SPARSE_QUEUE_AUDIT;SPARSE_QUEUE_RETIRE;SPARSE_QUEUE_SILENT" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
+    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;OWNED_SERVICES;MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;SPARSE_QUEUE;SPARSE_QUEUE_AUDIT;SPARSE_QUEUE_RETIRE;SPARSE_QUEUE_SILENT" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
     if(seed_UNPARSED_ARGUMENTS OR seed_KEYWORDS_MISSING_VALUES OR
             NOT IS_ABSOLUTE "${seed_BOOTSTRAP}" OR NOT IS_ABSOLUTE "${seed_STUDIO_SOURCE}")
         message(FATAL_ERROR "Workspace seed requires absolute build-owned BOOTSTRAP and STUDIO_SOURCE paths")
@@ -218,6 +218,9 @@ function(laxis_generate_workspace_seed target)
     if(seed_MIXED_RETENTION AND (NOT seed_FIRST_STAGE OR NOT seed_PRODUCTION OR NOT seed_OWNED_SERVICES
             OR seed_CONSOLE_ASSETS OR seed_SPARSE_QUEUE OR seed_NATIVE_ENTRY))
         message(FATAL_ERROR "MIXED_RETENTION requires FIRST_STAGE PRODUCTION OWNED_SERVICES without another profile")
+    endif()
+    if(seed_JOINT_CALL_TASK AND NOT seed_JOINT_RUN)
+        message(FATAL_ERROR "JOINT_CALL_TASK requires the compiled Studio joint Run owner")
     endif()
     if(seed_JOINT_RUN AND NOT seed_MIXED_RETENTION)
         message(FATAL_ERROR "JOINT_RUN requires the verified MIXED_RETENTION production profile")
@@ -276,6 +279,9 @@ function(laxis_generate_workspace_seed target)
             endif()
             if(seed_JOINT_RUN)
                 set(profile --production-joint-run)
+            endif()
+            if(seed_JOINT_CALL_TASK)
+                set(profile --production-joint-run-and-tasks)
             endif()
             if(seed_CONSOLE_ASSETS)
                 set(profile --production-console-assets)
@@ -640,6 +646,9 @@ function(laxis_generate_workspace_seed target)
                 BOOTSTRAP "${seed_BOOTSTRAP}" STOCK_ABI "${target}_boxed_restart_abi")
             target_link_libraries("${target}" PRIVATE "${target}_joint_run")
         endif()
+        if(seed_JOINT_CALL_TASK)
+            set_property(TARGET "${target}" PROPERTY LAXIS_COMPILED_CLI_JOINT_RUN TRUE)
+        endif()
         if(NOT seed_OWNED_SERVICES)
             target_link_libraries("${target}" PRIVATE laxis_android_native_test_session)
         endif()
@@ -716,10 +725,16 @@ function(laxis_add_studio_request_cli target seed_target)
                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_activation.lxs"
                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_worker.lxs"
                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-compiled-cli-library-run.lxs")
+        get_target_property(cli_joint_run "${seed_target}" LAXIS_COMPILED_CLI_JOINT_RUN)
+        set(cli_profile --compiled-cli)
+        if(cli_joint_run)
+            set(cli_profile --compiled-cli-joint-run)
+            list(APPEND source "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-compiled-cli-joint-task.lxs")
+        endif()
         set(generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-compiled-cli.S")
         add_custom_command(
             OUTPUT "${generated}"
-            COMMAND "${laxis_cli_bash}" "${driver}" --compiled-cli "${bootstrap}" "${generated}"
+            COMMAND "${laxis_cli_bash}" "${driver}" "${cli_profile}" "${bootstrap}" "${generated}"
             DEPENDS "${driver}" "${bootstrap}" "${source}" ${cli_compiler_inputs}
             VERBATIM)
         set(apk_generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-studio-apk-cli.S")
@@ -1010,7 +1025,7 @@ endfunction()
 # The build driver must choose real, ordered .lxs launcher sources explicitly;
 # no fixture or legacy implementation is selected as a default.
 function(laxis_add_android_release_targets)
-    cmake_parse_arguments(PARSE_ARGV 0 release "MIXED_RETENTION;JOINT_RUN" "BOOTSTRAP;STUDIO_SOURCE" "APP_SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 0 release "MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK" "BOOTSTRAP;STUDIO_SOURCE" "APP_SOURCES")
     if(release_UNPARSED_ARGUMENTS OR
             NOT IS_ABSOLUTE "${release_BOOTSTRAP}" OR NOT EXISTS "${release_BOOTSTRAP}" OR
             IS_DIRECTORY "${release_BOOTSTRAP}" OR IS_SYMLINK "${release_BOOTSTRAP}")
@@ -1034,6 +1049,9 @@ function(laxis_add_android_release_targets)
     endif()
     if(release_JOINT_RUN)
         list(APPEND seed_profile JOINT_RUN)
+    endif()
+    if(release_JOINT_CALL_TASK)
+        list(APPEND seed_profile JOINT_CALL_TASK)
     endif()
     laxis_generate_workspace_seed(laxis_studio_seed ${seed_profile}
         BOOTSTRAP "${release_BOOTSTRAP}" STUDIO_SOURCE "${release_STUDIO_SOURCE}")

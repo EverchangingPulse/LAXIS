@@ -195,6 +195,7 @@ owned_services=false
 mixed_retention=false
 mixed_worker_only=false
 joint_run=false
+joint_call_task=false
 if [[ ${1:-} == --native-launch ]]; then
     profile=2
     [[ $# == 5 ]] || { echo "Native launch requires an explicit build-owned entry source" >&2; exit 2; }
@@ -223,11 +224,12 @@ elif [[ ${1:-} == --production-sparse-queue ]]; then
     profile=3
     sparse_queue=true
     shift
-elif [[ ${1:-} == --production-joint-run ]]; then
+elif [[ ${1:-} == --production-joint-run || ${1:-} == --production-joint-run-and-tasks ]]; then
     profile=3
     owned_services=true
     mixed_retention=true
     joint_run=true
+    if [[ $1 == --production-joint-run-and-tasks ]]; then joint_call_task=true; fi
     shift
 elif [[ ${1:-} == --production-mixed-retention || ${1:-} == --production-mixed-retention-worker-assembly ]]; then
     profile=3
@@ -246,7 +248,7 @@ elif [[ ${1:-} == --first-stage ]]; then
     profile=1
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run | --production-joint-run-and-tasks | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 source=$(realpath -- "$2")
 out=$(realpath -- "$(dirname -- "$3")")/$(basename -- "$3")
@@ -443,6 +445,11 @@ fi
         printf '%s\n' '(defn launch-joint-run-bindings () (quote (("%studio-joint-run-owner-capability" 12))))'
     else
         printf '%s\n' '(defn launch-joint-run-bindings () nil)'
+    fi
+    if [[ $joint_call_task == true ]]; then
+        printf '%s\n' '(defn launch-joint-call-task? () true)'
+    else
+        printf '%s\n' '(defn launch-joint-call-task? () false)'
     fi
     cat <<'LXS'
 (defn launch-grapheme-range-table (key rows)
@@ -3186,8 +3193,10 @@ fi
                             '(defn arm64-boxed-circular-primitive (name) nil)
                             (launch-scalar-rewrite (launch-scalar-definition forms name))))
                     (launch-boxed-selection-names))
-                (read (text+ "(" (read-text-file "boxed-class-module.lxs") "\n"
-                    (read-text-file "boxed-selection.lxs") "\n)")))))
+                (let ((rows (read (text+ "(" (read-text-file "boxed-class-module.lxs") "\n"
+                                  (read-text-file "boxed-selection.lxs") "\n)"))))
+                    (if (launch-joint-call-task?) rows
+                        (filter (fn (form) (not (eq? (at form 1) 'studio-closed-task-joint-preview))) rows))))))
             (let ((wide (map (fn (form) (list (at form 1) (length (at form 2))))
                             (filter (fn (form) (< 8 (length (at form 2)))) selected))))
                 (map (fn (form) (launch-boxed-selection-pack-definition form wide)) selected)))))
@@ -3203,7 +3212,8 @@ fi
           studio-native-run-boxed? studio-native-run-form
           studio-selection-public-restart-form? studio-boxed-restart-profile-preview studio-boxed-restart-preview
           studio-selection-virtual-timer-form? studio-selection-service-form?
-          studio-boxed-virtual-timer-preview studio-selection-native-preview)))
+          studio-boxed-virtual-timer-preview studio-selection-native-preview)
+        (if (launch-joint-call-task?) '(studio-closed-task-joint-preview) nil)))
 
 (defn launch-macro-declarations (forms)
     (append (launch-macro-root-setup forms)
@@ -4060,7 +4070,9 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                          (launch-runtime-export 'studio-wiki-lookup-tables "laxis_aot_studio_wiki_lookup_tables" targets)
                          (launch-runtime-export 'studio-compile-selection-source "laxis_aot_studio_compile_selection" targets)
                          (launch-runtime-export 'studio-selection-native-preview "laxis_aot_studio_emit_selection" targets)
-                         (launch-runtime-export 'studio-boxed-virtual-timer-preview "laxis_aot_studio_emit_closed_task" targets)
+                         (launch-runtime-export (if (launch-joint-call-task?)
+                                                    'studio-closed-task-joint-preview 'studio-boxed-virtual-timer-preview)
+                             "laxis_aot_studio_emit_closed_task" targets)
                          (launch-runtime-export 'studio-voice-preview "laxis_aot_studio_voice_preview" targets)
                          (launch-runtime-export 'studio-structural-edit "laxis_aot_studio_structural_edit" targets)
                          (launch-runtime-export 'studio-live-diagnostics-request "laxis_aot_studio_live_diagnostics" targets)

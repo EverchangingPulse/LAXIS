@@ -13,7 +13,37 @@
         (text+ (compiled-cli-stub (car messages) n)
                (compiled-cli-message-data (cdr messages) (+ n 1)))))
 
-(defn emit (src)
+(defn compiled-cli-rewrite (form original replacement)
+    (if (= form original) replacement
+        (if (cons? form)
+            (cons (compiled-cli-rewrite (car form) original replacement)
+                  (compiled-cli-rewrite (cdr form) original replacement))
+            form)))
+
+(defn compiled-cli-joint-definition (form)
+    (cond
+        ((eq? (at form 1) 'task_run_as_assembly)
+            (let ((rewritten (compiled-cli-rewrite form '(cli_task_run env listing)
+                                   '(task_run_listing env arena page listing))))
+                (arm64-require (not (= form rewritten)) "Closed task listing call changed")
+                rewritten))
+        ((eq? (at form 1) 'compiled_cli_start)
+            (let ((rewritten (compiled-cli-rewrite form '(let ((destroyed (cli_destroy owner))) result)
+                                   '(task_destroy_result owner result page))))
+                (arm64-require (not (= form rewritten)) "Closed task destroy call changed")
+                rewritten))
+        (else form)))
+
+(defn compiled-cli-joint-prefix-data ()
+    (text+ ".section .rodata\n"
+        (compiled-cli-stub
+            "// LAXIS unlinked boxed virtual timer assembly\n// LAXIS unlinked boxed restart, timer and event assembly\n"
+            99)
+        ".text\n.p2align 2\n.Lc_cli_joint_prefix:\n"
+        "    adrp x0,.Lc_cli_99\n    add x0,x0,:lo12:.Lc_cli_99\n    ret\n"))
+
+(defn compiled-cli-emit (src joint)
+
     (let ((messages (list
                 "Usage: lisp run-compiled SOURCE.lxs IMAGE.lxc (additional files are not supported)\n"
                 "native artifact: image differs from the native compiler output\n"
@@ -39,8 +69,10 @@
                 "defn" "fn" "let" "kit-apk" "ide-export-plan" ":i64" "+" "*" "-")))
         (list true (text+
             (arm64-standalone-reader-unit
-                (read src)
-                '((native_buffer_capability 0 "")
+                (let ((forms (read src))) (if joint (map compiled-cli-joint-definition forms) forms))
+                (append (if joint '((cli_joint_prefix 0 ".Lc_cli_joint_prefix")
+                                    (cli_run_joint_task 2 "laxis_reader_studio_owner_joint_closed_task")) nil)
+                  '((native_buffer_capability 0 "")
                   (cli_message 1 "compiled_cli_message_value")
                   (cli_close 1 "close") (cli_open 3 "open") (cli_openat 4 "openat")
                   (cli_fsync 1 "fsync") (cli_linkat 5 "linkat")
@@ -78,7 +110,8 @@
                   (cli_task_run 2 "laxis_reader_boxed_producer_run_listing")
                   (cli_task_text_view 3 "compiled_cli_task_text_view")
                   (cli_task_condition 2 "laxis_reader_native_condition_from_status")
-                  (cli_task_condition_message 3 "laxis_reader_native_condition_field")))
+                  (cli_task_condition_message 3 "laxis_reader_native_condition_field"))))
+            (if joint (compiled-cli-joint-prefix-data) "")
             ".section .rodata\n" (compiled-cli-message-data messages 0)
             ".text\n.p2align 2\ncompiled_cli_message_value:\n"
             (compiled-cli-message-arm 0 (length messages))
@@ -87,3 +120,6 @@
             "    bl laxis_arena_text_view\n    ldr x2, [sp, #16]\n"
             "    stp x0, x1, [x2]\n    ldp x29, x30, [sp], #32\n    ret\n"
             ".global main\n.set main,laxis_reader_compiled_cli_main\n"))))
+
+(defn emit (src) (compiled-cli-emit src false))
+(defn emit-joint-closed-task (src) (compiled-cli-emit src true))

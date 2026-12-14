@@ -24,6 +24,8 @@ if [[ ${1:-} == --boxed-candidate-compiler-abi ]]; then profile=boxed-restart-ab
 if [[ ${1:-} == --boxed-indexed-timers-abi ]]; then profile=boxed-restart-abi; indexed_timers=yes; shift; fi
 if [[ ${1:-} == --boxed-restart-abi ]]; then profile=boxed-restart-abi; shift; fi
 if [[ ${1:-} == --compiled-cli ]]; then profile=compiled-cli; shift; fi
+compiled_cli_emitter=emit
+if [[ ${1:-} == --compiled-cli-joint-run ]]; then profile=compiled-cli; compiled_cli_emitter=emit-joint-closed-task; shift; fi
 if [[ ${1:-} == --closed-library-verify ]]; then profile=closed-library-verify; shift; fi
 if [[ ${1:-} == --closed-library-activation ]]; then profile=closed-library-activation; shift; fi
 if [[ ${1:-} == --closed-library-owner ]]; then profile=closed-library-owner; shift; fi
@@ -48,7 +50,7 @@ if [[ ${1:-} == --git-staged-reply-proof ]]; then profile=git-staged-reply-proof
 if [[ ${1:-} == --git-staged-cli-owner ]]; then profile=git-staged-cli-owner; shift; fi
 if [[ ${1:-} == --git-staged-reply-decoder-proof ]]; then profile=git-staged-reply-decoder-proof; shift; fi
 if [[ ${1:-} == --git-staged-scope-proof ]]; then profile=git-staged-scope-proof; shift; fi
-if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--boxed-isolated-candidate-stage|--compiled-cli|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--closed-library-owner|--studio-jni|--studio-apk-asset-capture|--studio-sdk-asset-owner|--studio-git-local-refs|--git-index-v2-proof|--git-loose-object-proof|--git-staged-proof|--git-pack-index-proof|--git-packed-object-proof|--git-delta-proof|--git-pack-catalogue-proof|--git-pack-lookup-proof|--git-stage-object-proof|--git-staged-v2-proof|--git-object-format-proof|--git-staged-reply-proof|--git-staged-cli-owner|--git-staged-reply-decoder-proof|--git-staged-scope-proof] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--boxed-isolated-candidate-stage|--compiled-cli|--compiled-cli-joint-run|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--closed-library-owner|--studio-jni|--studio-apk-asset-capture|--studio-sdk-asset-owner|--studio-git-local-refs|--git-index-v2-proof|--git-loose-object-proof|--git-staged-proof|--git-pack-index-proof|--git-packed-object-proof|--git-delta-proof|--git-pack-catalogue-proof|--git-pack-lookup-proof|--git-stage-object-proof|--git-staged-v2-proof|--git-object-format-proof|--git-staged-reply-proof|--git-staged-cli-owner|--git-staged-reply-decoder-proof|--git-staged-scope-proof] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 if [[ ${1:-} == --git-loose-object-proof ]]; then profile=git-loose-object-proof; shift; fi
 if [[ ${1:-} == --git-index-v2-proof ]]; then profile=git-index-v2-proof; shift; fi
 if [[ ${1:-} == --git-loose-object-proof ]]; then profile=git-loose-object-proof; shift; fi
@@ -121,6 +123,7 @@ cd "$work"
 source="$root/standalone-runtime/studio-aot-envelope.lxs"
 if [[ $profile == compiled-cli ]]; then
     cat "$root"/android-runtime/studio-compiled-cli{,-output,-task}.lxs > cli.lxs
+    if [[ $compiled_cli_emitter != emit ]]; then cat "$root/android-runtime/studio-compiled-cli-joint-task.lxs" >> cli.lxs; fi
     source="$work/cli.lxs"
 fi
 if [[ $profile == studio-apk-cli ]]; then
@@ -362,7 +365,7 @@ elif [[ $profile == studio-sdk-asset-owner ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-studio-sdk-asset-owner "($(cat "$source")
 )" > generated.S
 else
-    "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$source")
+    "$bootstrap" call-task "$work/compiler.lxs" "$compiled_cli_emitter" "($(cat "$source")
 )" > generated.S
 fi
 if [[ $profile == compiled-cli ]]; then

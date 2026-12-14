@@ -6,7 +6,7 @@
     (+ (session_joint_generation owner) 8))
 (defn session_owner_bytes () :i64 (+ (session_joint_record 0) 224))
 
-(defn session_joint_live ((owner :i64)) :i64
+(defn session_joint_root_p ((owner :i64)) :i64
     (if (word_buffer_valid owner 2311)
         (let ((prefix (word_buffer_get owner 14 2311)))
             (if (if (= prefix (+ owner (session_owner_environment_bytes)))
@@ -15,11 +15,14 @@
                             (= (word_buffer_get owner 2 2311) (session_owner_rows owner)) 0) 0) 0)
                 (if (if (= (word_buffer_get prefix 15 25) 3)
                         (= (word_buffer_get prefix 2 25) owner) 0)
-                    (if (= (word_buffer_get (session_owner_lock owner) 0 1) 1)
-                        (< -1 (session_owner_fd owner)) 0)
+                    (< -1 (session_owner_fd owner))
                     0)
                 0))
         0))
+
+(defn session_joint_live ((owner :i64)) :i64
+    (if (session_joint_root_p owner)
+        (= (word_buffer_get (session_owner_lock owner) 0 1) 1) 0))
 
 (defn session_joint_cleanup_current ((owner :i64)) :i64
     (session_joint_cleanup (session_joint_record owner)
@@ -29,19 +32,37 @@
     (let ((boxed (session_joint_box owner status)))
         (if (< boxed 0) boxed (session_joint_reply owner boxed 0))))
 
+(defn session_joint_begin ((owner :i64)) :i64
+    (let ((status (session_joint_cleanup_current owner)))
+        (if (= status 0)
+            (let ((slot (session_joint_generation owner)))
+                (let ((generation (word_buffer_get slot 0 1)))
+                    (if (if (< -1 generation) (< generation 9223372036854775807) 0)
+                        (let ((next (+ generation 1)))
+                            (if (= (word_buffer_set slot 0 1 next) 0) next -53))
+                        -53)))
+            status)))
+
 (defn studio_owner_joint_listing ((owner :i64) (listing :i64)) :i64
     (if (session_joint_live owner)
-        (let ((status (session_joint_cleanup_current owner)))
-            (if (= status 0)
-                (let ((slot (session_joint_generation owner)))
-                    (let ((generation (word_buffer_get slot 0 1)))
-                        (if (if (< -1 generation) (< generation 9223372036854775807) 0)
-                            (let ((next (+ generation 1)))
-                                (if (= (word_buffer_set slot 0 1 next) 0)
-                                    (session_joint_listing owner listing (session_joint_record owner) next)
-                                    (session_joint_failure owner -53)))
-                            (session_joint_failure owner -53))))
-                (session_joint_failure owner status)))
+        (let ((next (session_joint_begin owner)))
+            (if (< 0 next)
+                (session_joint_listing owner listing (session_joint_record owner) next)
+                (session_joint_failure owner next)))
+        -52))
+
+; call-task receives a fresh CLI-owned root, not an already locked request.
+; Return the guest's raw task pair; preserve condition status and receipt alike.
+(defn studio_owner_joint_closed_task ((owner :i64) (listing :i64)) :i64
+    (if (session_joint_root_p owner)
+        (let ((lock (session_owner_lock owner)))
+            (if (= (session_owner_claim lock) 1)
+                (let ((next (session_joint_begin owner)))
+                    (let ((result (if (< 0 next)
+                                      (session_joint_raw owner listing (session_joint_record owner) next)
+                                      next)))
+                        (let ((released (session_owner_unlock lock))) result)))
+                -50))
         -52))
 
 (defn studio_owner_session_destroy ((owner :i64)) :i64

@@ -158,6 +158,7 @@ laxis_owner_session_unlock:
                     (if joint
                         '((session_joint_cleanup 2 "laxis_reader_bcjo_cleanup")
                           (session_joint_listing 4 "laxis_reader_bcjo_studio_listing")
+                          (session_joint_raw 4 "laxis_reader_bcjo_run_listing")
                           (session_joint_box 2 "laxis_native_box_literal_i64")
                           (session_joint_reply 3 "laxis_reader_boxed_producer_reply"))
                         nil)
@@ -173,7 +174,8 @@ laxis_owner_session_unlock:
                       (session_owner_duplicate 1 "laxis_owner_session_duplicate")
                       (session_owner_out 2 "laxis_owner_session_out")
                       (session_owner_claim 1 "laxis_owner_session_claim")
-                      (session_owner_unlock 1 "laxis_owner_session_unlock")))))))
+                      (session_owner_unlock 1 "laxis_owner_session_unlock"))))
+            (if joint ".hidden laxis_reader_studio_owner_joint_closed_task\n" ""))))
 
 (defn arm64-studio-session-owner-probe (src)
     (text+

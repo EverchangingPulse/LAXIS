@@ -34,6 +34,11 @@ if(LAXIS_ENABLE_STUDIO_JOINT_RUN AND (LAXIS_VERIFY_STUDIO_JNI OR NOT LAXIS_ENABL
     message(FATAL_ERROR "Studio joint Run requires the normal Mixed-retention release core")
 endif()
 
+option(LAXIS_ENABLE_STUDIO_JOINT_CALL_TASK "Enable the separately staged closed call-task route" OFF)
+if(LAXIS_ENABLE_STUDIO_JOINT_CALL_TASK AND NOT LAXIS_ENABLE_STUDIO_JOINT_RUN)
+    message(FATAL_ERROR "Joint call-task requires the native Studio joint Run owner")
+endif()
+
 set(LAXIS_RELEASE_STANDALONE_SOURCES "" CACHE STRING "Ordered absolute build-owned .lxs release launcher sources (entry last)")
 include("${laxis_runtime}/components.cmake")
 if(LAXIS_VERIFY_STUDIO_JNI)
@@ -54,6 +59,9 @@ else()
     endif()
     if(LAXIS_ENABLE_STUDIO_JOINT_RUN)
         list(APPEND laxis_release_profile JOINT_RUN)
+    endif()
+    if(LAXIS_ENABLE_STUDIO_JOINT_CALL_TASK)
+        list(APPEND laxis_release_profile JOINT_CALL_TASK)
     endif()
     laxis_add_android_release_targets(${laxis_release_profile}
         BOOTSTRAP "${LAXIS_STUDIO_BOOTSTRAP}"

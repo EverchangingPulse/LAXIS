@@ -1,0 +1,28 @@
+; Listing text is compiler-produced. Its exact prefix chooses an owner;
+; the owner still independently verifies the assembly, imports, and result.
+(defn task_joint_prefix_eq ((data :i64) (prefix :i64) (n :i64) (i :i64)) :i64
+    (if (= i n) 1
+        (if (= (cli_byte data i) (cli_byte prefix i))
+            (task_joint_prefix_eq data prefix n (+ i 1)) 0)))
+
+(defn task_joint_listing_p ((arena :i64) (page :i64) (listing :i64)) :i64
+    (let ((scratch (+ page 768)) (prefix (cli_joint_prefix)))
+        (let ((view (cli_task_text_view arena listing scratch)) (n (cli_strlen prefix)))
+            (let ((data (word_buffer_get scratch 0 2))
+                  (length (word_buffer_get scratch 1 2)))
+                (if (if (= data 0) 0 (< (- n 1) length))
+                    (task_joint_prefix_eq data prefix n 0) 0)))))
+
+(defn task_run_listing ((env :i64) (arena :i64) (page :i64) (listing :i64)) :i64
+    (if (task_joint_listing_p arena page listing)
+        (cli_run_joint_task env listing)
+        (cli_task_run env listing)))
+
+; Joint teardown may retain an owned receipt on release failure. Retry
+; destroy, not guest execution, before reporting success or letting argv exit.
+(defn task_destroy_result ((owner :i64) (result :i64) (page :i64)) :i64
+    (let ((destroyed (cli_destroy owner)))
+        (if (if (< destroyed 0) (= (word_buffer_get page 14 15) 2) 0)
+            (let ((retried (cli_destroy owner)))
+                (if (if (< retried 0) (= result 0) 0) -63 result))
+            result)))
