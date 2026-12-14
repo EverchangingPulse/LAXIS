@@ -120,10 +120,26 @@ cd "$work"
               ("laxis_native_event_unsubscribe" "laxis_reader_owned_event_session_off")
               ("laxis_native_event_list" "laxis_reader_owned_event_session_emit")))))
 
+(defn launch-retained-forms (source)
+    (filter (fn (form) (not (eq? (at form 1) 'launch_slots))) (read source)))
+
+(defn launch-retained-imports ()
+    (append (filter (fn (binding) (not (eq? (car binding) 'launch_arena_init)))
+                (launch-owner-imports))
+        '((launch_slots 0 "laxis_reader_retained_launch_slots")
+          (launch_arena_init 4 "laxis_reader_retained_arena_init"))))
+
+(defn emit-retained-arena (source)
+    (list true
+        (arm64-standalone-reader-unit (read source)
+            '((native_buffer_capability 0 "")
+              (event_timer_arena_slot_limit 0 "laxis_reader_event_timer_arena_slot_limit")
+              (event_timer_arena_words 1 "laxis_reader_event_timer_arena_words")))))
+
 (defn emit-retained-heap (heap-source)
     (arm64-standalone-reader-unit (read heap-source)
         '((native_buffer_capability 0 "")
-          (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+          (cc_arena_ok 2 "laxis_reader_retained_arena_ok")
           (cc_handle_ok 3 "laxis_reader_cc_handle_ok")
           (cc_kind 3 "laxis_reader_cc_kind")
           (cc_field 4 "laxis_reader_cc_field")
@@ -149,16 +165,16 @@ cd "$work"
         (launch-owner-alias "__wrap_laxis_native_startup_pair" "app_session_capture_pair"))))
 
 (defn emit-launch-owner-retained (owner-source retained-source heap-source)
-    (let ((forms (append (read owner-source) (read retained-source))))
+    (let ((forms (append (launch-retained-forms owner-source) (read retained-source))))
         (list true (text+
             (emit-retained-heap heap-source)
             (arm64-standalone-reader-unit forms
-                (append (launch-owner-imports)
+                (append (launch-retained-imports)
                     '((session_event_words 0 "laxis_reader_owned_event_combined_words")
                       (session_prepare_events 3 "laxis_reader_owned_event_prepare_combined")
                       (session_timer_words 1 "laxis_reader_owned_timer_words")
                       (session_bind_timer 3 "laxis_reader_owned_timer_bind_combined")
-                      (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+                      (cc_arena_ok 2 "laxis_reader_retained_arena_ok")
                       (cc_handle_ok 3 "laxis_reader_cc_handle_ok")
                       (cc_kind 3 "laxis_reader_cc_kind")
                       (cc_field 4 "laxis_reader_cc_field")
@@ -181,16 +197,16 @@ cd "$work"
             (launch-owner-alias "laxis_native_app_session_close" "app_session_close")))))
 
 (defn emit-launch-owner-retained-test (owner-source retained-source heap-source fixture-source)
-    (let ((forms (append (read owner-source) (append (read retained-source) (read fixture-source)))))
+    (let ((forms (append (launch-retained-forms owner-source) (append (read retained-source) (read fixture-source)))))
         (list true (text+
             (emit-retained-heap heap-source)
             (arm64-standalone-reader-unit forms
-                (append (launch-owner-imports)
+                (append (launch-retained-imports)
                     '((session_event_words 0 "laxis_reader_owned_event_combined_words")
                       (session_prepare_events 3 "laxis_reader_owned_event_prepare_combined")
                       (session_timer_words 1 "laxis_reader_owned_timer_words")
                       (session_bind_timer 3 "laxis_reader_owned_timer_bind_combined")
-                      (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+                      (cc_arena_ok 2 "laxis_reader_retained_arena_ok")
                       (cc_handle_ok 3 "laxis_reader_cc_handle_ok")
                       (cc_kind 3 "laxis_reader_cc_kind")
                       (cc_field 4 "laxis_reader_cc_field")
@@ -329,6 +345,9 @@ if [[ $profile == owner-retained || $profile == owner-retained-test ]]; then
 )")
     fi
     "$bootstrap" call-task "$work/compiler.lxs" "$entry" "${args[@]}" > generated.S
+    "$bootstrap" call-task "$work/compiler.lxs" emit-retained-arena \
+        "($(cat "$root/android-runtime/standalone-app-session-arena.lxs")
+)" >> generated.S
     "$bootstrap" call-task "$work/compiler.lxs" emit-retained-closures \
         "($(cat "$root/android-runtime/standalone-app-session-closures.lxs")
 )" >> generated.S

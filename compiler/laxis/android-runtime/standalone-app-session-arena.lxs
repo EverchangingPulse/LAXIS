@@ -1,0 +1,21 @@
+; Native arena sizing for the retained launcher only. Reuse the compiled
+; service policy, so the owner, heap, timer and event table agree.
+(defn retained_launch_slots () :i64 (event_timer_arena_slot_limit))
+
+(defn retained_arena_ok ((arena :i64) (words :i64)) :i64
+    (if (word_buffer_valid arena words)
+        (let ((need (event_timer_arena_words arena)))
+            (if (< 0 need) (= (< words need) 0) 0)) 0))
+
+(defn retained_arena_init ((arena :i64) (bytes :i64)
+                           (limit :i64) (text :i64)) :i64
+    (if (if (= limit (event_timer_arena_slot_limit))
+            (if (= text 1048576) (= bytes (+ 32 (+ (* 32 limit) text))) 0) 0)
+        (let ((words (word_div bytes 8)))
+            (if (word_buffer_valid arena words)
+                (if (= (word_buffer_set arena 0 words 0) 0)
+                    (if (= (word_buffer_set arena 1 words limit) 0)
+                        (if (= (word_buffer_set arena 2 words 0) 0)
+                            (if (= (word_buffer_set arena 3 words text) 0) 0 -3) -3) -3) -3)
+                -3))
+        -3))

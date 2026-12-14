@@ -854,6 +854,7 @@ function(laxis_add_standalone_native_reply target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-session-${input}.lxs")
         endforeach()
         list(APPEND owner_inputs
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-session-arena.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/standalone-app-session-closures.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_heap_mark.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_heap_roots.lxs")

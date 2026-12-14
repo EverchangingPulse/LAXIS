@@ -40,15 +40,7 @@
         -52))
 
 (defn owned_event_arena_words ((arena :i64)) :i64
-    (if (word_buffer_valid arena 4)
-        (let ((used (word_buffer_get arena 0 4)) (slots (word_buffer_get arena 1 4))
-              (cursor (word_buffer_get arena 2 4)) (text (word_buffer_get arena 3 4)))
-            (if (if (< 0 slots) (< slots 16385) 0)
-                (if (if (< used 0) 0 (= (< slots used) 0))
-                    (if (if (< text 0) 0 (< text 1048577))
-                        (if (if (< cursor 0) 0 (= (< text cursor) 0))
-                            (+ (+ 4 (* 4 slots)) (word_div (+ text 7) 8)) 0) 0) 0) 0))
-        0))
+    (event_timer_arena_words arena))
 (defn owned_event_blank ((state :i64) (sw :i64) (at :i64)) :i64
     (if (= at sw) 1
         (if (= (word_buffer_get state at sw) 0)
