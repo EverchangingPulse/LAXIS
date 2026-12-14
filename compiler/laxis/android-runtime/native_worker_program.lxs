@@ -12,7 +12,7 @@
 (defn worker_program_service_ledger ((env :i64)) :i64
     (+ (worker_program_session env) (worker_services_bytes)))
 (defn worker_program_span () :i64
-    (+ (worker_program_service_ledger 0) 16))
+    (+ (worker_program_service_ledger 0) 24))
 
 (defn worker_program_bare_open () :i64
     (let ((env (worker_platform_map 0 (worker_program_span) 3 34 -1 0)))

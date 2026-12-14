@@ -357,6 +357,7 @@ LXS
           cat "$root/android-runtime/native_worker_environment.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_batch.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_program.lxs"; printf '\n'
+          cat "$root/android-runtime/native_studio_console_owner.lxs"; printf '\n'
           if [[ $sparse_queue == true ]]; then
               for unit in owner_storage queue_ranges queue_boxes worker_transfer worker_graph live_owner; do
                   cat "$root/android-runtime/studio_sparse_${unit}.lxs"; printf '\n'
@@ -1917,7 +1918,15 @@ fi
             (let ((stock (launch-scalar-definition forms name)))
                 (if (if assets? (eq? name 'switch-project) false)
                     (launch-switch-project-cache stock)
-                    (launch-project-creation-rewrite stock))))
+                    (let ((planned (launch-project-creation-rewrite stock)))
+                        (if (if assets? false (eq? name 'activate-project))
+                            (let ((retired (launch-rewrite-exact planned '(studio-clear-project-watch name)
+                                    '(do (funcall %studio-owned-console-retire)
+                                         (studio-clear-project-watch name)))))
+                                (arm64-require (not (= retired planned))
+                                    "Stock project activation no longer retires Console state")
+                                retired)
+                            planned)))))
         '(ps-manifest ps-project-doc ps-sync-project-list activate-project switch-project new-project)))
 
 (defn launch-module-creation-rewrite (form)
@@ -3459,7 +3468,13 @@ fi
                                     unit)
                                     (funcall %studio-console-eval studio-console-session source))
                                 '(studio-console-assets source))
-                            entry))
+                            (launch-rewrite-exact entry
+                                '(do (if (null? studio-console-session)
+                                    (set studio-console-session
+                                        (funcall %studio-console-open (studio-runtime-root-bundle) false))
+                                    unit)
+                                    (funcall %studio-console-eval studio-console-session source))
+                                '(funcall %studio-owned-console-eval source (fn () (studio-runtime-root-bundle))))))
                     report)))))
 
 (defn launch-runtime-debug (studio)
@@ -3727,7 +3742,9 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
     (text+
         (apply text+ (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
             '(%studio-worker-owner %studio-worker-limit %studio-worker-configure
-              %studio-worker-stats %studio-worker-run-batch %studio-program-run %studio-console-open %studio-console-eval
+              %studio-worker-stats %studio-worker-run-batch %studio-program-run %studio-owned-console-eval
+              %studio-owned-console-retire
+              %studio-console-open %studio-console-eval
               %studio-debug-watch-frame %studio-debug-expand-frame)))
         (arm64-worker-platform-assembly)
         (launch-mixed-worker-platform)
@@ -3745,6 +3762,11 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
               (worker_arena_init 4 "laxis_arena_init")
               (worker_program_arena_init 4 "laxis_app_arena_init")
               (worker_program_invoke 3 "laxis_worker_program_invoke")
+              (worker_console_ui_slot 1 "laxis_reader_session_owner_console_gate")
+              (worker_console_retire_ui 1 "laxis_reader_session_owner_console_retire")
+              (worker_console_get_roots 2 "laxis_worker_console_roots")
+              (worker_console_open_session 3 "laxis_worker_console_open")
+              (worker_console_eval_session 3 "laxis_worker_console_eval")
               (worker_call_entry_address 0 "laxis_worker_call_entry_address")
               (worker_runtime_invoke 3 "laxis_worker_runtime_invoke")
               (worker_bindings_begin 1 "laxis_reader_bindings_begin")

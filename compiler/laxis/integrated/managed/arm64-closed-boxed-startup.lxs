@@ -1095,6 +1095,8 @@
         ((eq? name '%studio-worker-stats) '("worker_stats" 1 "laxis_reader_worker_binding_guest_stats"))
         ((eq? name '%studio-worker-run-batch) '("worker_run_batch" 2 "laxis_reader_worker_batch_guest_run"))
         ((eq? name '%studio-program-run) '("program_run" 2 "laxis_reader_worker_program_guest_run"))
+        ((eq? name '%studio-owned-console-eval) '("owned_console_eval" 2 "laxis_reader_worker_console_guest_eval"))
+        ((eq? name '%studio-owned-console-retire) '("owned_console_retire" 0 "laxis_reader_worker_console_guest_retire"))
         ((eq? name '%studio-console-open) '("console_open" 2 "laxis_aot_studio_console_open"))
         ((eq? name '%studio-console-eval) '("console_eval" 2 "laxis_aot_studio_console_eval"))
         ((eq? name '%studio-debug-watch-frame) '("debug_watch_frame" 2 "laxis_aot_studio_debug_watch_frame"))

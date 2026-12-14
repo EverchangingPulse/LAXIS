@@ -44,17 +44,43 @@
 (defn session_owner_arena_bytes () :i64 (+ 32 (+ (* 16384 32) 1048576)))
 (defn session_owner_lock ((owner :i64)) :i64 (+ (session_owner_arena owner) (session_owner_arena_bytes)))
 (defn session_owner_fd_slot ((owner :i64)) :i64 (+ (session_owner_lock owner) 8))
-(defn session_owner_bytes () :i64 (+ (session_owner_fd_slot 0) 8))
+(defn session_owner_console_slot ((owner :i64)) :i64 (+ (session_owner_fd_slot owner) 8))
+(defn session_owner_bytes () :i64 (+ (session_owner_console_slot 0) 8))
+
+(defn session_owner_console_gate ((owner :i64)) :i64
+    (if (word_buffer_valid owner 2311)
+        (let ((prefix (word_buffer_get owner 14 2311)))
+            (if (if (= prefix (+ owner (session_owner_environment_bytes)))
+                    (if (= (word_buffer_get owner 0 2311) (session_owner_arena owner))
+                        (= (word_buffer_get prefix 15 25) 3) 0) 0)
+                (if (= (word_buffer_get (session_owner_lock owner) 0 1) 1)
+                    (session_owner_console_slot owner) 0)
+                0))
+        0))
+
+; A negative ledger entry is an owner pending retirement, not a live
+; interpreter. Keep it reachable until all owned storage is released.
+(defn session_owner_console_retire ((owner :i64)) :i64
+    (let ((slot (session_owner_console_slot owner)))
+        (let ((stored (word_buffer_get slot 0 1)))
+            (if (= stored 0) 0
+                (let ((console (if (< stored 0) (- 0 stored) stored)))
+                    (if (= (word_buffer_set slot 0 1 (- 0 console)) 0)
+                        (if (= (session_owner_console_close console) 0)
+                            (word_buffer_set slot 0 1 0)
+                            -53)
+                        -53))))))
 (defn session_owner_fd ((owner :i64)) :i64 (word_buffer_get (session_owner_fd_slot owner) 0 1))
 
 (defn session_owner_release ((owner :i64)) :i64
-    (let ((tables (session_owner_close_tables owner)))
+    (let ((console (session_owner_console_retire owner)))
+        (let ((tables (if (< console 0) console (session_owner_close_tables owner))))
         (if (< tables 0) tables
             (let ((fd (session_owner_fd owner)) (slot (session_owner_fd_slot owner)))
                 (if (= (word_buffer_set slot 0 1 -1) 0)
                     (let ((closed (if (< -1 fd) (session_owner_close fd) 0)))
                         (session_owner_free owner))
-                    -53)))))
+                    -53))))))
 
 (defn studio_owner_session_destroy ((owner :i64)) :i64
     (if (= owner 0) 0 (session_owner_release owner)))
