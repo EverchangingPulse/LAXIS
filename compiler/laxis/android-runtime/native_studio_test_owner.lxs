@@ -4,9 +4,9 @@
 (defn studio_test_prefix_offset () :i64 20480)
 (defn studio_test_frames_offset () :i64 24576)
 (defn studio_test_rows_offset () :i64 40960)
-(defn studio_test_timers_offset () :i64 303104)
-(defn studio_test_events_offset () :i64 (+ (studio_test_timers_offset) (* (studio_timer_capacity) 48)))
-(defn studio_test_arena_offset () :i64 (+ (studio_test_events_offset) (* (studio_event_capacity) 40)))
+(defn studio_test_arena_offset () :i64 303104)
+(defn studio_test_timer_bytes () :i64 (* (studio_timer_capacity) 48))
+(defn studio_test_event_bytes () :i64 (* (studio_event_capacity) 40))
 (defn studio_test_arena_bytes () :i64 (+ 32 (+ (* 8192 32) (studio_test_text_limit))))
 (defn studio_test_log_offset () :i64
     (* 4096 (word_div (+ 4095 (+ (studio_test_arena_offset) (studio_test_arena_bytes))) 4096)))
@@ -115,6 +115,29 @@
                     (if (< entry_value 0) entry_value
                         (studio_test_invoke owner bridge_value entry_value origin result)))))))
 
+; Test is a one-shot owner: every exit retires its own tables, and no
+; callback handle remains live beyond the independently owned value arena.
+(defn studio_test_with_events ((owner :i64) (installer :i64) (bridge :i64)
+                               (entry :i64) (result :i64) (origin :i64) (timers :i64)) :i64
+    (let ((events (studio_test_map 0 (studio_test_event_bytes) 3 34 -1 0)))
+        (if (< 0 events)
+            (let ((attached (studio_launch_owned_services owner (+ owner (studio_test_prefix_offset))
+                                timers (studio_timer_capacity) events (studio_event_capacity))))
+                (let ((status (if (< attached 0) attached
+                                    (studio_test_entries owner installer bridge entry origin result))))
+                    (if (= (studio_test_unmap events (studio_test_event_bytes)) 0) status
+                        (let ((discard (studio_native_test_result_dispose result))) -53))))
+            -53)))
+
+(defn studio_test_with_timers ((owner :i64) (installer :i64) (bridge :i64)
+                               (entry :i64) (result :i64) (origin :i64)) :i64
+    (let ((timers (studio_test_map 0 (studio_test_timer_bytes) 3 34 -1 0)))
+        (if (< 0 timers)
+            (let ((status (studio_test_with_events owner installer bridge entry result origin timers)))
+                (if (= (studio_test_unmap timers (studio_test_timer_bytes)) 0) status
+                    (let ((discard (studio_native_test_result_dispose result))) -53)))
+            -53)))
+
 (defn studio_test_session ((owner :i64) (installer :i64) (bridge :i64)
                            (entry :i64) (result :i64)) :i64
     (let ((origin (owned_wall_capture (studio_test_scratch owner)))
@@ -126,12 +149,7 @@
                                         (+ owner (studio_test_frames_offset)) 1024
                                         (+ owner (studio_test_rows_offset)) 8192)))
                         (if (< env_status 0) env_status
-                            (let ((services (studio_launch_owned_services owner
-                                    (+ owner (studio_test_prefix_offset))
-                                    (+ owner (studio_test_timers_offset)) (studio_timer_capacity)
-                                    (+ owner (studio_test_events_offset)) (studio_event_capacity))))
-                                (if (< services 0) services
-                                    (studio_test_entries owner installer bridge entry origin result))))))))))
+                            (studio_test_with_timers owner installer bridge entry result origin))))))))
 
 (defn studio_native_test_execute ((installer :i64) (bridge :i64) (entry :i64)
                                    (result :i64)) :i64
