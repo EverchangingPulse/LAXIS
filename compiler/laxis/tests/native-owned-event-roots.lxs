@@ -1,0 +1,47 @@
+; Test-only snapshot of boxed event roots.
+; Caller serializes registration, removal, and emission.
+; Scratch must be disjoint from env frames/rows and all owner allocations.
+; Output format: [handle_count, topic, callback, ...].
+(defn event_roots_copy
+    ((state :i64) (sw :i64) (out :i64) (out_words :i64)
+     (index :i64) (used :i64)) :i64
+    (if (= index used) 0
+        (let ((row (+ 8 (* index 3)))
+              (at (+ 1 (* index 2))))
+            (let ((topic (word_buffer_get state (+ row 1) sw))
+                  (callback (word_buffer_get state (+ row 2) sw)))
+                (if (= (word_buffer_set out at out_words topic) 0)
+                    (if (= (word_buffer_set out (+ at 1) out_words callback) 0)
+                        (event_roots_copy state sw out out_words (+ index 1) used)
+                        -53)
+                    -53)))))
+
+(defn owned_event_collect_roots
+    ((state :i64) (sw :i64) (env :i64) (out :i64) (out_words :i64)) :i64
+    (if (< 0 out_words)
+        (if (word_buffer_valid out out_words)
+            (if (owned_event_ready state sw env)
+                (if (= (event_field state 3) 0)
+                    (let ((arena (word_buffer_get env 0 2311))
+                          (used (event_field state 1)))
+                        (let ((arena_words (owned_event_arena_words arena))
+                              (count (* used 2))
+                              (required (+ 1 (* used 2))))
+                            (if (if (< 0 arena_words)
+                                    (if (owned_event_disjoint out out_words state sw)
+                                        (if (owned_event_disjoint out out_words env 2311)
+                                            (owned_event_disjoint out out_words
+                                                arena arena_words)
+                                            0)
+                                        0)
+                                    0)
+                                (if (< out_words required) -4
+                                    (if (= (event_roots_copy
+                                                state sw out out_words 0 used) 0)
+                                        (word_buffer_set out 0 out_words count)
+                                        -53))
+                                -3)))
+                    -3)
+                -52)
+            -3)
+        -3))

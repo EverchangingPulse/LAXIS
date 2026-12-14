@@ -2,8 +2,9 @@
 set -euo pipefail
 mode=stock
 if [[ ${1:-} == --owned-virtual ]]; then mode=virtual; shift
-elif [[ ${1:-} == --live-owned-services ]]; then mode=live; shift; fi
-if (( $# != 3 )); then echo "Usage: $0 [--owned-virtual | --live-owned-services] LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64" >&2; exit 2; fi
+elif [[ ${1:-} == --live-owned-services ]]; then mode=live; shift
+elif [[ ${1:-} == --owned-event-roots ]]; then mode=event-roots; shift; fi
+if (( $# != 3 )); then echo "Usage: $0 [--owned-virtual | --live-owned-services | --owned-event-roots] LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 llvm=$(realpath -- "$2")
 qemu=$(realpath -- "$3")
@@ -11,6 +12,29 @@ root=$(cd -- "$(dirname -- "$0")" && pwd)
 w=$(mktemp -d)
 trap 'rm -rf -- "$w"' EXIT
 cd "$w"
+if [[ $mode == event-roots ]]; then
+    cat "$root"/integrated/managed/arm64-*.lxs         "$root/tests/native-owned-event-emit.lxs" > compiler.lxs
+
+    # Reuse the stock event fixture adapters without changing its original entry.
+    sed -e 's/(< entry 10)/(< entry 11)/' \
+        -e 's/(defn owned_event_apply (/(defn event_test_apply_original (/' \
+        -e 's/(defn test ()/(defn event_test_existing ()/' \
+        "$root/tests/native-owned-event-owner.lxs" > event-base.lxs
+
+    sources="($(cat         "$root/android-runtime/event_registry.lxs"         "$root/android-runtime/native_timer_event_layout.lxs"         "$root/android-runtime/native_owned_event.lxs"         "$root/tests/native-owned-event-roots.lxs"         event-base.lxs \
+        "$root/tests/native-owned-event-roots-fixture.lxs"))"
+
+    "$bootstrap" call-task compiler.lxs emit "$sources" > event-roots.S
+    printf '%s
+' '.text' '.global main' '.set main,laxis_reader_test' >> event-roots.S
+    test -s event-roots.S
+
+    "$llvm/aarch64-linux-android26-clang"         -Wall -Wextra -Werror -static -Wl,--no-undefined         event-roots.S         "$root/standalone-runtime/value-arena.S"         "$root/android-runtime/native-callable-slots.S"         "$root/standalone-proof/bionic-test-tls.S"         -o event-roots-test
+
+    timeout 20 "$qemu" ./event-roots-test
+    echo "PASS: ARM64 event-root callback rejection and event enumeration"
+    exit 0
+fi
 if [[ $mode == live ]]; then
     fixture="$root/tests/boxed-live-studio-services.lxs"
     cat "$root"/integrated/managed/arm64-*.lxs "$fixture" > compiler.lxs
