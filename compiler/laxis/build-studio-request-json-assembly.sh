@@ -132,6 +132,20 @@ cd "$work"
           (event_timer_owner_magic 0 "laxis_reader_event_timer_owner_magic")
           (event_timer_owner_timer_words 0 "laxis_reader_event_timer_owner_timer_words"))))
 
+(defn emit-retained-closures (source)
+    (list true (text+
+        (arm64-standalone-reader-unit (read source)
+            '((native_buffer_capability 0 "")
+              (launch_scope_bytes 0 "laxis_reader_launch_scope_bytes")
+              (launch_owner_bytes 0 "laxis_reader_launch_owner_bytes")
+              (launch_arena_bytes 0 "laxis_reader_launch_arena_bytes")
+              (app_session_input_slots 1 "laxis_reader_app_session_input_slots")
+              (app_session_input_pool_valid 1 "laxis_reader_app_session_input_pool_valid")
+              (app_session_input_at 2 "laxis_reader_app_session_input_at")
+              (app_retire_vacant 3 "laxis_reader_app_retire_vacant")
+              (session_dense_closure 3 "__real_laxis_native_closure_new")))
+        (launch-owner-alias "__wrap_laxis_native_closure_new" "app_session_closure_new"))))
+
 (defn emit-launch-owner-retained (owner-source retained-source heap-source)
     (let ((forms (append (read owner-source) (read retained-source))))
         (list true (text+
@@ -313,6 +327,9 @@ if [[ $profile == owner-retained || $profile == owner-retained-test ]]; then
 )")
     fi
     "$bootstrap" call-task "$work/compiler.lxs" "$entry" "${args[@]}" > generated.S
+    "$bootstrap" call-task "$work/compiler.lxs" emit-retained-closures \
+        "($(cat "$root/android-runtime/standalone-app-session-closures.lxs")
+)" >> generated.S
     test -s generated.S
     sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
     exit

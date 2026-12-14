@@ -79,9 +79,16 @@
 
 (defn app_session_test_tick_done ((published :i64) (receipt :i64) (request :i64) (wire :i64)) :i64
     ; [true,["label","Tick"],"1"]
-    (let ((expected (static_word_buffer 4)))
+    (let ((expected (static_word_buffer 4)) (owner (word_buffer_get published 0 1)))
+        (let ((event_owner (+ (+ owner (launch_owner_bytes)) (* 8 (event_timer_owner_timer_words))))
+              (hole (app_session_input_at (app_session_input_slots owner) 3)))
         (let ((w0 (word_buffer_set expected 0 4 2475621234443973723)) (w1 (word_buffer_set expected 1 4 2462380945217577324)) (w2 (word_buffer_set expected 2 4 2462445498676767060)) (w3 (word_buffer_set expected 3 4 6103601)))
-            (app_session_test_packet published receipt request wire expected 27))))
+            ; Two input boxes and one state integer reserve the preceding holes.
+            ; The timer's callback installs its nested closure into this hole.
+            (if (< 0 hole)
+                (if (app_session_test_packet published receipt request wire expected 27)
+                    (= (word_buffer_get event_owner 10 11) hole) 0)
+                0)))))
 
 (defn app_session_test_emit_empty ((published :i64) (receipt :i64) (request :i64) (wire :i64)) :i64
     ; [true,["label","Emit"],"()"]

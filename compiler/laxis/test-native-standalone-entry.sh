@@ -127,7 +127,7 @@ SYMBOLS
 
     "$llvm/aarch64-linux-android26-clang" \
         -Wall -Wextra -Werror -static \
-        -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384 "${extra_link[@]}" \
+        -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384,--wrap=laxis_native_closure_new "${extra_link[@]}" \
         -I"$root/android-runtime" \
         session-jni.S session-jni-test.S retained-fixture.o app.S \
         "$root/android-runtime/native-callables-generated.S" \
