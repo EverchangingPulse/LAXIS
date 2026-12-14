@@ -111,12 +111,31 @@
                     0)
                 0))))
 
+(defn app_session_test_roots ((published :i64) (timers :i64) (events :i64)) :i64
+    (let ((owner (word_buffer_get published 0 1)) (roots (static_word_buffer 16385)))
+        (let ((arena (+ owner (launch_scope_bytes)))
+              (service (+ owner (launch_owner_bytes))))
+            (let ((timer (+ service (* 8 25))) (event (+ service (* 8 (event_timer_owner_timer_words)))))
+                (let ((limit (native_heap_capture_partial_roots owner
+                                    (word_div (launch_arena_bytes) 8) roots 16385)))
+                    (if (< 0 limit)
+                        (if (if (= (word_buffer_get timer 6 8) timers)
+                                (= (word_buffer_get event 4 8) events) 0)
+                            (if (if (= timers 0) 1
+                                    (= (word_buffer_get roots (word_buffer_get timer 11 12) limit) 1))
+                                (if (= events 0) 1
+                                    (if (= (word_buffer_get roots (word_buffer_get event 9 11) limit) 1)
+                                        (= (word_buffer_get roots (word_buffer_get event 10 11) limit) 1) 0)) 0)
+                            0)
+                        0))))))
+
 (defn app_session_test_requests ((a :i64) (ar :i64) (b :i64) (br :i64)
                                 (request :i64) (wire :i64) (raw :i64)) :i64
     (let ((registration (app_session_test_write request raw 0 8243122732010005874 8))
           (capture (app_session_test_write request raw 1 65 1))
           (empty (app_session_test_write request raw 2 0 0)))
-        (if (app_session_test_register a ar request wire)
+        (if (if (app_session_test_register a ar request wire)
+                (if (app_session_test_roots a 1 0) (app_session_test_roots b 0 0) 0) 0)
             (let ((tick (app_session_test_write request raw 0 1801677172 4))
                   (no_argument (app_session_test_write request raw 1 0 0)))
                 (if (= (app_session_test_invalid a ar request wire raw) 0)
@@ -124,7 +143,8 @@
                         (if (app_session_test_tick_empty b br request wire)
                             (let ((one_state (app_session_test_write request raw 2 49 1)))
                                 (if (if (app_session_test_tick_done a ar request wire)
-                                        (app_session_test_tick_empty a ar request wire) 0)
+                                        (if (app_session_test_tick_empty a ar request wire)
+                                            (if (app_session_test_roots a 0 1) (app_session_test_roots b 0 0) 0) 0) 0)
                                     (let ((emit (app_session_test_write request raw 0 1953066341 4)))
                                         (if (app_session_test_emit_a a ar request wire)
                                             (if (app_session_test_emit_empty b br request wire)

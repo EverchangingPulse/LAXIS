@@ -133,7 +133,15 @@ cd "$work"
                     '((session_event_words 0 "laxis_reader_owned_event_combined_words")
                       (session_prepare_events 3 "laxis_reader_owned_event_prepare_combined")
                       (session_timer_words 1 "laxis_reader_owned_timer_words")
-                      (session_bind_timer 3 "laxis_reader_owned_timer_bind_combined"))))
+                      (session_bind_timer 3 "laxis_reader_owned_timer_bind_combined")
+                      (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+                      (cc_handle_ok 3 "laxis_reader_cc_handle_ok")
+                      (cc_kind 3 "laxis_reader_cc_kind")
+                      (cc_field 4 "laxis_reader_cc_field")
+                      (event_timer_owner_capacity 0 "laxis_reader_event_timer_owner_capacity")
+                      (event_timer_owner_levels 0 "laxis_reader_event_timer_owner_levels")
+                      (event_timer_owner_magic 0 "laxis_reader_event_timer_owner_magic")
+                      (event_timer_owner_timer_words 0 "laxis_reader_event_timer_owner_timer_words"))))
             (launch-owner-alias "laxis_native_app_render" "app_owner_render")
             (launch-owner-alias "laxis_app_input_peek" "app_owner_peek")
             (launch-owner-alias "laxis_app_input_take" "app_owner_take")
@@ -246,7 +254,7 @@ if [[ $profile == owner-retained || $profile == owner-retained-test ]]; then
 )")
     if [[ $profile == owner-retained-test ]]; then
         entry=emit-launch-owner-retained-test
-        args+=("($(cat "$root/tests_standalone_app_session_owner.lxs")
+        args+=("($(cat "$root"/android-runtime/native_heap_{mark,roots}.lxs "$root/tests_standalone_app_session_owner.lxs")
 )")
     fi
     "$bootstrap" call-task "$work/compiler.lxs" "$entry" "${args[@]}" > generated.S
