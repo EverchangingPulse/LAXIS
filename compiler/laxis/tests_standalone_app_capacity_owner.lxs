@@ -1,0 +1,103 @@
+; Request descriptors and expected/actual wire storage never borrow arena bytes.
+(defn cap_text_reset ((wire :i64) (offset :i64)) :i64
+    (launch_wire_init wire (+ wire offset) 128))
+(defn cap_event ((wire :i64) (request :i64) (step :i64)) :i64
+    (let ((clear (launch_wire_clear wire)))
+        (let ((written (if (= step 0) (wire_ascii wire "special")
+            (if (= step 1) (wire_ascii wire "fill")
+                (if (= step 2) (wire_ascii wire "timer")
+                    (if (= step 3) (wire_ascii wire "sub")
+                        (if (= step 4) (wire_ascii wire "cancel")
+                            (if (= step 5) (wire_ascii wire "emit")
+                                (wire_ascii wire "tick")))))))))
+            (if (= written 0)
+                (word_buffer_set request 1 6 (word_buffer_get wire 2 3)) written))))
+(defn cap_expected ((wire :i64) (step :i64)) :i64
+    (let ((clear (launch_wire_clear wire)))
+        (if (= step 0) (wire_ascii wire "[true,[\"label\",\"Result\"],\"(1 1)\"]")
+            (if (= step 2) (wire_ascii wire "[false,\"timer limit exceeded\"]")
+                (if (= step 3) (wire_ascii wire "[false,\"event subscription limit exceeded\"]")
+                    (if (= step 4) (wire_ascii wire "[true,[\"label\",\"Result\"],\"(true true)\"]")
+                        (if (= step 5) (wire_ascii wire "[true,[\"label\",\"Result\"],\"()\"]")
+                            (if (= step 6) (wire_ascii wire "[true,[\"label\",\"Result\"],\"0\"]")
+                                (if (= step 7) (wire_ascii wire "[true,[\"label\",\"Result\"],\"(\\\"B\\\")\"]")
+                                    (wire_ascii wire "[true,[\"label\",\"Result\"],\"1\"]"))))))))))
+(defn cap_packet ((pub :i64) (req :i64) (actual :i64) (expected :i64) (answer :i64)) :i64
+    (let ((prepared (cap_expected expected answer)))
+        (if (if (= prepared 0) (= (app_session_render pub (+ pub 8) req actual) 0) 0)
+            (let ((n (word_buffer_get expected 2 3)))
+                (if (= n (word_buffer_get actual 2 3))
+                    (= (launch_compare (launch_wire_data expected) (launch_wire_data actual) n) 0) 0))
+            0)))
+(defn cap_success ((pub :i64) (req :i64) (wire :i64)) :i64
+    (if (= (app_session_render pub (+ pub 8) req wire) 0)
+        (if (< 6 (word_buffer_get wire 2 3))
+            (if (= (launch_byte (launch_wire_data wire) 0) 91)
+                (= (launch_byte (launch_wire_data wire) 1) 116) 0) 0)
+        0))
+(defn cap_fill ((pub :i64) (req :i64) (wire :i64) (left :i64)) :i64
+    (if (= left 0) 1
+        (if (cap_success pub req wire) (cap_fill pub req wire (- left 1)) 0)))
+; The timer header tracks extent, not live rows. Cancellation can leave a hole.
+(defn cap_timer_count ((q :i64) (words :i64) (left :i64) (count :i64)) :i64
+    (if (= left 0) count
+        (cap_timer_count q words (- left 1)
+            (+ count (if (< 0 (word_buffer_get q (+ 8 (* (- left 1) 4)) words)) 1 0)))))
+(defn cap_counts ((pub :i64) (timers :i64) (events :i64)) :i64
+    (let ((service (+ (word_buffer_get pub 0 1) (launch_owner_bytes))))
+        (let ((q (+ service (* 25 8))))
+            (if (= (cap_timer_count q (- (event_timer_owner_timer_words) 25)
+                      (word_buffer_get q 6 8) 0) timers)
+                (= (word_buffer_get (+ service (* 8 (event_timer_owner_timer_words))) 4 8) events) 0))))
+(defn cap_run ((pub :i64) (req :i64) (event :i64) (actual :i64)
+              (expected :i64) (argument :i64) (step :i64)) :i64
+    (if (= step 10) 0
+        (let ((op (if (= step 7) 0 (if (= step 8) 5 step))))
+            (if (= (cap_event event req op) 0)
+                ; Seed, fill, refuse each service, cancel, prove no delivery,
+                ; refill with B, deliver B, and tick twice to rule out replay.
+                (let ((ok (if (= step 1)
+                    (let ((cap (event_timer_owner_capacity)))
+                        (if (cap_fill pub req actual (- cap 1)) (cap_counts pub cap cap) 0))
+                    (if (= step 3)
+                        (let ((cap (event_timer_owner_capacity)))
+                            (if (cap_packet pub req actual expected 3) (cap_counts pub cap cap) 0))
+                        (if (= step 4)
+                            (let ((left (- (event_timer_owner_capacity) 1)))
+                                (if (cap_packet pub req actual expected 4) (cap_counts pub left left) 0))
+                            (if (= step 7)
+                            (let ((cap (event_timer_owner_capacity))
+                                  (changed (word_buffer_set argument 0 1 66)))
+                                (if (cap_success pub req actual) (cap_counts pub cap cap) 0))
+                            (if (= step 9)
+                                (if (cap_packet pub req actual expected 8)
+                                    (cap_packet pub req actual expected 6) 0)
+                                (cap_packet pub req actual expected (if (= step 8) 7 step)))))))))
+                    (if ok (cap_run pub req event actual expected argument (+ step 1)) (+ 150 step)))
+                169))))
+(defn cap_fixture_main () :i64
+    (let ((pub (static_word_buffer 4)) (req (static_word_buffer 6))
+          (event (static_word_buffer 19)) (actual (static_word_buffer 19))
+          (expected (static_word_buffer 19)) (raw (static_word_buffer 2)))
+        (let ((e (cap_text_reset event 24))
+              (x (cap_text_reset actual 24))
+              (y (cap_text_reset expected 24))
+              (ep (word_buffer_set req 0 6 (+ event 24)))
+              (arg (word_buffer_set req 2 6 raw))
+              (al (word_buffer_set req 3 6 1))
+              (argv (word_buffer_set raw 0 2 65))
+              (st (word_buffer_set req 4 6 (+ raw 8)))
+              (sl (word_buffer_set req 5 6 1))
+              (sv (word_buffer_set raw 1 2 48)))
+            (if (= (app_session_create pub (+ pub 8)) 0)
+                (let ((status (cap_run pub req event actual expected raw 0))
+                      (closed (app_session_close pub (+ pub 8))))
+                    (if (= status 0) closed status))
+                170))))
+
+; The wide runner passes one marker argument. Check the real linked capacity
+; so the quick profile cannot accidentally report a 10,000-row pass.
+(defn app_session_test_main ((argc :i64)) :i64
+    (if (= (event_timer_owner_capacity) (if (= argc 2) 10000 64))
+        (cap_fixture_main)
+        171))

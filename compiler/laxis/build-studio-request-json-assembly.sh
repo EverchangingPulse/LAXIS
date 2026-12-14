@@ -7,6 +7,7 @@ case ${1:-} in
     --standalone-launch-owner) profile=owner; shift ;;
     --standalone-owner-retained) profile=owner-retained; shift ;;
     --standalone-owner-retained-test) profile=owner-retained-test; shift ;;
+    --standalone-owner-capacity-test) profile=owner-capacity-test; shift ;;
     --standalone-owner-services) profile=owner-services; shift ;;
     --studio-json-owner) profile=json-owner; shift ;;
     --studio-json-owner-probe) profile=json-owner-probe; shift ;;
@@ -22,7 +23,7 @@ if [[ ${1:-} == --retained-service-capacity ]]; then
     retained_capacity=true
     shift
 fi
-if (( $# != 2 )); then echo "Usage: $0 [--standalone-app|--standalone-launch-owner|--standalone-owner-retained|--standalone-owner-retained-test|--standalone-owner-services|--studio-json-owner|--studio-json-owner-probe|--studio-session-owner|--joint-studio-session-owner|--studio-session-owner-probe|--sparse-studio-session-owner|--text-view] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--standalone-app|--standalone-launch-owner|--standalone-owner-retained|--standalone-owner-retained-test|--standalone-owner-capacity-test|--standalone-owner-services|--studio-json-owner|--studio-json-owner-probe|--studio-session-owner|--joint-studio-session-owner|--studio-session-owner-probe|--sparse-studio-session-owner|--text-view] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -357,15 +358,17 @@ if [[ $profile == owner-services ]]; then
     cp generated.S "$out"
     exit
 fi
-if [[ $profile == owner-retained || $profile == owner-retained-test ]]; then
+if [[ $profile == owner-retained || $profile == owner-retained-test || $profile == owner-capacity-test ]]; then
     entry=emit-launch-owner-retained
     args=("($(cat "$root/android-runtime/standalone-app-owner.lxs")
 )" "($(cat "$root"/android-runtime/standalone-app-session-{owner,retire,registry}.lxs)
 )" "($(cat "$root"/android-runtime/native_heap_{mark,roots}.lxs)
 )")
-    if [[ $profile == owner-retained-test ]]; then
+    if [[ $profile != owner-retained ]]; then
         entry=emit-launch-owner-retained-test
-        args+=("($(cat "$root/tests_standalone_app_session_owner.lxs")
+        fixture=tests_standalone_app_session_owner.lxs
+        if [[ $profile == owner-capacity-test ]]; then fixture=tests_standalone_app_capacity_owner.lxs; fi
+        args+=("($(cat "$root/$fixture")
 )")
     fi
     "$bootstrap" call-task "$work/compiler.lxs" "$entry" "${args[@]}" > generated.S

@@ -45,7 +45,15 @@ if [[ ${1:-} == --verify-counter-emission ]]; then
     echo 'PASS: original counter emits native integer?; standalone workspace I/O stays denied.'
     exit 0
 fi
-if [[ ${1:-} == --retained-owner-create-close ]]; then
+if [[ ${1:-} == --retained-capacity || ${1:-} == --retained-capacity-quick ||
+      ${1:-} == --retained-owner-create-close ]]; then
+    capacity=false
+    profile_flags=()
+    if [[ $1 == --retained-capacity || $1 == --retained-capacity-quick ]]; then
+        (( $# == 4 )) || { echo "Usage: $0 [--retained-capacity|--retained-capacity-quick] LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64" >&2; exit 2; }
+        capacity=true
+        if [[ $1 == --retained-capacity ]]; then profile_flags+=(--retained-service-capacity); fi
+    fi
     (( $# == 4 || $# == 5 )) || {
         echo "Usage: $0 --retained-owner-create-close LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64 [NATIVE_ARCHIVE_DIR]" >&2
         exit 2
@@ -61,6 +69,8 @@ if [[ ${1:-} == --retained-owner-create-close ]]; then
     trap 'rm -rf -- "$w"' EXIT
     cd "$w"
 
+    if $capacity; then cp "$root/tests_standalone_app_capacity_app.lxs" app.lxs
+    else
     cat > app.lxs <<'LXS'
 (defn register-indirect (argument)
     (let ((schedule after-ms) (subscribe on-event))
@@ -87,28 +97,35 @@ if [[ ${1:-} == --retained-owner-create-close ]]; then
                     (list (emit-event 'fixture argument) (list "label" "Emit"))
                     (list state (list "label" "Init")))))))))
 LXS
+    fi
     bash "$root/build-closed-source-assembly.sh" \
         --boxed-app-session "$bootstrap" app.S app.lxs
 
     bash "$root/build-studio-request-json-assembly.sh" \
         --standalone-app "$bootstrap" reply.S
+    owner_profile=--standalone-owner-retained-test
+    if $capacity; then owner_profile=--standalone-owner-capacity-test; fi
     bash "$root/build-studio-request-json-assembly.sh" \
-        --standalone-owner-retained-test "$bootstrap" retained-test.S
+        "$owner_profile" "$bootstrap" retained-test.S
 
-    bash "$root/build-standalone-aot-envelope-assembly.sh" \
-        --standalone-app-session-jni "$bootstrap" session-jni.S
-    bash "$root/build-standalone-aot-envelope-assembly.sh" \
-        --standalone-app-session-jni-test "$bootstrap" session-jni-test.S
-    "$llvm/aarch64-linux-android26-clang" -c retained-test.S -o retained-test.o
-    "$llvm/llvm-objcopy" --redefine-sym main=retained_fixture_main retained-test.o retained-fixture.o
+    harness=(retained-test.S)
+    if ! $capacity; then
+        bash "$root/build-standalone-aot-envelope-assembly.sh" \
+            --standalone-app-session-jni "$bootstrap" session-jni.S
+        bash "$root/build-standalone-aot-envelope-assembly.sh" \
+            --standalone-app-session-jni-test "$bootstrap" session-jni-test.S
+        "$llvm/aarch64-linux-android26-clang" -c retained-test.S -o retained-test.o
+        "$llvm/llvm-objcopy" --redefine-sym main=retained_fixture_main retained-test.o retained-fixture.o
+        harness=(session-jni.S session-jni-test.S retained-fixture.o)
+    fi
 
     service_inputs=()
     extra_link=()
     if [[ -z "$native" ]]; then
         bash "$root/build-studio-request-json-assembly.sh" \
-            --standalone-owner-services "$bootstrap" services.S
+            --standalone-owner-services "${profile_flags[@]}" "$bootstrap" services.S
         bash "$root/build-native-timer-queue-assembly.sh" \
-            --owned-virtual-runtime "$bootstrap" timer.S
+            --owned-virtual-runtime "${profile_flags[@]}" "$bootstrap" timer.S
         service_inputs=(reply.S services.S timer.S)
     else
         "$llvm/aarch64-linux-android26-clang" -c reply.S -o reply.o
@@ -161,7 +178,7 @@ SYMBOLS
         -Wall -Wextra -Werror -static \
         -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384,--wrap=laxis_native_closure_new,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_cell_get "${extra_link[@]}" \
         -I"$root/android-runtime" \
-        session-jni.S session-jni-test.S retained-fixture.o app.S \
+        "${harness[@]}" app.S \
         "$root/android-runtime/native-callables-generated.S" \
         "$root/android-runtime/native-callable-slots.S" \
         "$root/android-runtime/runtime-bindings-generated.S" \
@@ -171,6 +188,13 @@ SYMBOLS
         "$root/standalone-proof/bionic-test-tls.S" \
         "${service_inputs[@]}" -lm -o native-app-session-test
 
+    if $capacity; then
+        arguments=()
+        if (( ${#profile_flags[@]} )); then rows=10000; arguments=(wide); else rows=64; fi
+        timeout 2400 "$qemu" ./native-app-session-test "${arguments[@]}"
+        printf 'PASS: %s simultaneous timers and subscriptions; exact full errors, cancellation, refill, delivery and no replay.\n' "$rows"
+        exit 0
+    fi
     timeout 20 "$qemu" ./native-app-session-test
     printf '%s\n' 'PASS: ARM64 JNI start/request/close, timer-to-event delivery, session isolation and closed-handle reply using the Android byte-array ABI.'
     printf '%s\n' 'PASS: 2,048 JNI timer conditions retain their exact message without poisoning later callback delivery.'
