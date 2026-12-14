@@ -108,8 +108,37 @@
                         result)))
             228)))
 
+(defn own_failure_recovery ((env :i64) (args :i64)) :i64
+    (let ((failed (own_check env args 12 5)))
+        (if (if (< failed 0) (own_reentry_condition env failed) 0)
+            (let ((recovered (own_check env args 13 2)))
+                ; The failed one-shot is retired, while the callback due at
+                ; time 4 remains live on this owner until the second request.
+                (if (= recovered 1)
+                    (if (= (own_check env args 13 0) 0) 0 232)
+                    231))
+            230)))
+
+(defn own_failure_recovery_test () :i64
+    (let ((env (own_owner_map)))
+        (if (< 0 env)
+            (let ((result
+                    (if (= (own_owner_init env) 0)
+                        (if (= (own_timer_attach env env) 0)
+                            (own_failure_recovery env (+ env 219000))
+                            234)
+                        235)))
+                (let ((closed (test_unmap env 221184)))
+                    (if (= result 0)
+                        (if (= closed 0) 0 233)
+                        result)))
+            236)))
+
 (defn test () :i64
     (let ((original (test_existing)))
         (if (= original 0)
-            (own_capture_probe_test)
+            (let ((capture (own_capture_probe_test)))
+                (if (= capture 0)
+                    (own_failure_recovery_test)
+                    capture))
             original)))
