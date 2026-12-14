@@ -3,8 +3,8 @@
 ; this owner never invokes the compatibility timer-session implementation.
 (defn studio_services_slot () :i64 14)
 (defn studio_services_role () :i64 3)
-(defn studio_timer_capacity () :i64 1024)
-(defn studio_event_capacity () :i64 1024)
+(defn studio_timer_capacity () :i64 (timer_event_public_capacity (studio_services_role)))
+(defn studio_event_capacity () :i64 (timer_event_public_capacity (studio_services_role)))
 (defn studio_event_span_words ((capacity :i64)) :i64 (+ 8 (* 3 capacity)))
 
 (defn studio_services_storage_ok ((env :i64) (prefix :i64) (timer :i64)

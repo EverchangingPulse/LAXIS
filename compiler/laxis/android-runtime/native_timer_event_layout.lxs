@@ -30,3 +30,9 @@
 ; role-owned timer/event buffers (in particular, private worker role 2).
 (defn timer_event_public_capacity ((role :i64)) :i64
     (if (= role 3) 1024 (if (= role 4) 64 0)))
+
+; Compact table spans used while enumerating quiescent live callback roots.
+(defn timer_event_public_timer_words ((role :i64)) :i64
+    (+ 11 (* 4 (timer_event_public_capacity role))))
+(defn timer_event_public_event_words ((role :i64)) :i64
+    (+ 8 (* 3 (timer_event_public_capacity role))))

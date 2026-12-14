@@ -167,8 +167,8 @@
 ; A live Studio owner borrows three separate native buffers. Only a
 ; quiescent owner with a coherent header may publish roots. Temporary event
 ; scratch is per emission and therefore never a quiescent root.
-(defn heap_live_timer_words () :i64 4107)
-(defn heap_live_event_words () :i64 3080)
+(defn heap_live_timer_words () :i64 (timer_event_public_timer_words 3))
+(defn heap_live_event_words () :i64 (timer_event_public_event_words 3))
 
 (defn heap_root_live_spans ((s :i64) (other :i64) (ow :i64)) :i64
     (let ((timer (word_buffer_get s 0 25)) (event (word_buffer_get s 1 25))
@@ -234,9 +234,10 @@
     (if (if (= (word_buffer_get s 2 25) env) (= (< (word_buffer_get s 3 25) 0) 0) 0)
         (if (if (heap_roots_span s 25 env 2311) (heap_roots_span s 25 arena aw) 0)
             (if (if (heap_root_live_spans s env 2311) (heap_root_live_spans s arena aw) 0)
-                (let ((timer (word_buffer_get s 0 25)) (event (word_buffer_get s 1 25)))
-                    (if (if (heap_timer_quiescent timer env 5498704197976141142 1024)
-                            (heap_event_quiescent event env 1024 64) 0)
+                (let ((timer (word_buffer_get s 0 25)) (event (word_buffer_get s 1 25))
+                      (capacity (timer_event_public_capacity 3)))
+                    (if (if (heap_timer_quiescent timer env 5498704197976141142 capacity)
+                            (heap_event_quiescent event env capacity 64) 0)
                         (if (= (heap_root_live_timers arena aw out ow timer 8
                                 (+ 8 (* 4 (word_buffer_get timer 6 8)))) 0)
                             (if (= (heap_root_live_events arena aw out ow event 8
