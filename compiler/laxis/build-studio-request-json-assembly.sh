@@ -89,6 +89,7 @@ cd "$work"
       (launch_wire_data 1 "laxis_studio_wire_data")
       (launch_wire_capacity 1 "laxis_studio_wire_capacity")
       (launch_compare 3 "memcmp")
+      (launch_copy 3 "memmove")
       (launch_map 6 "mmap")
       (launch_unmap 2 "munmap")))
 

@@ -107,8 +107,11 @@
                 -53))
         -53))
 
+(defn app_session_input_slots ((owner :i64)) :i64
+    (+ (+ owner (launch_owner_bytes)) (* 8 (session_event_words))))
+
 (defn app_session_bytes () :i64
-    (+ (launch_owner_bytes) (* 8 (session_event_words))))
+    (+ (app_session_input_slots 0) 16))
 
 (defn app_session_service_init ((owner :i64) (services :i64)) :i64
     (let ((event_words (session_event_words))
@@ -240,19 +243,73 @@
             0)
         0))
 
+(defn app_session_box_input ((arena :i64) (handle :i64)
+                             (source :i64) (size :i64)) :i64
+    (if (= handle 0) (launch_box_text arena source size)
+        (let ((aw (word_div (launch_arena_bytes) 8))
+              (used (word_buffer_get arena 2 4))
+              (limit (word_buffer_get arena 3 4)))
+            (if (if (if (< 0 handle) (< handle (word_buffer_get arena 0 4)) 0)
+                    (if (app_retire_vacant arena aw handle)
+                        (if (launch_count_valid source size 4096)
+                            (if (< -1 used) (= (< (- limit used) size) 0) 0) 0) 0) 0)
+                (let ((copied (if (= size 0) 0
+                                  (launch_copy (+ (+ (+ arena 32) (* (launch_slots) 32)) used)
+                                      source size)))
+                      (word (* handle 4)))
+                    (if (= (word_buffer_set arena (+ word 1) aw used) 0)
+                        (if (= (word_buffer_set arena (+ word 2) aw size) 0)
+                            (if (= (word_buffer_set arena word aw 1) 0)
+                                (if (= (word_buffer_set arena 2 aw (+ used size)) 0)
+                                    handle -53) -53) -53) -53))
+                -53))))
+
+(defn app_session_restore_input ((arena :i64) (handle :i64)) :i64
+    (if (< 0 handle)
+        (app_retire_zero_slot arena (word_div (launch_arena_bytes) 8) handle)
+        0))
+
+(defn app_session_prepare_boxed ((owner :i64) (arena :i64) (request :i64)
+                                 (first :i64) (second :i64)) :i64
+    (let ((name (app_session_box_input arena first
+                    (word_buffer_get request 0 6) (word_buffer_get request 1 6))))
+        (if (< name 0) name
+            (let ((arg (app_session_box_input arena second
+                        (word_buffer_get request 2 6) (word_buffer_get request 3 6))))
+                (if (< arg 0) arg
+                    (launch_prepare_values owner name arg
+                        (word_buffer_get request 4 6) (word_buffer_get request 5 6)))))))
+
+(defn app_session_input_slots_valid ((arena :i64) (slots :i64)
+                                     (first :i64) (second :i64)) :i64
+    (let ((aw (word_div (launch_arena_bytes) 8)))
+        (if (= first 0) (= second 0)
+            (if (if (< 0 first) (< first slots) 0)
+                (if (app_retire_vacant arena aw first)
+                    (if (= second 0) 1
+                        (if (if (< first second) (< second slots) 0)
+                            (app_retire_vacant arena aw second) 0))
+                    0)
+                0))))
+
 (defn app_session_prepare ((owner :i64) (arena :i64) (request :i64)) :i64
-    ; The canonical state reader only allocates fresh data. Neither it nor
-    ; input validation publishes a handle to roots, caches, or callbacks.
+    ; Preparation can only publish the three dispatch handles, after all
+    ; validation. A failure restores verified vacancies and both frontiers.
     (let ((slots (word_buffer_get arena 0 4))
-          (text_used (word_buffer_get arena 2 4)))
-        (let ((status (launch_prepare_request owner
-                    (word_buffer_get request 0 6) (word_buffer_get request 1 6)
-                    (word_buffer_get request 2 6) (word_buffer_get request 3 6)
-                    (word_buffer_get request 4 6) (word_buffer_get request 5 6))))
-            (if (= status 0) 0
-                (if (= (word_buffer_set arena 0 4 slots) 0)
-                    (if (= (word_buffer_set arena 2 4 text_used) 0) status -53)
-                    -53)))))
+          (text_used (word_buffer_get arena 2 4))
+          (free (app_session_input_slots owner)))
+        (let ((first (word_buffer_get free 0 2)) (second (word_buffer_get free 1 2)))
+            (if (app_session_input_slots_valid arena slots first second)
+                (let ((status (app_session_prepare_boxed owner arena request first second)))
+                    (if (= status 0)
+                        (if (= (word_buffer_set free 0 2 0) 0)
+                            (word_buffer_set free 1 2 0) -53)
+                        (if (= (app_session_restore_input arena first) 0)
+                            (if (= (app_session_restore_input arena second) 0)
+                                (if (= (word_buffer_set arena 0 4 slots) 0)
+                                    (if (= (word_buffer_set arena 2 4 text_used) 0) status -53)
+                                    -53) -53) -53)))
+                -53))))
 
 (defn app_session_render_owned ((owner :i64) (request :i64) (wire :i64)) :i64
     (let ((arena (+ owner (launch_scope_bytes))))
