@@ -15,7 +15,7 @@
           (depth (if (< (at left 1) (at right 1)) (at right 1) (at left 1))))
         (arm64-require (if (< cost 100001) (< depth 33) false)
             "Standalone native app exceeds its static work bound")
-        (list cost depth)))
+        (list cost depth (if (at left 2) true (at right 2)))))
 
 (defn arm64-app-expression (form classes depth session)
     (arm64-require (< depth 97) "Standalone native app syntax depth limit")
@@ -26,7 +26,7 @@
             (cond
                 ((eq? op 'quote)
                     (arm64-require (= (length args) 1) "Malformed standalone literal")
-                    (list 1 0))
+                    (list 1 0 false))
                 ((eq? op 'let)
                     (arm64-require (if (cons? args) (list? (car args)) false)
                         "Malformed standalone let")
@@ -34,17 +34,17 @@
                                 (arm64-require (if (list? binding) (= (length binding) 2) false)
                                     "Malformed standalone let binding")
                                 (at binding 1)) (car args))))
-                        (arm64-app-add-work (list 1 0)
+                        (arm64-app-add-work (list 1 0 false)
                             (arm64-app-expression-list (append initial (cdr args)) classes (+ depth 1) session))))
                 ((if session (eq? op 'fn) false)
                     (arm64-require (if (cons? args)
                         (if (list? (car args)) (< (length (car args)) 9) false) false)
                         "Standalone timer callback needs a fixed parameter list")
                     (arm64-boxed-entry-params (car args) nil)
-                    (arm64-app-add-work (list 1 0)
+                    (arm64-app-add-work (list 1 0 true)
                         (arm64-app-expression-list (cdr args) classes (+ depth 1) session)))
                 ((arm64-control-name-member? op '(if do))
-                    (arm64-app-add-work (list 1 0) (arm64-app-expression-list args classes (+ depth 1) session)))
+                    (arm64-app-add-work (list 1 0 false) (arm64-app-expression-list args classes (+ depth 1) session)))
                 (else
                     (let ((target (arm64-app-class op classes)))
                         (if (null? target)
@@ -54,16 +54,17 @@
                             (arm64-require (= (length args) (at target 1))
                                 (text+ "Wrong standalone native call arity: " op)))
                         (arm64-app-add-work
-                            (if (null? target) (list 1 0) (list (+ 1 (at target 2)) (+ 1 (at target 3))))
+                            (if (null? target) (list 1 0 (arm64-app-session-call? op))
+                                (list (+ 1 (at target 2)) (+ 1 (at target 3)) false))
                             (arm64-app-expression-list args classes (+ depth 1) session))))))
         (do (arm64-require (not (bigint? form)) "Standalone native app uses machine-size literals only")
             (if (if session false (if (symbol? form) (arm64-app-session-call? form) false))
                 (error (text+ "Standalone timer value needs a session owner: " form))
                 unit)
-            (list 1 0))))
+            (list 1 0 (if (symbol? form) (arm64-app-session-call? form) false)))))
 
 (defn arm64-app-expression-list (forms classes depth session)
-    (let ((work (list 0 0)))
+    (let ((work (list 0 0 false)))
         (for/list ((datum forms)) (set work (arm64-app-add-work work (arm64-app-expression datum classes depth session))))
         work))
 
@@ -76,9 +77,12 @@
            ".type laxis_native_app_dispatch,%function\n"
            ".set laxis_native_app_dispatch,.Llinked_boxed_" index "\n"))
 
-(defn arm64-app-closed-assembly (sources session)
+; Analyze declarations in dependency order. A profile query uses this same
+; validator and never runs declarations or lowers them to executable code.
+(defn arm64-app-closed-plan (sources session emit)
     (let ((forms (reduce (fn (all item) (append all (at item 1))) sources nil))
-          (classes nil) (targets nil) (assembly nil) (dispatch -1) (index 0))
+          (classes nil) (targets nil) (assembly nil) (dispatch -1) (index 0)
+          (retained false))
         (arm64-require (if (cons? forms) (< (length forms) 257) false)
             "Standalone native app needs 1..256 definitions")
         (for/list ((form forms))
@@ -99,10 +103,20 @@
                     unit)
                 (let ((body (at (arm64-boxed-entry-body (cdr (cdr (cdr form)))) 1)))
                     (let ((work (arm64-app-expression-list body classes 0 session)))
-                        (set assembly (cons (arm64-boxed-linked-entry-with-state form index targets
-                            (if session '(("%standalone-owned-text-literals" 12)) nil)) assembly))
+                        (if (at work 2) (set retained true) unit)
+                        (if emit
+                            (set assembly (cons (arm64-boxed-linked-entry-with-state form index targets
+                                (if session '(("%standalone-owned-text-literals" 12)) nil)) assembly))
+                            unit)
                         (set classes (cons (list name (length params) (car work) (at work 1)) classes))
                         (set targets (cons (list name (length params) index nil) targets))
                         (set index (+ index 1))))))
         (arm64-require (not (< dispatch 0)) "Missing standalone native dispatch")
-        (text+ (apply text+ (reverse assembly)) (arm64-app-dispatch-symbol dispatch))))
+        (if emit (text+ (apply text+ (reverse assembly)) (arm64-app-dispatch-symbol dispatch))
+            (if retained "retained" "stateless"))))
+
+(defn arm64-app-closed-assembly (sources session)
+    (arm64-app-closed-plan sources session true))
+
+(defn arm64-app-export-profile (sources)
+    (arm64-app-closed-plan sources true false))

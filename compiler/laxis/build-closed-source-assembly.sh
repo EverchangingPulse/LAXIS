@@ -17,8 +17,12 @@ if [[ ${1:-} == --closed-library || ${1:-} == --closed-library-words || ${1:-} =
     if [[ $1 == --closed-library-words ]]; then mode=8; fi
     if [[ $1 == --closed-library-envelope-fixture ]]; then mode=9; fi
     shift 2
-elif [[ ${1:-} == --boxed-app || ${1:-} == --boxed-app-session ]]; then
-    if [[ $1 == --boxed-app-session ]]; then mode=6; else mode=5; fi
+elif [[ ${1:-} == --boxed-app || ${1:-} == --boxed-app-session || ${1:-} == --boxed-app-profile ]]; then
+    case "$1" in
+        --boxed-app) mode=5 ;;
+        --boxed-app-session) mode=6 ;;
+        --boxed-app-profile) mode=10 ;;
+    esac
     shift
 elif [[ ${1:-} == --boxed-test || ${1:-} == --boxed-owned-test ]]; then
     if [[ $1 == --boxed-owned-test ]]; then owned_test=true; fi
@@ -55,9 +59,9 @@ elif [[ ${1:-} == --callbacks || ${1:-} == --native-entries || ${1:-} == --start
     shift 2
 fi
 max_args=34
-if [[ $mode == 5 || $mode == 6 ]]; then max_args=66; fi
+if [[ $mode == 5 || $mode == 6 || $mode == 10 ]]; then max_args=66; fi
 if (( $# < 3 || $# > max_args )); then
-    echo "Usage: $0 [--callbacks|--native-entries|--startup-data|--boxed-entries UNIT.lxs:FUNCTION,...|--boxed-app|--boxed-app-session|--closed-library ENTRY.lxs|--closed-library-words ENTRY.lxs|--closed-library-envelope-fixture ENTRY.lxs] LAXIS_BOOTSTRAP OUTPUT DEPENDENCY_FIRST_LXS..." >&2
+    echo "Usage: $0 [--callbacks|--native-entries|--startup-data|--boxed-entries UNIT.lxs:FUNCTION,...|--boxed-app|--boxed-app-session|--boxed-app-profile|--closed-library ENTRY.lxs|--closed-library-words ENTRY.lxs|--closed-library-envelope-fixture ENTRY.lxs] LAXIS_BOOTSTRAP OUTPUT DEPENDENCY_FIRST_LXS..." >&2
     exit 2
 fi
 bootstrap=$(realpath -- "$1")
@@ -78,7 +82,7 @@ names='('
 test_paths='('
 index=0
 remaining=1048576
-if [[ $mode == 5 || $mode == 6 ]]; then remaining=262144; fi
+if [[ $mode == 5 || $mode == 6 || $mode == 10 ]]; then remaining=262144; fi
 for source in "$@"; do
     name=$(basename -- "$source")
     if [[ $mode == 4 ]]; then
@@ -94,7 +98,7 @@ for source in "$@"; do
         }
         test_paths+="\"$path\" "
         name="source_$index.lxs"
-    elif [[ $mode == 5 || $mode == 6 ]]; then
+    elif [[ $mode == 5 || $mode == 6 || $mode == 10 ]]; then
         [[ "$name" =~ ^[A-Za-z0-9_][A-Za-z0-9_-]{0,67}\.lxs$ && -f "$source" && -r "$source" && ! -L "$source" ]] || {
             printf 'Expected a regular standalone app source: %s\n' "$source" >&2
             exit 2
@@ -178,6 +182,8 @@ LXS
 (defn emit (names callbacks mode paths owned-test library-entry)
     (let ((sources (staged_source_units (read names) 0))
           (descriptors (read callbacks)) (profile (read mode)))
+        (if (= profile 10)
+            (list true (arm64-app-export-profile sources))
         (if (= profile 9)
             (list true (staged_library_envelope_fixture
                 (arm64-closed-library-envelope library-entry (staged_library_snapshots (read names) 0))))
@@ -198,7 +204,7 @@ LXS
                     (list true (arm64-boxed-linked-catalogue sources descriptors))
                     (let ((units (arm64-closed-source-units sources)))
                         (list true (text+ (collect_unit_assembly units)
-                            (arm64-closed-callbacks units descriptors profile)))))))))))))
+                            (arm64-closed-callbacks units descriptors profile))))))))))))))
 
 LXS
 } > compiler.lxs

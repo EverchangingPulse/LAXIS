@@ -26,12 +26,19 @@ fixture = ["LAXIS-STANDALONE-INPUTS", 1,
     [[files[0], "; exact helper source\n(defn inc (state) (+ state 1))\n"],
      [files[-1], '(defn dispatch (event argument state) (list (inc state) (list "label" "Test")))\n']]]
 Path("inputs.json").write_text(json.dumps(fixture), encoding="utf-8")
+stock_source = fixture[3][0][1]
+fixture[3][0][1] = '(defn inc (state) (+ state (advance-time-ms 1)))'
+Path("timers.json").write_text(json.dumps(fixture), encoding="utf-8")
+fixture[3][0][1] = stock_source
 files[0] = "projects/counter/../escape.lxs"
 fixture[3][0][0] = files[0]
 Path("unsafe.json").write_text(json.dumps(fixture), encoding="utf-8")
 PY
 driver="$root/scripts/build-linked-standalone-inputs.sh"
 bash "$driver" inputs.json "$bootstrap" "$sdk" "$ndk" linked
+grep -xq stateless linked/runtime-profile.lxd
+bash "$driver" --require-laxis-only timers.json "$bootstrap" "$sdk" "$ndk" retained
+grep -xq retained retained/runtime-profile.lxd
 if bash "$driver" unsafe.json "$bootstrap" "$sdk" "$ndk" rejected >rejected.log 2>&1; then
     echo 'Unsafe source path unexpectedly reached the SDK build' >&2
     exit 1

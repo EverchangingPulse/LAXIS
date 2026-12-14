@@ -13,6 +13,25 @@ if [[ ${1:-} == --verify-counter-emission ]]; then
         "$example/counter.lxs" "$example/project-entry.lxs"
     grep -Eq '^(laxis_native_app_dispatch:|[.]set laxis_native_app_dispatch,)' "$work/counter.S"
     grep -Fq 'bl laxis_reader_native_pred_integer' "$work/counter.S"
+    bash "$root/build-closed-source-assembly.sh" --boxed-app-profile "$bootstrap" "$work/profile.lxd" \
+        "$example/counter.lxs" "$example/project-entry.lxs"
+    grep -xq stateless "$work/profile.lxd"
+    printf "%s\n" "(defn dispatch (event argument state) (list '(on-event after-ms) (list \"label\" \"run-for-ms\")))" > "$work/quoted.lxs"
+    bash "$root/build-closed-source-assembly.sh" --boxed-app-profile "$bootstrap" "$work/quoted-profile.lxd" "$work/quoted.lxs"
+    grep -xq stateless "$work/quoted-profile.lxd"
+    printf '%s\n' '(defn now () (clock-ms))' > "$work/helper.lxs"
+    printf '%s\n' '(defn dispatch (event argument state) (list (now) (list "label" "Clock")))' > "$work/timer.lxs"
+    bash "$root/build-closed-source-assembly.sh" --boxed-app-profile "$bootstrap" "$work/timer-profile.lxd" \
+        "$work/helper.lxs" "$work/timer.lxs"
+    grep -xq retained "$work/timer-profile.lxd"
+    if bash "$root/build-closed-source-assembly.sh" --boxed-app-profile "$bootstrap" "$work/bad-profile.lxd" \
+        "$work/timer.lxs" > "$work/bad-profile.log" 2>&1; then
+        echo 'A missing helper unexpectedly received an export profile' >&2
+        exit 1
+    fi
+    grep -Fq 'Standalone native app cannot call now' "$work/bad-profile.log"
+    test ! -e "$work/bad-profile.lxd"
+
     for expression in '(host-files)' '(host-read "private.lxs")' '(host-write "private.lxs" "x")'; do
         printf '(defn dispatch (event argument state) %s)\n' "$expression" > "$work/denied.lxs"
         if bash "$root/build-closed-source-assembly.sh" --boxed-app "$bootstrap" "$work/denied.S" \

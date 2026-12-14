@@ -105,6 +105,13 @@ if [[ ${1:-} == --prepare-linked-package ]]; then
     digest=$(sha256sum -- "$pending/input-snapshot")
     bash "$root/scripts/build-linked-standalone-inputs.sh" --require-laxis-only "${retained[@]}" \
         "$pending/input-snapshot" "$bootstrap" "$4" "$5" "$pending/native"
+    # Select the same launcher lane as the library just built from this
+    # sealed input. The metadata is a fixed LAXIS symbol, not shell code.
+    case "$(cat "$pending/native/runtime-profile.lxd")" in
+        retained) retained=(--retained-session) ;;
+        stateless) retained=() ;;
+        *) echo "Native build did not return a standalone runtime profile" >&2; exit 1 ;;
+    esac
     bash "$root/scripts/build-standalone-app-template.sh" "${retained[@]}" --prepare-linked-assets \
         "$pending/input-snapshot" "$bootstrap" "$4" "$6" "$7" "$pending/platform"
     library_digest=$(sha256sum -- "$pending/native/liblaxis_app.so")

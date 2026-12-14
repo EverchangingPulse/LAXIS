@@ -45,6 +45,15 @@ cat "$root/lib/laxon.lxs" "$root/android/app/src/main/assets/docs/standalone-app
     done
     [[ $(od -An -v -tx1 | tr -d '[:space:]') == 0a ]]
 } < "$work/source-frames"
+# Static compiler analysis only: the staged program is never run. Use the
+# result for the library and publish it for the matching Android launcher.
+bash "$root/compiler/laxis/build-closed-source-assembly.sh" --boxed-app-profile \
+    "$bootstrap" "$work/profile.lxd" "$work"/sources/*.lxs
+case "$(cat "$work/profile.lxd")" in
+    retained) retained_session=true ;;
+    stateless) ;;
+    *) echo "Compiler did not return a standalone runtime profile" >&2; exit 1 ;;
+esac
 cat > "$work/CMakeLists.txt" <<'CMAKE'
 cmake_minimum_required(VERSION 3.22)
 project(laxis_linked_standalone LANGUAGES C ASM)
@@ -74,6 +83,8 @@ if $retained_session; then
     for entry in Start Request Close; do
         grep -Eq " GLOBAL .*Java_org_nativelisp_app_LaxisAppActivity_native${entry}LinkedSession$" "$work/symbols"
     done
+elif grep -Eq ' GLOBAL .*Java_org_nativelisp_app_LaxisAppActivity_native(Start|Request|Close)LinkedSession$' "$work/symbols"; then
+    echo "Stateless export unexpectedly includes retained JNI" >&2; exit 1
 fi
 if $require_laxis_only; then
     "$llvm/llvm-readelf" --file-header --dynamic --dyn-syms --wide "$work/build/liblaxis_app.so" > "$work/app-elf"
@@ -81,6 +92,8 @@ if $require_laxis_only; then
 fi
 pending=$(mktemp -d -- "$(dirname -- "$out")/.laxis-linked.XXXXXXXX")
 install -m 0644 "$work/build/liblaxis_app.so" "$pending/liblaxis_app.so"
+if $retained_session; then printf '%s\n' retained > "$pending/runtime-profile.lxd"
+else printf '%s\n' stateless > "$pending/runtime-profile.lxd"; fi
 if $require_laxis_only; then
     graph_digest=$(sha256sum -- "$work/app-graph")
     input_digest="${snapshot_digest%% *}"
