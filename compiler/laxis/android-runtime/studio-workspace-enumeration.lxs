@@ -121,7 +121,10 @@
     ; AArch64: four pointer/size words then a 4096-byte path scratch.
     ; The trailing 10000 pointers and one 128-byte stat share the bounded allocation.
     (let ((names (+ storage 4128)))
+        ; Start a new ownership epoch even when the scratch address is reused.
         (let ((name_base (workspace_listing_store storage 0 names))
+              (count (workspace_listing_store storage 8 0))
+              (bytes (workspace_listing_store storage 16 0))
               (budget (workspace_listing_store storage 24 10000)))
             (let ((walk (workspace_listing_directory (- fd 1) (workspace_listing_dot) storage 0 0)))
                 (let ((count (workspace_listing_word storage 1)))
