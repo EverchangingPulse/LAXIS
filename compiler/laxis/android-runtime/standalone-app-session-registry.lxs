@@ -1,0 +1,71 @@
+; Caller-serialized and process-local. Start with one zeroed 81-word buffer.
+; Slot rows: [public handle, private owner, receipt phase, base, size].
+; Handle -1 reserves a failed start's row until its receipt is cleaned up.
+(defn app_registry_row ((registry :i64) (slot :i64)) :i64
+    (+ registry (+ 8 (* slot 40))))
+
+(defn app_registry_reset_row ((row :i64)) :i64
+    (let ((owner (word_buffer_set row 1 5 0))
+          (phase (word_buffer_set row 2 5 0))
+          (base (word_buffer_set row 3 5 0))
+          (size (word_buffer_set row 4 5 0)))
+        (word_buffer_set row 0 5 0)))
+
+(defn app_registry_close_row ((row :i64)) :i64
+    (let ((result (app_session_close (+ row 8) (+ row 16))))
+        (if (= result 0) (app_registry_reset_row row) result)))
+
+(defn app_registry_free_row ((registry :i64) (slot :i64)) :i64
+    (if (= slot 16) 0
+        (let ((row (app_registry_row registry slot)))
+            (let ((handle (word_buffer_get row 0 5)))
+                (if (= handle 0) row
+                    (if (if (= handle -1) (= (app_registry_close_row row) 0) 0)
+                        row
+                        (app_registry_free_row registry (+ slot 1))))))))
+
+(defn app_registry_find_row ((registry :i64) (handle :i64) (slot :i64)) :i64
+    (if (= slot 16) 0
+        (let ((row (app_registry_row registry slot)))
+            (if (= (word_buffer_get row 0 5) handle) row
+                (app_registry_find_row registry handle (+ slot 1))))))
+
+(defn app_registry_start_row ((registry :i64) (row :i64) (handle :i64)) :i64
+    (let ((reserved (word_buffer_set row 0 5 -1))
+          (result (app_session_create (+ row 8) (+ row 16))))
+        (if (= result 0)
+            (let ((counter (word_buffer_set registry 0 81 handle))
+                  (published (word_buffer_set row 0 5 handle)))
+                handle)
+            (let ((phase (word_buffer_get row 2 5)))
+                (if (= phase 1) result
+                    (let ((reset (app_registry_reset_row row))) result))))))
+
+(defn app_registry_start ((registry :i64)) :i64
+    (if (word_buffer_valid registry 81)
+        (let ((previous (word_buffer_get registry 0 81)))
+            (if (if (< previous 0) 0 (< previous 9223372036854775807))
+                (let ((row (app_registry_free_row registry 0)))
+                    (if (= row 0) -53
+                        (app_registry_start_row registry row (+ previous 1))))
+                -53))
+        -3))
+
+(defn app_registry_live_row ((registry :i64) (handle :i64)) :i64
+    (if (if (< 0 handle) (word_buffer_valid registry 81) 0)
+        (app_registry_find_row registry handle 0)
+        0))
+
+(defn app_registry_render ((registry :i64) (handle :i64)
+                          (request :i64) (wire :i64)) :i64
+    (let ((row (app_registry_live_row registry handle)))
+        (if (= row 0) -3
+            (if (if (word_buffer_valid request 6)
+                    (if (word_buffer_valid wire 3)
+                        (app_session_request_external registry 648 request wire) 0) 0)
+                (app_session_render (+ row 8) (+ row 16) request wire)
+                -3))))
+
+(defn app_registry_close ((registry :i64) (handle :i64)) :i64
+    (let ((row (app_registry_live_row registry handle)))
+        (if (= row 0) -3 (app_registry_close_row row))))

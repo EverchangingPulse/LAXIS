@@ -146,6 +146,9 @@ cd "$work"
             (launch-retained-service-exports)
             (launch-owner-alias "laxis_native_app_session_create" "app_session_create")
             (launch-owner-alias "laxis_native_app_session_render" "app_session_render")
+            (launch-owner-alias "laxis_native_app_registry_start" "app_registry_start")
+            (launch-owner-alias "laxis_native_app_registry_render" "app_registry_render")
+            (launch-owner-alias "laxis_native_app_registry_close" "app_registry_close")
             (launch-owner-alias "laxis_native_app_session_close" "app_session_close")))))
 
 (defn emit-launch-owner-retained-test (owner-source retained-source heap-source fixture-source)
@@ -175,6 +178,9 @@ cd "$work"
             (launch-retained-service-exports)
             (launch-owner-alias "laxis_native_app_session_create" "app_session_create")
             (launch-owner-alias "laxis_native_app_session_render" "app_session_render")
+            (launch-owner-alias "laxis_native_app_registry_start" "app_registry_start")
+            (launch-owner-alias "laxis_native_app_registry_render" "app_registry_render")
+            (launch-owner-alias "laxis_native_app_registry_close" "app_registry_close")
             (launch-owner-alias "laxis_native_app_session_close" "app_session_close")
             (launch-owner-alias "main" "app_session_test_main")))))
 
@@ -276,7 +282,7 @@ fi
 if [[ $profile == owner-retained || $profile == owner-retained-test ]]; then
     entry=emit-launch-owner-retained
     args=("($(cat "$root/android-runtime/standalone-app-owner.lxs")
-)" "($(cat "$root"/android-runtime/standalone-app-session-{owner,retire}.lxs)
+)" "($(cat "$root"/android-runtime/standalone-app-session-{owner,retire,registry}.lxs)
 )" "($(cat "$root"/android-runtime/native_heap_{mark,roots}.lxs)
 )")
     if [[ $profile == owner-retained-test ]]; then
