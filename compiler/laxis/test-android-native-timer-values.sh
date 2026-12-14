@@ -3,8 +3,9 @@ set -euo pipefail
 mode=stock
 if [[ ${1:-} == --owned-virtual ]]; then mode=virtual; shift
 elif [[ ${1:-} == --live-owned-services ]]; then mode=live; shift
-elif [[ ${1:-} == --owned-event-roots ]]; then mode=event-roots; shift; fi
-if (( $# != 3 )); then echo "Usage: $0 [--owned-virtual | --live-owned-services | --owned-event-roots] LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64" >&2; exit 2; fi
+elif [[ ${1:-} == --owned-event-roots ]]; then mode=event-roots; shift
+elif [[ ${1:-} == --owned-timer-safepoint ]]; then mode=timer-safepoint; shift; fi
+if (( $# != 3 )); then echo "Usage: $0 [--owned-virtual | --live-owned-services | --owned-event-roots | --owned-timer-safepoint] LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 llvm=$(realpath -- "$2")
 qemu=$(realpath -- "$3")
@@ -12,6 +13,20 @@ root=$(cd -- "$(dirname -- "$0")" && pwd)
 w=$(mktemp -d)
 trap 'rm -rf -- "$w"' EXIT
 cd "$w"
+if [[ $mode == timer-safepoint ]]; then
+    bash "$root/build-native-timer-queue-assembly.sh" --owned-virtual-safepoint "$bootstrap" timers.S
+    bash "$root/build-native-timer-queue-assembly.sh" --owned-virtual-safepoint-fixture "$bootstrap" entry.S
+    bash "$root/build-closed-source-assembly.sh" --boxed-app-session "$bootstrap" callbacks.S \
+        "$root/tests/native-owned-virtual-timer-callbacks.lxs"
+    "$llvm/aarch64-linux-android26-clang" -static -Wl,--no-undefined \
+        timers.S entry.S callbacks.S \
+        "$root"/android-runtime/{native-callables-generated.S,native-callable-slots.S,runtime-bindings-generated.S} \
+        "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" \
+        -lm -o timer-safepoint
+    timeout 20 "$qemu" ./timer-safepoint
+    echo "PASS: ARM64 one-shot row is absent during the callback and ticking clears after dispatch"
+    exit 0
+fi
 if [[ $mode == event-roots ]]; then
     cat "$root"/integrated/managed/arm64-*.lxs         "$root/tests/native-owned-event-emit.lxs" > compiler.lxs
 

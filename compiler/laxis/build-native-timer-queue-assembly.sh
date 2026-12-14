@@ -3,12 +3,14 @@
 set -euo pipefail
 mode=stock
 if [[ ${1:-} == --owned-virtual ]]; then mode=owned; shift
+elif [[ ${1:-} == --owned-virtual-safepoint ]]; then mode=safepoint; shift
+elif [[ ${1:-} == --owned-virtual-safepoint-fixture ]]; then mode=safepoint-fixture; shift
 elif [[ ${1:-} == --owned-virtual-runtime ]]; then mode=runtime; shift
 elif [[ ${1:-} == --live-owned-services-abi ]]; then mode=live; shift
 elif [[ ${1:-} == --owned-virtual-fixture ]]; then mode=fixture; shift
 elif [[ ${1:-} == --owned-wall-clock-mock ]]; then mode=wall-mock; shift
 elif [[ ${1:-} == --owned-wall-clock-real ]]; then mode=wall-real; shift; fi
-if (( $# != 2 )); then echo "Usage: $0 [--owned-virtual | --owned-virtual-runtime | --live-owned-services-abi | --owned-virtual-fixture | --owned-wall-clock-mock | --owned-wall-clock-real] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--owned-virtual | --owned-virtual-safepoint | --owned-virtual-safepoint-fixture | --owned-virtual-runtime | --live-owned-services-abi | --owned-virtual-fixture | --owned-wall-clock-mock | --owned-wall-clock-real] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -22,7 +24,7 @@ cd "$work"
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
     cat "$root/android-runtime/timer_condition_literals.lxs"; printf '\n'
-    if [[ $mode == fixture ]]; then
+    if [[ $mode == fixture || $mode == safepoint-fixture ]]; then
         cat <<'LXS'
 (defn emit (src)
     (list true (text+ (arm64-standalone-reader-unit (read src)
@@ -53,7 +55,7 @@ LXS
 (defn emit-real (src)
     (emit-wall src "clock_gettime" "clock_nanosleep" "laxis_reader_test_wall_main_real"))
 LXS
-    elif [[ $mode == owned || $mode == runtime || $mode == live ]]; then
+    elif [[ $mode == owned || $mode == runtime || $mode == live || $mode == safepoint ]]; then
         cat <<'LXS'
 (defn virtual-timer-symbols (node)
     ; Namespace shared scheduler definitions without copying their policy.
@@ -179,8 +181,15 @@ LXS
 LXS
     fi
 } > compiler.lxs
+if [[ $mode == safepoint ]]; then
+    sed -i 's/(owned_timer_apply 5 "laxis_reader_native_apply")/(owned_timer_apply 5 "laxis_reader_owned_timer_apply_probe") (probe_real_apply 5 "laxis_reader_native_apply")/' compiler.lxs
+fi
+if [[ $mode == safepoint-fixture ]]; then
+    sed -i 's/(test_box 2 "laxis_native_box_i64")/(test_box 2 "laxis_native_box_i64") (test_probe_scratch 0 "laxis_native_timer_probe_scratch") (test_probe_reset 0 "laxis_native_timer_probe_reset") (test_probe_latch 1 "laxis_native_timer_probe_latch")/' compiler.lxs
+fi
+
 src=("$root/android-runtime/timer_queue.lxs")
-if [[ $mode == owned || $mode == runtime || $mode == live ]]; then
+if [[ $mode == owned || $mode == runtime || $mode == live || $mode == safepoint ]]; then
     src+=("$root/android-runtime/native_timer_event_layout.lxs"
         "$root/android-runtime/native_owned_wall_clock.lxs" "$root/android-runtime/native_owned_virtual_timer.lxs"
         "$root/android-runtime/timer_clock_policy.lxs" "$root/android-runtime/native_interpreter_wall_clock.lxs")
@@ -188,12 +197,34 @@ elif [[ $mode == fixture ]]; then src=("$root/tests/native-owned-virtual-timer-o
 elif [[ $mode == wall-mock || $mode == wall-real ]]; then
     src=("$root/android-runtime/native_owned_wall_clock.lxs" "$root/tests/native-owned-wall-clock.lxs")
 fi
+if [[ $mode == safepoint ]]; then
+    src+=("$root/tests/native-owned-virtual-timer-observer.lxs")
+fi
+if [[ $mode == safepoint-fixture ]]; then
+    sed 's/(own_check a aa 0 5)/(own_one_shot_probed a aa)/' \
+        "$root/tests/native-owned-virtual-timer-owner.lxs" > timer-owner-probe.lxs
+    src=(timer-owner-probe.lxs "$root/tests/native-owned-virtual-timer-observer-fixture.lxs")
+fi
 if [[ $mode == live ]]; then src+=("$root/android-runtime/native_studio_live_services.lxs"
     "$root/android-runtime/native_studio_test_owner.lxs"); fi
 entry=emit
 if [[ $mode == wall-* ]]; then entry=emit-${mode#wall-}; fi
 "$bootstrap" call-task "$work/compiler.lxs" "$entry" "($(cat "${src[@]}")
 )" > generated.S
-if [[ $mode == owned ]]; then "$bootstrap" call-task "$work/compiler.lxs" emit-owned-fixture-aliases >> generated.S; fi
+if [[ $mode == owned || $mode == safepoint ]]; then "$bootstrap" call-task "$work/compiler.lxs" emit-owned-fixture-aliases >> generated.S; fi
+if [[ $mode == safepoint ]]; then
+    cat >> compiler.lxs <<'LXS'
+(defn emit-owned-safepoint-fixture-aliases () (list true (text+
+    ".text\n"
+    ".global laxis_native_timer_probe_scratch\n.hidden laxis_native_timer_probe_scratch\n"
+    ".set laxis_native_timer_probe_scratch,laxis_reader_owned_timer_probe_scratch\n"
+    ".global laxis_native_timer_probe_reset\n.hidden laxis_native_timer_probe_reset\n"
+    ".set laxis_native_timer_probe_reset,laxis_reader_owned_timer_probe_reset\n"
+    ".global laxis_native_timer_probe_latch\n.hidden laxis_native_timer_probe_latch\n"
+    ".set laxis_native_timer_probe_latch,laxis_reader_owned_timer_probe_latch\n")))
+
+LXS
+    "$bootstrap" call-task "$work/compiler.lxs" emit-owned-safepoint-fixture-aliases >> generated.S
+fi
 test -s generated.S
 sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
