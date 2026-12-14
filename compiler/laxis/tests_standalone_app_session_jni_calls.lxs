@@ -1,0 +1,23 @@
+(defn app_session_jni_expect ((handle :i64) (expected :i64)) :i64
+    (let ((reply (fixture_request handle (fixture_init) (fixture_empty) (fixture_zero))))
+        (if (= reply 0) 0
+            (let ((matches (= (fixture_compare (+ reply 8) expected) 0)))
+                (let ((released (fixture_release reply))) matches)))))
+
+(defn app_session_jni_test () :i64
+    (let ((first (fixture_start)) (second (fixture_start)))
+        (if (if (= first 1) (= second 2) 0)
+            (if (app_session_jni_expect first (fixture_ok))
+                (if (= (fixture_close first) 0)
+                    (if (app_session_jni_expect first (fixture_closed))
+                        (if (app_session_jni_expect second (fixture_ok))
+                            (if (= (fixture_close first) -3)
+                                (if (= (fixture_close second) 0)
+                                    (owner_regression)
+                                    77)
+                                76)
+                            75)
+                        74)
+                    73)
+                72)
+            71)))

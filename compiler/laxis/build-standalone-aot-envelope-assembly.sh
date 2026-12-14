@@ -31,6 +31,8 @@ if [[ ${1:-} == --closed-library-activation ]]; then profile=closed-library-acti
 if [[ ${1:-} == --closed-library-owner ]]; then profile=closed-library-owner; shift; fi
 if [[ ${1:-} == --studio-apk-cli ]]; then profile=studio-apk-cli; shift; fi
 if [[ ${1:-} == --standalone-app-jni ]]; then profile=standalone-app-jni; shift; fi
+if [[ ${1:-} == --standalone-app-session-jni ]]; then profile=standalone-app-session-jni; shift; fi
+if [[ ${1:-} == --standalone-app-session-jni-test ]]; then profile=standalone-app-session-jni-test; shift; fi
 if [[ ${1:-} == --studio-jni ]]; then profile=studio-jni; shift; fi
 if [[ ${1:-} == --studio-apk-asset-capture ]]; then profile=studio-apk-asset-capture; shift; fi
 if [[ ${1:-} == --studio-sdk-asset-owner ]]; then profile=studio-sdk-asset-owner; shift; fi
@@ -50,7 +52,7 @@ if [[ ${1:-} == --git-staged-reply-proof ]]; then profile=git-staged-reply-proof
 if [[ ${1:-} == --git-staged-cli-owner ]]; then profile=git-staged-cli-owner; shift; fi
 if [[ ${1:-} == --git-staged-reply-decoder-proof ]]; then profile=git-staged-reply-decoder-proof; shift; fi
 if [[ ${1:-} == --git-staged-scope-proof ]]; then profile=git-staged-scope-proof; shift; fi
-if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--boxed-isolated-candidate-stage|--compiled-cli|--compiled-cli-joint-run|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--closed-library-owner|--studio-jni|--studio-apk-asset-capture|--studio-sdk-asset-owner|--studio-git-local-refs|--git-index-v2-proof|--git-loose-object-proof|--git-staged-proof|--git-pack-index-proof|--git-packed-object-proof|--git-delta-proof|--git-pack-catalogue-proof|--git-pack-lookup-proof|--git-stage-object-proof|--git-staged-v2-proof|--git-object-format-proof|--git-staged-reply-proof|--git-staged-cli-owner|--git-staged-reply-decoder-proof|--git-staged-scope-proof] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--boxed-isolated-candidate-stage|--compiled-cli|--compiled-cli-joint-run|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--standalone-app-session-jni|--standalone-app-session-jni-test|--closed-library-owner|--studio-jni|--studio-apk-asset-capture|--studio-sdk-asset-owner|--studio-git-local-refs|--git-index-v2-proof|--git-loose-object-proof|--git-staged-proof|--git-pack-index-proof|--git-packed-object-proof|--git-delta-proof|--git-pack-catalogue-proof|--git-pack-lookup-proof|--git-stage-object-proof|--git-staged-v2-proof|--git-object-format-proof|--git-staged-reply-proof|--git-staged-cli-owner|--git-staged-reply-decoder-proof|--git-staged-scope-proof] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 if [[ ${1:-} == --git-loose-object-proof ]]; then profile=git-loose-object-proof; shift; fi
 if [[ ${1:-} == --git-index-v2-proof ]]; then profile=git-index-v2-proof; shift; fi
 if [[ ${1:-} == --git-loose-object-proof ]]; then profile=git-loose-object-proof; shift; fi
@@ -76,7 +78,9 @@ cd "$work"
     elif [[ $profile == compiled-cli ]]; then
         cat -- "$managed"/arm64-{closed-library-owner,closed-library-lowering,closed-library-package,studio-library-cli,closed-library-worker,studio-argv-cli,compiled-cli}-emitter.lxs
         cat -- "$managed"/arm64-studio-{sdk-asset-owner,git-local-refs}-emitter.lxs
-    elif [[ $profile == standalone-app-jni ]]; then
+    elif [[ $profile == standalone-app-session-jni-test ]]; then
+        cat -- "$root/tests_standalone_app_session_jni.lxs"
+    elif [[ $profile == standalone-app-jni || $profile == standalone-app-session-jni ]]; then
         cat -- "$managed/arm64-standalone-app-jni-emitter.lxs"
     elif [[ $profile == studio-jni ]]; then
         cat -- "$managed/arm64-standalone-app-jni-emitter.lxs" "$managed/arm64-studio-jni-emitter.lxs"
@@ -282,6 +286,14 @@ LXS
         "$work/restart-producer.lxs" "$producer" > generated.S
     "$bootstrap" call-task "$work/compiler.lxs" emit-owned-event-runtime "($(cat "$root"/android-runtime/{event_registry,native_timer_event_layout,native_owned_event,native_owned_event_activation,native_disposable_services}.lxs)
 )" >> generated.S
+elif [[ $profile == standalone-app-session-jni-test ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-app-session-jni-fixture "($(cat "$root/tests_standalone_app_session_jni_calls.lxs")
+)" > generated.S
+elif [[ $profile == standalone-app-session-jni ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-app-session-jni \
+        "($(cat "$root/android-runtime/standalone-app-jni.lxs")
+)" "($(cat "$root/android-runtime/standalone-app-session-jni.lxs")
+)" > generated.S
 elif [[ $profile == standalone-app-jni ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-app-jni "$(printf '(%s\n)' "$(cat "$root/android-runtime/standalone-app-jni.lxs")")" > generated.S
 elif [[ $profile == studio-jni ]]; then

@@ -1,0 +1,60 @@
+; JVM-owned arrays are copied into a single bounded external request.
+; Dispatch and durable state are owned by the native LAXIS registry.
+(defn app_session_jni_prepare ((wire :i64) (ne :i64)
+                              (na :i64) (ns :i64)) :i64
+    (let ((request (+ wire 24)) (name (+ wire 72))
+          (arg (+ wire 136)) (saved (+ wire 4232)))
+        (let ((e (jni_word_set request 0 6 name))
+              (el (jni_word_set request 1 6 ne))
+              (a (jni_word_set request 2 6 arg))
+              (al (jni_word_set request 3 6 na))
+              (s (jni_word_set request 4 6 saved))
+              (sl (jni_word_set request 5 6 ns)))
+            (jni_wire_init wire (+ saved ns) 524288))))
+
+(defn app_session_jni_fill ((env :i64) (array :i64) (request :i64)
+                           (offset :i64)) :i64
+    (if (= (jni_exception env) 0)
+        (let ((size (jni_word_get request (+ offset 1))))
+            (if (< 0 size)
+                (jni_get_bytes env array size (jni_word_get request offset))
+                0))
+        0))
+
+(defn app_session_jni_render_bytes ((env :i64) (handle :i64) (event :i64)
+                                   (argument :i64) (state :i64) (wire :i64)) :i64
+    (let ((request (+ wire 24)))
+        (let ((e (app_session_jni_fill env event request 0))
+              (a (app_session_jni_fill env argument request 2))
+              (s (app_session_jni_fill env state request 4)))
+            (if (= (jni_exception env) 0)
+                (let ((status (jni_retained_render handle request wire)))
+                    (if (= status 0) (app_jni_reply env wire)
+                        (if (= status -53) (jni_failure env 3)
+                            (if (= status -52) (jni_failure env 4)
+                                (if (= status -3) (jni_failure env 6)
+                                    (jni_failure env 5))))))
+                0))))
+
+(defn app_session_jni_allocate ((env :i64) (handle :i64) (event :i64)
+                                (argument :i64) (state :i64)
+                                (ne :i64) (na :i64) (ns :i64)) :i64
+    (let ((wire (jni_allocate (+ 528520 ns))))
+        (if (= wire 0) (jni_failure env 3)
+            (let ((result (if (= (app_session_jni_prepare wire ne na ns) 0)
+                              (app_session_jni_render_bytes env handle event argument state wire)
+                              (jni_failure env 3))))
+                (let ((released (jni_free wire))) result)))))
+
+(defn app_session_jni_request ((env :i64) (handle :i64) (event :i64)
+                               (argument :i64) (state :i64)) :i64
+    (if (< 0 (jni_exception env)) 0
+        (if (if (= event 0) 1 (if (= argument 0) 1 (= state 0)))
+            (jni_failure env 1)
+            (let ((ne (jni_length env event)) (na (jni_length env argument))
+                  (ns (jni_length env state)))
+                (if (if (= (jni_exception env) 0)
+                        (if (< 0 ne) (if (< ne 65) (if (< -1 na) (if (< na 4097)
+                            (if (< -1 ns) (< ns 65537) 0) 0) 0) 0) 0) 0)
+                    (app_session_jni_allocate env handle event argument state ne na ns)
+                    (jni_failure env 2))))))

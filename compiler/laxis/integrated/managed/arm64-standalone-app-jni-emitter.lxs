@@ -36,7 +36,8 @@
            (app-jni-failure-case 1 ".Lapp_jni_f2") ".Lapp_jni_f2:\n"
            (app-jni-failure-case 2 ".Lapp_jni_f3") ".Lapp_jni_f3:\n"
            (app-jni-failure-case 3 ".Lapp_jni_f4") ".Lapp_jni_f4:\n"
-           (app-jni-failure-case 4 ".Lapp_jni_f5") ".Lapp_jni_f5:\n"
+           (app-jni-failure-case 4 ".Lapp_jni_f6") ".Lapp_jni_f6:\n"
+           (app-jni-failure-case 6 ".Lapp_jni_f5") ".Lapp_jni_f5:\n"
            "    adr x1, .Lapp_jni_message5\n    mov x2, #(.Lapp_jni_message5_end-.Lapp_jni_message5)\n"
            ".Lapp_jni_encode:\n    add x9, sp, #48\n    mov x10, #256\n"
            "    stp x9, x10, [sp, #24]\n    str xzr, [sp, #40]\n    add x0, sp, #24\n"
@@ -48,7 +49,8 @@
            (app-jni-failure-text 2 "Standalone request exceeds its size limit.")
            (app-jni-failure-text 3 "Native app memory is unavailable.")
            (app-jni-failure-text 4 "Invalid standalone event or saved state.")
-           (app-jni-failure-text 5 "The compiled app could not produce a valid response.")))
+           (app-jni-failure-text 5 "The compiled app could not produce a valid response.")
+           (app-jni-failure-text 6 "The standalone session is closed or unavailable.")))
 
 (defn emit-app-jni (source)
     (list true
@@ -66,3 +68,47 @@
                       (jni_allocate 1 "malloc")
                       (jni_free 1 "free")))
                (app-jni-platform))))
+
+(defn app-session-jni-export (suffix)
+    (let ((name (text+ "Java_org_nativelisp_app_LaxisAppActivity_" suffix)))
+        (text+ ".p2align 2\n.global " name "\n.type " name ",%function\n" name ":\n")))
+
+(defn app-session-jni-platform ()
+    (text+
+        ".bss\n.p2align 3\n.Lapp_session_registry:\n    .zero 648\n.text\n"
+        (app-session-jni-export "nativeStartLinkedSession")
+        "    adrp x0, .Lapp_session_registry\n    add x0, x0, :lo12:.Lapp_session_registry\n"
+        "    b laxis_native_app_registry_start\n"
+        (app-session-jni-export "nativeCloseLinkedSession")
+        "    adrp x0, .Lapp_session_registry\n    add x0, x0, :lo12:.Lapp_session_registry\n"
+        "    mov x1, x2\n    b laxis_native_app_registry_close\n"
+        (app-session-jni-export "nativeRequestLinkedSession")
+        "    mov x1, x2\n    mov x2, x3\n    mov x3, x4\n    mov x4, x5\n"
+        "    b laxis_reader_app_session_jni_request\n"
+        ".hidden laxis_reader_app_session_jni_request\n"
+        ".p2align 2\n.hidden laxis_app_jni_retained_render\nlaxis_app_jni_retained_render:\n"
+        "    mov x3, x2\n    mov x2, x1\n    mov x1, x0\n"
+        "    adrp x0, .Lapp_session_registry\n    add x0, x0, :lo12:.Lapp_session_registry\n"
+        "    b laxis_native_app_registry_render\n"
+        ".p2align 2\n.hidden laxis_app_jni_word_set\nlaxis_app_jni_word_set:\n"
+        "    str x3, [x0, x1, lsl #3]\n    mov x0, xzr\n    ret\n"
+        ".p2align 2\n.hidden laxis_app_jni_word_get\nlaxis_app_jni_word_get:\n"
+        "    ldr x0, [x0, x1, lsl #3]\n    ret\n"))
+
+(defn emit-app-session-jni (stock-source retained-source)
+    (let ((stock (emit-app-jni stock-source)))
+        (list true
+            (text+ (car (cdr stock))
+                   (arm64-standalone-reader-unit (read retained-source)
+                        '((jni_exception 1 "laxis_app_jni_exception")
+                          (jni_length 2 "laxis_app_jni_length")
+                          (jni_get_bytes 4 "laxis_app_jni_get_bytes")
+                          (jni_retained_render 3 "laxis_app_jni_retained_render")
+                          (jni_word_set 4 "laxis_app_jni_word_set")
+                          (jni_word_get 2 "laxis_app_jni_word_get")
+                          (app_jni_reply 2 "laxis_reader_app_jni_reply")
+                          (jni_failure 2 "laxis_app_jni_failure")
+                          (jni_wire_init 3 "laxis_studio_wire_init")
+                          (jni_allocate 1 "malloc")
+                          (jni_free 1 "free")))
+                   (app-session-jni-platform)))))

@@ -62,6 +62,13 @@ LXS
     bash "$root/build-studio-request-json-assembly.sh" \
         --standalone-owner-retained-test "$bootstrap" retained-test.S
 
+    bash "$root/build-standalone-aot-envelope-assembly.sh" \
+        --standalone-app-session-jni "$bootstrap" session-jni.S
+    bash "$root/build-standalone-aot-envelope-assembly.sh" \
+        --standalone-app-session-jni-test "$bootstrap" session-jni-test.S
+    "$llvm/aarch64-linux-android26-clang" -c retained-test.S -o retained-test.o
+    "$llvm/llvm-objcopy" --redefine-sym main=retained_fixture_main retained-test.o retained-fixture.o
+
     "$llvm/aarch64-linux-android26-clang" -c reply.S -o reply.o
 
     rename_args=()
@@ -108,7 +115,7 @@ SYMBOLS
         -Wall -Wextra -Werror -static \
         -Wl,--no-undefined,--gc-sections,--wrap=laxis_studio_launch_services \
         -I"$root/android-runtime" \
-        retained-test.S app.S reply-fixture.o \
+        session-jni.S session-jni-test.S retained-fixture.o app.S reply-fixture.o \
         "$root/android-runtime/native-callables-generated.S" \
         "$root/android-runtime/native-callable-slots.S" \
         "$root/android-runtime/runtime-bindings-generated.S" \
@@ -120,6 +127,7 @@ SYMBOLS
         -lm -o native-app-session-test
 
     timeout 20 "$qemu" ./native-app-session-test
+    printf '%s\n' 'PASS: ARM64 JNI start/request/close and closed-handle reply using the Android byte-array ABI.'
     printf '%s\n' 'PASS: 12,288 retained renders keep arena frontiers bounded, preserve callbacks and isolate sessions; unsupported retirement, rejected-input rollback, handle capacity and stale-handle rejection pass.'
     exit 0
 fi

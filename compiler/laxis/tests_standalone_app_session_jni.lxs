@@ -1,0 +1,62 @@
+; Native test double for Android's documented byte-array table slots.
+(defn app-session-fixture-address (name label)
+    (text+ ".p2align 2\n" name ":\n    adrp x0, " label
+           "\n    add x0, x0, :lo12:" label "\n    ret\n"))
+
+(defn app-session-fixture-bytes (label escaped length)
+    (text+ ".p2align 3\n" label ":\n    .quad " length
+           "\n    .asciz \"" escaped "\"\n"))
+
+(defn app-session-fixture-platform ()
+    (text+
+        ".section .rodata\n"
+        (app-session-fixture-bytes ".Lsj_init" "init" 4)
+        (app-session-fixture-bytes ".Lsj_empty" "" 0)
+        (app-session-fixture-bytes ".Lsj_zero" "0" 1)
+        ".Lsj_ok:\n    .asciz \"[true,[\\\"label\\\",\\\"Init\\\"],\\\"0\\\"]\"\n"
+        ".Lsj_closed:\n    .asciz \"[false,\\\"The standalone session is closed or unavailable.\\\"]\"\n"
+        ".section .data.rel.ro,\"aw\",@progbits\n.p2align 3\n"
+        ".Lsj_env:\n    .quad .Lsj_table\n.Lsj_table:\n"
+        "    .zero 1368\n    .quad .Lsj_length\n"
+        "    .zero 32\n    .quad .Lsj_create\n"
+        "    .zero 184\n    .quad .Lsj_get\n"
+        "    .zero 56\n    .quad .Lsj_set\n"
+        "    .zero 152\n    .quad .Lsj_no_exception\n"
+        ".text\n"
+        (app-session-fixture-address "laxis_sj_init" ".Lsj_init")
+        (app-session-fixture-address "laxis_sj_empty" ".Lsj_empty")
+        (app-session-fixture-address "laxis_sj_zero" ".Lsj_zero")
+        (app-session-fixture-address "laxis_sj_ok" ".Lsj_ok")
+        (app-session-fixture-address "laxis_sj_closed" ".Lsj_closed")
+        ".p2align 2\n.Lsj_length:\n    ldr w0, [x1]\n    ret\n"
+        ".Lsj_no_exception:\n    mov w0, wzr\n    ret\n"
+        ".Lsj_create:\n    stp x19, x30, [sp, #-16]!\n    uxtw x19, w1\n"
+        "    add x0, x19, #9\n    bl malloc\n    cbz x0, 1f\n"
+        "    str x19, [x0]\n    add x9, x0, x19\n    strb wzr, [x9, #8]\n"
+        "1:  ldp x19, x30, [sp], #16\n    ret\n"
+        ".Lsj_get:\n    mov x0, x4\n    add x1, x1, #8\n    uxtw x2, w3\n    b memcpy\n"
+        ".Lsj_set:\n    add x0, x1, #8\n    mov x1, x4\n    uxtw x2, w3\n    b memcpy\n"
+        "laxis_sj_start:\n    mov x1, xzr\n    adrp x0, .Lsj_env\n    add x0, x0, :lo12:.Lsj_env\n"
+        "    b Java_org_nativelisp_app_LaxisAppActivity_nativeStartLinkedSession\n"
+        "laxis_sj_request:\n    mov x5, x3\n    mov x4, x2\n    mov x3, x1\n    mov x2, x0\n"
+        "    mov x1, xzr\n    adrp x0, .Lsj_env\n    add x0, x0, :lo12:.Lsj_env\n"
+        "    b Java_org_nativelisp_app_LaxisAppActivity_nativeRequestLinkedSession\n"
+        "laxis_sj_close:\n    mov x2, x0\n    mov x1, xzr\n    adrp x0, .Lsj_env\n    add x0, x0, :lo12:.Lsj_env\n"
+        "    b Java_org_nativelisp_app_LaxisAppActivity_nativeCloseLinkedSession\n"))
+
+(defn emit-app-session-jni-fixture (source)
+    (list true
+        (text+ (arm64-standalone-reader-unit (read source)
+                    '((fixture_start 0 "laxis_sj_start")
+                      (fixture_close 1 "laxis_sj_close")
+                      (fixture_request 4 "laxis_sj_request")
+                      (fixture_init 0 "laxis_sj_init")
+                      (fixture_empty 0 "laxis_sj_empty")
+                      (fixture_zero 0 "laxis_sj_zero")
+                      (fixture_ok 0 "laxis_sj_ok")
+                      (fixture_closed 0 "laxis_sj_closed")
+                      (fixture_compare 2 "strcmp")
+                      (fixture_release 1 "free")
+                      (owner_regression 0 "retained_fixture_main")))
+               (app-session-fixture-platform)
+               "\n.global main\n.type main,%function\nmain:\n    b laxis_reader_app_session_jni_test\n")))
