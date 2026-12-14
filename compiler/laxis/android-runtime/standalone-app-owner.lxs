@@ -78,14 +78,16 @@
                     (launch_verify_state arena value previous size (+ scratch 32))))
             -53)))
 
-(defn launch_dispatch ((owner :i64) (arena :i64) (name :i64) (argument :i64)
-                       (state :i64) (args :i64) (out :i64)) :i64
-    (if (if (= (word_buffer_set args 0 3 name) 0)
-            (if (= (word_buffer_set args 1 3 argument) 0)
-                (= (word_buffer_set args 2 3 state) 0) 0) 0)
-        (let ((model (launch_app_dispatch owner args)))
-            (if (< model 0) model (launch_app_reply arena model out)))
+(defn launch_stage_args ((args :i64) (name :i64) (argument :i64) (state :i64)) :i64
+    (if (= (word_buffer_set args 0 3 name) 0)
+        (if (= (word_buffer_set args 1 3 argument) 0)
+            (if (= (word_buffer_set args 2 3 state) 0) 0 -53)
+            -53)
         -53))
+
+(defn launch_dispatch_prepared ((owner :i64) (arena :i64) (args :i64) (out :i64)) :i64
+    (let ((model (launch_app_dispatch owner args)))
+        (if (< model 0) model (launch_app_reply arena model out))))
 
 (defn launch_render ((owner :i64) (event :i64) (event_size :i64)
                      (argument :i64) (argument_size :i64) (previous :i64)
@@ -96,9 +98,10 @@
                 (launch_render_initialized owner event event_size argument argument_size
                     previous previous_size out)))))
 
-(defn launch_render_initialized ((owner :i64) (event :i64) (event_size :i64)
-                                (argument :i64) (argument_size :i64) (previous :i64)
-                                (previous_size :i64) (out :i64)) :i64
+(defn launch_prepare_request ((owner :i64) (event :i64) (event_size :i64)
+                              (argument :i64) (argument_size :i64) (previous :i64)
+                              (previous_size :i64)) :i64
+    ; No app code or service callbacks may run during preparation.
     (let ((arena (+ owner (launch_scope_bytes))) (scratch (+ owner (launch_scratch_offset))))
         (let ((name (launch_box_text arena event event_size))
               (arg (launch_box_text arena argument argument_size)))
@@ -107,8 +110,17 @@
                     (if (= inputs 0)
                         (let ((state (launch_read_state owner arena previous previous_size scratch)))
                             (if (< state 0) state
-                                (launch_dispatch owner arena name arg state (+ scratch 56) out)))
+                                (launch_stage_args (+ scratch 56) name arg state)))
                         inputs))))))
+
+(defn launch_render_initialized ((owner :i64) (event :i64) (event_size :i64)
+                                (argument :i64) (argument_size :i64) (previous :i64)
+                                (previous_size :i64) (out :i64)) :i64
+    (let ((status (launch_prepare_request owner event event_size argument argument_size previous previous_size)))
+        (if (= status 0)
+            (launch_dispatch_prepared owner (+ owner (launch_scope_bytes))
+                (+ (+ owner (launch_scratch_offset)) 56) out)
+            status)))
 
 (defn app_owner_render ((event :i64) (event_size :i64) (argument :i64) (argument_size :i64)
                         (previous :i64) (previous_size :i64) (out :i64)) :i64

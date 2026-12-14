@@ -25,6 +25,128 @@
                 15)
             16)
         17))
+; Keep fixed fixture spans external to the retained owner. Numeric words
+; below are little-endian fixture bytes, not part of the production ABI.
+(defn app_session_test_write ((request :i64) (raw :i64) (offset :i64)
+                             (value :i64) (size :i64)) :i64
+    (if (= (word_buffer_set raw offset 3 value) 0)
+        (if (= (word_buffer_set request (* offset 2) 6 (+ raw (* offset 8))) 0)
+            (word_buffer_set request (+ (* offset 2) 1) 6 size)
+            -53)
+        -53))
+
+(defn app_session_test_no_alloc ((published :i64) (receipt :i64)
+                                (request :i64) (wire :i64) (arena :i64)
+                                (slots :i64) (text_used :i64) (left :i64)) :i64
+    (if (= left 0) 0
+        (if (= (app_session_render published receipt request wire) -52)
+            (if (if (= slots (word_buffer_get arena 0 4))
+                    (if (= text_used (word_buffer_get arena 2 4))
+                        (= (word_buffer_get wire 2 3) 0) 0)
+                    0)
+                (app_session_test_no_alloc published receipt request wire arena slots text_used (- left 1))
+                41)
+            42)))
+
+(defn app_session_test_invalid ((published :i64) (receipt :i64)
+                               (request :i64) (wire :i64) (raw :i64)) :i64
+    (let ((arena (+ (word_buffer_get published 0 1) (launch_scope_bytes))))
+        ; "(1 ?" parses and allocates an integer and a pair before rejection.
+        (if (= (app_session_test_write request raw 2 1059074344 4) 0)
+            (app_session_test_no_alloc published receipt request wire arena
+                (word_buffer_get arena 0 4) (word_buffer_get arena 2 4) 128)
+            43)))
+
+(defn app_session_test_packet ((published :i64) (receipt :i64) (request :i64)
+                              (wire :i64) (expected :i64) (length :i64)) :i64
+    (if (= (app_session_render published receipt request wire) 0)
+        (if (= (word_buffer_get wire 2 3) length)
+            (= (launch_compare (launch_wire_data wire) expected length) 0)
+            0)
+        0))
+
+(defn app_session_test_register ((published :i64) (receipt :i64) (request :i64) (wire :i64)) :i64
+    ; [true,["label","Register"],"1"]
+    (let ((expected (static_word_buffer 4)))
+        (let ((w0 (word_buffer_set expected 0 4 2475621234443973723)) (w1 (word_buffer_set expected 1 4 2462380945217577324)) (w2 (word_buffer_set expected 2 4 8243122732010005842)) (w3 (word_buffer_set expected 3 4 26214767256165666)))
+            (app_session_test_packet published receipt request wire expected 31))))
+
+(defn app_session_test_tick_empty ((published :i64) (receipt :i64) (request :i64) (wire :i64)) :i64
+    ; [true,["label","Tick"],"0"]
+    (let ((expected (static_word_buffer 4)))
+        (let ((w0 (word_buffer_set expected 0 4 2475621234443973723)) (w1 (word_buffer_set expected 1 4 2462380945217577324)) (w2 (word_buffer_set expected 2 4 2462445498676767060)) (w3 (word_buffer_set expected 3 4 6103600)))
+            (app_session_test_packet published receipt request wire expected 27))))
+
+(defn app_session_test_tick_done ((published :i64) (receipt :i64) (request :i64) (wire :i64)) :i64
+    ; [true,["label","Tick"],"1"]
+    (let ((expected (static_word_buffer 4)))
+        (let ((w0 (word_buffer_set expected 0 4 2475621234443973723)) (w1 (word_buffer_set expected 1 4 2462380945217577324)) (w2 (word_buffer_set expected 2 4 2462445498676767060)) (w3 (word_buffer_set expected 3 4 6103601)))
+            (app_session_test_packet published receipt request wire expected 27))))
+
+(defn app_session_test_emit_empty ((published :i64) (receipt :i64) (request :i64) (wire :i64)) :i64
+    ; [true,["label","Emit"],"()"]
+    (let ((expected (static_word_buffer 4)))
+        (let ((w0 (word_buffer_set expected 0 4 2475621234443973723)) (w1 (word_buffer_set expected 1 4 2462380945217577324)) (w2 (word_buffer_set expected 2 4 2462445498828156229)) (w3 (word_buffer_set expected 3 4 1562519848)))
+            (app_session_test_packet published receipt request wire expected 28))))
+
+(defn app_session_test_emit_a ((published :i64) (receipt :i64) (request :i64) (wire :i64)) :i64
+    ; [true,["label","Emit"],"(\"A\")"]
+    (let ((expected (static_word_buffer 5)))
+        (let ((w0 (word_buffer_set expected 0 5 2475621234443973723)) (w1 (word_buffer_set expected 1 5 2462380945217577324)) (w2 (word_buffer_set expected 2 5 2462445498828156229)) (w3 (word_buffer_set expected 3 5 2461536450959793192)) (w4 (word_buffer_set expected 4 5 93)))
+            (app_session_test_packet published receipt request wire expected 33))))
+
+(defn app_session_test_stateless ((request :i64) (wire :i64) (raw :i64)) :i64
+    ; A plain initial render through the existing stateless entry still works.
+    (let ((expected (static_word_buffer 4)))
+        (let ((event (app_session_test_write request raw 0 1953066601 4))
+              (argument (app_session_test_write request raw 1 0 0))
+              (state (app_session_test_write request raw 2 12852 2))
+              (w0 (word_buffer_set expected 0 4 2475621234443973723))
+              (w1 (word_buffer_set expected 1 4 2462380945217577324))
+              (w2 (word_buffer_set expected 2 4 2462445498828156489))
+              (w3 (word_buffer_set expected 3 4 1562522164)))
+            (if (= (app_owner_render raw 4 0 0 (+ raw 16) 2 wire) 0)
+                (if (= (word_buffer_get wire 2 3) 28)
+                    (= (launch_compare (launch_wire_data wire) expected 28) 0)
+                    0)
+                0))))
+
+(defn app_session_test_requests ((a :i64) (ar :i64) (b :i64) (br :i64)
+                                (request :i64) (wire :i64) (raw :i64)) :i64
+    (let ((registration (app_session_test_write request raw 0 8243122732010005874 8))
+          (capture (app_session_test_write request raw 1 65 1))
+          (empty (app_session_test_write request raw 2 0 0)))
+        (if (app_session_test_register a ar request wire)
+            (let ((tick (app_session_test_write request raw 0 1801677172 4))
+                  (no_argument (app_session_test_write request raw 1 0 0)))
+                (if (= (app_session_test_invalid a ar request wire raw) 0)
+                    (let ((zero_state (app_session_test_write request raw 2 48 1)))
+                        (if (app_session_test_tick_empty b br request wire)
+                            (let ((one_state (app_session_test_write request raw 2 49 1)))
+                                (if (if (app_session_test_tick_done a ar request wire)
+                                        (app_session_test_tick_empty a ar request wire) 0)
+                                    (let ((emit (app_session_test_write request raw 0 1953066341 4)))
+                                        (if (app_session_test_emit_a a ar request wire)
+                                            (if (app_session_test_emit_empty b br request wire)
+                                                (let ((closed (app_session_test_close_pair a ar b br)))
+                                                    (if (= closed 0)
+                                                        (if (= (app_session_render a ar request wire) -3) 0 50)
+                                                        closed))
+                                                51)
+                                            52))
+                                    53))
+                            54))
+                    55))
+            56)))
+
+(defn app_session_test_render_pair ((a :i64) (ar :i64) (b :i64) (br :i64)) :i64
+    (let ((request (static_word_buffer 6)) (raw (static_word_buffer 3))
+          (wire (static_word_buffer 3)) (reply (static_word_buffer 128)))
+        (if (= (launch_wire_init wire reply 1024) 0)
+            (if (app_session_test_stateless request wire raw)
+                (app_session_test_requests a ar b br request wire raw)
+                58)
+            57)))
 (defn app_session_test_main () :i64
     (let ((slots (static_word_buffer 8)))
         (let ((a slots) (ar (+ slots 8)) (b (+ slots 32)) (br (+ slots 40)))
@@ -34,7 +156,7 @@
                         (if (app_session_test_published b br)
                             (if (= (word_buffer_get a 0 1) (word_buffer_get b 0 1))
                                 11
-                                (app_session_test_close_pair a ar b br))
+                                (app_session_test_render_pair a ar b br))
                             22)
                         23)
                     20)

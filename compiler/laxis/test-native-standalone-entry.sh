@@ -42,10 +42,20 @@ if [[ ${1:-} == --retained-owner-create-close ]]; then
     cd "$w"
 
     cat > app.lxs <<'LXS'
-(defn dispatch (event argument state) state)
+(defn dispatch (event argument state)
+    (if (eq? event "register")
+        (let ((captured argument))
+            (list (after-ms 2
+                      (fn (due) (on-event 'fixture (fn (payload) captured))))
+                  (list "label" "Register")))
+        (if (eq? event "tick")
+            (list (advance-time-ms 2) (list "label" "Tick"))
+            (if (eq? event "emit")
+                (list (emit-event 'fixture argument) (list "label" "Emit"))
+                (list state (list "label" "Init"))))))
 LXS
     bash "$root/build-closed-source-assembly.sh" \
-        --boxed-app "$bootstrap" app.S app.lxs
+        --boxed-app-session "$bootstrap" app.S app.lxs
 
     bash "$root/build-studio-request-json-assembly.sh" \
         --standalone-app "$bootstrap" reply.S
@@ -110,7 +120,7 @@ SYMBOLS
         -lm -o native-app-session-test
 
     timeout 20 "$qemu" ./native-app-session-test
-    printf '%s\n' 'PASS: retained standalone owner creates and closes two isolated sessions.'
+    printf '%s\n' 'PASS: retained standalone renders preserve callbacks and reclaim rejected input across two isolated sessions.'
     exit 0
 fi
 

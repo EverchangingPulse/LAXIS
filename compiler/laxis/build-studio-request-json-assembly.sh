@@ -88,6 +88,25 @@ cd "$work"
         (launch-owner-alias "laxis_app_input_take" "app_owner_take")
         (launch-owner-alias "laxis_app_input_charge" "app_owner_charge"))))
 
+; These boxed signatures match the existing compiled timer/event owners.
+; Define branches rather than aliases because the owners are in other objects.
+(defn launch-retained-service-exports ()
+    (apply text+
+        (map (fn (binding)
+            (let ((api (car binding)) (owner (at binding 1)))
+                (text+ ".text\n.p2align 2\n.global " api "\n.hidden " api "\n"
+                    ".type " api ",%function\n" api ":\n"
+                    "    b " owner "\n.size " api ", .-" api "\n")))
+            '(("laxis_native_timer_after" "laxis_reader_owned_timer_after")
+              ("laxis_native_timer_every" "laxis_reader_owned_timer_every")
+              ("laxis_native_timer_cancel" "laxis_reader_owned_timer_cancel")
+              ("laxis_native_timer_now" "laxis_reader_owned_timer_clock")
+              ("laxis_native_timer_advance" "laxis_reader_owned_timer_advance")
+              ("laxis_native_timer_run" "laxis_reader_owned_timer_run")
+              ("laxis_native_event_subscribe" "laxis_reader_owned_event_session_on")
+              ("laxis_native_event_unsubscribe" "laxis_reader_owned_event_session_off")
+              ("laxis_native_event_list" "laxis_reader_owned_event_session_emit")))))
+
 (defn emit-launch-owner-retained (owner-source retained-source)
     (let ((forms (append (read owner-source) (read retained-source))))
         (list true (text+
@@ -101,7 +120,9 @@ cd "$work"
             (launch-owner-alias "laxis_app_input_peek" "app_owner_peek")
             (launch-owner-alias "laxis_app_input_take" "app_owner_take")
             (launch-owner-alias "laxis_app_input_charge" "app_owner_charge")
+            (launch-retained-service-exports)
             (launch-owner-alias "laxis_native_app_session_create" "app_session_create")
+            (launch-owner-alias "laxis_native_app_session_render" "app_session_render")
             (launch-owner-alias "laxis_native_app_session_close" "app_session_close")))))
 
 (defn emit-launch-owner-retained-test (owner-source retained-source fixture-source)
@@ -117,7 +138,9 @@ cd "$work"
             (launch-owner-alias "laxis_app_input_peek" "app_owner_peek")
             (launch-owner-alias "laxis_app_input_take" "app_owner_take")
             (launch-owner-alias "laxis_app_input_charge" "app_owner_charge")
+            (launch-retained-service-exports)
             (launch-owner-alias "laxis_native_app_session_create" "app_session_create")
+            (launch-owner-alias "laxis_native_app_session_render" "app_session_render")
             (launch-owner-alias "laxis_native_app_session_close" "app_session_close")
             (launch-owner-alias "main" "app_session_test_main")))))
 
