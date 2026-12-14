@@ -30,14 +30,36 @@
                     (let ((written (app_text_sink_byte sink value)))
                         (if (< written 0) written (app_state_string_bytes in sink))))))))
 
-(defn app_state_read_list ((env :i64) (in :i64) (depth :i64) (rev :i64)) :i64
+; Reverse only the private spine allocated by this invocation. Its old
+; cdrs strictly descend and cannot point into prior state or service roots.
+; Nested lists may share the arena, but are reachable only through cars.
+(defn app_state_reverse_private ((arena :i64) (aw :i64) (floor :i64)
+                                 (items :i64) (out :i64)) :i64
+    (if (= items 0) out
+        (if (if (< floor items) (= (< (word_buffer_get arena 0 aw) items) 0) 0)
+            (let ((slot (* items 4)))
+                (if (= (word_buffer_get arena slot aw) 2)
+                    (let ((next (word_buffer_get arena (+ slot 2) aw)))
+                        (if (if (= next 0) 1 (if (< floor next) (< next items) 0))
+                            (if (= (word_buffer_set arena (+ slot 2) aw out) 0)
+                                (app_state_reverse_private arena aw floor next items)
+                                -53)
+                            -52))
+                    -52))
+            -52)))
+
+(defn app_state_read_list ((env :i64) (in :i64) (depth :i64)
+                           (rev :i64) (floor :i64)) :i64
     (let ((value (app_state_read env in depth)))
         (if (< value 0) value
             (let ((next (app_pair env value rev)))
                 (if (< next 0) next
                     (let ((separator (app_input_take in)))
-                        (if (= separator 41) (app_reverse env (app_arena env) next 0)
-                            (if (= separator 32) (app_state_read_list env in depth next) -52))))))))
+                        (if (= separator 41)
+                            (let ((arena (app_arena env)))
+                                (let ((aw (+ 4 (* 4 (word_buffer_get arena 1 4)))))
+                                    (app_state_reverse_private arena aw floor next 0)))
+                            (if (= separator 32) (app_state_read_list env in depth next floor) -52))))))))
 
 (defn app_state_read ((env :i64) (in :i64) (depth :i64)) :i64
     (if (if (< 32 depth) 1 (app_input_charge in)) -52
@@ -46,7 +68,8 @@
                 (let ((mark (app_input_take in)))
                     (if (= (app_input_peek in) 41)
                         (let ((close (app_input_take in))) 0)
-                        (app_state_read_list env in (+ depth 1) 0)))
+                        (app_state_read_list env in (+ depth 1) 0
+                            (word_buffer_get (app_arena env) 0 4))))
                 (if (= tag 34)
                     (let ((quote_mark (app_input_take in)) (sink (app_text_sink_new)))
                         (if (= sink 0) -53 (app_text_sink_done env sink (app_state_string_bytes in sink))))

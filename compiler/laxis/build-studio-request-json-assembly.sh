@@ -243,7 +243,6 @@ cd "$work"
           (app_box_bool 2 "laxis_native_startup_bool")
           (app_pair 3 "laxis_native_startup_pair")
           (app_arena 1 "laxis_native_arena")
-          (app_reverse 4 "laxis_reader_native_reverse_tail")
           (app_text_sink_new 0 "laxis_native_text_sink_new")
           (app_text_sink_byte 2 "laxis_native_text_sink_byte")
           (app_text_sink_done 3 "laxis_native_text_sink_done"))))))))
