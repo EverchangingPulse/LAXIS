@@ -362,7 +362,7 @@ LXS
                   cat "$root/android-runtime/studio_sparse_${unit}.lxs"; printf '\n'
               done
               if [[ $sparse_audit != false ]]; then
-                  for unit in native_heap_mark native_heap_roots native_heap_sparse_mark studio_sparse_reachability; do
+                  for unit in native_timer_event_layout native_heap_mark native_heap_roots native_heap_sparse_mark studio_sparse_reachability; do
                       cat "$root/android-runtime/${unit}.lxs"; printf '\n'
                   done
               fi
