@@ -323,7 +323,7 @@
           (boxed_producer_unmap 2 "munmap"))
         (if catalogue
             '((bcpr_catalogue_entry 3 "laxis_boxed_producer_catalogue_entry")
-              (bcpr_activate 6 "laxis_boxed_candidate_activation_borrow")
+              (bcpr_activate 8 "laxis_boxed_candidate_activation_borrow")
               (bcpr_protect 3 "mprotect"))
             nil)))))
 

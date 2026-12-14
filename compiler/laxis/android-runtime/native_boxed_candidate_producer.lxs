@@ -54,20 +54,60 @@
                     (let ((total (+ 4 (* count 4))))
                         (if (bcpr_same a b total 0) total -51))
                     -52) -52))))
+(defn bcpr_backing_bytes () :i64
+    (+ (+ (+ 16 (bcpr_ctl_bytes)) (bcpr_catalogue_backing))
+        (* 8 (+ (boxed_producer_memo_words) (* 2 (boxed_producer_record_words))))))
+
+; The activation may claim the backing if a live child still borrows it.
+; Claim before returning to the producer; release only after the child closes.
+(defn bcpr_claim_backing ((control :i64) (bytes :i64) (receipt :i64)) :i64
+    (if (if (word_buffer_valid control 1)
+            (if (word_buffer_valid receipt 2)
+                (if (if (= bytes (bcpr_backing_bytes))
+                        (if (< 0 control)
+                            (if (< receipt control) (= (< control (+ receipt 16)) 0)
+                                (= (< receipt (+ control bytes)) 0)) 0) 0)
+                    (if (= (word_buffer_get control 0 1) 0)
+                        (if (= (word_buffer_get receipt 0 2) 0)
+                            (= (word_buffer_get receipt 1 2) 0) 0) 0) 0) 0) 0)
+        (let ((address_saved (word_buffer_set receipt 0 2 control))
+              (size_saved (word_buffer_set receipt 1 2 bytes)))
+            (word_buffer_set control 0 1 1))
+        -52))
+
+(defn bcpr_release_backing ((receipt :i64)) :i64
+    (if (word_buffer_valid receipt 2)
+        (let ((control (word_buffer_get receipt 0 2))
+              (bytes (word_buffer_get receipt 1 2)))
+            (if (= control 0) (if (= bytes 0) 0 -52)
+                (if (= bytes (bcpr_backing_bytes))
+                    (if (= (boxed_producer_unmap control bytes) 0)
+                        (let ((cleared (word_buffer_set receipt 0 2 0)))
+                            (word_buffer_set receipt 1 2 0))
+                        -53)
+                    -52)))
+        -52))
+
+(defn bcpr_activate_with_backing ((parent :i64) (canonical :i64) (candidate :i64) (n :i64)
+                                 (catalogue :i64) (words :i64) (control :i64)) :i64
+    (if (= (word_buffer_set control 0 1 0) 0)
+        (bcpr_activate parent canonical candidate n catalogue words control (bcpr_backing_bytes))
+        -53))
+
 (defn bcpr_into ((parent :i64) (address :i64) (length :i64) (control :i64)) :i64
-    (let ((memo (+ control (bcpr_ctl_bytes))))
+    (let ((memo (+ control (+ 16 (bcpr_ctl_bytes)))))
         (let ((canonical (+ memo (* (boxed_producer_memo_words) 8))))
             (let ((candidate (+ canonical (* (boxed_producer_record_words) 8))))
                 (let ((cat (bit-and (+ (+ candidate (* (boxed_producer_record_words) 8)) 16383) -16384)))
                     (let ((peer (+ cat (bcpr_catalogue_reservation))))
-                        (let ((n (bcpr_build parent address length control memo canonical cat)))
+                        (let ((n (bcpr_build parent address length (+ control 16) memo canonical cat)))
                             (if (< n 0) n
-                                (let ((other (bcpr_build parent address length control memo candidate peer)))
+                                (let ((other (bcpr_build parent address length (+ control 16) memo candidate peer)))
                                     (if (= n other)
                                         (let ((words (bcpr_bind cat peer canonical n)))
                                             (if (< words 0) words
                                                 (if (= (bcpr_protect cat (* 2 (bcpr_catalogue_reservation)) 1) 0)
-                                                    (bcpr_activate parent canonical candidate n cat words)
+                                                    (bcpr_activate_with_backing parent canonical candidate n cat words control)
                                                     -53)))
                                         (if (< other 0) other -51)))))))))))
 (defn bcpr_run_listing ((parent :i64) (listing :i64)) :i64
@@ -77,12 +117,12 @@
                 (let ((length (boxed_producer_text_size arena words listing))
                       (address (boxed_producer_text_base arena words listing)))
                     (if (boxed_producer_between length 1 65536)
-                        (let ((bytes (+ (+ (bcpr_ctl_bytes) (bcpr_catalogue_backing))
-                                      (* 8 (+ (boxed_producer_memo_words) (* 2 (boxed_producer_record_words)))))))
+                        (let ((bytes (bcpr_backing_bytes)))
                             (let ((control (boxed_producer_map 0 bytes 3 34 -1 0)))
                                 (if (< 0 control)
                                     (let ((out (bcpr_into parent address length control)))
-                                        (if (= (boxed_producer_unmap control bytes) 0) out -53))
+                                        (if (= (word_buffer_get control 0 1) 1) out
+                                            (if (= (boxed_producer_unmap control bytes) 0) out -53)))
                                     -53)))
                         -52))
                 -52))))
