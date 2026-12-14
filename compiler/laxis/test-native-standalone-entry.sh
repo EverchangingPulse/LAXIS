@@ -51,9 +51,11 @@ if [[ ${1:-} == --retained-owner-create-close ]]; then
                   (list "label" "Register")))
         (if (eq? event "tick")
             (list (advance-time-ms 2) (list "label" "Tick"))
-            (if (eq? event "emit")
-                (list (emit-event 'fixture argument) (list "label" "Emit"))
-                (list state (list "label" "Init"))))))
+            (if (eq? event "bad")
+                (list (after-ms 0 (fn (due) due)) (list "label" "Unexpected"))
+                (if (eq? event "emit")
+                    (list (emit-event 'fixture argument) (list "label" "Emit"))
+                    (list state (list "label" "Init")))))))
 LXS
     bash "$root/build-closed-source-assembly.sh" \
         --boxed-app-session "$bootstrap" app.S app.lxs
@@ -141,6 +143,7 @@ SYMBOLS
 
     timeout 20 "$qemu" ./native-app-session-test
     printf '%s\n' 'PASS: ARM64 JNI start/request/close, timer-to-event delivery, session isolation and closed-handle reply using the Android byte-array ABI.'
+    printf '%s\n' 'PASS: 2,048 JNI timer conditions retain their exact message without poisoning later callback delivery.'
     printf '%s\n' 'PASS: 12,288 retained renders keep arena frontiers bounded, preserve callbacks and isolate sessions; unsupported retirement, rejected-input rollback, handle capacity and stale-handle rejection pass.'
     exit 0
 fi

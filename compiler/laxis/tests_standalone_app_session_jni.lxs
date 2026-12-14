@@ -14,10 +14,12 @@
         (app-session-fixture-bytes ".Lsj_empty" "" 0)
         (app-session-fixture-bytes ".Lsj_zero" "0" 1)
         (app-session-fixture-bytes ".Lsj_register" "register" 8)
+        (app-session-fixture-bytes ".Lsj_bad" "bad" 3)
         (app-session-fixture-bytes ".Lsj_tick" "tick" 4)
         (app-session-fixture-bytes ".Lsj_emit" "emit" 4)
         (app-session-fixture-bytes ".Lsj_letter" "A" 1)
         (app-session-fixture-bytes ".Lsj_one" "1" 1)
+        ".Lsj_bad_reply:\n    .asciz \"[false,\\\"timer interval must be 1..3600000 milliseconds\\\"]\"\n"
         ".Lsj_registered:\n    .asciz \"[true,[\\\"label\\\",\\\"Register\\\"],\\\"1\\\"]\"\n"
         ".Lsj_fired:\n    .asciz \"[true,[\\\"label\\\",\\\"Tick\\\"],\\\"1\\\"]\"\n"
         ".Lsj_idle:\n    .asciz \"[true,[\\\"label\\\",\\\"Tick\\\"],\\\"0\\\"]\"\n"
@@ -39,6 +41,8 @@
         (app-session-fixture-address "laxis_sj_ok" ".Lsj_ok")
         (app-session-fixture-address "laxis_sj_closed" ".Lsj_closed")
         (app-session-fixture-address "laxis_sj_register" ".Lsj_register")
+        (app-session-fixture-address "laxis_sj_bad" ".Lsj_bad")
+        (app-session-fixture-address "laxis_sj_bad_reply" ".Lsj_bad_reply")
         (app-session-fixture-address "laxis_sj_tick" ".Lsj_tick")
         (app-session-fixture-address "laxis_sj_emit" ".Lsj_emit")
         (app-session-fixture-address "laxis_sj_letter" ".Lsj_letter")
@@ -76,6 +80,8 @@
                       (fixture_ok 0 "laxis_sj_ok")
                       (fixture_closed 0 "laxis_sj_closed")
                       (fixture_register 0 "laxis_sj_register")
+                      (fixture_bad 0 "laxis_sj_bad")
+                      (fixture_bad_reply 0 "laxis_sj_bad_reply")
                       (fixture_tick 0 "laxis_sj_tick")
                       (fixture_emit 0 "laxis_sj_emit")
                       (fixture_letter 0 "laxis_sj_letter")

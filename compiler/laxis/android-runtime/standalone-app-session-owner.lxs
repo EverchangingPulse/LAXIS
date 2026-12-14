@@ -350,18 +350,45 @@
                     -53))
             -53)))
 
+; Report an uncaught LAXIS condition while its message is still live.
+; A successfully serialized failure is a valid reply, not a second dispatch.
+(defn app_session_condition_reply ((owner :i64) (arena :i64)
+                                   (status :i64) (wire :i64)) :i64
+    (let ((handle (session_condition_from owner status)))
+        (if (= handle 0) status
+            (let ((message (session_condition_field owner handle 1))
+                  (aw (word_div (launch_arena_bytes) 8)))
+                (if (= (cc_kind arena aw message) 1)
+                    (let ((offset (cc_field arena aw message 1))
+                          (length (cc_field arena aw message 2))
+                          (cursor (word_buffer_get arena 2 4)))
+                        (if (if (< -1 offset)
+                                (if (< 0 length)
+                                    (if (< length 4097)
+                                        (if (if (< cursor offset) 1 (< (- cursor offset) length)) 0
+                                            (= (< (launch_text_limit) cursor) 0)) 0) 0) 0)
+                            (let ((text (+ (+ arena (+ 32 (* (launch_slots) 32))) offset)))
+                                (if (= (launch_wire_clear wire) 0)
+                                    (if (= (session_failure_reply wire text length) 0) 0
+                                        (let ((cleared (launch_wire_clear wire))) status))
+                                    status))
+                            status))
+                    status)))))
+
 (defn app_session_render_owned ((owner :i64) (request :i64) (wire :i64)) :i64
     (let ((arena (+ owner (launch_scope_bytes))))
         (let ((status (app_session_prepare owner arena request)))
             (if (= status 0)
                 (let ((rendered (launch_dispatch_prepared owner arena
                                   (+ (+ owner (launch_scratch_offset)) 56) wire)))
-                    ; The outward reply is serialized and disjoint. Never
-                    ; rewind blindly or retry a callback after a failure.
-                    (if (= rendered 0)
-                        (let ((retired (app_retire_after_serializing owner arena)))
-                            rendered)
-                        rendered))
+                    (let ((reply (if (< rendered -1048576)
+                                      (app_session_condition_reply owner arena rendered wire)
+                                      rendered)))
+                        ; Both serialized reply variants are disjoint from the
+                        ; owner. A condition never replays the original request.
+                        (if (= reply 0)
+                            (let ((retired (app_retire_after_serializing owner arena))) reply)
+                            reply)))
                 status))))
 
 (defn app_session_render ((published :i64) (receipt :i64) (request :i64) (wire :i64)) :i64

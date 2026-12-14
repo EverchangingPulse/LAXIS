@@ -127,7 +127,10 @@ cd "$work"
     (append (filter (fn (binding) (not (eq? (car binding) 'launch_arena_init)))
                 (launch-owner-imports))
         '((launch_slots 0 "laxis_reader_retained_launch_slots")
-          (launch_arena_init 4 "laxis_reader_retained_arena_init"))))
+          (launch_arena_init 4 "laxis_reader_retained_arena_init")
+          (session_condition_from 2 "laxis_reader_native_condition_from_status")
+          (session_condition_field 3 "laxis_reader_native_condition_field")
+          (session_failure_reply 3 "laxis_reader_studio_json_failure"))))
 
 (defn emit-retained-arena (source)
     (list true

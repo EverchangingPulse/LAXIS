@@ -26,6 +26,12 @@
             82)
         81))
 
+(defn app_session_jni_repeated_condition ((handle :i64) (remaining :i64)) :i64
+    (if (= remaining 0) 1
+        (if (app_session_jni_expect_bytes handle (fixture_bad) (fixture_empty) (fixture_one)
+                                         (fixture_bad_reply))
+            (app_session_jni_repeated_condition handle (- remaining 1)) 0)))
+
 (defn app_session_jni_close_test ((first :i64) (second :i64)) :i64
     (if (= (fixture_close first) 0)
         (if (app_session_jni_expect first (fixture_closed))
@@ -45,7 +51,12 @@
             (if (app_session_jni_expect first (fixture_ok))
                 (let ((callbacks (app_session_jni_callbacks first second)))
                     (if (= callbacks 0)
-                        (app_session_jni_close_test first second)
+                        (if (app_session_jni_repeated_condition first 2048)
+                            (if (app_session_jni_expect_bytes first (fixture_emit) (fixture_empty)
+                                                               (fixture_one) (fixture_delivered))
+                                (app_session_jni_close_test first second)
+                                87)
+                            86)
                         callbacks))
                 72)
             71)))
