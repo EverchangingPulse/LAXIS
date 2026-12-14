@@ -170,7 +170,8 @@ laxis_owner_session_unlock:
                     '((native_buffer_capability 0 "")
                       (session_owner_copy 3 "memcpy")
                       (session_owner_close 1 "close")
-                      (session_owner_console_close 1 "laxis_reader_worker_mixed_owner_release")
+                      (session_owner_console_close 1 "laxis_reader_worker_program_ui_release")
+                      (session_owner_mixed_retire 1 "laxis_reader_worker_program_ui_retire")
                       (session_owner_map 6 "mmap")
                       (session_owner_unmap 2 "munmap")
                       (session_owner_arena_init 4 "laxis_app_arena_init")
@@ -183,7 +184,7 @@ laxis_owner_session_unlock:
                       (session_owner_out 2 "laxis_owner_session_out")
                       (session_owner_claim 1 "laxis_owner_session_claim")
                       (session_owner_unlock 1 "laxis_owner_session_unlock"))))
-            ".hidden laxis_reader_session_owner_role_capacity\n.hidden laxis_reader_session_owner_console_gate\n.hidden laxis_reader_session_owner_console_retire\n"
+            ".hidden laxis_reader_session_owner_role_capacity\n.hidden laxis_reader_session_owner_console_gate\n.hidden laxis_reader_session_owner_console_retire\n.hidden laxis_reader_session_owner_mixed_gate\n"
             (if joint ".hidden laxis_reader_studio_owner_joint_closed_task\n" ""))))
 
 (defn arm64-studio-session-owner-probe (src)

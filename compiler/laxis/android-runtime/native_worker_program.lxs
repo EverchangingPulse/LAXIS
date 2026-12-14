@@ -48,6 +48,22 @@
         ; Keep the owner available for retry while any mapping remains owned.
         (if (< events 0) events
             (if (< timers 0) timers (worker_platform_unmap env (worker_program_span))))))
+(defn worker_program_ui_release ((child :i64)) :i64
+    (worker_program_close child))
+
+; A failure does not consume a receipt, and a pending child cannot run
+; another guest. The Studio owner lock serializes all access to this ledger.
+(defn worker_program_ui_retire_child ((slot :i64)) :i64
+    (let ((child (word_buffer_get slot 0 2)))
+        (if (= child 0) 0
+            (if (< (worker_program_ui_release child) 0) -53
+                (word_buffer_set slot 0 2 0)))))
+
+(defn worker_program_ui_retire ((slot :i64)) :i64
+    (let ((memo (worker_program_table_close (+ slot 8) (* 8 (worker_batch_memo_words))))
+          (child (worker_program_ui_retire_child slot)))
+        (if (< memo 0) memo child)))
+
 (defn worker_program_open_tables ((env :i64)) :i64
     (let ((timers (worker_program_table_open (worker_program_timer_slot env) (worker_services_timers_bytes))))
         (if (< timers 0) timers

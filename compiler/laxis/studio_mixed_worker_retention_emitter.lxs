@@ -8,13 +8,19 @@
                        '(worker_mixed_or_stock_batch env (word_buffer_get args 0 2) (word_buffer_get args 1 2)))))
                 (arm64-require (not (= form rewritten)) "Stock worker guest run changed")
                 rewritten)
-            (if (eq? name 'worker_program_run)
+            (if (if (eq? name 'worker_program_run) true (eq? name 'worker_program_ui_release))
                 (let ((rewritten (launch-rewrite-exact form
                            '(worker_program_close child)
                            '(worker_mixed_owner_release child))))
                     (arm64-require (not (= form rewritten)) "Stock Mixed Run owner teardown changed")
                     rewritten)
-                form))))
+                (if (eq? name 'worker_program_guest_run)
+                    (let ((rewritten (launch-rewrite-exact form
+                               '(worker_program_run env (word_buffer_get args 0 2) (word_buffer_get args 1 2))
+                               '(worker_mixed_run_owned env (word_buffer_get args 0 2) (word_buffer_get args 1 2)))))
+                        (arm64-require (not (= form rewritten)) "Stock Mixed Run guest route changed")
+                        rewritten)
+                    form)))))
 
 (defn studio-mixed-worker-private-forms ()
     (let ((header '(studio_owner_storage_prefix_words studio_owner_sparse_descriptor_words
@@ -39,7 +45,8 @@
                       (studio-mixed-worker-private-forms))))
 
 (defn studio-mixed-worker-imports ()
-    '((worker_reservation_claim 1 "laxis_worker_reservation_claim")
+    '((worker_mixed_ui_slot 1 "laxis_reader_session_owner_mixed_gate")
+      (worker_reservation_claim 1 "laxis_worker_reservation_claim")
       (worker_reservation_unlock 1 "laxis_worker_reservation_unlock")
       (worker_cleanup_phase_load 1 "laxis_worker_cleanup_phase_load")
       (worker_cleanup_phase_store 2 "laxis_worker_cleanup_phase_store")

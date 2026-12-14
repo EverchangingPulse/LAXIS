@@ -70,3 +70,35 @@
 (defn worker_mixed_or_stock_batch ((env :i64) (handle :i64) (bundles :i64)) :i64
     (if (worker_mixed_role env) (worker_mixed_batch_run env handle bundles)
         (worker_batch_run env handle bundles)))
+
+
+(defn worker_mixed_execute_owned ((owner :i64) (slot :i64) (bundle :i64)) :i64
+    (let ((child (worker_program_bare_open)))
+        (if (< child 0) child
+            (let ((published (word_buffer_set slot 0 2 child)))
+                (if (< published 0)
+                    (let ((closed (worker_mixed_owner_release child))) published)
+                    (let ((ready (worker_program_open_tables child)))
+                        (let ((result (if (< ready 0) ready
+                                        (let ((memo (worker_program_table_open (+ slot 8)
+                                                        (* 8 (worker_batch_memo_words)))))
+                                            (if (< memo 0) memo
+                                                (worker_program_execute_into owner child bundle memo
+                                                    (worker_batch_memo_words)))))))
+                            (let ((retired (worker_program_ui_retire slot)))
+                                (if (< retired 0) retired result)))))))))
+
+(defn worker_mixed_run_owned ((owner :i64) (source :i64) (roots :i64)) :i64
+    (let ((slot (worker_mixed_ui_slot owner)))
+        (if (= slot 0) (worker_program_run owner source roots)
+            (let ((retired (worker_program_ui_retire slot)))
+                (if (< retired 0) retired
+                    (let ((arena (circular_session_arena owner)))
+                        (let ((words (circular_session_words arena)))
+                            (if (if (cc_arena_ok arena words)
+                                    (let ((kind (cc_kind arena words source)))
+                                        (if (= kind 1) 1 (= kind 2))) 0)
+                                (let ((bundle (cc_cons arena words source roots)))
+                                    (if (< bundle 0) bundle
+                                        (worker_mixed_execute_owned owner slot bundle)))
+                                -52))))))))

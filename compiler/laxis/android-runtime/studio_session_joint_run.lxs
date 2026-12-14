@@ -1,7 +1,7 @@
 ; Private trailer: monotonic run generation and 28 zeroed receipt words.
 ; It is outside the boxed arena and not part of the shared environment ABI.
 (defn session_joint_generation ((owner :i64)) :i64
-    (+ (session_owner_console_slot owner) 8))
+    (session_owner_mixed_end owner))
 (defn session_joint_record ((owner :i64)) :i64
     (+ (session_joint_generation owner) 8))
 (defn session_owner_bytes () :i64 (+ (session_joint_record 0) 224))
