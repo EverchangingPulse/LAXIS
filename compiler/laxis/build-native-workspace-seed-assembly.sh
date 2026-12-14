@@ -231,6 +231,10 @@ elif [[ ${1:-} == --production-joint-run || ${1:-} == --production-joint-run-and
     joint_run=true
     if [[ $1 == --production-joint-run-and-tasks ]]; then joint_call_task=true; fi
     shift
+    if [[ ${1:-} == --with-console-assets ]]; then
+        assets=true
+        shift
+    fi
 elif [[ ${1:-} == --production-mixed-retention || ${1:-} == --production-mixed-retention-worker-assembly ]]; then
     profile=3
     owned_services=true
@@ -248,7 +252,7 @@ elif [[ ${1:-} == --first-stage ]]; then
     profile=1
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run | --production-joint-run-and-tasks | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets] | --production-joint-run-and-tasks [--with-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 source=$(realpath -- "$2")
 out=$(realpath -- "$(dirname -- "$3")")/$(basename -- "$3")

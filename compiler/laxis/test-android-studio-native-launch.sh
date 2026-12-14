@@ -181,6 +181,97 @@ if [[ ${1:-} == --emit-watch-owner-probe ]]; then
     test -s "$3"
     exit
 fi
+if [[ ${1:-} == --production-console-assets ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-console-assets LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; }
+    cli=$(realpath -- "$2")
+    qemu=$(realpath -- "$3")
+    python3 - "$qemu" "$cli" <<'PYTHON'
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+qemu, cli = sys.argv[1:]
+def consoles(model):
+    if isinstance(model, list):
+        if len(model) > 3 and model[0] == "console" and isinstance(model[3], str):
+            yield model[3]
+        else:
+            for child in model:
+                yield from consoles(child)
+def run(work, *events):
+    args = [qemu, cli, "studio-request", str(work)]
+    for event in events:
+        args.extend(event)
+    result = subprocess.run(args, text=True, capture_output=True, timeout=90)
+    assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
+    replies = [json.loads(row) for row in result.stdout.splitlines()]
+    assert len(replies) == len(events), replies
+    return replies
+def last(model):
+    return [log.splitlines()[-1:] for log in consoles(model)]
+def check(model, expected):
+    assert [expected] in last(model), (expected, last(model), model)
+def check_error(model, substring):
+    assert any(line.lstrip().startswith("Error: ") and substring in line
+               for log in consoles(model) for line in log.splitlines()), (substring, list(consoles(model)))
+def choice(name):
+    return ("switch-project", name, "")
+def read(path):
+    return f'(pixel (load-image "{path}") 0 0)'
+def eval_source(source):
+    return ("eval", source, "")
+def eval_image(path):
+    return eval_source(read(path))
+def make_project(work, name, pixel):
+    root = work / "projects" / name
+    (root / "src").mkdir(parents=True)
+    (root / "assets").mkdir()
+    (root / "src" / "main.lxs").write_text("(* 6 7)\n")
+    (root / (name+".lxp")).write_text(f'''(project (name "{name}") (version "1.0.0") (entry "src/main.lxs")
+       (sources ("src/main.lxs")) (dependencies nil) (modules nil)
+       (profiles ((Debug mixed) (Release interpreted))) (exports nil) (tests nil))
+    ''')
+    (root / "assets" / "rgb.ppm").write_bytes(b"P6\n1 1\n255\n"+bytes(pixel))
+with tempfile.TemporaryDirectory() as temp:
+    root = pathlib.Path(temp)
+    work = root / "workspace"
+    make_project(work, "pixels", [1,2,3])
+    make_project(work, "second", [4,5,6])
+    outside = root / "outside.ppm"
+    outside.write_bytes(b"P6\n1 1\n255\n"+bytes([242,233,224]))
+    (work / "projects/pixels/assets/external.ppm").symlink_to(outside)
+    main = "projects/pixels/assets/rgb.ppm"
+    other = "projects/second/assets/rgb.ppm"
+    panel = ("panel", "Console", "")
+    joint = "(let ((emit emit-event) (post after-ms)) (restart-case (do (on-event 'fixture (fn (payload) (invoke-restart 'rescue payload))) (post 1 (fn (due) (emit 'fixture (+ due 40)))) (advance-time-ms 1) 0) (rescue (value) (+ value 1))))"
+    mixed_allowed_only_for_scalar = "(do (parallel-limit 2) (parallel (+ 19 23) (* 6 7)))"
+    r = run(work, choice("pixels"), panel, eval_image(main), eval_image(other),
+            eval_image("projects/pixels/assets/../assets/rgb.ppm"),
+            eval_image("projects/pixels/assets/external.ppm"), eval_image(main))
+    check(r[2], "66051")
+    check_error(r[3], "not a PPM asset in the active project")
+    check_error(r[4], "not a PPM asset in the active project")
+    check_error(r[5], "Could not read the project image asset")
+    check(r[6], "66051")
+    r = run(work, choice("pixels"), panel, eval_image(main), choice("second"), panel,
+            eval_image(main), eval_image(other))
+    check(r[2], "66051")
+    check_error(r[5], "not a PPM asset in the active project")
+    check(r[6], "263430")
+    r = run(work, choice("pixels"), panel, eval_image(main),
+            ("run-mixed", "", read(main)), ("run-mixed", "", mixed_allowed_only_for_scalar),
+            ("run-mode", "", joint))
+    check(r[2], "66051")
+    check_error(r[3], "file capability not granted: load-image")
+    check(r[4], "(42 42)")
+    check(r[5], "42")
+print("PASS: native scoped PPM load, denial/recovery, project switch, isolated Mixed and native joint Run")
+PYTHON
+    exit 0
+fi
+
 if [[ ${1:-} == --production-cli ]]; then
     if (( $# != 3 )); then echo "Usage: $0 --production-cli LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; fi
     cli=$(realpath -- "$2")

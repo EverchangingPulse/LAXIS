@@ -39,6 +39,12 @@ if(LAXIS_ENABLE_STUDIO_JOINT_CALL_TASK AND NOT LAXIS_ENABLE_STUDIO_JOINT_RUN)
     message(FATAL_ERROR "Joint call-task requires the native Studio joint Run owner")
 endif()
 
+# Keep the scoped image provider opt-in until the combined release lane is qualified.
+option(LAXIS_ENABLE_STUDIO_CONSOLE_ASSETS "Allow project-owned PPM images in the linked Console" OFF)
+if(LAXIS_ENABLE_STUDIO_CONSOLE_ASSETS AND (LAXIS_VERIFY_STUDIO_JNI OR NOT LAXIS_ENABLE_STUDIO_JOINT_RUN))
+    message(FATAL_ERROR "Studio Console assets require the normal native joint Run release core")
+endif()
+
 set(LAXIS_RELEASE_STANDALONE_SOURCES "" CACHE STRING "Ordered absolute build-owned .lxs release launcher sources (entry last)")
 include("${laxis_runtime}/components.cmake")
 if(LAXIS_VERIFY_STUDIO_JNI)
@@ -62,6 +68,9 @@ else()
     endif()
     if(LAXIS_ENABLE_STUDIO_JOINT_CALL_TASK)
         list(APPEND laxis_release_profile JOINT_CALL_TASK)
+    endif()
+    if(LAXIS_ENABLE_STUDIO_CONSOLE_ASSETS)
+        list(APPEND laxis_release_profile CONSOLE_ASSETS)
     endif()
     laxis_add_android_release_targets(${laxis_release_profile}
         BOOTSTRAP "${LAXIS_STUDIO_BOOTSTRAP}"
