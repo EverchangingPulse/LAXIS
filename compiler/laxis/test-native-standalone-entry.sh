@@ -27,8 +27,8 @@ if [[ ${1:-} == --verify-counter-emission ]]; then
     exit 0
 fi
 if [[ ${1:-} == --retained-owner-create-close ]]; then
-    (( $# == 5 )) || {
-        echo "Usage: $0 --retained-owner-create-close LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64 NATIVE_ARCHIVE_DIR" >&2
+    (( $# == 4 || $# == 5 )) || {
+        echo "Usage: $0 --retained-owner-create-close LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64 [NATIVE_ARCHIVE_DIR]" >&2
         exit 2
     }
 
@@ -36,7 +36,8 @@ if [[ ${1:-} == --retained-owner-create-close ]]; then
     llvm=$(realpath -- "$3")
     qemu=$(realpath -- "$4")
     root=$(cd -- "$(dirname -- "$0")" && pwd)
-    native=$(realpath -e -- "$5")
+    native=
+    if (( $# == 5 )); then native=$(realpath -e -- "$5"); fi
     w=$(mktemp -d)
     trap 'rm -rf -- "$w"' EXIT
     cd "$w"
@@ -69,12 +70,21 @@ LXS
     "$llvm/aarch64-linux-android26-clang" -c retained-test.S -o retained-test.o
     "$llvm/llvm-objcopy" --redefine-sym main=retained_fixture_main retained-test.o retained-fixture.o
 
-    "$llvm/aarch64-linux-android26-clang" -c reply.S -o reply.o
+    service_inputs=()
+    extra_link=()
+    if [[ -z "$native" ]]; then
+        bash "$root/build-studio-request-json-assembly.sh" \
+            --standalone-owner-services "$bootstrap" services.S
+        bash "$root/build-native-timer-queue-assembly.sh" \
+            --owned-virtual-runtime "$bootstrap" timer.S
+        service_inputs=(reply.S services.S timer.S)
+    else
+        "$llvm/aarch64-linux-android26-clang" -c reply.S -o reply.o
 
-    rename_args=()
-    while IFS= read -r symbol; do
-        rename_args+=(--redefine-sym "$symbol=fixture_$symbol")
-    done <<'SYMBOLS'
+        rename_args=()
+        while IFS= read -r symbol; do
+            rename_args+=(--redefine-sym "$symbol=fixture_$symbol")
+        done <<'SYMBOLS'
 laxis_reader_studio_json_boolean
 laxis_reader_studio_json_control
 laxis_reader_studio_json_failure
@@ -96,26 +106,30 @@ laxis_reader_studio_json_write_reply
 laxis_studio_json_text_byte
 laxis_studio_json_text_length
 SYMBOLS
-    "$llvm/llvm-objcopy" "${rename_args[@]}" reply.o reply-fixture.o
+        "$llvm/llvm-objcopy" "${rename_args[@]}" reply.o reply-fixture.o
 
-    archives=(
-        "$native/liblaxis_studio_seed_joint_run.a"
-        "$native/liblaxis_studio_seed_boxed_restart_abi.a"
-        "$native/liblaxis_studio_seed_boxed_restart_abi_relocations.a"
-        "$native/liblaxis_studio_seed.a"
-        "$native/liblaxis_studio_seed_preferences.a"
-        "$native/liblaxis_android_data_activation.a"
-        "$native/liblaxis_android_linked_calls.a"
-        "$native/liblaxis_android_loader_frames.a"
-        "$native/liblaxis_android_native_callables.a"
-        "$native/liblaxis_android_runtime_bindings.a"
-    )
+        archives=(
+            "$native/liblaxis_studio_seed_joint_run.a"
+            "$native/liblaxis_studio_seed_boxed_restart_abi.a"
+            "$native/liblaxis_studio_seed_boxed_restart_abi_relocations.a"
+            "$native/liblaxis_studio_seed.a"
+            "$native/liblaxis_studio_seed_preferences.a"
+            "$native/liblaxis_android_data_activation.a"
+            "$native/liblaxis_android_linked_calls.a"
+            "$native/liblaxis_android_loader_frames.a"
+            "$native/liblaxis_android_native_callables.a"
+            "$native/liblaxis_android_runtime_bindings.a"
+        )
+
+        service_inputs=(reply-fixture.o -Wl,--start-group "${archives[@]}" -Wl,--end-group)
+        extra_link=(-Wl,--wrap=laxis_studio_launch_services)
+    fi
 
     "$llvm/aarch64-linux-android26-clang" \
         -Wall -Wextra -Werror -static \
-        -Wl,--no-undefined,--gc-sections,--wrap=laxis_studio_launch_services \
+        -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384 "${extra_link[@]}" \
         -I"$root/android-runtime" \
-        session-jni.S session-jni-test.S retained-fixture.o app.S reply-fixture.o \
+        session-jni.S session-jni-test.S retained-fixture.o app.S \
         "$root/android-runtime/native-callables-generated.S" \
         "$root/android-runtime/native-callable-slots.S" \
         "$root/android-runtime/runtime-bindings-generated.S" \
@@ -123,11 +137,10 @@ SYMBOLS
         "$root/standalone-runtime/value-arena.S" \
         "$root/standalone-runtime/studio-aot-byte.S" \
         "$root/standalone-proof/bionic-test-tls.S" \
-        -Wl,--start-group "${archives[@]}" -Wl,--end-group \
-        -lm -o native-app-session-test
+        "${service_inputs[@]}" -lm -o native-app-session-test
 
     timeout 20 "$qemu" ./native-app-session-test
-    printf '%s\n' 'PASS: ARM64 JNI start/request/close and closed-handle reply using the Android byte-array ABI.'
+    printf '%s\n' 'PASS: ARM64 JNI start/request/close, timer-to-event delivery, session isolation and closed-handle reply using the Android byte-array ABI.'
     printf '%s\n' 'PASS: 12,288 retained renders keep arena frontiers bounded, preserve callbacks and isolate sessions; unsupported retirement, rejected-input rollback, handle capacity and stale-handle rejection pass.'
     exit 0
 fi

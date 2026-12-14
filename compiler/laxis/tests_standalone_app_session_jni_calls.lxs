@@ -1,23 +1,51 @@
-(defn app_session_jni_expect ((handle :i64) (expected :i64)) :i64
-    (let ((reply (fixture_request handle (fixture_init) (fixture_empty) (fixture_zero))))
+(defn app_session_jni_expect_bytes ((handle :i64) (event :i64) (arg :i64)
+                                   (state :i64) (expected :i64)) :i64
+    (let ((reply (fixture_request handle event arg state)))
         (if (= reply 0) 0
             (let ((matches (= (fixture_compare (+ reply 8) expected) 0)))
                 (let ((released (fixture_release reply))) matches)))))
+
+(defn app_session_jni_expect ((handle :i64) (expected :i64)) :i64
+    (app_session_jni_expect_bytes handle (fixture_init) (fixture_empty) (fixture_zero) expected))
+
+(defn app_session_jni_callbacks ((first :i64) (second :i64)) :i64
+    (if (app_session_jni_expect_bytes first (fixture_register) (fixture_letter) (fixture_zero)
+                                     (fixture_registered))
+        (if (app_session_jni_expect_bytes second (fixture_tick) (fixture_empty) (fixture_zero)
+                                         (fixture_idle))
+            (if (app_session_jni_expect_bytes first (fixture_tick) (fixture_empty) (fixture_one)
+                                             (fixture_fired))
+                (if (app_session_jni_expect_bytes first (fixture_emit) (fixture_empty) (fixture_one)
+                                                 (fixture_delivered))
+                    (if (app_session_jni_expect_bytes second (fixture_emit) (fixture_empty) (fixture_zero)
+                                                     (fixture_isolated))
+                        0
+                        85)
+                    84)
+                83)
+            82)
+        81))
+
+(defn app_session_jni_close_test ((first :i64) (second :i64)) :i64
+    (if (= (fixture_close first) 0)
+        (if (app_session_jni_expect first (fixture_closed))
+            (if (app_session_jni_expect second (fixture_ok))
+                (if (= (fixture_close first) -3)
+                    (if (= (fixture_close second) 0)
+                        (owner_regression)
+                        77)
+                    76)
+                75)
+            74)
+        73))
 
 (defn app_session_jni_test () :i64
     (let ((first (fixture_start)) (second (fixture_start)))
         (if (if (= first 1) (= second 2) 0)
             (if (app_session_jni_expect first (fixture_ok))
-                (if (= (fixture_close first) 0)
-                    (if (app_session_jni_expect first (fixture_closed))
-                        (if (app_session_jni_expect second (fixture_ok))
-                            (if (= (fixture_close first) -3)
-                                (if (= (fixture_close second) 0)
-                                    (owner_regression)
-                                    77)
-                                76)
-                            75)
-                        74)
-                    73)
+                (let ((callbacks (app_session_jni_callbacks first second)))
+                    (if (= callbacks 0)
+                        (app_session_jni_close_test first second)
+                        callbacks))
                 72)
             71)))
