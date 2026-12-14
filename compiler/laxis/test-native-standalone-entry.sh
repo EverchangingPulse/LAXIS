@@ -120,7 +120,7 @@ SYMBOLS
         -lm -o native-app-session-test
 
     timeout 20 "$qemu" ./native-app-session-test
-    printf '%s\n' 'PASS: retained standalone renders preserve callbacks and reclaim rejected input across two isolated sessions.'
+    printf '%s\n' 'PASS: 12,288 retained renders keep arena frontiers bounded, preserve callbacks and isolate sessions; unsupported retirement and rejected-input rollback pass.'
     exit 0
 fi
 

@@ -258,9 +258,14 @@
     (let ((arena (+ owner (launch_scope_bytes))))
         (let ((status (app_session_prepare owner arena request)))
             (if (= status 0)
-                ; No rewind after invoking app code, even when it fails:
-                ; callbacks can retain any values allocated by this request.
-                (launch_dispatch_prepared owner arena (+ (+ owner (launch_scratch_offset)) 56) wire)
+                (let ((rendered (launch_dispatch_prepared owner arena
+                                  (+ (+ owner (launch_scratch_offset)) 56) wire)))
+                    ; The outward reply is serialized and disjoint. Never
+                    ; rewind blindly or retry a callback after a failure.
+                    (if (= rendered 0)
+                        (let ((retired (app_retire_after_serializing owner arena)))
+                            rendered)
+                        rendered))
                 status))))
 
 (defn app_session_render ((published :i64) (receipt :i64) (request :i64) (wire :i64)) :i64

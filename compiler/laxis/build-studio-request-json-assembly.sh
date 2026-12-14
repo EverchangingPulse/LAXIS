@@ -107,27 +107,22 @@ cd "$work"
               ("laxis_native_event_unsubscribe" "laxis_reader_owned_event_session_off")
               ("laxis_native_event_list" "laxis_reader_owned_event_session_emit")))))
 
-(defn emit-launch-owner-retained (owner-source retained-source)
+(defn emit-retained-heap (heap-source)
+    (arm64-standalone-reader-unit (read heap-source)
+        '((native_buffer_capability 0 "")
+          (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+          (cc_handle_ok 3 "laxis_reader_cc_handle_ok")
+          (cc_kind 3 "laxis_reader_cc_kind")
+          (cc_field 4 "laxis_reader_cc_field")
+          (event_timer_owner_capacity 0 "laxis_reader_event_timer_owner_capacity")
+          (event_timer_owner_levels 0 "laxis_reader_event_timer_owner_levels")
+          (event_timer_owner_magic 0 "laxis_reader_event_timer_owner_magic")
+          (event_timer_owner_timer_words 0 "laxis_reader_event_timer_owner_timer_words"))))
+
+(defn emit-launch-owner-retained (owner-source retained-source heap-source)
     (let ((forms (append (read owner-source) (read retained-source))))
         (list true (text+
-            (arm64-standalone-reader-unit forms
-                (append (launch-owner-imports)
-                    '((session_event_words 0 "laxis_reader_owned_event_combined_words")
-                      (session_prepare_events 3 "laxis_reader_owned_event_prepare_combined")
-                      (session_timer_words 1 "laxis_reader_owned_timer_words")
-                      (session_bind_timer 3 "laxis_reader_owned_timer_bind_combined"))))
-            (launch-owner-alias "laxis_native_app_render" "app_owner_render")
-            (launch-owner-alias "laxis_app_input_peek" "app_owner_peek")
-            (launch-owner-alias "laxis_app_input_take" "app_owner_take")
-            (launch-owner-alias "laxis_app_input_charge" "app_owner_charge")
-            (launch-retained-service-exports)
-            (launch-owner-alias "laxis_native_app_session_create" "app_session_create")
-            (launch-owner-alias "laxis_native_app_session_render" "app_session_render")
-            (launch-owner-alias "laxis_native_app_session_close" "app_session_close")))))
-
-(defn emit-launch-owner-retained-test (owner-source retained-source fixture-source)
-    (let ((forms (append (read owner-source) (append (read retained-source) (read fixture-source)))))
-        (list true (text+
+            (emit-retained-heap heap-source)
             (arm64-standalone-reader-unit forms
                 (append (launch-owner-imports)
                     '((session_event_words 0 "laxis_reader_owned_event_combined_words")
@@ -141,7 +136,38 @@ cd "$work"
                       (event_timer_owner_capacity 0 "laxis_reader_event_timer_owner_capacity")
                       (event_timer_owner_levels 0 "laxis_reader_event_timer_owner_levels")
                       (event_timer_owner_magic 0 "laxis_reader_event_timer_owner_magic")
-                      (event_timer_owner_timer_words 0 "laxis_reader_event_timer_owner_timer_words"))))
+                      (event_timer_owner_timer_words 0 "laxis_reader_event_timer_owner_timer_words")
+                      (native_heap_capture_partial_roots 4 "laxis_reader_native_heap_capture_partial_roots")
+                      (native_heap_mark_root_bitmap 6 "laxis_reader_native_heap_mark_root_bitmap"))))
+            (launch-owner-alias "laxis_native_app_render" "app_owner_render")
+            (launch-owner-alias "laxis_app_input_peek" "app_owner_peek")
+            (launch-owner-alias "laxis_app_input_take" "app_owner_take")
+            (launch-owner-alias "laxis_app_input_charge" "app_owner_charge")
+            (launch-retained-service-exports)
+            (launch-owner-alias "laxis_native_app_session_create" "app_session_create")
+            (launch-owner-alias "laxis_native_app_session_render" "app_session_render")
+            (launch-owner-alias "laxis_native_app_session_close" "app_session_close")))))
+
+(defn emit-launch-owner-retained-test (owner-source retained-source heap-source fixture-source)
+    (let ((forms (append (read owner-source) (append (read retained-source) (read fixture-source)))))
+        (list true (text+
+            (emit-retained-heap heap-source)
+            (arm64-standalone-reader-unit forms
+                (append (launch-owner-imports)
+                    '((session_event_words 0 "laxis_reader_owned_event_combined_words")
+                      (session_prepare_events 3 "laxis_reader_owned_event_prepare_combined")
+                      (session_timer_words 1 "laxis_reader_owned_timer_words")
+                      (session_bind_timer 3 "laxis_reader_owned_timer_bind_combined")
+                      (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+                      (cc_handle_ok 3 "laxis_reader_cc_handle_ok")
+                      (cc_kind 3 "laxis_reader_cc_kind")
+                      (cc_field 4 "laxis_reader_cc_field")
+                      (event_timer_owner_capacity 0 "laxis_reader_event_timer_owner_capacity")
+                      (event_timer_owner_levels 0 "laxis_reader_event_timer_owner_levels")
+                      (event_timer_owner_magic 0 "laxis_reader_event_timer_owner_magic")
+                      (event_timer_owner_timer_words 0 "laxis_reader_event_timer_owner_timer_words")
+                      (native_heap_capture_partial_roots 4 "laxis_reader_native_heap_capture_partial_roots")
+                      (native_heap_mark_root_bitmap 6 "laxis_reader_native_heap_mark_root_bitmap"))))
             (launch-owner-alias "laxis_native_app_render" "app_owner_render")
             (launch-owner-alias "laxis_app_input_peek" "app_owner_peek")
             (launch-owner-alias "laxis_app_input_take" "app_owner_take")
@@ -250,11 +276,12 @@ fi
 if [[ $profile == owner-retained || $profile == owner-retained-test ]]; then
     entry=emit-launch-owner-retained
     args=("($(cat "$root/android-runtime/standalone-app-owner.lxs")
-)" "($(cat "$root/android-runtime/standalone-app-session-owner.lxs")
+)" "($(cat "$root"/android-runtime/standalone-app-session-{owner,retire}.lxs)
+)" "($(cat "$root"/android-runtime/native_heap_{mark,roots}.lxs)
 )")
     if [[ $profile == owner-retained-test ]]; then
         entry=emit-launch-owner-retained-test
-        args+=("($(cat "$root"/android-runtime/native_heap_{mark,roots}.lxs "$root/tests_standalone_app_session_owner.lxs")
+        args+=("($(cat "$root/tests_standalone_app_session_owner.lxs")
 )")
     fi
     "$bootstrap" call-task "$work/compiler.lxs" "$entry" "${args[@]}" > generated.S
