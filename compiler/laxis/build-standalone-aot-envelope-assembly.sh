@@ -5,6 +5,7 @@ profile=envelope
 if [[ ${1:-} == --boxed-link ]]; then profile=boxed-link; shift; fi
 if [[ ${1:-} == --boxed-isolated-candidate-stage ]]; then profile=boxed-isolated-candidate-stage; shift; fi
 if [[ ${1:-} == --boxed-isolated-candidate-restart-stage ]]; then profile=boxed-isolated-candidate-restart-stage; shift; fi
+if [[ ${1:-} == --boxed-candidate-studio-runtime-abi ]]; then profile=boxed-candidate-studio-runtime-abi; shift; fi
 indexed_timers=no
 compiler_catalogue=no
 candidate_events=no
@@ -63,7 +64,7 @@ cd "$work"
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
-    if [[ $profile == boxed-restart-abi || $profile == boxed-isolated-candidate-stage || $profile == boxed-isolated-candidate-restart-stage ]]; then
+    if [[ $profile == boxed-restart-abi || $profile == boxed-isolated-candidate-stage || $profile == boxed-isolated-candidate-restart-stage || $profile == boxed-candidate-studio-runtime-abi ]]; then
         for unit in closed-source-units closed-callbacks closed-startup closed-boxed-startup; do
             cat -- "$managed/arm64-$unit.lxs"; printf '\n'
         done
@@ -233,6 +234,14 @@ if [[ $profile == boxed-isolated-candidate-stage || $profile == boxed-isolated-c
     "$bootstrap" call-task "$work/compiler.lxs" "$stage_entry" \
         "$root/android-runtime/native_boxed_restart_imports.lxs" \
         "$root/android-runtime/native_boxed_restart_image.lxs" > generated.S
+elif [[ $profile == boxed-candidate-studio-runtime-abi ]]; then
+    cat "$managed"/arm64-{require,bits,relative}.lxs \
+        "$root/integrated"/boxed-restart-{link-plan,text-words}.lxs \
+        "$root/integrated/boxed-closure-catalogue.lxs" > candidate-catalogue.lxs
+    "$bootstrap" call-task "$work/compiler.lxs" emit-studio-candidate-runtime-abi \
+        "$root/android-runtime/native_restart_scope.lxs" "$work/candidate-catalogue.lxs" \
+        "$root/android-runtime/native_boxed_candidate_producer.lxs" \
+        "$root/android-runtime/native_boxed_restart_activation.lxs" > generated.S
 elif [[ $profile == boxed-restart-abi ]]; then
     cat "$managed"/arm64-{require,bits,relative}.lxs \
         "$root/integrated"/boxed-restart-{link-plan,text-words}.lxs > restart-producer.lxs

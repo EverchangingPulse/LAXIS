@@ -13,7 +13,7 @@
 (defn arm64-restart-abi-boxed-target (rows name)
     (text+ ".Llinked_boxed_" (at (arm64-boxed-target name rows) 2)))
 
-(defn arm64-restart-abi-scope-mode (source expanded)
+(defn arm64-restart-abi-scope-named (source expanded prefix)
     (let ((rows (arm64-restart-abi-targets source 7600))
           (capability (append '(("%studio-workspace-capability" 12)
                                 ("%studio-phase-reader-capability" 12))
@@ -21,16 +21,19 @@
         (text+ (apply text+ (for/list ((decl source))
                     (let ((entry (at (arm64-boxed-target (at decl 1) rows) 2)))
                         (arm64-boxed-linked-entry-with-state decl entry rows capability))))
-            (arm64-restart-abi-alias "laxis_boxed_restart_impl_make"
+            (arm64-restart-abi-alias (text+ prefix "_make")
                 (arm64-restart-abi-boxed-target rows 'restart-scope-owner))
-            (arm64-restart-abi-alias "laxis_boxed_restart_impl_names"
+            (arm64-restart-abi-alias (text+ prefix "_names")
                 (arm64-restart-abi-boxed-target rows 'restart-scope-public-names))
-            (arm64-restart-abi-alias "laxis_boxed_restart_impl_find"
+            (arm64-restart-abi-alias (text+ prefix "_find")
                 (arm64-restart-abi-boxed-target rows 'restart-scope-public-find))
-            (arm64-restart-abi-alias "laxis_boxed_restart_impl_invoke"
+            (arm64-restart-abi-alias (text+ prefix "_invoke")
                 (arm64-restart-abi-boxed-target rows 'restart-scope-public-invoke))
-            (arm64-restart-abi-alias "laxis_boxed_restart_impl_run"
+            (arm64-restart-abi-alias (text+ prefix "_run")
                 (arm64-restart-abi-boxed-target rows 'restart-scope-run)))))
+
+(defn arm64-restart-abi-scope-mode (source expanded)
+    (arm64-restart-abi-scope-named source expanded "laxis_boxed_restart_impl"))
 
 (defn arm64-restart-abi-scope (source) (arm64-restart-abi-scope-mode source false))
 
@@ -279,6 +282,8 @@
                             (if (eq? name 'arm64-restart-scan-byte)
                                 (text+ "\n.text\n.set .Llinked_boxed_" entry ",laxis_reader_boxed_scan_studio_text\n")
                                 (arm64-boxed-linked-entry-with-state def entry rows capability))))))
+            (if (eq? catalogue 'catalogue-only) ""
+                (text+
             (arm64-restart-abi-alias "laxis_boxed_producer_scan_entry"
                 (arm64-restart-abi-boxed-target rows 'arm64-restart-collect-layout))
             (arm64-restart-abi-alias "laxis_boxed_producer_meta_entry"
@@ -289,6 +294,7 @@
                 (arm64-restart-abi-boxed-target rows 'arm64-restart-text-layout))
             (arm64-restart-abi-alias "laxis_boxed_producer_chunk_entry"
                 (arm64-restart-abi-boxed-target rows 'arm64-restart-prepared-text-chunk))
+                ))
             (if catalogue
                 (arm64-restart-abi-alias "laxis_boxed_producer_catalogue_entry"
                     (arm64-restart-abi-boxed-target rows 'arm64-restart-flat-closure-catalogue))
@@ -379,3 +385,53 @@
 
 (defn emit-with-candidate-joint-restart-values-resolver (scope adapters imports image-stage activation scan high-level producer)
     (emit-boxed-resolver-mode scope adapters imports image-stage activation scan high-level producer 'candidate-joint-restart-values true))
+
+
+; The product can link this object beside the stock ABI: no stock resolver,
+; scope implementation, or producer entry point is rebuilt or replaced.
+(defn emit-studio-candidate-runtime-abi (scope high-level producer activation)
+    (let ((page (filter (fn (row)
+                    (arm64-control-name-member? (at row 1)
+                        '(boxed_run_page_mode boxed_run_platform_span)))
+                    (read (text+ "(" (read-text-file activation) "\n)")))))
+        (arm64-require (= (length page) 2) "Missing candidate platform bounds")
+        (list true (text+
+            (arm64-restart-abi-scope-named
+                (read (text+ "(" (read-text-file scope) "\n)")) true "laxis_boxed_candidate_restart_impl")
+            (arm64-restart-abi-producer-functions
+                (read (text+ "(" (read-text-file high-level) "\n)")) 'catalogue-only)
+            (arm64-standalone-reader-unit
+                (map (fn (row)
+                    (list (at row 0) (if (eq? (at row 1) 'boxed_run_page_mode)
+                                        'bcaa_stock_page_mode 'bcaa_stock_platform_span)
+                          (at row 2) (at row 3) (at row 4))) page)
+                '((native_buffer_capability 0 "")
+                  (boxed_run_between 3 "laxis_reader_boxed_import_between")
+                  (boxed_run_round_page 1 "laxis_reader_boxed_full_round_page")
+                  (boxed_run_ro_targets 2 "laxis_reader_boxed_import_ro_targets")
+                  (boxed_run_required_imports 5 "laxis_reader_boxed_import_full_count")
+                  (boxed_run_layout_ok 3 "laxis_reader_boxed_import_layout_ok")
+                  (boxed_run_page_size 0 "getpagesize")))
+            (arm64-standalone-reader-unit
+                (read (text+ "(" (read-text-file producer) "\n)"))
+                '((native_buffer_capability 0 "")
+                  (boxed_producer_arena 1 "laxis_reader_circular_session_arena")
+                  (boxed_producer_words 1 "laxis_reader_circular_session_words")
+                  (boxed_producer_between 3 "laxis_reader_boxed_import_between")
+                  (boxed_producer_slot 4 "laxis_reader_cc_field")
+                  (boxed_producer_field 3 "laxis_reader_boxed_producer_field")
+                  (boxed_producer_record_words 0 "laxis_reader_boxed_producer_record_words")
+                  (boxed_producer_memo_words 0 "laxis_reader_worker_batch_memo_words")
+                  (boxed_producer_scan_into 6 "laxis_reader_boxed_producer_scan_into")
+                  (boxed_producer_meta_entry 3 "laxis_boxed_producer_meta_entry")
+                  (boxed_producer_compile_text 7 "laxis_reader_boxed_producer_compile_text")
+                  (boxed_producer_flatten 7 "laxis_reader_boxed_producer_flatten")
+                  (boxed_producer_close_metadata 4 "laxis_reader_boxed_producer_close_metadata")
+                  (boxed_producer_open 0 "laxis_reader_boxed_run_metadata_open")
+                  (boxed_producer_text_ok 3 "laxis_reader_text_value_ok")
+                  (boxed_producer_text_base 3 "laxis_reader_text_value_base")
+                  (boxed_producer_text_size 3 "laxis_reader_text_value_size")
+                  (boxed_producer_map 6 "mmap") (boxed_producer_unmap 2 "munmap")
+                  (bcpr_catalogue_entry 3 "laxis_boxed_producer_catalogue_entry")
+                  (bcpr_activate 8 "laxis_boxed_candidate_activation_borrow")
+                  (bcpr_protect 3 "mprotect")))))))

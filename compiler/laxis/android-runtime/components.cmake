@@ -939,6 +939,55 @@ function(laxis_add_boxed_restart_abi target)
     set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 endfunction()
 
+# Co-linkable native Run owner. It shares the verified stock primitives
+# but has its own restart implementation and sealed-image import table.
+function(laxis_add_studio_joint_run_abi target)
+    cmake_parse_arguments(PARSE_ARGV 1 joint "" "BOOTSTRAP;STOCK_ABI" "")
+    if(joint_UNPARSED_ARGUMENTS OR joint_KEYWORDS_MISSING_VALUES OR
+            NOT IS_ABSOLUTE "${joint_BOOTSTRAP}" OR NOT EXISTS "${joint_BOOTSTRAP}" OR
+            NOT TARGET "${joint_STOCK_ABI}")
+        message(FATAL_ERROR "Studio joint Run requires an absolute BOOTSTRAP and explicit stock ABI target")
+    endif()
+    if(NOT ANDROID OR NOT ANDROID_ABI STREQUAL "arm64-v8a")
+        message(FATAL_ERROR "Studio joint Run requires the ARM64 Android toolchain")
+    endif()
+    find_program(joint_bash bash REQUIRED)
+    set(root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/..")
+    set(owner_driver "${root}/build-studio-source-reader-assembly.sh")
+    set(link_driver "${root}/build-standalone-aot-envelope-assembly.sh")
+    set(owner "${CMAKE_CURRENT_BINARY_DIR}/${target}-owner.S")
+    set(abi "${CMAKE_CURRENT_BINARY_DIR}/${target}-abi.S")
+    set(stage "${CMAKE_CURRENT_BINARY_DIR}/${target}-stage.S")
+    file(GLOB compiler_inputs CONFIGURE_DEPENDS
+        "${root}/integrated/managed/arm64-*.lxs"
+        "${root}/integrated/boxed-*.lxs"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_boxed_*.lxs"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_timer_*.lxs")
+    list(APPEND compiler_inputs "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/event_registry.lxs"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_restart_scope.lxs")
+    add_custom_command(
+        OUTPUT "${owner}"
+        COMMAND "${joint_bash}" "${owner_driver}" --boxed-candidate-joint-restart-runtime
+            "${joint_BOOTSTRAP}" "${owner}"
+        DEPENDS "${owner_driver}" "${joint_BOOTSTRAP}" ${compiler_inputs}
+        VERBATIM)
+    add_custom_command(
+        OUTPUT "${abi}"
+        COMMAND "${joint_bash}" "${link_driver}" --boxed-candidate-studio-runtime-abi
+            "${joint_BOOTSTRAP}" "${abi}"
+        DEPENDS "${link_driver}" "${joint_BOOTSTRAP}" ${compiler_inputs}
+        VERBATIM)
+    add_custom_command(
+        OUTPUT "${stage}"
+        COMMAND "${joint_bash}" "${link_driver}" --boxed-isolated-candidate-restart-stage
+            "${joint_BOOTSTRAP}" "${stage}"
+        DEPENDS "${link_driver}" "${joint_BOOTSTRAP}" ${compiler_inputs}
+        VERBATIM)
+    add_library("${target}" STATIC "${owner}" "${abi}" "${stage}")
+    target_link_libraries("${target}" PRIVATE "${joint_STOCK_ABI}")
+    set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
+endfunction()
+
 # Declare the actual production graph, not historical targets or a proof APK.
 # The build driver must choose real, ordered .lxs launcher sources explicitly;
 # no fixture or legacy implementation is selected as a default.

@@ -536,20 +536,23 @@ cd "$work"
                   (else def))
             def)))
 
-(defn emit-boxed-candidate-restart-scope (src)
+(defn emit-boxed-candidate-restart-scope (src service)
     (list true (text+ (arm64-standalone-reader-unit (read src)
-        '((native_buffer_capability 0 "")
+        (append '((native_buffer_capability 0 "")
           (bca_slots 0 "laxis_reader_bca_slots")
           (bcaa_get 2 "laxis_reader_bcaa_get") (bcaa_view 1 "laxis_reader_bcaa_view")
           (bcg_zero 3 "laxis_reader_bcg_zero") (bcg_arena_offset 0 "laxis_reader_bcg_arena_offset")
           (bcg_session_offset 0 "laxis_reader_bcg_session_offset")
           (bcv_slot 2 "laxis_reader_bcv_slot") (bcv_arena 3 "laxis_reader_bcv_arena")
           (bcw_ready 4 "laxis_reader_bcw_ready")
-          (bcrs_impl_make 3 "laxis_boxed_restart_impl_make")
-          (bcrs_impl_names 3 "laxis_boxed_restart_impl_names")
-          (bcrs_impl_find 3 "laxis_boxed_restart_impl_find")
-          (bcrs_impl_invoke 3 "laxis_boxed_restart_impl_invoke")
-          (bcrs_impl_run 3 "laxis_boxed_restart_impl_run")))
+          )
+          (map (fn (row)
+                    (list (at row 0) (at row 1)
+                        (text+ (if (eq? service "joint-restart-runtime")
+                                   "laxis_boxed_candidate_restart_impl_" "laxis_boxed_restart_impl_") (at row 2))))
+                '((bcrs_impl_make 3 "make") (bcrs_impl_names 3 "names")
+                  (bcrs_impl_find 3 "find") (bcrs_impl_invoke 3 "invoke")
+                  (bcrs_impl_run 3 "run")))))
         ".text\n.hidden laxis_reader_bcrs_owner\n.hidden laxis_reader_bcrs_invoke\n.hidden laxis_reader_bcrs_run\n.hidden laxis_reader_bcrs_find\n.hidden laxis_reader_bcrs_names\n"
         ".global laxis_fixture_bcrrp_condition_text\n.hidden laxis_fixture_bcrrp_condition_text\n"
         "laxis_fixture_bcrrp_condition_text:\n adrp x1,.Lbcrrp_strings\n add x1,x1,:lo12:.Lbcrrp_strings\n add x0,x1,x0,lsl #5\n ret\n"
@@ -1081,7 +1084,7 @@ $(if [[ $services == joint-values || $services == joint-restart-values || $servi
     fi
     if [[ $services == joint-restart || $services == joint-restart-values || $services == joint-restart-runtime ]]; then
         "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-restart-scope "($(cat "$root/android-runtime/"{native_boxed_candidate_restart_transfer,native_boxed_candidate_restart_scope}.lxs)
-)" >> generated.S
+)" "$services" >> generated.S
     fi
 elif [[ $profile == boxed-candidate-activation-probe || $profile == boxed-candidate-event-service-probe || $profile == boxed-candidate-event-flat-probe || $profile == boxed-candidate-event-callable-probe ]]; then
     special=plain
