@@ -162,7 +162,10 @@ cd "$work"
           (event_timer_owner_capacity 0 "laxis_reader_event_timer_owner_capacity")
           (event_timer_owner_levels 0 "laxis_reader_event_timer_owner_levels")
           (event_timer_owner_magic 0 "laxis_reader_event_timer_owner_magic")
-          (event_timer_owner_timer_words 0 "laxis_reader_event_timer_owner_timer_words"))))
+          (event_timer_owner_timer_words 0 "laxis_reader_event_timer_owner_timer_words")
+          (timer_event_public_capacity 1 "laxis_reader_timer_event_public_capacity")
+          (timer_event_public_timer_words 1 "laxis_reader_timer_event_public_timer_words")
+          (timer_event_public_event_words 1 "laxis_reader_timer_event_public_event_words"))))
 
 (defn emit-retained-closures (source)
     (list true (text+
