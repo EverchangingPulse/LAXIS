@@ -85,6 +85,112 @@ PYTHON
     exit
 fi
 
+if [[ ${1:-} == --production-extract-class ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-extract-class LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; }
+    python3 - "$(realpath -- "$3")" "$(realpath -- "$2")" <<'PYTHON'
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+qemu, cli = sys.argv[1:]
+manifest = '''(project (name "classify") (version "1.0.0") (entry "src/main.lxs")
+  (sources ("src/main.lxs")) (dependencies nil) (modules nil)
+  (profiles ((Debug mixed) (Release interpreted))) (exports nil) (tests nil))
+'''
+source = "; Héllo 👋\r\n(defn calculate (left right)\r\n  [+ left right])\r\n"
+selected = "[+ left right]"
+path = "projects/classify/src/main.lxs"
+manifest_path = "projects/classify/classify.lxp"
+
+def run(*events, opened=source):
+    args = [qemu, cli, "studio-request", str(work), "switch-project", "classify", "", "open", path, opened]
+    for event in events:
+        args.extend(event)
+    result = subprocess.run(args, text=True, capture_output=True, timeout=90)
+    if result.returncode:
+        raise AssertionError((result.returncode, result.stdout[-800:], result.stderr))
+    lines = result.stdout.splitlines()
+    assert len(lines) == len(events) + 2, lines[-5:]
+    return [json.loads(row) for row in lines[-len(events):]]
+
+def compact(obj):
+    return json.dumps(obj, separators=(",", ":"), ensure_ascii=False)
+
+def fields(text, class_name="SumRecord", operation="sum-result"):
+    raw = text.encode("utf-8")
+    first = raw.index(selected.encode())
+    return compact([path, first, first + len(selected.encode()), class_name, operation])
+
+def console(text):
+    # Evaluate in a separate request workspace; switching panels can save the
+    # current editor buffer in a Studio session that has an open project.
+    with tempfile.TemporaryDirectory() as isolated:
+        result = subprocess.run(
+            [qemu, cli, "studio-request", isolated, "panel", "Console", "",
+             "eval", "(do " + text + "\n(calculate 19 23))", ""],
+            text=True, capture_output=True, timeout=90,
+        )
+        assert result.returncode == 0, (result.returncode, result.stdout[-800:], result.stderr)
+        replies = [json.loads(row) for row in result.stdout.splitlines()]
+        assert len(replies) == 2, replies
+    def panels(node):
+        if not isinstance(node, list):
+            return []
+        if len(node) >= 4 and node[0] == "console":
+            return [node[3]]
+        return sum((panels(child) for child in node), [])
+    return panels(replies[-1])[-1].strip().splitlines()[-1]
+
+with tempfile.TemporaryDirectory() as tmp:
+    work = pathlib.Path(tmp)
+    root = work / path
+    root.parent.mkdir(parents=True)
+    (work / manifest_path).write_bytes(manifest.encode())
+    root.write_bytes(source.encode())
+    good, = run(("extract-class-preview", fields(source), source))
+    assert good[0] is True and good[1][0] is True, good
+    receipt, plan = good[1][1]
+    assert receipt == [manifest_path, manifest, path, source], receipt
+    assert plan[0] == "ok" and plan[1] == ["left", "right"], plan
+    replace, insert = plan[2]
+    first = source.encode().index(selected.encode())
+    end = first + len(selected.encode())
+    assert replace == [first, end, selected, "[sum-result [new SumRecord left right]]"], replace
+    assert insert[0] == insert[1] and insert[2] == "", insert
+    assert insert[3].startswith("(defclass SumRecord () (left right))\r\n"), insert
+    assert "(raw-slot extract-class-receiver 'left)" in insert[3], insert
+    assert (insert[3].replace("\r\n", "")).find("\n") == -1, insert
+    rewritten = source.encode()
+    for lo,hi,before,after in sorted(plan[2],reverse=True):
+        assert rewritten[lo:hi] == before.encode()
+        rewritten=rewritten[:lo]+after.encode()+rewritten[hi:]
+    assert console(rewritten.decode()) == console(source) == "42"
+    assert root.read_bytes() == source.encode()
+    edited = "; unsaved\r\n" + source
+    same, unsaved = run(("extract-class-lease", path, compact(receipt)),
+                         ("extract-class-preview", fields(edited), edited))
+    assert same == [True, [True, True]], same
+    assert unsaved[0] is True and unsaved[1][0] is True, unsaved
+    unsaved_lease, unsaved_plan = unsaved[1][1]
+    shift = len("; unsaved\r\n".encode())
+    assert unsaved_lease == receipt and root.read_bytes() == source.encode(), unsaved
+    assert unsaved_plan[2][0][:2] == [first + shift, end + shift], unsaved
+    broken = source.replace("(left right)", "(left right new)")
+    shadow, = run(("extract-class-preview", fields(broken), broken))
+    assert shadow[1][0] is False and "constructor" in shadow[1][1], shadow
+    collision, = run(("extract-class-preview", fields(source, "SumRecord", "calculate"), source))
+    assert collision[1][0] is False and "fresh" in collision[1][1], collision
+    modified = "; changed on disk\r\n" + source
+    root.write_bytes(modified.encode())
+    stale, = run(("extract-class-lease", path, compact(receipt)), opened=modified)
+    assert stale[1][0] is False and "changed" in stale[1][1], stale
+print("PASS: Extract Class result parity, Unicode/CRLF, unsaved preview, name and constructor refusal, and stale lease")
+PYTHON
+    exit
+fi
+
 if [[ ${1:-} == --production-joint-run ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-joint-run STATIC_LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; }
     cli=$(realpath -- "$2")

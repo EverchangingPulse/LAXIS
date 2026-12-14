@@ -14,7 +14,7 @@ import org.json.JSONArray;
 
 /** Transport for authenticated refactor previews on Studio's existing worker thread. */
 final class EditorRefactorRun {
-    private static final String[] BASE={"editor-refactor-class-native","editor-refactor-move-native","editor-symbol-native"};
+    private static final String[] BASE={"editor-refactor-move-native","editor-symbol-native"};
     private final AssetManager assets;
     private final Transport linked;
     interface Transport {
@@ -106,14 +106,15 @@ final class EditorRefactorRun {
         }
         int startByte=RefactorTextEdits.byteOffset(source,start),endByte=RefactorTextEdits.byteOffset(source,end);
         final JSONArray result;
-        if(route==0||route==1){
-            String fields=new JSONArray().put(path).put(startByte).put(endByte).put(name).toString();
-            String event=route==0?"extract-function-preview":"extract-method-preview";
-            result=linkedResponse(linked.request(event,fields,source)).getJSONArray(1);
+        if(route<=2){
+            JSONArray fields=new JSONArray().put(path).put(startByte).put(endByte).put(name);
+            if(route==2)fields.put(additionalName);
+            String event=route==0?"extract-function-preview":route==1?"extract-method-preview":"extract-class-preview";
+            result=linkedResponse(linked.request(event,fields.toString(),source)).getJSONArray(1);
         }else{
             byte[] sourceAsset=null, compiledAsset=null;
             if(route<=6){
-                int slot=Math.min(route,4)-2;
+                int slot=Math.min(route,4)-3;
                 if(program[slot]==null)program[slot]=read("docs/"+BASE[slot]+".lxs",64*1024);
                 if(image[slot]==null)image[slot]=read("compiled/"+BASE[slot]+".lxc",4*1024*1024);
                 sourceAsset=program[slot];compiledAsset=image[slot];
@@ -311,8 +312,9 @@ final class EditorRefactorRun {
     }
 
     boolean stillCurrent(String path,Preview preview) throws Exception {
-        if(preview.route==0||preview.route==1){
-            String event=preview.route==0?"extract-function-lease":"extract-method-lease";
+        if(preview.route<=2){
+            String event=preview.route==0?"extract-function-lease":
+                preview.route==1?"extract-method-lease":"extract-class-lease";
             return linkedResponse(linked.request(event,path,preview.lease)).getBoolean(1);
         }
         return preview.lease.equals(response(nativeLease(utf(path),preview.route)).toString());

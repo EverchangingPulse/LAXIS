@@ -18,6 +18,7 @@
           (service (launch-scalar-definition forms '%li-runtime-environment)))
         (let ((pairs '((+ +) (- -) (* *) (= =) (< <) (> >)
                        (class (new %li-object-entry 'class))
+                       (new (new %li-object-entry 'new))
                        (generic %li-make-generic)
                        (add-method %li-add-method)
                        (raw-slot %li-guest-slot-read))))

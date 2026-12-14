@@ -398,6 +398,9 @@ LXS
         cp "$root/../../ide/editor-refactor-method.lxs" refactor-method-reference.lxs
         cp "$root/../../android/app/src/main/assets/docs/editor-refactor-method-native.lxs" refactor-method-formatter.lxs
         cp "$root/android-runtime/studio_refactor_method_scope.lxs" refactor-method-scope.lxs
+        cp "$root/../../ide/editor-refactor-class.lxs" refactor-class-reference.lxs
+        cp "$root/../../android/app/src/main/assets/docs/editor-refactor-class-native.lxs" refactor-class-formatter.lxs
+        cp "$root/android-runtime/studio_refactor_class_scope.lxs" refactor-class-scope.lxs
         for unit in lease authority wire; do
             cp "$root/android-runtime/studio_refactor_function_$unit.lxs" "refactor-function-$unit.lxs"
         done
@@ -3550,6 +3553,12 @@ fi
         (read (text+ "(" (read-text-file "refactor-refresh.lxs") "\n)"))
         (launch-refactor-function-declarations)
         (launch-refactor-method-declarations)
+        (launch-renderer-declarations
+            (read (text+ "(" (read-text-file "refactor-class-reference.lxs") "\n)"))
+            '(rfc-ascii-letter? rfc-name-character? rfc-class-name-tail? rfc-class-name?)
+            "Extract Class names")
+        (read (text+ "(" (read-text-file "refactor-class-formatter.lxs") "\n"
+                        (read-text-file "refactor-class-scope.lxs") "\n)"))
         (read (text+ "(" (read-text-file "voice-words.lxs") "\n"
                         (read-text-file "voice-policy.lxs") "\n"
                         (read-text-file "voice-preview.lxs") "\n)"))
@@ -3572,6 +3581,8 @@ fi
                   (studio-layout-initialize) (chat-load-access) unit))
             '(defn studio-dispatch (event argument edited)
                 (if (eq? event "refactor-refresh") (studio-refactor-refresh argument)
+                    (if (if (eq? event "extract-class-preview") true (eq? event "extract-class-lease"))
+                        (studio-refactor-class-request event argument edited)
                     (if (if (eq? event "extract-method-preview") true (eq? event "extract-method-lease"))
                         (studio-refactor-method-request event argument edited)
                         (if (if (eq? event "extract-function-preview") true (eq? event "extract-function-lease"))
@@ -3581,7 +3592,7 @@ fi
                                 (if (if (eq? event "test-explorer-discover") true
                                         (if (eq? event "test-explorer-run") true (eq? event "test-explorer-failures")))
                                     (studio-test-explorer-request event argument edited)
-                                    (dispatch event argument edited)))))))))))
+                                    (dispatch event argument edited))))))))))))
 
 (defn launch-private-restart ()
     (arm64-standalone-reader-unit
