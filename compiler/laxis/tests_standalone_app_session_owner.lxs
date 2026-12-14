@@ -213,16 +213,26 @@
                     0)))))
 
 (defn app_session_test_reuse_second ((owner :i64) (arena :i64) (request :i64)
-                                      (free :i64) (args :i64) (slots :i64)) :i64
-    ; No collection between these two requests. The verified tail survives.
-    (let ((first (app_session_input_at free 0)) (second (app_session_input_at free 1)))
+                                      (free :i64) (args :i64) (slots :i64) (raw :i64)) :i64
+    ; A second request uses two input and two scalar holes. Its two conses
+    ; must still bump in source order, preserving the private-spine proof.
+    (let ((first (app_session_input_at free 0)) (second (app_session_input_at free 1))
+          (integer (app_session_input_at free 2)) (truth (app_session_input_at free 3))
+          (aw (word_div (launch_arena_bytes) 8)))
         (if (if (< 0 first) (< first second) 0)
-            (if (= (app_session_prepare owner arena request) 0)
-                (if (if (= first (word_buffer_get args 0 3))
-                        (= second (word_buffer_get args 1 3)) 0)
-                    (if (if (= slots (word_buffer_get arena 0 4))
-                            (= (word_buffer_get free 0 2) 4) 0)
-                        (= (launch_stage_args args 0 0 0) 0) 0) 0) 0) 0)))
+            (if (= (app_session_test_write request raw 2 2982919462637809960 8) 0)
+                (if (= (app_session_prepare owner arena request) 0)
+                    (let ((state (word_buffer_get args 2 3)))
+                        (if (if (= first (word_buffer_get args 0 3))
+                                (= second (word_buffer_get args 1 3)) 0)
+                            (if (if (= (+ slots 2) (word_buffer_get arena 0 4))
+                                    (= (word_buffer_get free 0 2) 6) 0)
+                                (if (if (= integer (cc_field arena aw state 1))
+                                        (= truth (cc_field arena aw (cc_field arena aw state 2) 1)) 0)
+                                    (if (if (= (cc_kind arena aw integer) 3)
+                                            (= (cc_kind arena aw truth) 4) 0)
+                                        (= (launch_stage_args args 0 0 0) 0) 0) 0) 0) 0))
+                    0) 0) 0)))
 
 (defn app_session_test_reuse_values ((owner :i64) (arena :i64) (request :i64)
                                      (published :i64) (receipt :i64)
@@ -236,7 +246,8 @@
                     (if (if (= first (app_session_input_at free 0))
                             (if (= second (app_session_input_at free 1))
                                 (if (app_retire_vacant arena aw first)
-                                    (app_retire_vacant arena aw second) 0) 0) 0)
+                                    (if (app_retire_vacant arena aw second)
+                                        (app_retire_vacant arena aw (app_session_input_at free 2)) 0) 0) 0) 0)
                         (if (= (app_session_test_write request raw 2 0 0) 0)
                             (if (= (app_session_prepare owner arena request) 0)
                                 (if (if (= slots (word_buffer_get arena 0 4))
@@ -248,7 +259,7 @@
                                                     (= (cc_kind arena aw second) 1) 0)
                                                 (let ((cleared (launch_stage_args args 0 0 0)))
                                                     (if (= cleared 0)
-                                                        (app_session_test_reuse_second owner arena request free args slots) 0))
+                                                        (app_session_test_reuse_second owner arena request free args slots raw) 0))
                                                 0)
                                             0) 0) 0) 0) 0) 0) 0) 0))))
 
@@ -303,7 +314,7 @@
     (let ((left (word_buffer_set raw 0 3 2317427601853982760))
           (right (word_buffer_set raw 1 3 10546)))
         ; launch_read_state compares the encoded result to the original.
-        (< 0 (launch_read_state owner arena raw 10 scratch))))
+        (< 0 (launch_read_state_leased owner arena raw 10 scratch 0))))
 
 (defn app_session_test_state_spine ((published :i64) (raw :i64)) :i64
     ; A three-element list of nils needs exactly three cons slots.
@@ -313,7 +324,7 @@
             (let ((before (word_buffer_get arena 0 4))
                   (low (word_buffer_set raw 0 3 2891356213086857256))
                   (high (word_buffer_set raw 1 3 10537)))
-                (let ((value (launch_read_state owner arena raw 10 scratch)))
+                (let ((value (launch_read_state_leased owner arena raw 10 scratch 0)))
                     (if (= value (+ before 1))
                         (if (= (word_buffer_get arena 0 4) (+ before 3))
                             (app_session_test_state_order owner arena scratch raw) 0)
@@ -336,7 +347,7 @@
                                 (word_buffer_get arena 0 4) (word_buffer_get arena 2 4) 1) 0)
                             (if (= (word_buffer_get owner 2073 2311) 0)
                                 (let ((good (app_session_test_write request raw 2 1702195828 4)))
-                                    (let ((value (launch_read_state owner arena (+ raw 16) 4 scratch))
+                                    (let ((value (launch_read_state_leased owner arena (+ raw 16) 4 scratch 0))
                                           (aw (word_div (launch_arena_bytes) 8)))
                                         (if (= (cc_kind arena aw value) 4)
                                             (if (= (cc_field arena aw value 1) 1)

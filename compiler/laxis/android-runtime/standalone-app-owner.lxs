@@ -66,14 +66,14 @@
                 (if (= (launch_unmap storage (launch_state_limit)) 0) result -53))
             -53)))
 
-(defn launch_read_state ((owner :i64) (arena :i64) (previous :i64)
-                         (size :i64) (scratch :i64)) :i64
+(defn launch_read_state_leased ((owner :i64) (arena :i64) (previous :i64)
+                                (size :i64) (scratch :i64) (lease :i64)) :i64
     (if (= size 0) 0
         (if (if (= (word_buffer_set scratch 0 4 previous) 0)
                 (if (= (word_buffer_set scratch 1 4 size) 0)
                     (if (= (word_buffer_set scratch 2 4 0) 0)
                         (= (word_buffer_set scratch 3 4 4096) 0) 0) 0) 0)
-            (let ((value (launch_parse_state owner scratch)))
+            (let ((value (launch_parse_state_leased owner scratch lease)))
                 (if (< value 0) value
                     (launch_verify_state arena value previous size (+ scratch 32))))
             -53)))
@@ -99,12 +99,12 @@
                     previous previous_size out)))))
 
 (defn launch_prepare_values ((owner :i64) (name :i64) (arg :i64)
-                             (previous :i64) (previous_size :i64)) :i64
+                             (previous :i64) (previous_size :i64) (lease :i64)) :i64
     (let ((arena (+ owner (launch_scope_bytes)))
           (scratch (+ owner (launch_scratch_offset))))
         (let ((inputs (launch_input_valid arena name arg)))
             (if (= inputs 0)
-                (let ((state (launch_read_state owner arena previous previous_size scratch)))
+                (let ((state (launch_read_state_leased owner arena previous previous_size scratch lease)))
                     (if (< state 0) state
                         (launch_stage_args (+ scratch 56) name arg state)))
                 inputs))))
@@ -117,7 +117,7 @@
         (let ((name (launch_box_text arena event event_size))
               (arg (launch_box_text arena argument argument_size)))
             (if (if (< name 0) 1 (< arg 0)) -53
-                (launch_prepare_values owner name arg previous previous_size)))))
+                (launch_prepare_values owner name arg previous previous_size 0)))))
 
 (defn launch_render_initialized ((owner :i64) (event :i64) (event_size :i64)
                                 (argument :i64) (argument_size :i64) (previous :i64)
