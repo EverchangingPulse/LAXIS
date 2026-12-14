@@ -202,7 +202,8 @@ cd "$work"
             (emit-retained-heap heap-source)
             (arm64-standalone-reader-unit forms
                 (append (launch-retained-imports)
-                    '((session_event_words 0 "laxis_reader_owned_event_combined_words")
+                    '((session_test_timer_after 3 "laxis_reader_owned_timer_after")
+                      (session_event_words 0 "laxis_reader_owned_event_combined_words")
                       (session_prepare_events 3 "laxis_reader_owned_event_prepare_combined")
                       (session_timer_words 1 "laxis_reader_owned_timer_words")
                       (session_bind_timer 3 "laxis_reader_owned_timer_bind_combined")

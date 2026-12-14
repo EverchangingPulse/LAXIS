@@ -10,7 +10,7 @@
     (if (< 0 kind)
         (if (< kind 5) 1
             (if (= kind 7) 1
-                (if (if (< 8 kind) (< kind 13) 0) 1 (= kind 14))))
+                (if (if (< 8 kind) (< kind 15) 0) 1 0)))
         0))
 
 (defn app_retire_vacant ((arena :i64) (aw :i64) (at :i64)) :i64
@@ -31,7 +31,10 @@
                     (if (= kind 7)
                         (if (= (word_buffer_set roots at limit 1) 0)
                             (app_retire_preserve_symbols arena aw roots limit (+ at 1)) -53)
-                        (if (if (= kind 11) (= (cc_field arena aw at 3) 0) 1)
+                        ; The marker follows both condition edges (fields and
+                        ; first-raise trace); the third field is reserved.
+                        (if (if (if (= kind 11) 1 (= kind 13))
+                                (= (cc_field arena aw at 3) 0) 1)
                             (app_retire_preserve_symbols arena aw roots limit (+ at 1)) -52))
                     -52)))))
 

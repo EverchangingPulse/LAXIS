@@ -220,8 +220,19 @@
                               (still_slots (word_buffer_get arena 0 aw))
                               (still_text (word_buffer_get arena 2 aw)))
                             (let ((restored (word_buffer_set arena 0 aw slots)))
-                                (if (= refused -52)
-                                    (if (= still_slots (+ slots 1)) (= still_text text) 0) 0))))
+                                (if (if (= refused -52)
+                                        (if (= still_slots (+ slots 1)) (= still_text text) 0) 0)
+                                    ; Raise a real timer condition (nil is not a delay).
+                                    ; It is not retained by any service row; the next
+                                    ; retirement must reclaim it, not reject its tag.
+                                    (let ((status (session_test_timer_after owner 0 0)))
+                                        (if (< status -1048576)
+                                            (let ((handle (- -1048576 status)))
+                                                (if (= (cc_kind arena aw handle) 13)
+                                                    (if (= (app_retire_scan owner arena aw scratch) 0)
+                                                        (if (< (word_buffer_get arena 0 aw) handle) 1
+                                                            (app_retire_vacant arena aw handle)) 0)
+                                                    0)) 0)) 0))))
                     0)))))
 
 (defn app_session_test_reuse_second ((owner :i64) (arena :i64) (request :i64)
