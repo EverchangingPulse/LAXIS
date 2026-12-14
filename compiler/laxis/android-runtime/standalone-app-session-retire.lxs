@@ -85,20 +85,23 @@
 
 ; Choose only from the verified mark result for this owner. An arbitrary
 ; zero word in an arena is not proof of a free allocation.
-(defn app_retire_next_vacancy ((marks :i64) (mw :i64) (at :i64) (end :i64)) :i64
+(defn app_retire_write_vacancies ((marks :i64) (mw :i64) (free :i64)
+                                   (at :i64) (end :i64) (count :i64)) :i64
     (if (< at end)
-        (if (= (word_buffer_get marks at mw) 0) at
-            (app_retire_next_vacancy marks mw (+ at 1) end))
-        0))
+        (if (= (word_buffer_get marks at mw) 0)
+            (if (= (word_buffer_set free (+ count 2) (app_session_input_words) at) 0)
+                (app_retire_write_vacancies marks mw free (+ at 1) end (+ count 1)) -53)
+            (app_retire_write_vacancies marks mw free (+ at 1) end count))
+        count))
 
 (defn app_retire_publish_inputs ((owner :i64) (marks :i64) (mw :i64)
                                  (end :i64)) :i64
-    (let ((free (app_session_input_slots owner))
-          (first (app_retire_next_vacancy marks mw 1 end)))
-        (let ((second (if (= first 0) 0
-                          (app_retire_next_vacancy marks mw (+ first 1) end))))
-            (if (= (word_buffer_set free 0 2 first) 0)
-                (word_buffer_set free 1 2 second) -53))))
+    (let ((free (app_session_input_slots owner)))
+        (if (= (word_buffer_set free 1 2 0) 0)
+            (if (= (word_buffer_set free 0 2 0) 0)
+                (let ((count (app_retire_write_vacancies marks mw free 1 end 0)))
+                    (if (< count 0) count (word_buffer_set free 1 2 count))) -53)
+            -53)))
 
 (defn app_retire_apply_verified ((owner :i64) (arena :i64) (aw :i64) (slots :i64)
                                  (text :i64)) :i64

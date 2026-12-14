@@ -110,8 +110,27 @@
 (defn app_session_input_slots ((owner :i64)) :i64
     (+ (+ owner (launch_owner_bytes)) (* 8 (session_event_words))))
 
+; The retained sidecar is [cursor, count, verified ascending slot indices].
+; Its span is private to the mapping, not part of the boxed arena ABI.
+(defn app_session_input_words () :i64 (+ 2 (launch_slots)))
+
 (defn app_session_bytes () :i64
-    (+ (app_session_input_slots 0) 16))
+    (+ (app_session_input_slots 0) (* 8 (app_session_input_words))))
+
+(defn app_session_input_pool_valid ((free :i64)) :i64
+    (let ((cursor (word_buffer_get free 0 2)) (count (word_buffer_get free 1 2)))
+        (if (if (< -1 cursor) (= (< count cursor) 0) 0)
+            (= (< (launch_slots) count) 0) 0)))
+
+(defn app_session_input_at ((free :i64) (offset :i64)) :i64
+    (let ((at (+ (word_buffer_get free 0 2) offset)))
+        (if (< at (word_buffer_get free 1 2))
+            (word_buffer_get free (+ at 2) (app_session_input_words))
+            0)))
+
+(defn app_session_input_commit ((free :i64) (first :i64) (second :i64)) :i64
+    (let ((taken (if (= first 0) 0 (if (= second 0) 1 2))))
+        (word_buffer_set free 0 2 (+ (word_buffer_get free 0 2) taken))))
 
 (defn app_session_service_init ((owner :i64) (services :i64)) :i64
     (let ((event_words (session_event_words))
@@ -298,18 +317,19 @@
     (let ((slots (word_buffer_get arena 0 4))
           (text_used (word_buffer_get arena 2 4))
           (free (app_session_input_slots owner)))
-        (let ((first (word_buffer_get free 0 2)) (second (word_buffer_get free 1 2)))
-            (if (app_session_input_slots_valid arena slots first second)
-                (let ((status (app_session_prepare_boxed owner arena request first second)))
-                    (if (= status 0)
-                        (if (= (word_buffer_set free 0 2 0) 0)
-                            (word_buffer_set free 1 2 0) -53)
-                        (if (= (app_session_restore_input arena first) 0)
-                            (if (= (app_session_restore_input arena second) 0)
-                                (if (= (word_buffer_set arena 0 4 slots) 0)
-                                    (if (= (word_buffer_set arena 2 4 text_used) 0) status -53)
-                                    -53) -53) -53)))
-                -53))))
+        (if (app_session_input_pool_valid free)
+            (let ((first (app_session_input_at free 0)) (second (app_session_input_at free 1)))
+                (if (app_session_input_slots_valid arena slots first second)
+                    (let ((status (app_session_prepare_boxed owner arena request first second)))
+                        (if (= status 0)
+                            (app_session_input_commit free first second)
+                            (if (= (app_session_restore_input arena first) 0)
+                                (if (= (app_session_restore_input arena second) 0)
+                                    (if (= (word_buffer_set arena 0 4 slots) 0)
+                                        (if (= (word_buffer_set arena 2 4 text_used) 0) status -53)
+                                        -53) -53) -53)))
+                    -53))
+            -53)))
 
 (defn app_session_render_owned ((owner :i64) (request :i64) (wire :i64)) :i64
     (let ((arena (+ owner (launch_scope_bytes))))
