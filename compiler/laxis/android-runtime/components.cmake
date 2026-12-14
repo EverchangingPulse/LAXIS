@@ -871,6 +871,8 @@ function(laxis_add_standalone_native_reply target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_timer_event_layout.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_owned_event.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_owned_event_activation.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_disposable_services.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_circular_cons_calls.lxs"
             VERBATIM)
         set(timer_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-native-timer-queue-assembly.sh")
         add_custom_command(

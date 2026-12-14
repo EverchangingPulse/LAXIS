@@ -58,7 +58,7 @@ fi
 echo "PASS: ARM64 Android JNI uses the linked runtime and the linked Activity cannot fall back to source"
 cat > project-entry.lxs <<'LXS'
 (defn dispatch (event argument state)
-    (list (after-ms 1 (fn (due) due)) (list "label" "Retained standalone")))
+    (list (funcall after-ms 1 (fn (due) due)) (list "label" "Retained standalone")))
 LXS
 sed -i 's/(app_launcher BOOTSTRAP/(app_launcher RETAINED_SESSION BOOTSTRAP/' CMakeLists.txt
 printf '%s\n' 'laxis_assert_android_release_assembly_graph(app_launcher)' >> CMakeLists.txt

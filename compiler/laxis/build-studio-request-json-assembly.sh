@@ -51,12 +51,13 @@ cd "$work"
         cat -- "$managed/arm64-owned-event-emitter.lxs" "$managed/arm64-timer-event-profile.lxs"
     fi
     cat <<'LXS'
-(defn emit-standalone-arena-readers (source)
+(defn emit-standalone-arena-readers (source calls)
     (list true
         (arm64-standalone-reader-unit
-            (filter (fn (form) (arm64-control-name-member? (at form 1)
+            (append (filter (fn (form) (arm64-control-name-member? (at form 1)
                                    '(cc_arena_ok cc_handle_ok cc_kind cc_field)))
                     (read source))
+                (filter (fn (form) (eq? (at form 1) 'circular_find_function)) (read calls)))
             '((native_buffer_capability 0 "")))))
 
 (defn emit-studio-source-call (entry target count)
@@ -80,8 +81,9 @@ cd "$work"
         ".set " api ",laxis_reader_" name "\n"))
 
 (defn emit-retained-owner-services (source wide)
-    (emit-owned-event-runtime-forms
-        (arm64-timer-event-profile-forms (read source) (read wide))))
+    (emit-owned-event-runtime-with-factory
+        (arm64-timer-event-profile-forms (read source) (read wide))
+        "laxis_reader_app_session_service_function"))
 
 (defn launch-owner-imports ()
     '((native_buffer_capability 0 "")
@@ -174,6 +176,7 @@ cd "$work"
               (app_session_input_pool_valid 1 "laxis_reader_app_session_input_pool_valid")
               (app_session_input_at 2 "laxis_reader_app_session_input_at")
               (app_retire_vacant 3 "laxis_reader_app_retire_vacant")
+              (app_session_existing_descriptor 4 "laxis_reader_circular_find_function")
               (session_dense_closure 3 "__real_laxis_native_closure_new")
               (session_dense_pair 3 "__real_laxis_native_startup_pair")
               (session_dense_cell_new 2 "__real_laxis_native_cell_new")
@@ -344,10 +347,11 @@ if [[ $profile == *session-owner ]]; then
 fi
 if [[ $profile == owner-services ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-retained-owner-services \
-        "($(cat "$root"/android-runtime/{event_registry,native_timer_event_layout,native_owned_event,native_owned_event_activation}.lxs)
+        "($(cat "$root"/android-runtime/{event_registry,native_timer_event_layout,native_owned_event,native_owned_event_activation,native_disposable_services}.lxs)
 )" "$retained_capacity" > generated.S
     "$bootstrap" call-task "$work/compiler.lxs" emit-standalone-arena-readers \
         "($(cat "$root/native_circular_cons.lxs")
+)" "($(cat "$root/android-runtime/native_circular_cons_calls.lxs")
 )" >> generated.S
     test -s generated.S
     cp generated.S "$out"

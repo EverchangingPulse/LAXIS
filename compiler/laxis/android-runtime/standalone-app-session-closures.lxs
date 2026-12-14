@@ -81,3 +81,15 @@
                                 (word_div (launch_arena_bytes) 8))))
                     (if (< value 0) -52 value))
                 -52))))
+
+; A function value receives a read-only descriptor from the compiled service
+; catalogue, never from project input. If a live reference still exists,
+; preserve its identity; otherwise normal quiescent retirement can reclaim it.
+(defn app_session_service_function ((env :i64) (descriptor :i64)) :i64
+    (let ((arena (word_buffer_get env 0 15)) (aw (word_div (launch_arena_bytes) 8)))
+        (if (if (< 0 descriptor)
+                (if (app_session_retained_arena env arena) (cc_arena_ok arena aw) 0) 0)
+            (let ((existing (app_session_existing_descriptor arena aw descriptor
+                                (word_buffer_get arena 0 aw))))
+                (if (< 0 existing) existing (app_session_closure_new env descriptor 0)))
+            -50)))

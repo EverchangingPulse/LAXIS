@@ -32,6 +32,29 @@
                                          (fixture_bad_reply))
             (app_session_jni_repeated_condition handle (- remaining 1)) 0)))
 
+(defn app_session_jni_deferred_arity ((handle :i64)) :i64
+    (if (app_session_jni_expect_bytes handle (fixture_binary) (fixture_empty) (fixture_zero)
+                                     (fixture_binary_reply))
+        (if (app_session_jni_expect_bytes handle (fixture_tick) (fixture_empty) (fixture_one)
+                                         (fixture_arity_reply))
+            (if (app_session_jni_expect_bytes handle (fixture_tick) (fixture_empty) (fixture_one)
+                                             (fixture_idle)) 0 97)
+            96)
+        95))
+
+(defn app_session_jni_first_class ((handle :i64)) :i64
+    (if (app_session_jni_expect_bytes handle (fixture_first) (fixture_letter) (fixture_zero)
+                                     (fixture_registered))
+        (if (app_session_jni_expect_bytes handle (fixture_tick) (fixture_empty) (fixture_one)
+                                         (fixture_fired))
+            (if (app_session_jni_expect_bytes handle (fixture_emit) (fixture_empty) (fixture_one)
+                                             (fixture_delivered))
+                (if (app_session_jni_expect_bytes handle (fixture_tick) (fixture_empty) (fixture_one)
+                                                   (fixture_idle)) (app_session_jni_deferred_arity handle) 94)
+                93)
+            92)
+        91))
+
 (defn app_session_jni_close_test ((first :i64) (second :i64)) :i64
     (if (= (fixture_close first) 0)
         (if (app_session_jni_expect first (fixture_closed))
@@ -54,7 +77,10 @@
                         (if (app_session_jni_repeated_condition first 2048)
                             (if (app_session_jni_expect_bytes first (fixture_emit) (fixture_empty)
                                                                (fixture_one) (fixture_delivered))
-                                (app_session_jni_close_test first second)
+                                (let ((indirect (app_session_jni_first_class second)))
+                                    (if (= indirect 0)
+                                        (app_session_jni_close_test first second)
+                                        indirect))
                                 87)
                             86)
                         callbacks))

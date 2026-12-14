@@ -15,12 +15,16 @@
         (app-session-fixture-bytes ".Lsj_zero" "0" 1)
         (app-session-fixture-bytes ".Lsj_register" "register" 8)
         (app-session-fixture-bytes ".Lsj_bad" "bad" 3)
+        (app-session-fixture-bytes ".Lsj_binary" "binary" 6)
+        (app-session-fixture-bytes ".Lsj_first" "first" 5)
         (app-session-fixture-bytes ".Lsj_tick" "tick" 4)
         (app-session-fixture-bytes ".Lsj_emit" "emit" 4)
         (app-session-fixture-bytes ".Lsj_letter" "A" 1)
         (app-session-fixture-bytes ".Lsj_one" "1" 1)
         ".Lsj_bad_reply:\n    .asciz \"[false,\\\"timer interval must be 1..3600000 milliseconds\\\"]\"\n"
         ".Lsj_registered:\n    .asciz \"[true,[\\\"label\\\",\\\"Register\\\"],\\\"1\\\"]\"\n"
+        ".Lsj_binary_reply:\n    .asciz \"[true,[\\\"label\\\",\\\"Register\\\"],\\\"2\\\"]\"\n"
+        ".Lsj_arity_reply:\n    .asciz \"[false,\\\"incorrect argument count\\\"]\"\n"
         ".Lsj_fired:\n    .asciz \"[true,[\\\"label\\\",\\\"Tick\\\"],\\\"1\\\"]\"\n"
         ".Lsj_idle:\n    .asciz \"[true,[\\\"label\\\",\\\"Tick\\\"],\\\"0\\\"]\"\n"
         ".Lsj_delivered:\n    .asciz \"[true,[\\\"label\\\",\\\"Emit\\\"],\\\"(\\\\\\\"A\\\\\\\")\\\"]\"\n"
@@ -43,6 +47,10 @@
         (app-session-fixture-address "laxis_sj_register" ".Lsj_register")
         (app-session-fixture-address "laxis_sj_bad" ".Lsj_bad")
         (app-session-fixture-address "laxis_sj_bad_reply" ".Lsj_bad_reply")
+        (app-session-fixture-address "laxis_sj_binary" ".Lsj_binary")
+        (app-session-fixture-address "laxis_sj_binary_reply" ".Lsj_binary_reply")
+        (app-session-fixture-address "laxis_sj_arity_reply" ".Lsj_arity_reply")
+        (app-session-fixture-address "laxis_sj_first" ".Lsj_first")
         (app-session-fixture-address "laxis_sj_tick" ".Lsj_tick")
         (app-session-fixture-address "laxis_sj_emit" ".Lsj_emit")
         (app-session-fixture-address "laxis_sj_letter" ".Lsj_letter")
@@ -82,6 +90,10 @@
                       (fixture_register 0 "laxis_sj_register")
                       (fixture_bad 0 "laxis_sj_bad")
                       (fixture_bad_reply 0 "laxis_sj_bad_reply")
+                      (fixture_binary 0 "laxis_sj_binary")
+                      (fixture_binary_reply 0 "laxis_sj_binary_reply")
+                      (fixture_arity_reply 0 "laxis_sj_arity_reply")
+                      (fixture_first 0 "laxis_sj_first")
                       (fixture_tick 0 "laxis_sj_tick")
                       (fixture_emit 0 "laxis_sj_emit")
                       (fixture_letter 0 "laxis_sj_letter")

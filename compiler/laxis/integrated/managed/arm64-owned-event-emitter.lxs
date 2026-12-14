@@ -48,7 +48,11 @@
     (emit-owned-event-runtime-forms (read src)))
 
 (defn emit-owned-event-runtime-forms (forms)
+    (emit-owned-event-runtime-with-factory forms "laxis_reader_circular_session_function"))
+
+(defn emit-owned-event-runtime-with-factory (forms factory)
     (list true (text+ (arm64-standalone-reader-unit (map owned-event-namespace forms)
+        (cons (list 'disposable_allocate_alias 2 factory)
         '((native_buffer_capability 0 "")
           (unsigned-half 0 "")
           (owned_event_kind 2 "laxis_arena_kind")
@@ -62,9 +66,8 @@
           (owned_event_map 6 "mmap") (owned_event_unmap 2 "munmap")
           (disposable_timer_queue 1 "laxis_reader_owned_timer_queue")
           (disposable_descriptor 1 ".Llaxis_disposable_descriptor")
-          (disposable_allocate_alias 2 "laxis_reader_circular_session_function")
           (disposable_apply_list_size 3 "laxis_reader_native_map_list_size")
           (disposable_copy_apply_prefix 4 "laxis_reader_forward_copy_prefix")
-          (disposable_copy_apply_tail 4 "laxis_reader_forward_copy_tail")))
+          (disposable_copy_apply_tail 4 "laxis_reader_forward_copy_tail"))))
         (if (arm64-control-name-member? 'disposable_timer_value (map (fn (form) (at form 1)) forms))
             (disposable-service-thunks) ""))))

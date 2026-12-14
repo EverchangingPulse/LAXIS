@@ -27,7 +27,7 @@ fixture = ["LAXIS-STANDALONE-INPUTS", 1,
      [files[-1], '(defn dispatch (event argument state) (list (inc state) (list "label" "Test")))\n']]]
 Path("inputs.json").write_text(json.dumps(fixture), encoding="utf-8")
 stock_source = fixture[3][0][1]
-fixture[3][0][1] = '(defn inc (state) (+ state (advance-time-ms 1)))'
+fixture[3][0][1] = '(defn inc (state) (+ state (funcall advance-time-ms 1)))'
 Path("timers.json").write_text(json.dumps(fixture), encoding="utf-8")
 fixture[3][0][1] = stock_source
 files[0] = "projects/counter/../escape.lxs"

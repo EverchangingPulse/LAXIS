@@ -367,7 +367,7 @@
                 (arm64-boxed-call-args args visible prior (text+ label "_arg")
                     end (+ depth 1) 0 params targets locals)
                 "    ldr x0, [x29, #16]\n    ldr x1, [sp, #" slot "]\n"
-                (if (arm64-boxed-public-virtual-timer-lane? prior)
+                (if (arm64-boxed-owned-service-values? prior)
                     (text+ (if (= n 0) "    mov x2, #0\n" "    mov x2, sp\n")
                         "    mov x3, #" n "\n    bl laxis_reader_disposable_closure_call\n")
                     (text+ "    mov x2, #-1\n"
@@ -1329,6 +1329,12 @@
                 false))
         false))
 
+; Standalone retained apps use the same verified first-class service
+; descriptors, but keep their direct call and literal policies unchanged.
+(defn arm64-boxed-owned-service-values? (prior)
+    (if (arm64-boxed-public-virtual-timer-lane? prior) true
+        (= (arm64-startup-binding-op "%standalone-owned-text-literals" prior) 12)))
+
 (defn arm64-boxed-public-virtual-timer-spec (name)
     (cond
         ((eq? name 'after-ms) '(2 "laxis_reader_owned_timer_after"))
@@ -1401,7 +1407,7 @@
                             "\n    bl laxis_reader_circular_session_function\n")))
                 ((not (null? timer))
                     (text+ "    mov x1, #" timer "\n    bl "
-                        (if (arm64-boxed-public-virtual-timer-lane? prior)
+                        (if (arm64-boxed-owned-service-values? prior)
                             (if (< timer 6) "laxis_reader_disposable_timer_value" "laxis_reader_disposable_event_value")
                             (if (arm64-boxed-live-services? prior) "laxis_reader_live_service_value"
                                 "laxis_native_timer_session_function")) "\n"))
@@ -1949,7 +1955,7 @@
                         (arm64-boxed-call-args (cdr value) visible prior (text+ label "_apply")
                             end (+ depth 1) 0 params targets locals)
                         "    ldr x0, [x29, #16]\n    mov x1, sp\n    mov x2, #" count
-                        "\n    bl " (if (arm64-boxed-public-virtual-timer-lane? prior)
+                        "\n    bl " (if (arm64-boxed-owned-service-values? prior)
                             "laxis_disposable_closure_apply" "laxis_native_forward_apply")
                         "\n    add sp, sp, #" bytes "\n"
                         (arm64-boxed-branch-error end)))))

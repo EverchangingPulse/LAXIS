@@ -43,6 +43,11 @@
                     (arm64-boxed-entry-params (car args) nil)
                     (arm64-app-add-work (list 1 0 true)
                         (arm64-app-expression-list (cdr args) classes (+ depth 1) session)))
+                ((if session (arm64-control-name-member? op '(funcall apply)) false)
+                    (arm64-require (if (eq? op 'apply) (< 1 (length args)) (cons? args))
+                        "Standalone indirect call requires a callable and, for apply, an argument list")
+                    (arm64-app-add-work (list 1 0 true)
+                        (arm64-app-expression-list args classes (+ depth 1) session)))
                 ((arm64-control-name-member? op '(if do))
                     (arm64-app-add-work (list 1 0 false) (arm64-app-expression-list args classes (+ depth 1) session)))
                 (else

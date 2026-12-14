@@ -62,19 +62,30 @@ if [[ ${1:-} == --retained-owner-create-close ]]; then
     cd "$w"
 
     cat > app.lxs <<'LXS'
+(defn register-indirect (argument)
+    (let ((schedule after-ms) (subscribe on-event))
+        (list (if (eq? schedule after-ms)
+                  (funcall schedule 2 (fn (due)
+                      (apply subscribe (list 'fixture (fn (payload) argument)))))
+                  0)
+              (list "label" "Register"))))
 (defn dispatch (event argument state)
     (if (eq? event "register")
         (let ((captured argument))
             (list (after-ms 2
                       (fn (due) (on-event 'fixture (fn (payload) captured))))
                   (list "label" "Register")))
-        (if (eq? event "tick")
+        (if (eq? event "first")
+            (register-indirect argument)
+            (if (eq? event "tick")
             (list (advance-time-ms 2) (list "label" "Tick"))
-            (if (eq? event "bad")
+            (if (eq? event "binary")
+                (list (after-ms 2 emit-event) (list "label" "Register"))
+                (if (eq? event "bad")
                 (list (after-ms 0 (fn (due) due)) (list "label" "Unexpected"))
                 (if (eq? event "emit")
                     (list (emit-event 'fixture argument) (list "label" "Emit"))
-                    (list state (list "label" "Init")))))))
+                    (list state (list "label" "Init")))))))))
 LXS
     bash "$root/build-closed-source-assembly.sh" \
         --boxed-app-session "$bootstrap" app.S app.lxs
@@ -163,6 +174,7 @@ SYMBOLS
     timeout 20 "$qemu" ./native-app-session-test
     printf '%s\n' 'PASS: ARM64 JNI start/request/close, timer-to-event delivery, session isolation and closed-handle reply using the Android byte-array ABI.'
     printf '%s\n' 'PASS: 2,048 JNI timer conditions retain their exact message without poisoning later callback delivery.'
+    printf '%s\n' 'PASS: first-class timer and event functions retain identity and deliver through funcall and apply.'
     printf '%s\n' 'PASS: 12,288 retained renders keep arena frontiers bounded, preserve callbacks and isolate sessions; unsupported retirement, rejected-input rollback, handle capacity and stale-handle rejection pass.'
     exit 0
 fi
