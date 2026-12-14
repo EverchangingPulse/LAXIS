@@ -34,7 +34,7 @@ if(LAXIS_ENABLE_STUDIO_JOINT_RUN AND (LAXIS_VERIFY_STUDIO_JNI OR NOT LAXIS_ENABL
     message(FATAL_ERROR "Studio joint Run requires the normal Mixed-retention release core")
 endif()
 
-option(LAXIS_ENABLE_STUDIO_JOINT_CALL_TASK "Enable the separately staged closed call-task route" OFF)
+option(LAXIS_ENABLE_STUDIO_JOINT_CALL_TASK "Connect closed native call-task to the joint Studio owner" ${LAXIS_ENABLE_STUDIO_JOINT_RUN})
 if(LAXIS_ENABLE_STUDIO_JOINT_CALL_TASK AND NOT LAXIS_ENABLE_STUDIO_JOINT_RUN)
     message(FATAL_ERROR "Joint call-task requires the native Studio joint Run owner")
 endif()
