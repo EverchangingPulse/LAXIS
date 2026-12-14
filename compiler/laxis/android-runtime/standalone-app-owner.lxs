@@ -93,15 +93,22 @@
     (let ((arena (+ owner (launch_scope_bytes))) (scratch (+ owner (launch_scratch_offset))))
         (let ((initialized (launch_init owner arena)))
             (if (< initialized 0) initialized
-                (let ((name (launch_box_text arena event event_size))
-                      (arg (launch_box_text arena argument argument_size)))
-                    (if (if (< name 0) 1 (< arg 0)) -53
-                        (let ((inputs (launch_input_valid arena name arg)))
-                            (if (= inputs 0)
-                                (let ((state (launch_read_state owner arena previous previous_size scratch)))
-                                    (if (< state 0) state
-                                        (launch_dispatch owner arena name arg state (+ scratch 56) out)))
-                                inputs))))))))
+                (launch_render_initialized owner event event_size argument argument_size
+                    previous previous_size out)))))
+
+(defn launch_render_initialized ((owner :i64) (event :i64) (event_size :i64)
+                                (argument :i64) (argument_size :i64) (previous :i64)
+                                (previous_size :i64) (out :i64)) :i64
+    (let ((arena (+ owner (launch_scope_bytes))) (scratch (+ owner (launch_scratch_offset))))
+        (let ((name (launch_box_text arena event event_size))
+              (arg (launch_box_text arena argument argument_size)))
+            (if (if (< name 0) 1 (< arg 0)) -53
+                (let ((inputs (launch_input_valid arena name arg)))
+                    (if (= inputs 0)
+                        (let ((state (launch_read_state owner arena previous previous_size scratch)))
+                            (if (< state 0) state
+                                (launch_dispatch owner arena name arg state (+ scratch 56) out)))
+                        inputs))))))
 
 (defn app_owner_render ((event :i64) (event_size :i64) (argument :i64) (argument_size :i64)
                         (previous :i64) (previous_size :i64) (out :i64)) :i64
