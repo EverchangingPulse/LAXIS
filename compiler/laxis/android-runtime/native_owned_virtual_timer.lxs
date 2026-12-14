@@ -54,9 +54,16 @@
         (word_buffer_set env 14 15 prefix)
         -52))
 
+(defn owned_timer_bind_capacity_ok ((capacity :i64) (magic :i64)) :i64
+    (if (< 0 capacity)
+        (if (= magic (event_timer_owner_magic))
+            (if (= capacity (event_timer_owner_capacity)) (< capacity 10001) 0)
+            (if (= magic (owned_timer_magic)) (< capacity 1025) 0))
+        0))
+
 (defn owned_timer_bind_mode ((env :i64) (prefix :i64) (words :i64)
                              (capacity :i64) (magic :i64)) :i64
-    (if (if (if (< 0 capacity) (< capacity 1025) 0)
+    (if (if (owned_timer_bind_capacity_ok capacity magic)
             (if (= words (owned_timer_words capacity)) (owned_timer_attachable env prefix words) 0) 0)
         (let ((q (owned_timer_private prefix)))
             (let ((owner (word_buffer_set q 1 8 env))
