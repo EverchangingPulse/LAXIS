@@ -312,10 +312,45 @@
                     0))
             0)))
 
-(defn app_session_test_main () :i64
+(defn app_retire_span_test () :i64
+    (let ((marks (static_word_buffer 7)) (out (static_word_buffer 4)))
+        (let ((mark_two (word_buffer_set marks 2 7 1))
+              (mark_five (word_buffer_set marks 5 7 1))
+              (canary (word_buffer_set out 0 4 99)))
+            (if (= (app_retire_free_spans marks 7 out 3) -53)
+                (if (= (word_buffer_get out 0 4) 99)
+                    (if (= (app_retire_free_spans marks 7 marks 7) -53)
+                        (if (= (word_buffer_get marks 2 7) 1)
+                            (if (= (app_retire_free_spans marks 7 out 4) 2)
+                                (app_retire_span_test_verify marks out)
+                                91)
+                            92)
+                        93)
+                    94)
+                95))))
+
+(defn app_retire_span_test_verify ((marks :i64) (out :i64)) :i64
+    (if (if (= (word_buffer_get out 0 4) 1)
+            (if (= (word_buffer_get out 1 4) 1)
+                (if (= (word_buffer_get out 2 4) 3)
+                    (= (word_buffer_get out 3 4) 2) 0) 0) 0)
+        (let ((bad (word_buffer_set marks 6 7 2))
+              (canary (word_buffer_set out 0 4 99)))
+            (if (= (app_retire_free_spans marks 7 out 4) -52)
+                (if (= (word_buffer_get out 0 4) 99)
+                    (if (= (app_retire_free_spans marks 1 0 0) 0) 0 96)
+                    97)
+                98))
+        99))
+
+(defn app_session_test_owners () :i64
     (let ((registry (static_word_buffer 81)))
         (if (app_registry_test_fill registry 1)
             (if (app_registry_test_reuse registry)
                 (app_session_test_owner_pair)
                 61)
             60)))
+
+(defn app_session_test_main () :i64
+    (let ((spans (app_retire_span_test)))
+        (if (= spans 0) (app_session_test_owners) spans)))
