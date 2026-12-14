@@ -6,8 +6,8 @@
     (+ owner (+ (session_owner_environment_bytes) (session_owner_timer_bytes))))
 (defn session_owner_rows ((owner :i64)) :i64 (+ (session_owner_frames owner) (* 1024 16)))
 (defn session_owner_timers ((owner :i64)) :i64 (+ (session_owner_rows owner) (* 8192 32)))
-(defn session_owner_events ((owner :i64)) :i64 (+ (session_owner_timers owner) (* 1024 48)))
-(defn session_owner_arena ((owner :i64)) :i64 (+ (session_owner_events owner) (* 1024 40)))
+(defn session_owner_events ((owner :i64)) :i64 (+ (session_owner_timers owner) (* (session_owner_role_capacity 3) 48)))
+(defn session_owner_arena ((owner :i64)) :i64 (+ (session_owner_events owner) (* (session_owner_role_capacity 3) 40)))
 (defn session_owner_arena_bytes () :i64 (+ 32 (+ (* 16384 32) 1048576)))
 (defn session_owner_lock ((owner :i64)) :i64 (+ (session_owner_arena owner) (session_owner_arena_bytes)))
 (defn session_owner_fd_slot ((owner :i64)) :i64 (+ (session_owner_lock owner) 8))
@@ -42,7 +42,8 @@
                                   (session_owner_frames owner) 1024 (session_owner_rows owner) 8192)))
                         (if (< env 0) env
                             (let ((boot (session_owner_launch owner fd (+ owner (session_owner_environment_bytes))
-                                           (session_owner_timers owner) (session_owner_events owner) args local)))
+                                           (session_owner_timers owner) (session_owner_events owner) args local
+                                           (session_owner_role_capacity 3))))
                                 (if (< boot 0) boot
                                     (session_owner_consume (word_buffer_get args 5 9)
                                         arena (word_buffer_get local 2 7) (word_buffer_get args 6 9)))))))))))

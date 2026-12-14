@@ -425,6 +425,7 @@ function(laxis_generate_workspace_seed target)
             OUTPUT "${owner_assembly}"
             COMMAND "${laxis_seed_bash}" "${owner_driver}" "${studio_owner_mode}" "${seed_BOOTSTRAP}" "${owner_assembly}"
             DEPENDS "${owner_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_timer_event_layout.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_session_owner.lxs"
                 ${joint_session_owner_input}
             VERBATIM)

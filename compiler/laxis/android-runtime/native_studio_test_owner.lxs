@@ -5,9 +5,11 @@
 (defn studio_test_frames_offset () :i64 24576)
 (defn studio_test_rows_offset () :i64 40960)
 (defn studio_test_timers_offset () :i64 303104)
-(defn studio_test_events_offset () :i64 352256)
-(defn studio_test_arena_offset () :i64 393216)
-(defn studio_test_log_offset () :i64 1708032)
+(defn studio_test_events_offset () :i64 (+ (studio_test_timers_offset) (* (studio_timer_capacity) 48)))
+(defn studio_test_arena_offset () :i64 (+ (studio_test_events_offset) (* (studio_event_capacity) 40)))
+(defn studio_test_arena_bytes () :i64 (+ 32 (+ (* 8192 32) (studio_test_text_limit))))
+(defn studio_test_log_offset () :i64
+    (* 4096 (word_div (+ 4095 (+ (studio_test_arena_offset) (studio_test_arena_bytes))) 4096)))
 (defn studio_test_text_limit () :i64 1048576)
 (defn studio_test_owner_bytes () :i64 (+ (studio_test_log_offset) (studio_test_text_limit)))
 (defn studio_test_magic () :i64 5498704197976141147)
@@ -118,7 +120,7 @@
     (let ((origin (owned_wall_capture (studio_test_scratch owner)))
           (arena (+ owner (studio_test_arena_offset))))
         (if (< origin 0) -1
-            (let ((arena_status (studio_test_arena_init arena 1310752 8192 (studio_test_text_limit))))
+            (let ((arena_status (studio_test_arena_init arena (studio_test_arena_bytes) 8192 (studio_test_text_limit))))
                 (if (< arena_status 0) arena_status
                     (let ((env_status (studio_test_env_init owner arena
                                         (+ owner (studio_test_frames_offset)) 1024
@@ -126,8 +128,8 @@
                         (if (< env_status 0) env_status
                             (let ((services (studio_launch_owned_services owner
                                     (+ owner (studio_test_prefix_offset))
-                                    (+ owner (studio_test_timers_offset)) 1024
-                                    (+ owner (studio_test_events_offset)) 1024)))
+                                    (+ owner (studio_test_timers_offset)) (studio_timer_capacity)
+                                    (+ owner (studio_test_events_offset)) (studio_event_capacity))))
                                 (if (< services 0) services
                                     (studio_test_entries owner installer bridge entry origin result))))))))))
 

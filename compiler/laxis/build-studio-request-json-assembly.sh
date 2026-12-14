@@ -329,7 +329,7 @@ if [[ $profile == session-owner-probe ]]; then
 fi
 if [[ $profile == joint-session-owner ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-joint-session-owner \
-        "($(cat "$root/android-runtime/studio_session_owner.lxs")
+        "($(cat "$root/android-runtime/native_timer_event_layout.lxs" "$root/android-runtime/studio_session_owner.lxs")
 )" "($(cat "$root/android-runtime/studio_session_joint_run.lxs")
 )" > generated.S
     test -s generated.S
@@ -340,7 +340,7 @@ if [[ $profile == *session-owner ]]; then
     sparse=false
     if [[ $profile == sparse-session-owner ]]; then sparse=true; fi
     "$bootstrap" call-task "$work/compiler.lxs" emit-session-owner \
-        "($(cat "$root/android-runtime/studio_session_owner.lxs")
+        "($(cat "$root/android-runtime/native_timer_event_layout.lxs" "$root/android-runtime/studio_session_owner.lxs")
 )" "$sparse" > generated.S
     test -s generated.S
     sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"

@@ -70,8 +70,8 @@ laxis_owner_session_launch:
     ldp x9,x10,[x5,#24]
     stp x9,x10,[sp,#16]
     mov x5,x4
-    mov x4,#1024
-    mov x6,#1024
+    mov x4,x7
+    mov x6,x7
     bl laxis_studio_launch_with_init
     ldr x30,[sp,#40]
     add sp,sp,#48
@@ -136,7 +136,12 @@ laxis_owner_session_unlock:
     (arm64-studio-session-owner-with-joint src sparse? nil))
 
 (defn arm64-studio-session-owner-with-joint (src sparse? joint)
-    (let ((forms (read src))
+    (let ((forms (filter (fn (form)
+                         (let ((name (text+ (at form 1))))
+                             (if (text-prefix? name "event_timer_") false
+                                 (not (text-prefix? name "timer_event_public_")))))
+                         (read src)))
+          (capacity (filter (fn (form) (eq? (at form 1) 'timer_event_public_capacity)) (read src)))
           (allocator (if sparse? "studio_sparse_owner" "studio_owner")))
         (text+ (arm64-studio-session-owner-abi)
             (if joint
@@ -147,11 +152,11 @@ laxis_owner_session_unlock:
                             (text+ ".hidden laxis_reader_" name "\n") ""))) joint))
                 "")
             (arm64-standalone-reader-unit
-                (if joint
+                (append (map (fn (form) (cons 'defn (cons 'session_owner_role_capacity (cdr (cdr form))))) capacity) (if joint
                     (append (filter (fn (form)
                         (not (if (eq? (at form 1) 'studio_owner_session_destroy) true
                                  (eq? (at form 1) 'session_owner_bytes)))) forms) joint)
-                    forms)
+                    forms))
                 (append (list
                           (list 'session_owner_allocate 2 (text+ "laxis_reader_" allocator "_allocate"))
                           (list 'session_owner_free 1 (text+ "laxis_reader_" allocator "_release")))
@@ -167,7 +172,7 @@ laxis_owner_session_unlock:
                       (session_owner_close 1 "close")
                       (session_owner_arena_init 4 "laxis_app_arena_init")
                       (session_owner_env_init 6 "laxis_environment_init")
-                      (session_owner_launch 7 "laxis_owner_session_launch")
+                      (session_owner_launch 8 "laxis_owner_session_launch")
                       (session_owner_dispatch 3 "laxis_owner_session_dispatch")
                       (session_owner_query 3 "laxis_owner_session_query")
                       (session_owner_consume 4 "laxis_owner_session_consume")
@@ -175,6 +180,7 @@ laxis_owner_session_unlock:
                       (session_owner_out 2 "laxis_owner_session_out")
                       (session_owner_claim 1 "laxis_owner_session_claim")
                       (session_owner_unlock 1 "laxis_owner_session_unlock"))))
+            ".hidden laxis_reader_session_owner_role_capacity\n"
             (if joint ".hidden laxis_reader_studio_owner_joint_closed_task\n" ""))))
 
 (defn arm64-studio-session-owner-probe (src)
