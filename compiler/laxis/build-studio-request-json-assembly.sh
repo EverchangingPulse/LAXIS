@@ -16,6 +16,12 @@ case ${1:-} in
     --sparse-studio-session-owner) profile=sparse-session-owner; shift ;;
     --text-view) profile=view; shift ;;
 esac
+retained_capacity=false
+if [[ ${1:-} == --retained-service-capacity ]]; then
+    [[ $profile == owner-services ]] || { echo "Retained service capacity requires the standalone services profile" >&2; exit 2; }
+    retained_capacity=true
+    shift
+fi
 if (( $# != 2 )); then echo "Usage: $0 [--standalone-app|--standalone-launch-owner|--standalone-owner-retained|--standalone-owner-retained-test|--standalone-owner-services|--studio-json-owner|--studio-json-owner-probe|--studio-session-owner|--joint-studio-session-owner|--studio-session-owner-probe|--sparse-studio-session-owner|--text-view] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
@@ -42,7 +48,7 @@ cd "$work"
         printf '%s\n' '(defn emit-session-owner-probe (src) (list true (arm64-studio-session-owner-probe src)))'
     fi
     if [[ $profile == owner-services ]]; then
-        cat -- "$managed/arm64-owned-event-emitter.lxs"
+        cat -- "$managed/arm64-owned-event-emitter.lxs" "$managed/arm64-timer-event-profile.lxs"
     fi
     cat <<'LXS'
 (defn emit-standalone-arena-readers (source)
@@ -72,6 +78,10 @@ cd "$work"
 (defn launch-owner-alias (api name)
     (text+ ".global " api "\n.hidden " api "\n.type " api ",%function\n"
         ".set " api ",laxis_reader_" name "\n"))
+
+(defn emit-retained-owner-services (source wide)
+    (emit-owned-event-runtime-forms
+        (arm64-timer-event-profile-forms (read source) (read wide))))
 
 (defn launch-owner-imports ()
     '((native_buffer_capability 0 "")
@@ -333,9 +343,9 @@ if [[ $profile == *session-owner ]]; then
     exit
 fi
 if [[ $profile == owner-services ]]; then
-    "$bootstrap" call-task "$work/compiler.lxs" emit-owned-event-runtime \
+    "$bootstrap" call-task "$work/compiler.lxs" emit-retained-owner-services \
         "($(cat "$root"/android-runtime/{event_registry,native_timer_event_layout,native_owned_event,native_owned_event_activation}.lxs)
-)" > generated.S
+)" "$retained_capacity" > generated.S
     "$bootstrap" call-task "$work/compiler.lxs" emit-standalone-arena-readers \
         "($(cat "$root/native_circular_cons.lxs")
 )" >> generated.S

@@ -45,8 +45,10 @@
         (disposable-service-thunk 8 2 "laxis_reader_owned_event_session_emit")))
 
 (defn emit-owned-event-runtime (src)
-    (let ((forms (read src)))
-      (list true (text+ (arm64-standalone-reader-unit (map owned-event-namespace forms)
+    (emit-owned-event-runtime-forms (read src)))
+
+(defn emit-owned-event-runtime-forms (forms)
+    (list true (text+ (arm64-standalone-reader-unit (map owned-event-namespace forms)
         '((native_buffer_capability 0 "")
           (unsigned-half 0 "")
           (owned_event_kind 2 "laxis_arena_kind")
@@ -65,4 +67,4 @@
           (disposable_copy_apply_prefix 4 "laxis_reader_forward_copy_prefix")
           (disposable_copy_apply_tail 4 "laxis_reader_forward_copy_tail")))
         (if (arm64-control-name-member? 'disposable_timer_value (map (fn (form) (at form 1)) forms))
-            (disposable-service-thunks) "")))))
+            (disposable-service-thunks) ""))))

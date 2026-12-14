@@ -10,6 +10,12 @@ elif [[ ${1:-} == --live-owned-services-abi ]]; then mode=live; shift
 elif [[ ${1:-} == --owned-virtual-fixture ]]; then mode=fixture; shift
 elif [[ ${1:-} == --owned-wall-clock-mock ]]; then mode=wall-mock; shift
 elif [[ ${1:-} == --owned-wall-clock-real ]]; then mode=wall-real; shift; fi
+retained_capacity=false
+if [[ ${1:-} == --retained-service-capacity ]]; then
+    [[ $mode == runtime ]] || { echo "Retained service capacity requires the standalone timer runtime" >&2; exit 2; }
+    retained_capacity=true
+    shift
+fi
 if (( $# != 2 )); then echo "Usage: $0 [--owned-virtual | --owned-virtual-safepoint | --owned-virtual-safepoint-fixture | --owned-virtual-runtime | --live-owned-services-abi | --owned-virtual-fixture | --owned-wall-clock-mock | --owned-wall-clock-real] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
@@ -24,6 +30,7 @@ cd "$work"
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
     cat "$root/android-runtime/timer_condition_literals.lxs"; printf '\n'
+    cat "$managed/arm64-timer-event-profile.lxs"; printf '\n'
     if [[ $mode == fixture || $mode == safepoint-fixture ]]; then
         cat <<'LXS'
 (defn emit (src)
@@ -66,13 +73,14 @@ LXS
                 (if (text-prefix? name "timer_") (read (text+ "virtual_core_" name)) node))
             node)))
 
-(defn virtual-timer-source (src)
+(defn virtual-timer-source (src wide)
     (map virtual-timer-symbols
-        (filter (fn (f) (not (arm64-control-name-member? (at f 1) '(timer_schedule timer_schedule_value)))) (read src))))
+        (filter (fn (f) (not (arm64-control-name-member? (at f 1) '(timer_schedule timer_schedule_value))))
+            (arm64-timer-event-profile-forms (read src) wide))))
 
-(defn emit (src)
+(defn emit (src wide)
     (list true (text+
-        (arm64-standalone-reader-unit (virtual-timer-source src)
+        (arm64-standalone-reader-unit (virtual-timer-source src (read wide))
             (append (studio-live-imports) '((native_buffer_capability 0 "")
               (owned_wall_gettime 2 "clock_gettime")
               (owned_wall_clock_nanosleep 4 "clock_nanosleep")
@@ -209,8 +217,12 @@ if [[ $mode == live ]]; then src+=("$root/android-runtime/native_studio_live_ser
     "$root/android-runtime/native_studio_test_owner.lxs"); fi
 entry=emit
 if [[ $mode == wall-* ]]; then entry=emit-${mode#wall-}; fi
+emit_options=()
+if [[ $mode == owned || $mode == runtime || $mode == live || $mode == safepoint ]]; then
+    emit_options+=("$retained_capacity")
+fi
 "$bootstrap" call-task "$work/compiler.lxs" "$entry" "($(cat "${src[@]}")
-)" > generated.S
+)" "${emit_options[@]}" > generated.S
 if [[ $mode == owned || $mode == safepoint ]]; then "$bootstrap" call-task "$work/compiler.lxs" emit-owned-fixture-aliases >> generated.S; fi
 if [[ $mode == safepoint ]]; then
     cat >> compiler.lxs <<'LXS'

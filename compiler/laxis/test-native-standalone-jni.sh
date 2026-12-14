@@ -27,6 +27,11 @@ CMAKE
     -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -S "$w" -B "$w/build"
 "$cmake/cmake" --build "$w/build" --target app_launcher
+if compgen -G "$w/build/*-standalone-timer.S" >/dev/null ||
+    compgen -G "$w/build/*-standalone-services.S" >/dev/null; then
+    echo 'Default standalone build unexpectedly includes a retained service owner' >&2
+    exit 1
+fi
 "$llvm/llvm-readelf" --dyn-syms --wide "$w/build/liblaxis_app.so" > symbols
 "$llvm/llvm-readelf" -d "$w/build/liblaxis_app.so" > dynamic
 grep -Eq ' GLOBAL .*Java_org_nativelisp_app_LaxisAppActivity_nativeRenderLinked$' symbols
@@ -58,6 +63,20 @@ LXS
 sed -i 's/(app_launcher BOOTSTRAP/(app_launcher RETAINED_SESSION BOOTSTRAP/' CMakeLists.txt
 printf '%s\n' 'laxis_assert_android_release_assembly_graph(app_launcher)' >> CMakeLists.txt
 "$cmake/cmake" --build "$w/build" --target app_launcher
+# Verify both independent compiler units actually received the same profile.
+# The owner reads the timer copy at runtime and checks the event span on bind.
+assert_service_capacity() {
+    awk -v label="$2" '
+        $0 == label ":" { body = 1; next }
+        body && /movz x0, #10000$/ { wide = 1 }
+        body && /ret$/ { exit }
+        END { exit !wide }
+    ' "$1"
+}
+assert_service_capacity "$w/build/app_launcher_reply-standalone-timer.S" \
+    laxis_reader_event_timer_owner_capacity
+assert_service_capacity "$w/build/app_launcher_reply-standalone-services.S" \
+    laxis_reader_owned_core_event_timer_owner_capacity
 "$llvm/llvm-readelf" --dyn-syms --wide "$w/build/liblaxis_app.so" > retained-symbols
 for entry in Start Request Close; do
     grep -Eq " GLOBAL .*Java_org_nativelisp_app_LaxisAppActivity_native${entry}LinkedSession$" retained-symbols

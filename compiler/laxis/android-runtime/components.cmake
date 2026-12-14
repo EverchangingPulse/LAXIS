@@ -863,7 +863,7 @@ function(laxis_add_standalone_native_reply target)
         list(APPEND service_sources "${services}" "${timer}")
         add_custom_command(
             OUTPUT "${services}"
-            COMMAND "${laxis_app_bash}" "${driver}" --standalone-owner-services
+            COMMAND "${laxis_app_bash}" "${driver}" --standalone-owner-services --retained-service-capacity
                 "${app_BOOTSTRAP}" "${services}"
             DEPENDS "${driver}" "${app_BOOTSTRAP}" ${compiler_inputs}
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../native_circular_cons.lxs"
@@ -875,7 +875,7 @@ function(laxis_add_standalone_native_reply target)
         set(timer_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-native-timer-queue-assembly.sh")
         add_custom_command(
             OUTPUT "${timer}"
-            COMMAND "${laxis_app_bash}" "${timer_driver}" --owned-virtual-runtime
+            COMMAND "${laxis_app_bash}" "${timer_driver}" --owned-virtual-runtime --retained-service-capacity
                 "${app_BOOTSTRAP}" "${timer}"
             DEPENDS "${timer_driver}" "${app_BOOTSTRAP}" ${compiler_inputs}
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/timer_queue.lxs"

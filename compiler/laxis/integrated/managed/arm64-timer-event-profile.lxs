@@ -1,0 +1,18 @@
+; Build-time only. Retained Android applications can opt into historical
+; service capacity without changing Studio, Mixed, or stateless exports.
+(defn arm64-timer-event-profile-forms (forms retained-capacity)
+    (if retained-capacity
+        (let ((matches (filter (fn (form) (eq? (at form 1) 'event_timer_owner_capacity)) forms)))
+            (arm64-require (if (= (length matches) 1)
+                                (let ((form (car matches)))
+                                    (if (= (length form) 5)
+                                        (if (eq? (car form) 'defn)
+                                            (if (null? (at form 2))
+                                                (if (eq? (at form 3) ':i64) (= (at form 4) 64) false) false) false) false))
+                                false)
+                "Expected the stock compiled timer/event capacity declaration")
+            (map (fn (form)
+                (if (eq? (at form 1) 'event_timer_owner_capacity)
+                    '(defn event_timer_owner_capacity () :i64 10000)
+                    form)) forms))
+        forms))
