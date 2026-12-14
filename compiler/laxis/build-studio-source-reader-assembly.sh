@@ -14,6 +14,8 @@ case ${1:-} in
     --boxed-candidate-event-service-probe) profile=boxed-candidate-event-service-probe; shift ;;
     --boxed-candidate-event-flat-probe) profile=boxed-candidate-event-flat-probe; shift ;;
     --boxed-candidate-timer-aliases-probe) profile=boxed-candidate-timer-aliases-probe; shift ;;
+    --boxed-candidate-joint-restart-runtime) profile=boxed-candidate-joint-restart-runtime; shift ;;
+    --boxed-candidate-joint-restart-runtime-probe) profile=boxed-candidate-joint-restart-runtime-probe; shift ;;
     --boxed-candidate-joint-restart-callable-probe) profile=boxed-candidate-joint-restart-callable-probe; shift ;;
     --boxed-candidate-joint-restart-probe) profile=boxed-candidate-joint-restart-probe; shift ;;
     --boxed-candidate-joint-probe) profile=boxed-candidate-joint-probe; shift ;;
@@ -321,9 +323,11 @@ cd "$work"
         " .quad 2,0,laxis_reader_bcfa_alias_emit_entry\n.popsection\n"))
 
 (defn candidate-joint-values? (mode)
-    (if (eq? mode "joint-values") true (eq? mode "joint-restart-values")))
+    (if (eq? mode "joint-values") true
+        (if (eq? mode "joint-restart-values") true (eq? mode "joint-restart-runtime"))))
 (defn candidate-restart? (mode)
-    (if (eq? mode "joint-restart") true (eq? mode "joint-restart-values")))
+    (if (eq? mode "joint-restart") true
+        (if (eq? mode "joint-restart-values") true (eq? mode "joint-restart-runtime"))))
 (defn candidate-joint? (mode)
     (if (eq? mode "joint") true (if (candidate-joint-values? mode) true (candidate-restart? mode))))
 (defn candidate-event-values? (mode)
@@ -375,8 +379,9 @@ cd "$work"
           (bceip_cell_write 3 "laxis_native_cell_slot_store")
           (bcv_dispatch_one 3 "laxis_fixture_bceip_dispatch_one"))
           (if (candidate-joint? service)
-              '((bceo_unmap 2 "laxis_reader_bcjp_unmap_event")
-                (bcv_invoke_one 6 "laxis_reader_bcv_invoke_one"))
+              (list (list 'bceo_unmap 2 (if (eq? service "joint-restart-runtime") "munmap"
+                                               "laxis_reader_bcjp_unmap_event"))
+                    '(bcv_invoke_one 6 "laxis_reader_bcv_invoke_one"))
               '((bceo_unmap 2 "munmap")))
           (if (eq? service "no") nil
               '((bcaa_view 1 "laxis_reader_bcaa_view") (bcaa_get 2 "laxis_reader_bcaa_get")
@@ -516,9 +521,9 @@ cd "$work"
             (cond ((eq? (at def 1) 'bcjp_activated)
                     (private-candidate-replace-symbol def 'bcjj_services_open 'bcrrp_services_open))
                   ((eq? (at def 1) 'bcaa_execute)
-                    (private-candidate-replace-symbol
-                        (private-candidate-replace-symbol def 'boxed_candidate_copy_condition 'bcjr_parent_condition)
-                        'bcaa_entry 'bcrrp_entry))
+                    (let ((projected (private-candidate-replace-symbol def 'boxed_candidate_copy_condition 'bcjr_parent_condition)))
+                        (if (eq? mode "joint-restart-runtime") projected
+                            (private-candidate-replace-symbol projected 'bcaa_entry 'bcrrp_entry))))
                   ((eq? (at def 1) 'boxed_candidate_joint_probe)
                     (private-candidate-replace-symbol
                         (private-candidate-replace-symbol def 'bctp_condition_ok 'bcrrp_condition_ok)
@@ -551,13 +556,29 @@ cd "$work"
         ".pushsection .rodata\n.balign 32\n.Lbcrrp_strings:\n.ascii \":runtime-error\"\n.balign 32\n"
         ".ascii \"incorrect restart argument count\"\n.popsection\n")))
 
+(defn emit-run-driver (source)
+    (list true (text+ (arm64-standalone-reader-unit (read source)
+       '((native_buffer_capability 0 "")
+         (driver_parent 0 "laxis_reader_boxed_run_metadata_open")
+         (driver_arena 1 "laxis_reader_circular_session_arena")
+         (driver_bytes 0 "laxis_fixture_bpp_listing")
+         (driver_size 0 "laxis_fixture_bpp_listing_size")
+         (driver_expected 0 "laxis_fixture_bap_expected")
+         (driver_listing 3 "laxis_native_startup_literal_text")
+         (driver_studio 4 "laxis_reader_bcjo_studio_listing")
+         (driver_cleanup 2 "laxis_reader_bcjo_cleanup")
+         (driver_kind 2 "laxis_arena_kind") (driver_payload 2 "laxis_arena_scalar_payload")
+         (driver_car 2 "laxis_arena_car") (driver_cdr 2 "laxis_arena_cdr")
+         (driver_fields 2 "laxis_native_condition_slot_fields")))
+       "\n.text\n.global main\n.set main,laxis_reader_driver_main\n")))
+
 (defn emit-boxed-candidate-timers-probe (src timer mode fixture)
     (list true (text+ (arm64-standalone-reader-unit
         (append (map (fn (def)
                     (if (if (eq? mode "aliases") (eq? (at def 1) 'bctp_activated) false)
                         (private-candidate-replace-symbol def 'bctp_observe 'bctap_observe)
                         (expanded-service-activate-form def mode))) (read src))
-            (if (candidate-joint? mode)
+            (if (if (candidate-joint? mode) (not (eq? mode "joint-restart-runtime")) false)
                 (filter (fn (def)
                     (let ((name (at def 1)))
                         (if (eq? name 'bctp_bytes_equal) true
@@ -571,7 +592,6 @@ cd "$work"
           (bcaa_map 6 "mmap") (bcaa_unmap 2 "munmap") (bap_real_unmap 2 "munmap")
           (bcaa_stock_header 2 "laxis_reader_worker_child_header")
           (bcaa_protect 3 "mprotect") (bcaa_cache 2 "__clear_cache")
-          (bcaa_stage 7 "laxis_reader_boxed_full_stage")
           (bcaa_page_mode 0 "laxis_reader_bcaa_stock_page_mode")
           (bcaa_platform_span 2 "laxis_reader_bcaa_stock_platform_span")
           (bcaa_entry 4 "laxis_reader_boxed_run_entry_with_ro")
@@ -612,7 +632,13 @@ cd "$work"
                 (bcrs_field 3 "laxis_reader_bcrs_field")
                 (bcee_locate 1 "laxis_reader_bcee_locate") (event_field 2 "laxis_reader_event_field")
                 (boxed_candidate_event_owner_borrow 3 "laxis_reader_boxed_candidate_event_owner_borrow")
-                (bcrrp_condition_text 1 "laxis_fixture_bcrrp_condition_text")) nil)))
+                (bcrrp_condition_text 1 "laxis_fixture_bcrrp_condition_text")) nil)
+          (if (eq? mode "joint-restart-runtime")
+              '((bcaa_stage 7 "laxis_reader_boxed_candidate_stage_boxed_full_stage")
+                (bcpr_run_listing_with_owner 4 "laxis_reader_bcpr_run_listing_with_owner")
+                (boxed_producer_reply 3 "laxis_reader_boxed_producer_reply")
+                (boxed_producer_box_i64 2 "laxis_native_box_literal_i64"))
+              '((bcaa_stage 7 "laxis_reader_boxed_full_stage")))))
         (arm64-standalone-reader-unit
           (if (candidate-timer-values? mode)
               (map (fn (def) (if (eq? (at def 1) 'bct_schedule)
@@ -635,8 +661,9 @@ cd "$work"
             (tsi_guest_box 2 "laxis_reader_bct_box")
             (owned_wall_capture 1 "laxis_reader_owned_wall_capture")
             (owned_wall_wait 2 "laxis_reader_owned_wall_wait"))
-            (if (candidate-joint? mode) '((bct_unmap 2 "laxis_reader_bcjp_unmap_timer"))
-                                  '((bct_unmap 2 "munmap")))
+            (if (if (candidate-joint? mode) (not (eq? mode "joint-restart-runtime")) false)
+                '((bct_unmap 2 "laxis_reader_bcjp_unmap_timer"))
+                '((bct_unmap 2 "munmap")))
             (cond ((candidate-joint-values? mode)
                    '((bcjc_timer_arity 2 "laxis_reader_bcjc_timer_arity")
                      (tsi_guest_arity 2 "laxis_reader_bcjc_timer_arity")
@@ -647,9 +674,12 @@ cd "$work"
                      (tsi_guest_apply 5 "laxis_reader_bcta_rooted_apply")))
                   (else '((tsi_guest_arity 2 "laxis_reader_bct_arity")
                           (tsi_guest_apply 5 "laxis_reader_bct_apply"))))))
-        (if (candidate-joint? mode)
-          ".text\n.global main\n.set main,laxis_reader_boxed_candidate_joint_probe\n.global laxis_boxed_candidate_activation_borrow\n.set laxis_boxed_candidate_activation_borrow,laxis_reader_bcjp_activated\n"
-          ".text\n.global main\n.set main,laxis_reader_boxed_candidate_timers_probe\n.global laxis_boxed_candidate_activation_borrow\n.set laxis_boxed_candidate_activation_borrow,laxis_reader_bctp_activated\n")
+        (cond ((eq? mode "joint-restart-runtime")
+          ".text\n.global laxis_boxed_candidate_activation_borrow\n.hidden laxis_boxed_candidate_activation_borrow\n.set laxis_boxed_candidate_activation_borrow,laxis_reader_bcjo_activated\n.hidden laxis_reader_bcjo_studio_listing\n.hidden laxis_reader_bcjo_cleanup\n")
+          ((candidate-joint? mode)
+          ".text\n.global main\n.set main,laxis_reader_boxed_candidate_joint_probe\n.global laxis_boxed_candidate_activation_borrow\n.set laxis_boxed_candidate_activation_borrow,laxis_reader_bcjp_activated\n")
+          (else
+          ".text\n.global main\n.set main,laxis_reader_boxed_candidate_timers_probe\n.global laxis_boxed_candidate_activation_borrow\n.set laxis_boxed_candidate_activation_borrow,laxis_reader_bctp_activated\n"))
         "laxis_fixture_bct_dispatch_one:\n    stp x29,x30,[sp,#-32]!\n    str x2,[sp,#16]\n    add x2,sp,#16\n    mov x3,#1\n"
         "    bl laxis_native_closure_dispatch\n    ldp x29,x30,[sp],#32\n    ret\n"
         "laxis_fixture_bctp_byte_at:\n    ldrb w0,[x0,x1]\n    ret\n"
@@ -1021,31 +1051,35 @@ if [[ $profile == voice ]]; then
 elif [[ $profile == structure ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-structure-spans "($(cat "$root/android-runtime/studio_structure_spans.lxs")
 )" > generated.S
-elif [[ $profile == boxed-candidate-timers-probe || $profile == boxed-candidate-joint-restart-probe || $profile == boxed-candidate-joint-restart-callable-probe || $profile == boxed-candidate-joint-probe || $profile == boxed-candidate-joint-callable-probe || $profile == boxed-candidate-timer-aliases-probe ]]; then
+elif [[ $profile == boxed-candidate-joint-restart-runtime-probe ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-run-driver "($(cat "$root/tests/native-boxed-candidate-studio-run.lxs")
+)" > generated.S
+elif [[ $profile == boxed-candidate-joint-restart-runtime || $profile == boxed-candidate-timers-probe || $profile == boxed-candidate-joint-restart-probe || $profile == boxed-candidate-joint-restart-callable-probe || $profile == boxed-candidate-joint-probe || $profile == boxed-candidate-joint-callable-probe || $profile == boxed-candidate-timer-aliases-probe ]]; then
     services=timer
+    if [[ $profile == boxed-candidate-joint-restart-runtime ]]; then services=joint-restart-runtime; fi
     if [[ $profile == boxed-candidate-joint-restart-callable-probe ]]; then services=joint-restart-values; fi
     if [[ $profile == boxed-candidate-joint-restart-probe ]]; then services=joint-restart; fi
     if [[ $profile == boxed-candidate-joint-probe ]]; then services=joint; fi
     if [[ $profile == boxed-candidate-joint-callable-probe ]]; then services=joint-values; fi
     if [[ $profile == boxed-candidate-timer-aliases-probe ]]; then services=aliases; fi
     "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-timers-probe "($(cat "$root/android-runtime/"{native_boxed_candidate_arena,native_boxed_candidate_geometry,native_boxed_candidate_values,native_boxed_candidate_witness,native_boxed_candidate_result,native_boxed_candidate_activation,native_boxed_candidate_call}.lxs)
-$(if [[ $services == joint || $services == joint-values || $services == joint-restart || $services == joint-restart-values ]]; then cat "$root/android-runtime/native_boxed_candidate_joint.lxs" "$root/tests/native-boxed-candidate-joint-probe.lxs"; else cat "$root/tests/native-boxed-candidate-timers-probe.lxs"; fi)
+$(if [[ $services == joint-restart-runtime ]]; then cat "$root/android-runtime/"{native_boxed_candidate_joint,native_boxed_candidate_studio_run}.lxs; elif [[ $services == joint || $services == joint-values || $services == joint-restart || $services == joint-restart-values ]]; then cat "$root/android-runtime/native_boxed_candidate_joint.lxs" "$root/tests/native-boxed-candidate-joint-probe.lxs"; else cat "$root/tests/native-boxed-candidate-timers-probe.lxs"; fi)
 $(if [[ $services == aliases ]]; then cat "$root/tests/native-boxed-candidate-timer-alias-probe.lxs"; fi)
-$(if [[ $services == joint-restart || $services == joint-restart-values ]]; then cat "$root/android-runtime/native_boxed_candidate_joint_restart.lxs" "$root/tests/native-boxed-candidate-restart-probe.lxs"; fi)
+$(if [[ $services == joint-restart-runtime ]]; then cat "$root/android-runtime/native_boxed_candidate_joint_restart.lxs"; elif [[ $services == joint-restart || $services == joint-restart-values ]]; then cat "$root/android-runtime/native_boxed_candidate_joint_restart.lxs" "$root/tests/native-boxed-candidate-restart-probe.lxs"; fi)
 )" "($(cat "$root/android-runtime/"{native_timer_index_storage,native_timer_index_drain,native_boxed_candidate_timers}.lxs)
 )" "$services" "($(cat "$root/tests/native-boxed-candidate-timers-probe.lxs")
 )" > generated.S
-    if [[ $services == aliases || $services == joint-values || $services == joint-restart-values ]]; then
+    if [[ $services == aliases || $services == joint-values || $services == joint-restart-values || $services == joint-restart-runtime ]]; then
         "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-timer-aliases "($(cat "$root/android-runtime/native_boxed_candidate_timer_aliases.lxs")
 )" >> generated.S
     fi
-    if [[ $services == joint || $services == joint-values || $services == joint-restart || $services == joint-restart-values ]]; then
+    if [[ $services == joint || $services == joint-values || $services == joint-restart || $services == joint-restart-values || $services == joint-restart-runtime ]]; then
         "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-event-image-probe "($(cat "$root/android-runtime/"{event_registry,native_boxed_candidate_event,native_boxed_candidate_event_owner,native_boxed_candidate_event_adapter,native_boxed_candidate_event_image,native_boxed_candidate_event_service}.lxs)
-$(if [[ $services == joint-values || $services == joint-restart-values ]]; then cat "$root/android-runtime/"{native_boxed_candidate_event_callable,native_boxed_candidate_joint_callable}.lxs; fi)
+$(if [[ $services == joint-values || $services == joint-restart-values || $services == joint-restart-runtime ]]; then cat "$root/android-runtime/"{native_boxed_candidate_event_callable,native_boxed_candidate_joint_callable}.lxs; fi)
 (defn bcea_bool ((arena :i64) (truth :i64)) :i64 (bcv_scalar arena 4 truth))
 )" "$services" >> generated.S
     fi
-    if [[ $services == joint-restart || $services == joint-restart-values ]]; then
+    if [[ $services == joint-restart || $services == joint-restart-values || $services == joint-restart-runtime ]]; then
         "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-restart-scope "($(cat "$root/android-runtime/"{native_boxed_candidate_restart_transfer,native_boxed_candidate_restart_scope}.lxs)
 )" >> generated.S
     fi

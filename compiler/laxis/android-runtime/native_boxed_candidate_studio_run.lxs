@@ -1,0 +1,68 @@
+; Caller-owned, zero-initialized receipt: generation, expanded activation
+; (20 words), event owner (5 words), producer backing (2 words).
+; No global selection, guest pointer, static receipt or interpreter fallback.
+(defn bcjo_words () :i64 28)
+(defn bcjo_control ((record :i64)) :i64 (+ record 8))
+(defn bcjo_event ((record :i64)) :i64 (+ record 168))
+(defn bcjo_backing ((record :i64)) :i64 (+ record 208))
+(defn bcjo_owns ((record :i64) (generation :i64)) :i64
+    (if (word_buffer_valid record (bcjo_words))
+        (if (< 0 generation) (= (word_buffer_get record 0 (bcjo_words)) generation) 0) 0))
+
+(defn bcjo_activated ((parent :i64) (canonical :i64) (candidate :i64) (n :i64)
+                      (catalogue :i64) (words :i64) (backing :i64) (bytes :i64)) :i64
+    (if (word_buffer_valid backing 2)
+        (let ((record (word_buffer_get backing 1 2)))
+            (if (word_buffer_valid record (bcjo_words))
+                (let ((generation (word_buffer_get record 0 (bcjo_words)))
+                      (lease (bcjo_backing record)))
+                    (if (if (bcjo_owns record generation)
+                            (if (= (word_buffer_get lease 0 2) backing)
+                                (= (word_buffer_get lease 1 2) bytes) 0) 0)
+                        (let ((ctl (bcjo_control record)) (event (bcjo_event record)))
+                            (let ((opened (bcaa_begin ctl generation canonical candidate n catalogue words)))
+                                (let ((attached (if (= opened 0)
+                                                    (bcjr_services_open ctl event generation) opened)))
+                                    (if (= attached 0)
+                                        (bcjj_execute ctl event generation parent)
+                                        (let ((cleaned (bcjj_close ctl event generation)))
+                                            (if (= cleaned 0) attached cleaned)))))) -52))
+                -52))
+        -52))
+
+(defn bcjo_release ((record :i64)) :i64
+    (if (if (bcg_zero (bcjo_control record) 0 20) (bcg_zero (bcjo_event record) 0 5) 0)
+        (let ((released (bcpr_release_backing (bcjo_backing record))))
+            (if (= released 0) (word_buffer_set record 0 (bcjo_words) 0) released))
+        -53))
+
+(defn bcjo_cleanup ((record :i64) (generation :i64)) :i64
+    (if (word_buffer_valid record (bcjo_words))
+        (if (bcg_zero record 0 (bcjo_words)) 0
+            (if (bcjo_owns record generation)
+                (let ((closed (bcjj_close (bcjo_control record) (bcjo_event record) generation)))
+                    (if (= closed 0) (bcjo_release record) closed))
+                -52))
+        -52))
+
+(defn bcjo_run_listing ((parent :i64) (listing :i64) (record :i64) (generation :i64)) :i64
+    (if (if (word_buffer_valid record (bcjo_words))
+            (if (< 0 generation) (bcg_zero record 0 (bcjo_words)) 0) 0)
+        (let ((arena (bcaa_parent_arena parent)))
+            (let ((words (bcaa_parent_words arena)))
+                (if (if (bcr_dst_ok arena words) (bcr_disjoint arena (* words 8) record 224) 0)
+                    (let ((used (word_buffer_get arena 0 4)) (text (word_buffer_get arena 2 4))
+                          (marked (word_buffer_set record 0 (bcjo_words) generation)))
+                        (let ((out (bcpr_run_listing_with_owner parent listing record (bcjo_backing record))))
+                            (let ((released (bcjo_release record)))
+                                (if (= released 0) out
+                                    (bcjj_restore_parent arena used text released)))))
+                    -52)))
+        -52))
+
+(defn bcjo_studio_listing ((parent :i64) (listing :i64) (record :i64) (generation :i64)) :i64
+    (let ((result (bcjo_run_listing parent listing record generation)))
+        (if (< result -1048576) result
+            (if (< result 0)
+                (boxed_producer_reply parent (boxed_producer_box_i64 parent result) 0)
+                (boxed_producer_reply parent result 1)))))

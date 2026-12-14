@@ -198,13 +198,19 @@
                     (apply text+ (map (fn (name)
                         (text+ ".hidden laxis_reader_boxed_candidate_stage_" name "\n")) names)))))))
 
-(defn emit-with-isolated-candidate-stage (imports stage)
+(defn emit-isolated-candidate-stage (imports stage mode)
     (list true
-        (text+ (arm64-restart-abi-import-table-named 'candidate-joint-values
+        (text+ (arm64-restart-abi-import-table-named mode
                     "laxis_boxed_candidate_import_address" "laxis_boxed_candidate_import_arity")
             (arm64-candidate-image-stage
                 (read (text+ "(" (read-text-file stage) "\n)"))
                 (read (text+ "(" (read-text-file imports) "\n)"))))))
+
+(defn emit-with-isolated-candidate-stage (imports stage)
+    (emit-isolated-candidate-stage imports stage 'candidate-joint-values))
+
+(defn emit-with-isolated-candidate-restart-stage (imports stage)
+    (emit-isolated-candidate-stage imports stage 'candidate-joint-restart-values))
 
 (defn arm64-restart-abi-indexed-activation (forms)
     (map (fn (f)

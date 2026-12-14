@@ -4,6 +4,7 @@ set -euo pipefail
 profile=envelope
 if [[ ${1:-} == --boxed-link ]]; then profile=boxed-link; shift; fi
 if [[ ${1:-} == --boxed-isolated-candidate-stage ]]; then profile=boxed-isolated-candidate-stage; shift; fi
+if [[ ${1:-} == --boxed-isolated-candidate-restart-stage ]]; then profile=boxed-isolated-candidate-restart-stage; shift; fi
 indexed_timers=no
 compiler_catalogue=no
 candidate_events=no
@@ -62,7 +63,7 @@ cd "$work"
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
-    if [[ $profile == boxed-restart-abi || $profile == boxed-isolated-candidate-stage ]]; then
+    if [[ $profile == boxed-restart-abi || $profile == boxed-isolated-candidate-stage || $profile == boxed-isolated-candidate-restart-stage ]]; then
         for unit in closed-source-units closed-callbacks closed-startup closed-boxed-startup; do
             cat -- "$managed/arm64-$unit.lxs"; printf '\n'
         done
@@ -226,8 +227,10 @@ if [[ $profile == closed-library-activation ]]; then
 fi
 if [[ $profile == closed-library-verify ]]; then source="$root/android-runtime/native_closed_library_envelope.lxs"; fi
 if [[ $profile == boxed-link ]]; then source="$root/android-runtime/native_boxed_relocations.lxs"; fi
-if [[ $profile == boxed-isolated-candidate-stage ]]; then
-    "$bootstrap" call-task "$work/compiler.lxs" emit-with-isolated-candidate-stage \
+if [[ $profile == boxed-isolated-candidate-stage || $profile == boxed-isolated-candidate-restart-stage ]]; then
+    stage_entry=emit-with-isolated-candidate-stage
+    if [[ $profile == boxed-isolated-candidate-restart-stage ]]; then stage_entry=emit-with-isolated-candidate-restart-stage; fi
+    "$bootstrap" call-task "$work/compiler.lxs" "$stage_entry" \
         "$root/android-runtime/native_boxed_restart_imports.lxs" \
         "$root/android-runtime/native_boxed_restart_image.lxs" > generated.S
 elif [[ $profile == boxed-restart-abi ]]; then
