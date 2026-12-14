@@ -182,10 +182,10 @@ LXS
     fi
 } > compiler.lxs
 if [[ $mode == safepoint ]]; then
-    sed -i 's/(owned_timer_apply 5 "laxis_reader_native_apply")/(owned_timer_apply 5 "laxis_reader_owned_timer_apply_probe") (probe_real_apply 5 "laxis_reader_native_apply")/' compiler.lxs
+    sed -i 's/(owned_timer_apply 5 "laxis_reader_native_apply")/(owned_timer_apply 5 "laxis_reader_owned_timer_apply_probe") (probe_real_apply 5 "laxis_reader_native_apply") (probe_closure_descriptor 2 "laxis_reader_closure_descriptor") (probe_closure_word 2 "laxis_reader_closure_word") (probe_capture_load 2 "laxis_native_arena_load_word_at") (probe_copy_captures 5 "laxis_reader_closure_copy_captures") (probe_cell_kind 2 "laxis_arena_kind") (probe_cr_cell_get 2 "laxis_reader_cr_cell_get")/' compiler.lxs
 fi
 if [[ $mode == safepoint-fixture ]]; then
-    sed -i 's/(test_box 2 "laxis_native_box_i64")/(test_box 2 "laxis_native_box_i64") (test_probe_scratch 0 "laxis_native_timer_probe_scratch") (test_probe_reset 0 "laxis_native_timer_probe_reset") (test_probe_latch 1 "laxis_native_timer_probe_latch")/' compiler.lxs
+    sed -i 's/(test_box 2 "laxis_native_box_i64")/(test_box 2 "laxis_native_box_i64") (test_probe_scratch 0 "laxis_native_timer_probe_scratch") (test_probe_reset 0 "laxis_native_timer_probe_reset") (test_probe_latch 1 "laxis_native_timer_probe_latch") (test_probe_cell_at 3 "laxis_native_timer_probe_cell_at")/' compiler.lxs
 fi
 
 src=("$root/android-runtime/timer_queue.lxs")
@@ -201,7 +201,7 @@ if [[ $mode == safepoint ]]; then
     src+=("$root/tests/native-owned-virtual-timer-observer.lxs")
 fi
 if [[ $mode == safepoint-fixture ]]; then
-    sed 's/(own_check a aa 0 5)/(own_one_shot_probed a aa)/' \
+    sed -e 's/(own_check a aa 0 5)/(own_one_shot_probed a aa)/' -e 's/(defn test () :i64/(defn test_existing () :i64/' \
         "$root/tests/native-owned-virtual-timer-owner.lxs" > timer-owner-probe.lxs
     src=(timer-owner-probe.lxs "$root/tests/native-owned-virtual-timer-observer-fixture.lxs")
 fi
@@ -221,7 +221,9 @@ if [[ $mode == safepoint ]]; then
     ".global laxis_native_timer_probe_reset\n.hidden laxis_native_timer_probe_reset\n"
     ".set laxis_native_timer_probe_reset,laxis_reader_owned_timer_probe_reset\n"
     ".global laxis_native_timer_probe_latch\n.hidden laxis_native_timer_probe_latch\n"
-    ".set laxis_native_timer_probe_latch,laxis_reader_owned_timer_probe_latch\n")))
+    ".set laxis_native_timer_probe_latch,laxis_reader_owned_timer_probe_latch\n"
+    ".global laxis_native_timer_probe_cell_at\n.hidden laxis_native_timer_probe_cell_at\n"
+    ".set laxis_native_timer_probe_cell_at,laxis_reader_probe_capture_cell_at\n")))
 
 LXS
     "$bootstrap" call-task "$work/compiler.lxs" emit-owned-safepoint-fixture-aliases >> generated.S

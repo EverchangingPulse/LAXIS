@@ -24,7 +24,7 @@ if [[ $mode == timer-safepoint ]]; then
         "$root/standalone-runtime/value-arena.S" "$root/standalone-proof/bionic-test-tls.S" \
         -lm -o timer-safepoint
     timeout 20 "$qemu" ./timer-safepoint
-    echo "PASS: ARM64 one-shot row is absent during the callback and ticking clears after dispatch"
+    echo "PASS: ARM64 one-shot safepoint and zero/one closure captures"
     exit 0
 fi
 if [[ $mode == event-roots ]]; then
