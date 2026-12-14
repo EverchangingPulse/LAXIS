@@ -5,9 +5,42 @@
 (defn session_owner_frames ((owner :i64)) :i64
     (+ owner (+ (session_owner_environment_bytes) (session_owner_timer_bytes))))
 (defn session_owner_rows ((owner :i64)) :i64 (+ (session_owner_frames owner) (* 1024 16)))
-(defn session_owner_timers ((owner :i64)) :i64 (+ (session_owner_rows owner) (* 8192 32)))
-(defn session_owner_events ((owner :i64)) :i64 (+ (session_owner_timers owner) (* (session_owner_role_capacity 3) 48)))
-(defn session_owner_arena ((owner :i64)) :i64 (+ (session_owner_events owner) (* (session_owner_role_capacity 3) 40)))
+; Each mapping has a stable address even if a callback registers another
+; timer/subscription while delivery is running. Anonymous pages acquire
+; real backing when written, independently of the general value arena.
+(defn session_owner_timer_slot ((owner :i64)) :i64 (+ (session_owner_rows owner) (* 8192 32)))
+(defn session_owner_event_slot ((owner :i64)) :i64 (+ (session_owner_timer_slot owner) 8))
+(defn session_owner_timers ((owner :i64)) :i64 (word_buffer_get (session_owner_timer_slot owner) 0 1))
+(defn session_owner_events ((owner :i64)) :i64 (word_buffer_get (session_owner_event_slot owner) 0 1))
+(defn session_owner_timer_span () :i64 (* (session_owner_role_capacity 3) 48))
+(defn session_owner_event_span () :i64 (* (session_owner_role_capacity 3) 40))
+(defn session_owner_arena ((owner :i64)) :i64 (+ (session_owner_event_slot owner) 8))
+
+(defn session_owner_open_table ((slot :i64) (size :i64)) :i64
+    (if (= (word_buffer_get slot 0 1) 0)
+        (let ((table (session_owner_map 0 size 3 34 -1 0)))
+            (if (< 0 table)
+                (if (= (word_buffer_set slot 0 1 table) 0) 0
+                    (let ((released (session_owner_unmap table size))) -53))
+                -53))
+        -50))
+
+(defn session_owner_open_tables ((owner :i64)) :i64
+    (let ((timer (session_owner_open_table (session_owner_timer_slot owner) (session_owner_timer_span))))
+        (if (< timer 0) timer
+            (session_owner_open_table (session_owner_event_slot owner) (session_owner_event_span)))))
+
+(defn session_owner_close_table ((slot :i64) (size :i64)) :i64
+    (let ((table (word_buffer_get slot 0 1)))
+        (if (= table 0) 0
+            (if (if (< 0 table) (= (session_owner_unmap table size) 0) 0)
+                (word_buffer_set slot 0 1 0)
+                -53))))
+
+(defn session_owner_close_tables ((owner :i64)) :i64
+    (let ((events (session_owner_close_table (session_owner_event_slot owner) (session_owner_event_span)))
+          (timers (session_owner_close_table (session_owner_timer_slot owner) (session_owner_timer_span))))
+        (if (< events 0) events timers)))
 (defn session_owner_arena_bytes () :i64 (+ 32 (+ (* 16384 32) 1048576)))
 (defn session_owner_lock ((owner :i64)) :i64 (+ (session_owner_arena owner) (session_owner_arena_bytes)))
 (defn session_owner_fd_slot ((owner :i64)) :i64 (+ (session_owner_lock owner) 8))
@@ -15,11 +48,13 @@
 (defn session_owner_fd ((owner :i64)) :i64 (word_buffer_get (session_owner_fd_slot owner) 0 1))
 
 (defn session_owner_release ((owner :i64)) :i64
-    (let ((fd (session_owner_fd owner)) (slot (session_owner_fd_slot owner)))
-        (if (= (word_buffer_set slot 0 1 -1) 0)
-            (let ((closed (if (< -1 fd) (session_owner_close fd) 0)))
-                (session_owner_free owner))
-            -53)))
+    (let ((tables (session_owner_close_tables owner)))
+        (if (< tables 0) tables
+            (let ((fd (session_owner_fd owner)) (slot (session_owner_fd_slot owner)))
+                (if (= (word_buffer_set slot 0 1 -1) 0)
+                    (let ((closed (if (< -1 fd) (session_owner_close fd) 0)))
+                        (session_owner_free owner))
+                    -53)))))
 
 (defn studio_owner_session_destroy ((owner :i64)) :i64
     (if (= owner 0) 0 (session_owner_release owner)))
@@ -60,7 +95,9 @@
             (let ((closed (if (< -1 fd) (session_owner_close fd) 0))
                   (released (session_owner_free owner)))
                 (session_owner_diagnostic args local -53))
-            (session_owner_start_publish owner args local (session_owner_start_ready owner args local)))))
+            (let ((tables (session_owner_open_tables owner)))
+                (session_owner_start_publish owner args local
+                    (if (< tables 0) tables (session_owner_start_ready owner args local)))))))
 
 (defn studio_owner_session_start ((args :i64) (local :i64)) :i64
     (let ((out (word_buffer_get args 7 9)))

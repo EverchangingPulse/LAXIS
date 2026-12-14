@@ -170,6 +170,8 @@ laxis_owner_session_unlock:
                     '((native_buffer_capability 0 "")
                       (session_owner_copy 3 "memcpy")
                       (session_owner_close 1 "close")
+                      (session_owner_map 6 "mmap")
+                      (session_owner_unmap 2 "munmap")
                       (session_owner_arena_init 4 "laxis_app_arena_init")
                       (session_owner_env_init 6 "laxis_environment_init")
                       (session_owner_launch 8 "laxis_owner_session_launch")
