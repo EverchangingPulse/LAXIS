@@ -6,8 +6,13 @@
     (+ (+ 32 (* (worker_program_slots) 32)) (worker_program_text_bytes)))
 (defn worker_program_session ((env :i64)) :i64
     (+ (worker_child_arena env) (worker_program_arena_bytes)))
+; Keep the legacy inline reservation for bare compiled virtual owners.
+; Their timer rows may occupy prefix byte 200, so the public Mixed
+; allocation ledger belongs beyond that entire legacy reservation.
+(defn worker_program_service_ledger ((env :i64)) :i64
+    (+ (worker_program_session env) (worker_services_bytes)))
 (defn worker_program_span () :i64
-    (+ (worker_program_session 0) (worker_services_bytes)))
+    (+ (worker_program_service_ledger 0) 16))
 
 (defn worker_program_bare_open () :i64
     (let ((env (worker_platform_map 0 (worker_program_span) 3 34 -1 0)))
@@ -21,12 +26,41 @@
                             env))))
             -53)))
 
+; The ledger is untouched by guest callbacks and bare child services.
+(defn worker_program_timer_slot ((env :i64)) :i64 (worker_program_service_ledger env))
+(defn worker_program_event_slot ((env :i64)) :i64 (+ (worker_program_service_ledger env) 8))
+(defn worker_program_table_open ((slot :i64) (size :i64)) :i64
+    (if (= (word_buffer_get slot 0 1) 0)
+        (let ((table (worker_platform_map 0 size 3 34 -1 0)))
+            (if (< 0 table)
+                (if (= (word_buffer_set slot 0 1 table) 0) table
+                    (let ((retired (worker_platform_unmap table size))) -53))
+                -53))
+        -50))
+(defn worker_program_table_close ((slot :i64) (size :i64)) :i64
+    (let ((table (word_buffer_get slot 0 1)))
+        (if (= table 0) 0
+            (if (if (< 0 table) (= (worker_platform_unmap table size) 0) 0)
+                (word_buffer_set slot 0 1 0) -53))))
+(defn worker_program_close ((env :i64)) :i64
+    (let ((events (worker_program_table_close (worker_program_event_slot env) (worker_services_events_bytes)))
+          (timers (worker_program_table_close (worker_program_timer_slot env) (worker_services_timers_bytes))))
+        ; Keep the owner available for retry while any mapping remains owned.
+        (if (< events 0) events
+            (if (< timers 0) timers (worker_platform_unmap env (worker_program_span))))))
+(defn worker_program_open_tables ((env :i64)) :i64
+    (let ((timers (worker_program_table_open (worker_program_timer_slot env) (worker_services_timers_bytes))))
+        (if (< timers 0) timers
+            (let ((events (worker_program_table_open (worker_program_event_slot env) (worker_services_events_bytes))))
+                (if (< events 0) events
+                    (worker_program_attach_session env (worker_program_session env) timers 64 events 64))))))
 (defn worker_program_open () :i64
     (let ((env (worker_program_bare_open)))
         (if (< 0 env)
-            (let ((ready (worker_services_attach env (worker_program_session env) 1)))
+            (let ((ready (worker_program_open_tables env)))
                 (if (< ready 0)
-                    (let ((released (worker_platform_unmap env (worker_program_span)))) ready)
+                    (let ((released (worker_program_close env)))
+                        (if (< released 0) released ready))
                     env))
             env)))
 
@@ -74,7 +108,7 @@
                                                             (let ((cleared (worker_platform_unmap memo bytes)))
                                                                 (if (< cleared 0) cleared copied)))
                                                         -53)))
-                                            (let ((released (worker_platform_unmap child (worker_program_span))))
+                                            (let ((released (worker_program_close child)))
                                                 (if (< released 0) released result)))))))))
                 -52))))
 

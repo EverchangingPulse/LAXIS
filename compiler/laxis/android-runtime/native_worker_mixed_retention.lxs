@@ -19,7 +19,7 @@
 ; by the pump. Valid receipts are sealed before program teardown.
 (defn worker_mixed_owner_release ((env :i64)) :i64
     (if (worker_cleanup_pool_owner_retained (worker_cleanup_pool_storage) env 0) -52
-        (worker_platform_unmap env (worker_program_span))))
+        (worker_program_close env)))
 
 (defn worker_mixed_cleanup_fault ((batch :i64)) :i64
     (let ((join_failure (word_buffer_get batch 288 (worker_batch_words))))

@@ -51,7 +51,7 @@
                 (let ((ready (boxed_run_virtual_bind child (boxed_run_child_session child)
                                 (boxed_run_virtual_words capacity) capacity)))
                     (if (= ready 0) child
-                        (let ((closed (boxed_run_unmap child (boxed_run_child_span))))
+                        (let ((closed (boxed_run_child_close child)))
                             (if (= closed 0) ready -53)))))
             child)))
 
@@ -62,7 +62,7 @@
         (if (< 0 child)
             (let ((ready (boxed_run_inert_bind child (boxed_run_child_session child))))
                 (if (= ready 0) child
-                    (let ((closed (boxed_run_unmap child (boxed_run_child_span))))
+                    (let ((closed (boxed_run_child_close child)))
                         (if (= closed 0) ready -53))))
             child)))
 
@@ -99,7 +99,7 @@
     (let ((child (boxed_run_virtual_open)))
         (if (< 0 child)
             (let ((result (boxed_run_copy_result parent child (boxed_run_entry_with_ro child entry ro ro_size))))
-                (let ((released (boxed_run_unmap child (boxed_run_child_span))))
+                (let ((released (boxed_run_child_close child)))
                     (if (= released 0) result -53)))
             child)))
 
@@ -131,10 +131,10 @@
                                                 (boxed_run_copy_result parent child (boxed_run_entry_with_ro child entry ro ro_size)) ready)))
                                     ; All borrowing is over. Retire the entire child (including
                                     ; the restart witness) before releasing the backing event map.
-                                    (let ((released (boxed_run_unmap child (boxed_run_child_span)))
+                                    (let ((released (boxed_run_child_close child))
                                           (disposed (boxed_run_unmap storage (* words 8))))
                                         (if (if (= disposed 0) (= released 0) 0) result -53)))))
-                        (let ((closed (boxed_run_unmap child (boxed_run_child_span)))) -53))))
+                        (let ((closed (boxed_run_child_close child))) -53))))
             child)))
 
 (defn boxed_run_plain_child ((parent :i64) (entry :i64) (ro :i64) (ro_size :i64)) :i64
@@ -145,7 +145,7 @@
                       (tag (word_buffer_set prefix 0 25 5498704197976141147)))
                     (let ((result (if (if (= owner 0) (= tag 0) 0)
                                     (boxed_run_copy_result parent child (boxed_run_entry_with_ro child entry ro ro_size)) -53)))
-                        (let ((released (boxed_run_unmap child (boxed_run_child_span))))
+                        (let ((released (boxed_run_child_close child)))
                             (if (= released 0) result -53)))))
             child)))
 
@@ -156,7 +156,7 @@
             (if (= prepared 0)
                 (let ((result (boxed_run_entry_with_ro child entry ro ro_size)))
                     (boxed_run_retire_result parent child result))
-                (let ((released (boxed_run_unmap child (boxed_run_child_span))))
+                (let ((released (boxed_run_child_close child)))
                     (if (= released 0) prepared -53))))
         child))
 

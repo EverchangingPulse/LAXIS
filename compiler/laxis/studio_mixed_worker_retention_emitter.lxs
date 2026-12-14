@@ -10,7 +10,7 @@
                 rewritten)
             (if (eq? name 'worker_program_run)
                 (let ((rewritten (launch-rewrite-exact form
-                           '(worker_platform_unmap child (worker_program_span))
+                           '(worker_program_close child)
                            '(worker_mixed_owner_release child))))
                     (arm64-require (not (= form rewritten)) "Stock Mixed Run owner teardown changed")
                     rewritten)

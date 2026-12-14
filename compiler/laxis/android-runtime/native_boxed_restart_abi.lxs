@@ -133,6 +133,6 @@
 (defn boxed_restart_retire_result ((parent :i64) (child :i64) (result :i64)) :i64
     (if (if (= parent child) 0 (< 0 (boxed_restart_owner child 0 0)))
         (let ((copied (boxed_restart_copy_result parent child result)))
-            (let ((released (boxed_restart_platform_unmap child (boxed_restart_program_span))))
+            (let ((released (boxed_restart_program_close child)))
                 (if (< released 0) -53 copied)))
         -52))
