@@ -319,13 +319,40 @@
                             (app_session_test_state_order owner arena scratch raw) 0)
                         0))))))
 
+(defn app_session_test_boolean_rollback ((published :i64) (receipt :i64)
+                                         (request :i64) (wire :i64) (raw :i64)) :i64
+    (let ((owner (word_buffer_get published 0 1))
+          (key (app_session_test_write request raw 0 1953066341 4))
+          (arg (app_session_test_write request raw 1 0 0))
+          (state (app_session_test_write request raw 2 17768543666992168 7)))
+        (let ((arena (+ owner (launch_scope_bytes)))
+              (scratch (+ owner (launch_scratch_offset))))
+            ; The first request parses true, then fails on the next token.
+            (if (= (app_session_test_no_alloc published receipt request wire arena
+                    (word_buffer_get arena 0 4) (word_buffer_get arena 2 4) 1) 0)
+                (if (= (word_buffer_get owner 2074 2311) 0)
+                    (let ((bad (app_session_test_write request raw 2 4548747170058167848 8)))
+                        (if (= (app_session_test_no_alloc published receipt request wire arena
+                                (word_buffer_get arena 0 4) (word_buffer_get arena 2 4) 1) 0)
+                            (if (= (word_buffer_get owner 2073 2311) 0)
+                                (let ((good (app_session_test_write request raw 2 1702195828 4)))
+                                    (let ((value (launch_read_state owner arena (+ raw 16) 4 scratch))
+                                          (aw (word_div (launch_arena_bytes) 8)))
+                                        (if (= (cc_kind arena aw value) 4)
+                                            (if (= (cc_field arena aw value 1) 1)
+                                                (= (word_buffer_get owner 2074 2311) 0) 0) 0)))
+                                0) 0))
+                    0)
+                0))))
+
 (defn app_session_test_render_pair ((a :i64) (ar :i64) (b :i64) (br :i64)) :i64
     (let ((request (static_word_buffer 6)) (raw (static_word_buffer 3))
           (wire (static_word_buffer 3)) (reply (static_word_buffer 128)))
         (if (= (launch_wire_init wire reply 1024) 0)
             (if (app_session_test_stateless request wire raw)
-                (if (app_session_test_state_spine a raw)
-                    (app_session_test_requests a ar b br request wire raw) 107)
+                (if (app_session_test_boolean_rollback a ar request wire raw)
+                    (if (app_session_test_state_spine a raw)
+                        (app_session_test_requests a ar b br request wire raw) 107) 108)
                 58)
             57)))
 (defn app_session_test_owner_pair () :i64

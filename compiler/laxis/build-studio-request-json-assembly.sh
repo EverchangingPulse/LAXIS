@@ -240,7 +240,7 @@ cd "$work"
           (app_input_take 1 "laxis_app_input_take")
           (app_input_charge 1 "laxis_app_input_charge")
           (app_box_word 2 "laxis_native_box_i64")
-          (app_box_bool 2 "laxis_native_startup_bool")
+          (app_box_state_scalar 3 "laxis_arena_scalar")
           (app_pair 3 "laxis_native_startup_pair")
           (app_arena 1 "laxis_native_arena")
           (app_text_sink_new 0 "laxis_native_text_sink_new")
