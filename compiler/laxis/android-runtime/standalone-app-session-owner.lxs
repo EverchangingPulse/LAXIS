@@ -1,0 +1,212 @@
+; Private serialized standalone owner lifecycle.
+; Caller must keep writable output and receipt spans stable and nonoverlapping.
+; Receipt: [phase, base, size]. Phases: EMPTY 0, CLEANUP_ONLY 1, LIVE 2, RETIRED 3.
+; Only LIVE is eligible for a future request entry point.
+
+(defn app_session_receipt_valid ((receipt :i64)) :i64
+    (word_buffer_valid receipt 3))
+
+(defn app_session_output_valid ((out :i64)) :i64
+    (word_buffer_valid out 1))
+
+(defn app_session_disjoint ((a :i64) (aw :i64) (b :i64) (bw :i64)) :i64
+    (if (< a b)
+        (= (< b (+ a (* aw 8))) 0)
+        (= (< a (+ b (* bw 8))) 0)))
+
+(defn app_session_receipt_empty ((receipt :i64)) :i64
+    (if (app_session_receipt_valid receipt)
+        (if (= (word_buffer_get receipt 0 3) 0)
+            (if (= (word_buffer_get receipt 1 3) 0)
+                (= (word_buffer_get receipt 2 3) 0)
+                0)
+            0)
+        0))
+
+(defn app_session_receipt_begin ((receipt :i64) (base :i64) (size :i64)) :i64
+    (if (if (app_session_receipt_valid receipt)
+            (if (app_session_receipt_empty receipt)
+                (if (< 0 base) (< 0 size) 0)
+                0)
+            0)
+        (if (= (word_buffer_set receipt 1 3 base) 0)
+            (if (= (word_buffer_set receipt 2 3 size) 0)
+                (word_buffer_set receipt 0 3 1)
+                -53)
+            -53)
+        -3))
+
+(defn app_session_receipt_transition ((receipt :i64) (from :i64) (to :i64)) :i64
+    (if (app_session_receipt_valid receipt)
+        (if (= (word_buffer_get receipt 0 3) from)
+            (if (if (= from 1) (= to 2) 0)
+                (word_buffer_set receipt 0 3 2)
+                (if (if (= from 2) (= to 1) 0)
+                    (word_buffer_set receipt 0 3 1)
+                    (if (if (= from 1) (= to 3) 0)
+                        (word_buffer_set receipt 0 3 3)
+                        -3)))
+            -3)
+        -3))
+
+(defn app_session_receipt_retire ((receipt :i64)) :i64
+    (if (if (app_session_receipt_valid receipt)
+            (= (word_buffer_get receipt 0 3) 1)
+            0)
+        (if (= (app_session_receipt_transition receipt 1 3) 0)
+            (if (= (word_buffer_set receipt 1 3 0) 0)
+                (word_buffer_set receipt 2 3 0)
+                -53)
+            -53)
+        -3))
+
+(defn app_session_receipt_record_cleanup
+    ((receipt :i64) (owner :i64) (bytes :i64)) :i64
+    (if (= (word_buffer_set receipt 1 3 owner) 0)
+        (if (= (word_buffer_set receipt 2 3 bytes) 0)
+            (word_buffer_set receipt 0 3 1)
+            -53)
+        -53))
+
+(defn app_session_receipt_mark_retired ((receipt :i64)) :i64
+    ; Used only after this mapping was successfully unmapped.
+    (if (= (word_buffer_set receipt 0 3 3) 0)
+        (if (= (word_buffer_set receipt 1 3 0) 0)
+            (word_buffer_set receipt 2 3 0)
+            -53)
+        -53))
+
+(defn app_session_cleanup_receipt ((receipt :i64)) :i64
+    (if (app_session_receipt_valid receipt)
+        (if (= (word_buffer_get receipt 0 3) 1)
+            (let ((base (word_buffer_get receipt 1 3))
+                  (size (word_buffer_get receipt 2 3)))
+                (if (if (< 0 base) (< 0 size) 0)
+                    (if (= (launch_unmap base size) 0)
+                        (app_session_receipt_retire receipt)
+                        -53)
+                    -3))
+            (if (= (word_buffer_get receipt 0 3) 3) 0 -3))
+        -3))
+
+(defn app_session_prepare_cleanup ((receipt :i64)) :i64
+    (if (app_session_receipt_valid receipt)
+        (if (= (word_buffer_get receipt 0 3) 1)
+            0
+            (if (= (word_buffer_get receipt 0 3) 2)
+                (app_session_receipt_transition receipt 2 1)
+                (if (= (word_buffer_get receipt 0 3) 3) 0 -3)))
+        -3))
+
+(defn app_session_rollback ((receipt :i64) (status :i64)) :i64
+    (if (= (app_session_prepare_cleanup receipt) 0)
+        (if (= (word_buffer_get receipt 0 3) 3)
+            status
+            (if (= (app_session_cleanup_receipt receipt) 0)
+                status
+                -53))
+        -53))
+
+(defn app_session_bytes () :i64
+    (+ (launch_owner_bytes) (* 8 (session_event_words))))
+
+(defn app_session_service_init ((owner :i64) (services :i64)) :i64
+    (let ((event_words (session_event_words))
+          (timer_words (session_timer_words 64)))
+        ; The event span is prepared first with the total combined size.
+        (let ((event_status
+                (session_prepare_events owner services event_words)))
+            (if (= event_status 0)
+                ; Timer binding receives only the timer prefix size.
+                (let ((timer_status
+                        (session_bind_timer owner services timer_words)))
+                    (if (= timer_status 0) 0 timer_status))
+                event_status))))
+
+(defn app_session_publish ((out :i64) (receipt :i64) (owner :i64)) :i64
+    (if (= (app_session_receipt_transition receipt 1 2) 0)
+        (if (= (word_buffer_set out 0 1 owner) 0)
+            0
+            (app_session_rollback receipt -53))
+        (app_session_rollback receipt -53)))
+
+(defn app_session_initialize ((out :i64) (receipt :i64) (owner :i64)) :i64
+    (let ((initialized (launch_init owner (+ owner (launch_scope_bytes)))))
+        (if (< initialized 0)
+            (app_session_rollback receipt initialized)
+            (let ((services (+ owner (launch_owner_bytes))))
+                (let ((service_status
+                        (app_session_service_init owner services)))
+                    (if (= service_status 0)
+                        (app_session_publish out receipt owner)
+                        (app_session_rollback receipt service_status)))))))
+
+(defn app_session_create_mapped ((out :i64) (receipt :i64)
+                                 (owner :i64) (bytes :i64)) :i64
+    ; Record ownership before initialization or either service call.
+    (if (= (app_session_receipt_begin receipt owner bytes) 0)
+        (app_session_initialize out receipt owner)
+        ; If recording fails, first try to release the new mapping. If that
+        ; fails, retain a cleanup receipt so the caller can retry close.
+        (let ((unmapped (launch_unmap owner bytes)))
+            (if (= unmapped 0)
+                (let ((retired (app_session_receipt_mark_retired receipt)))
+                    -53)
+                (let ((recorded
+                        (app_session_receipt_record_cleanup
+                            receipt owner bytes)))
+                    -53)))))
+
+(defn app_session_create ((out :i64) (receipt :i64)) :i64
+    (if (app_session_output_valid out)
+        (if (app_session_receipt_valid receipt)
+            (if (app_session_disjoint out 1 receipt 3)
+                (if (= (word_buffer_get out 0 1) 0)
+                    (if (app_session_receipt_empty receipt)
+                        (let ((bytes (app_session_bytes)))
+                            (let ((owner (launch_map 0 bytes 3 34 -1 0)))
+                                (if (< 0 owner)
+                                    (app_session_create_mapped
+                                        out receipt owner bytes)
+                                    -53)))
+                        -3)
+                    -3)
+                -3)
+            -3)
+        -3))
+
+(defn app_session_close ((out :i64) (receipt :i64)) :i64
+    (if (app_session_output_valid out)
+        (if (app_session_receipt_valid receipt)
+            (if (app_session_disjoint out 1 receipt 3)
+                (let ((owner (word_buffer_get out 0 1))
+                      (phase (word_buffer_get receipt 0 3)))
+                    (if (= phase 3)
+                        (if (= owner 0)
+                            0
+                            (word_buffer_set out 0 1 0))
+                        (if (= phase 2)
+                            (if (= owner (word_buffer_get receipt 1 3))
+                                (if (= (app_session_receipt_transition
+                                            receipt 2 1) 0)
+                                    (if (= (app_session_cleanup_receipt
+                                                receipt) 0)
+                                        (word_buffer_set out 0 1 0)
+                                        -53)
+                                    -53)
+                                -3)
+                            (if (= phase 1)
+                                (if (if (= owner 0)
+                                        (= owner 0)
+                                        (= owner (word_buffer_get receipt 1 3)))
+                                    (if (= (app_session_cleanup_receipt
+                                                receipt) 0)
+                                        (if (= owner 0)
+                                            0
+                                            (word_buffer_set out 0 1 0))
+                                        -53)
+                                    -3)
+                                -3))))
+                -3)
+            -3)
+        -3))

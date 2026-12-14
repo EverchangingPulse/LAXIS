@@ -26,6 +26,94 @@ if [[ ${1:-} == --verify-counter-emission ]]; then
     echo 'PASS: original counter emits native integer?; standalone workspace I/O stays denied.'
     exit 0
 fi
+if [[ ${1:-} == --retained-owner-create-close ]]; then
+    (( $# == 5 )) || {
+        echo "Usage: $0 --retained-owner-create-close LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64 NATIVE_ARCHIVE_DIR" >&2
+        exit 2
+    }
+
+    bootstrap=$(realpath -- "$2")
+    llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4")
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    native=$(realpath -e -- "$5")
+    w=$(mktemp -d)
+    trap 'rm -rf -- "$w"' EXIT
+    cd "$w"
+
+    cat > app.lxs <<'LXS'
+(defn dispatch (event argument state) state)
+LXS
+    bash "$root/build-closed-source-assembly.sh" \
+        --boxed-app "$bootstrap" app.S app.lxs
+
+    bash "$root/build-studio-request-json-assembly.sh" \
+        --standalone-app "$bootstrap" reply.S
+    bash "$root/build-studio-request-json-assembly.sh" \
+        --standalone-owner-retained-test "$bootstrap" retained-test.S
+
+    "$llvm/aarch64-linux-android26-clang" -c reply.S -o reply.o
+
+    rename_args=()
+    while IFS= read -r symbol; do
+        rename_args+=(--redefine-sym "$symbol=fixture_$symbol")
+    done <<'SYMBOLS'
+laxis_reader_studio_json_boolean
+laxis_reader_studio_json_control
+laxis_reader_studio_json_failure
+laxis_reader_studio_json_hex
+laxis_reader_studio_json_integer
+laxis_reader_studio_json_item_byte
+laxis_reader_studio_json_item_length
+laxis_reader_studio_json_items
+laxis_reader_studio_json_message
+laxis_reader_studio_json_model
+laxis_reader_studio_json_negative_digits
+laxis_reader_studio_json_success
+laxis_reader_studio_json_text
+laxis_reader_studio_json_text_byte
+laxis_reader_studio_json_text_walk
+laxis_reader_studio_json_value
+laxis_reader_studio_json_view_kind
+laxis_reader_studio_json_write_reply
+laxis_studio_json_text_byte
+laxis_studio_json_text_length
+SYMBOLS
+    "$llvm/llvm-objcopy" "${rename_args[@]}" reply.o reply-fixture.o
+
+    archives=(
+        "$native/liblaxis_studio_seed_joint_run.a"
+        "$native/liblaxis_studio_seed_boxed_restart_abi.a"
+        "$native/liblaxis_studio_seed_boxed_restart_abi_relocations.a"
+        "$native/liblaxis_studio_seed.a"
+        "$native/liblaxis_studio_seed_preferences.a"
+        "$native/liblaxis_android_data_activation.a"
+        "$native/liblaxis_android_linked_calls.a"
+        "$native/liblaxis_android_loader_frames.a"
+        "$native/liblaxis_android_native_callables.a"
+        "$native/liblaxis_android_runtime_bindings.a"
+    )
+
+    "$llvm/aarch64-linux-android26-clang" \
+        -Wall -Wextra -Werror -static \
+        -Wl,--no-undefined,--gc-sections,--wrap=laxis_studio_launch_services \
+        -I"$root/android-runtime" \
+        retained-test.S app.S reply-fixture.o \
+        "$root/android-runtime/native-callables-generated.S" \
+        "$root/android-runtime/native-callable-slots.S" \
+        "$root/android-runtime/runtime-bindings-generated.S" \
+        "$root/standalone-runtime/studio-wire-buffer.S" \
+        "$root/standalone-runtime/value-arena.S" \
+        "$root/standalone-runtime/studio-aot-byte.S" \
+        "$root/standalone-proof/bionic-test-tls.S" \
+        -Wl,--start-group "${archives[@]}" -Wl,--end-group \
+        -lm -o native-app-session-test
+
+    timeout 20 "$qemu" ./native-app-session-test
+    printf '%s\n' 'PASS: retained standalone owner creates and closes two isolated sessions.'
+    exit 0
+fi
+
 if (( $# != 3 )); then echo "Usage: $0 LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 llvm=$(realpath -- "$2")

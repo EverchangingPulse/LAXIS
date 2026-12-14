@@ -5,6 +5,8 @@ profile=studio
 case ${1:-} in
     --standalone-app) profile=app; shift ;;
     --standalone-launch-owner) profile=owner; shift ;;
+    --standalone-owner-retained) profile=owner-retained; shift ;;
+    --standalone-owner-retained-test) profile=owner-retained-test; shift ;;
     --studio-json-owner) profile=json-owner; shift ;;
     --studio-json-owner-probe) profile=json-owner-probe; shift ;;
     --studio-session-owner) profile=session-owner; shift ;;
@@ -13,7 +15,7 @@ case ${1:-} in
     --sparse-studio-session-owner) profile=sparse-session-owner; shift ;;
     --text-view) profile=view; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--standalone-app|--standalone-launch-owner|--studio-json-owner|--studio-json-owner-probe|--studio-session-owner|--joint-studio-session-owner|--studio-session-owner-probe|--sparse-studio-session-owner|--text-view] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--standalone-app|--standalone-launch-owner|--standalone-owner-retained|--standalone-owner-retained-test|--studio-json-owner|--studio-json-owner-probe|--studio-session-owner|--joint-studio-session-owner|--studio-session-owner-probe|--sparse-studio-session-owner|--text-view] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -59,30 +61,65 @@ cd "$work"
     (text+ ".global " api "\n.hidden " api "\n.type " api ",%function\n"
         ".set " api ",laxis_reader_" name "\n"))
 
+(defn launch-owner-imports ()
+    '((native_buffer_capability 0 "")
+      (launch_byte 2 "laxis_aot_byte")
+      (launch_arena_init 4 "laxis_app_arena_init")
+      (launch_environment_init 6 "laxis_environment_init")
+      (launch_box_text 3 "laxis_arena_text")
+      (launch_input_valid 3 "laxis_reader_app_launch_inputs")
+      (launch_parse_state 2 "laxis_reader_app_state_parse")
+      (launch_reply_state 3 "laxis_reader_app_reply_state")
+      (launch_app_dispatch 2 "laxis_native_app_dispatch")
+      (launch_app_reply 3 "laxis_native_app_reply")
+      (launch_wire_init 3 "laxis_studio_wire_init")
+      (launch_wire_clear 1 "laxis_studio_wire_clear")
+      (launch_wire_data 1 "laxis_studio_wire_data")
+      (launch_wire_capacity 1 "laxis_studio_wire_capacity")
+      (launch_compare 3 "memcmp")
+      (launch_map 6 "mmap")
+      (launch_unmap 2 "munmap")))
+
 (defn emit-launch-owner (source)
     (list true (text+
-        (arm64-standalone-reader-unit (read source)
-            '((native_buffer_capability 0 "")
-              (launch_byte 2 "laxis_aot_byte")
-              (launch_arena_init 4 "laxis_app_arena_init")
-              (launch_environment_init 6 "laxis_environment_init")
-              (launch_box_text 3 "laxis_arena_text")
-              (launch_input_valid 3 "laxis_reader_app_launch_inputs")
-              (launch_parse_state 2 "laxis_reader_app_state_parse")
-              (launch_reply_state 3 "laxis_reader_app_reply_state")
-              (launch_app_dispatch 2 "laxis_native_app_dispatch")
-              (launch_app_reply 3 "laxis_native_app_reply")
-              (launch_wire_init 3 "laxis_studio_wire_init")
-              (launch_wire_clear 1 "laxis_studio_wire_clear")
-              (launch_wire_data 1 "laxis_studio_wire_data")
-              (launch_wire_capacity 1 "laxis_studio_wire_capacity")
-              (launch_compare 3 "memcmp")
-              (launch_map 6 "mmap")
-              (launch_unmap 2 "munmap")))
+        (arm64-standalone-reader-unit (read source) (launch-owner-imports))
         (launch-owner-alias "laxis_native_app_render" "app_owner_render")
         (launch-owner-alias "laxis_app_input_peek" "app_owner_peek")
         (launch-owner-alias "laxis_app_input_take" "app_owner_take")
         (launch-owner-alias "laxis_app_input_charge" "app_owner_charge"))))
+
+(defn emit-launch-owner-retained (owner-source retained-source)
+    (let ((forms (append (read owner-source) (read retained-source))))
+        (list true (text+
+            (arm64-standalone-reader-unit forms
+                (append (launch-owner-imports)
+                    '((session_event_words 0 "laxis_reader_owned_event_combined_words")
+                      (session_prepare_events 3 "laxis_reader_owned_event_prepare_combined")
+                      (session_timer_words 1 "laxis_reader_owned_timer_words")
+                      (session_bind_timer 3 "laxis_reader_owned_timer_bind_combined"))))
+            (launch-owner-alias "laxis_native_app_render" "app_owner_render")
+            (launch-owner-alias "laxis_app_input_peek" "app_owner_peek")
+            (launch-owner-alias "laxis_app_input_take" "app_owner_take")
+            (launch-owner-alias "laxis_app_input_charge" "app_owner_charge")
+            (launch-owner-alias "laxis_native_app_session_create" "app_session_create")
+            (launch-owner-alias "laxis_native_app_session_close" "app_session_close")))))
+
+(defn emit-launch-owner-retained-test (owner-source retained-source fixture-source)
+    (let ((forms (append (read owner-source) (append (read retained-source) (read fixture-source)))))
+        (list true (text+
+            (arm64-standalone-reader-unit forms
+                (append (launch-owner-imports)
+                    '((session_event_words 0 "laxis_reader_owned_event_combined_words")
+                      (session_prepare_events 3 "laxis_reader_owned_event_prepare_combined")
+                      (session_timer_words 1 "laxis_reader_owned_timer_words")
+                      (session_bind_timer 3 "laxis_reader_owned_timer_bind_combined"))))
+            (launch-owner-alias "laxis_native_app_render" "app_owner_render")
+            (launch-owner-alias "laxis_app_input_peek" "app_owner_peek")
+            (launch-owner-alias "laxis_app_input_take" "app_owner_take")
+            (launch-owner-alias "laxis_app_input_charge" "app_owner_charge")
+            (launch-owner-alias "laxis_native_app_session_create" "app_session_create")
+            (launch-owner-alias "laxis_native_app_session_close" "app_session_close")
+            (launch-owner-alias "main" "app_session_test_main")))))
 
 (defn emit (source view profile)
     (list true (text+
@@ -175,6 +212,21 @@ if [[ $profile == *session-owner ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-session-owner \
         "($(cat "$root/android-runtime/studio_session_owner.lxs")
 )" "$sparse" > generated.S
+    test -s generated.S
+    sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
+    exit
+fi
+if [[ $profile == owner-retained || $profile == owner-retained-test ]]; then
+    entry=emit-launch-owner-retained
+    args=("($(cat "$root/android-runtime/standalone-app-owner.lxs")
+)" "($(cat "$root/android-runtime/standalone-app-session-owner.lxs")
+)")
+    if [[ $profile == owner-retained-test ]]; then
+        entry=emit-launch-owner-retained-test
+        args+=("($(cat "$root/tests_standalone_app_session_owner.lxs")
+)")
+    fi
+    "$bootstrap" call-task "$work/compiler.lxs" "$entry" "${args[@]}" > generated.S
     test -s generated.S
     sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
     exit
