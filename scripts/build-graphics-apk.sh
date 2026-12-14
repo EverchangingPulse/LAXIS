@@ -89,6 +89,7 @@ verify_core() {
                 echo "Gradle core lacks its private compiled Mixed Run worker owner: $file" >&2
                 return 1
             fi
+            verify_joint_run_core "$readelf" "$cores/$file" || return 1
         fi
     done
 }
