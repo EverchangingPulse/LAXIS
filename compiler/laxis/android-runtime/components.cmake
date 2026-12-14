@@ -437,6 +437,7 @@ function(laxis_generate_workspace_seed target)
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_lazy_sequences.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_shared_lazy_array.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_canvas.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_canvas_conditions.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_scalar_math.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_sequence_primitives.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_text_values.lxs"

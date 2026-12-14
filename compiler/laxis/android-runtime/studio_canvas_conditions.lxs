@@ -1,0 +1,27 @@
+(defn canvas_dimensions_condition ((env :i64)) :i64
+    (let ((type (canvas_error_type env)))
+        (if (< type 0) type
+            (let ((message (canvas_error_text env)))
+                (if (< message 0) message
+                    (canvas_raise env message type))))))
+
+(defn canvas_session_make_checked ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= count 2) 1 (= count 3))
+        (if (circular_arguments_ok args count)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (if (canvas_args_coordinate arena words args count 0 2)
+                            (if (if (= count 2) 1
+                                    (canvas_color_ok arena words
+                                        (word_buffer_get args 2 count)))
+                                (if (canvas_dimensions_ok
+                                        (canvas_arg arena words args count 0)
+                                        (canvas_arg arena words args count 1))
+                                    (canvas_make_args arena words args count)
+                                    (canvas_dimensions_condition env))
+                                -52)
+                            -52)
+                        -53)))
+            -52)
+        -51))

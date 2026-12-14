@@ -196,6 +196,28 @@ LXS
     printf '%s\n' '(* 6 7)' > "$w/projects/cli/src/main.lxs"
     printf '%s\n' '(assert-equal 42 (* 6 7))' > "$w/projects/cli/tests/core.lxs"
     printf '%s\n' '(text+ "mixed " "interpreter")' > "$w/projects/cli/src/mixed.lxs"
+    timeout 90 "$qemu" "$cli" studio-request "$w" panel Console '' \
+        eval '(try (canvas 0 1) (catch error c (ex-message c)))' '' \
+        eval '(do (def cv (canvas 2 2)) (draw-pixel cv 1 1 (rgb 1 2 3)) (pixel cv 1 1))' '' \
+        eval '(* 6 8)' '' > "$w/canvas-conditions.out"
+    python3 - "$w/canvas-conditions.out" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+def consoles(item):
+    if isinstance(item, list):
+        if len(item) > 3 and item[0] == "console" and isinstance(item[3], str):
+            yield item[3]
+        else:
+            for child in item:
+                yield from consoles(child)
+models = [json.loads(row) for row in Path(sys.argv[1]).read_text().splitlines()]
+expected = ['"canvas dimensions must be 1..4096"', "66051", "48"]
+assert len(models) == len(expected) + 1, models
+for model, result in zip(models[1:], expected):
+    assert any(log.splitlines()[-1:] == [result] for log in consoles(model)), model
+PYTHON
+    echo "PASS: Canvas range error is catchable and Console survives in the same owner"
     task() { timeout 30 "$qemu" "$cli" ide-task "$w" "$studio" cli "$@"; }
     task build '' Debug > "$w/build.out"
     test -f "$w/build-asm/projects/cli/src/main.lxs/module.S"

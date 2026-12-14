@@ -298,6 +298,7 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/studio_lazy_sequences.lxs" lazy-sequences.lxs
     cp "$root/android-runtime/native_shared_lazy_array.lxs" shared-lazy-array.lxs
     cp "$root/android-runtime/native_canvas.lxs" canvas.lxs
+    cp "$root/android-runtime/studio_canvas_conditions.lxs" canvas-conditions.lxs
     cp "$root/android-runtime/native_scalar_math.lxs" scalar-math.lxs
     cp "$root/android-runtime/native_sequence_primitives.lxs" sequence-primitives.lxs
     cp "$root/android-runtime/native_text_values.lxs" text-values.lxs
@@ -507,6 +508,14 @@ fi
         "    cmp x1, #0\n    b.eq .Ltrie_type\n    cmp x1, #1\n    b.eq .Ltrie_key\n    mov x0, #-52\n    ret\n"
         (launch-trie-literal ".Ltrie_type" "expected trie" "laxis_native_startup_literal_text")
         (launch-trie-literal ".Ltrie_key" "trie key must be text" "laxis_native_startup_literal_text")))
+
+(defn launch-canvas-conditions ()
+    (text+ ".text\n.p2align 2\n.hidden laxis_canvas_error_type\n"
+        (launch-trie-literal "laxis_canvas_error_type" "error"
+            "laxis_native_intern_build_symbol")
+        ".p2align 2\n.hidden laxis_canvas_error_text\n"
+        (launch-trie-literal "laxis_canvas_error_text"
+            "canvas dimensions must be 1..4096" "laxis_native_startup_literal_text")))
 
 (defn launch-type-names ()
     (let ((names '(":nil" ":string" ":cons" ":i64" ":bool" ":function" ":function" ":symbol"
@@ -760,6 +769,7 @@ fi
               (circular_session_words 1 "laxis_reader_circular_session_words")
               ))
         (launch-trie-conditions)
+        (launch-canvas-conditions)
         (launch-type-names)
         (arm64-standalone-reader-unit
             (read (text+ "(" (read-text-file "value-introspection.lxs") "\n)"))
@@ -832,8 +842,12 @@ fi
               ))
         (launch-trace-label "software" "software")
         (arm64-standalone-reader-unit
-            (read (text+ "(" (read-text-file "canvas.lxs") "\n)"))
+            (read (text+ "(" (read-text-file "canvas.lxs") "\n"
+                         (read-text-file "canvas-conditions.lxs") "\n)"))
             '((native_buffer_capability 0 "")
+              (canvas_error_type 1 "laxis_canvas_error_type")
+              (canvas_error_text 1 "laxis_canvas_error_text")
+              (canvas_raise 3 "laxis_reader_native_raise_error_value")
               (cc_kind 3 "laxis_reader_cc_kind")
               (cc_field 4 "laxis_reader_cc_field")
               (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
