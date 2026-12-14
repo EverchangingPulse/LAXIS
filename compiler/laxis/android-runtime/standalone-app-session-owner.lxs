@@ -112,7 +112,7 @@
 
 (defn app_session_service_init ((owner :i64) (services :i64)) :i64
     (let ((event_words (session_event_words))
-          (timer_words (session_timer_words 64)))
+          (timer_words (session_timer_words (event_timer_owner_capacity))))
         ; The event span is prepared first with the total combined size.
         (let ((event_status
                 (session_prepare_events owner services event_words)))
