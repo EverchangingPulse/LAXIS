@@ -194,6 +194,7 @@ sparse_audit=false
 owned_services=false
 mixed_retention=false
 mixed_worker_only=false
+joint_run=false
 if [[ ${1:-} == --native-launch ]]; then
     profile=2
     [[ $# == 5 ]] || { echo "Native launch requires an explicit build-owned entry source" >&2; exit 2; }
@@ -221,6 +222,12 @@ elif [[ ${1:-} == --production-sparse-queue-audit ]]; then
 elif [[ ${1:-} == --production-sparse-queue ]]; then
     profile=3
     sparse_queue=true
+    shift
+elif [[ ${1:-} == --production-joint-run ]]; then
+    profile=3
+    owned_services=true
+    mixed_retention=true
+    joint_run=true
     shift
 elif [[ ${1:-} == --production-mixed-retention || ${1:-} == --production-mixed-retention-worker-assembly ]]; then
     profile=3
@@ -431,6 +438,11 @@ fi
         printf '%s\n' '(defn launch-owned-service-bindings () (quote (("%studio-live-owned-services-capability" 12))))'
     else
         printf '%s\n' '(defn launch-owned-service-bindings () nil)'
+    fi
+    if [[ $joint_run == true ]]; then
+        printf '%s\n' '(defn launch-joint-run-bindings () (quote (("%studio-joint-run-owner-capability" 12))))'
+    else
+        printf '%s\n' '(defn launch-joint-run-bindings () nil)'
     fi
     cat <<'LXS'
 (defn launch-grapheme-range-table (key rows)
@@ -1143,6 +1155,20 @@ fi
                 (cons (launch-rewrite-exact (car form) original replacement)
                       (launch-rewrite-exact (cdr form) original replacement)))
             form)))
+
+; Only rewrite the trusted listing call in the installed native Run route.
+; The producer still authenticates the image; the header only chooses an owner.
+(defn launch-joint-run-route (form)
+    (if (eq? (at form 1) 'studio-native-run-form)
+        (let ((updated (launch-rewrite-exact form
+                          '(studio-run-owned-restart-listing listing)
+                          '(if (text-prefix? listing
+                                 "// LAXIS unlinked boxed virtual timer assembly\n// LAXIS unlinked boxed restart, timer and event assembly\n")
+                               (studio-run-owned-joint-listing listing)
+                               (studio-run-owned-restart-listing listing)))))
+            (arm64-require (not (= form updated)) "Studio native Run listing call changed")
+            updated)
+        form))
 
 (defn launch-layout-validation (forms)
     (let ((comparisons (launch-renderer-declarations forms '(layout-stock-legacy? layout-load-bundled)
@@ -3897,7 +3923,8 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                                (map (fn (form)
                                    (if (eq? (at form 1) 'run-selected-mode)
                                        (cons 'defn (cons 'studio-scalar-run-selected (cdr (cdr form))))
-                                       form))
+                                       (if (null? (launch-joint-run-bindings)) form
+                                           (launch-joint-run-route form))))
                                    scalar)
                                scalar))
                        (launch-renderer-declarations forms '(ps-test-path ps-test-paths) "project test paths")
@@ -3954,6 +3981,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                     (if production? '(("%studio-phase-reader-capability" 12)
                                       ("%studio-interpreter-owned-clock-capability" 12)) nil)
                     (launch-owned-service-bindings)
+                    (launch-joint-run-bindings)
                     (launch-bindings (arm64-workspace-first-defs forms))
                     (launch-bindings post-seed)
                     '(("layout-embedded-source" 11)))))

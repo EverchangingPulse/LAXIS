@@ -133,12 +133,27 @@ laxis_owner_session_unlock:
 ")
 
 (defn arm64-studio-session-owner (src sparse?)
-    (let ((allocator (if sparse? "studio_sparse_owner" "studio_owner")))
+    (arm64-studio-session-owner-with-joint src sparse? nil))
+
+(defn arm64-studio-session-owner-with-joint (src sparse? joint)
+    (let ((forms (read src))
+          (allocator (if sparse? "studio_sparse_owner" "studio_owner")))
         (text+ (arm64-studio-session-owner-abi)
-            (arm64-standalone-reader-unit (read src)
+            (arm64-standalone-reader-unit
+                (if joint
+                    (append (filter (fn (form)
+                        (not (if (eq? (at form 1) 'studio_owner_session_destroy) true
+                                 (eq? (at form 1) 'session_owner_bytes)))) forms) joint)
+                    forms)
                 (append (list
                           (list 'session_owner_allocate 2 (text+ "laxis_reader_" allocator "_allocate"))
                           (list 'session_owner_free 1 (text+ "laxis_reader_" allocator "_release")))
+                    (if joint
+                        '((session_joint_cleanup 2 "laxis_reader_bcjo_cleanup")
+                          (session_joint_listing 4 "laxis_reader_bcjo_studio_listing")
+                          (session_joint_box 2 "laxis_native_box_literal_i64")
+                          (session_joint_reply 3 "laxis_reader_boxed_producer_reply"))
+                        nil)
                     '((native_buffer_capability 0 "")
                       (session_owner_copy 3 "memcpy")
                       (session_owner_close 1 "close")

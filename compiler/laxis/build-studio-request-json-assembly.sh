@@ -8,11 +8,12 @@ case ${1:-} in
     --studio-json-owner) profile=json-owner; shift ;;
     --studio-json-owner-probe) profile=json-owner-probe; shift ;;
     --studio-session-owner) profile=session-owner; shift ;;
+    --joint-studio-session-owner) profile=joint-session-owner; shift ;;
     --studio-session-owner-probe) profile=session-owner-probe; shift ;;
     --sparse-studio-session-owner) profile=sparse-session-owner; shift ;;
     --text-view) profile=view; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--standalone-app|--standalone-launch-owner|--studio-json-owner|--studio-json-owner-probe|--studio-session-owner|--studio-session-owner-probe|--sparse-studio-session-owner|--text-view] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--standalone-app|--standalone-launch-owner|--studio-json-owner|--studio-json-owner-probe|--studio-session-owner|--joint-studio-session-owner|--studio-session-owner-probe|--sparse-studio-session-owner|--text-view] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -34,6 +35,7 @@ cd "$work"
     if [[ $profile == *session-owner* ]]; then
         cat -- "$managed/arm64-studio-session-owner-emitter.lxs"
         printf '%s\n' '(defn emit-session-owner (src sparse?) (list true (arm64-studio-session-owner src (read sparse?))))'
+        printf '%s\n' '(defn emit-joint-session-owner (src joint) (list true (arm64-studio-session-owner-with-joint src false (read joint))))'
         printf '%s\n' '(defn emit-session-owner-probe (src) (list true (arm64-studio-session-owner-probe src)))'
     fi
     cat <<'LXS'
@@ -153,6 +155,15 @@ fi
 if [[ $profile == session-owner-probe ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-session-owner-probe \
         "($(cat "$root/tests_studio_session_owner.lxs")
+)" > generated.S
+    test -s generated.S
+    sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
+    exit
+fi
+if [[ $profile == joint-session-owner ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-joint-session-owner \
+        "($(cat "$root/android-runtime/studio_session_owner.lxs")
+)" "($(cat "$root/android-runtime/studio_session_joint_run.lxs")
 )" > generated.S
     test -s generated.S
     sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"

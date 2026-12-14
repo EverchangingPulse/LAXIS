@@ -68,11 +68,27 @@
     (if (= (word_buffer_set slots (+ (* index 2) 1) 33 owner) 0)
         (word_buffer_set slots (* index 2) 33 token) -53))
 
-(defn sj_take ((slots :i64) (token :i64)) :i64
-    (let ((index (sj_find slots token 0)))
-        (if (< index 0) 0
-            (let ((owner (word_buffer_get slots (+ (* index 2) 1) 33)))
-                (if (= (sj_publish slots index 0 0) 0) owner 0)))))
+; A negative token keeps a closed owner's resources reachable but can
+; never be found by a client. Only the existing JNI gate mutates these rows.
+(defn sj_retire_slot ((slots :i64) (index :i64)) :i64
+    (let ((owner (word_buffer_get slots (+ (* index 2) 1) 33)))
+        (let ((status (sj_destroy owner)))
+            (if (= status 0) (sj_publish slots index 0 0) status))))
+
+(defn sj_retry_retired ((slots :i64) (index :i64)) :i64
+    (if (= index (sj_index_limit)) 0
+        (let ((ignored (if (< (word_buffer_get slots (* index 2) 33) 0)
+                           (sj_retire_slot slots index) 0)))
+            (sj_retry_retired slots (+ index 1)))))
+
+(defn sj_retire_unpublished ((slots :i64) (owner :i64)) :i64
+    (if (= owner 0) 0
+        (let ((index (sj_find slots 0 0)))
+            (if (< index 0) -53
+                ; A native start consumed no registry slot unless it
+                ; published successfully, which clears its scratch owner.
+                (if (= (sj_publish slots index -9223372036854775808 owner) 0)
+                    (sj_retire_slot slots index) -53)))))
 
 (defn sj_borrow_memory ((jni :i64) (type :i64) (memory :i64)) :i64
     (if (if (= (word_buffer_set memory 15 20 jni) 0)
@@ -104,7 +120,8 @@
 
 (defn sj_start_locked ((jni :i64) (type :i64) (token :i64) (memory :i64) (fd :i64)) :i64
     (let ((slots (sj_slots)))
-        (let ((index (sj_find slots 0 0)) (next (word_buffer_get slots 32 33)))
+        (let ((retried (sj_retry_retired slots 0)))
+      (let ((index (sj_find slots 0 0)) (next (word_buffer_get slots 32 33)))
             (if (if (< index 0) 1 (= next 9223372036854775807)) -53
                 (let ((status (sj_start_owner jni type memory fd)))
                     (if (< status 0) status
@@ -119,7 +136,7 @@
                                                       (cleared (word_buffer_set memory 3 20 0)))
                                                     (word_buffer_set memory 17 20 reply)))
                                             -3))
-                                    -53)))))))))
+                                    -53))))))))))
 
 (defn sj_start_path ((jni :i64) (type :i64) (token :i64) (memory :i64)) :i64
     (let ((size (word_buffer_get memory 11 20)) (path (sj_first memory)))
@@ -129,7 +146,7 @@
                     (let ((gate (sj_gate)))
                         (let ((result (if (= (sj_trylock gate) 0)
                                         (let ((value (sj_start_locked jni type token memory fd)))
-                                            (let ((destroyed (sj_destroy (word_buffer_get memory 3 20)))
+                                            (let ((destroyed (sj_retire_unpublished (sj_slots) (word_buffer_get memory 3 20)))
                                                   (cleared (word_buffer_set memory 3 20 0)))
                                                 (let ((unlocked (sj_unlock gate))) value)))
                                         -50)))
@@ -167,12 +184,13 @@
             -53)))
 
 (defn sj_use_locked ((jni :i64) (type :i64) (token :i64) (memory :i64) (mode :i64)) :i64
-    (let ((owner (sj_lookup (sj_slots) token)))
+    (let ((retried (sj_retry_retired (sj_slots) 0)))
+      (let ((owner (sj_lookup (sj_slots) token)))
         (if (= owner 0) -50
             (let ((status (sj_owner_use jni type owner memory mode)))
                 (if (< status 0) status
                     (let ((reply (sj_reply jni memory)))
-                        (if (= reply 0) -53 (word_buffer_set memory 17 20 reply))))))))
+                        (if (= reply 0) -53 (word_buffer_set memory 17 20 reply)))))))))
 
 (defn sj_use ((jni :i64) (type :i64) (token :i64) (first :i64) (argument :i64) (edited :i64)
               (mode :i64)) :i64
@@ -199,12 +217,20 @@
 (defn sj_query ((jni :i64) (type :i64) (token :i64) (first :i64) (argument :i64)) :i64
     (sj_use jni type token first argument 0 2))
 
+(defn sj_close_locked ((slots :i64) (token :i64)) :i64
+    (let ((old (sj_find slots token 0)))
+        (if (< old 0)
+            (let ((pending (sj_find slots (- 0 token) 0)))
+                (if (< pending 0) 0 (sj_retire_slot slots pending)))
+            (if (= (word_buffer_set slots (* old 2) 33 (- 0 token)) 0)
+                (sj_retire_slot slots old) -53))))
+
 (defn sj_close ((jni :i64) (type :i64) (token :i64)) :i64
     (if (< 0 token)
         (let ((gate (sj_gate)))
             (if (= (sj_lock gate) 0)
-                (let ((owner (sj_take (sj_slots) token)))
-                    (let ((unlocked (sj_unlock gate))) (sj_destroy owner)))
+                (let ((status (sj_close_locked (sj_slots) token)))
+                    (let ((unlocked (sj_unlock gate))) status))
                 0))
         0))
 

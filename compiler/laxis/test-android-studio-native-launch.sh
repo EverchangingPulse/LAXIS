@@ -3,6 +3,50 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
 
+if [[ ${1:-} == --production-joint-run ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-joint-run STATIC_LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; }
+    cli=$(realpath -- "$2")
+    qemu=$(realpath -- "$3")
+    [[ $(readelf -h "$cli" | awk '/Type:/ { print $2 }') == EXEC ]] ||
+        { echo 'Joint Run trace needs a fixed-address static Studio CLI' >&2; exit 2; }
+    if ! read -r address width < <(readelf -Ws "$cli" | awk '$8=="laxis_reader_studio_owner_joint_listing" && !found { print $2,$3; found=1 }') ||
+            [[ ! $address =~ ^[[:xdigit:]]+$ || ! $width =~ ^[1-9][0-9]*$ ]]; then
+        echo 'The linked Studio CLI lacks the private joint Run entry' >&2
+        exit 1
+    fi
+    w=$(mktemp -d)
+    trap 'rm -rf -- "$w"' EXIT
+    capture="(let ((emit emit-event) (post after-ms))
+        (restart-case (do (on-event 'fixture (fn (payload) (invoke-restart 'rescue payload)))
+                          (post 1 (fn (due) (emit 'fixture (+ due 40))))
+                          (advance-time-ms 1) 7)
+            (rescue (value) (+ value 1))))"
+    wrong="(let ((emit emit-event) (post after-ms))
+        (restart-case (do (on-event 'fixture (fn (payload) (invoke-restart 'rescue)))
+                          (post 1 (fn (due) (emit 'fixture due)))
+                          (advance-time-ms 1) 7)
+            (rescue (value) value)))"
+    stock="(restart-case (do (after-ms 1 (fn (due) (invoke-restart 'rescue)))
+                            (advance-time-ms 1) 7) (rescue () 41))"
+    run=(-d in_asm -dfilter "0x${address}+${width}")
+    timeout 90 "$qemu" "${run[@]}" -D "$w/joint.log" "$cli" studio-request "$w" \
+        run-mode '' "$capture" run-mode '' "$wrong" run-mode '' "$capture" > "$w/joint.lxd"
+    sed -n '1p' "$w/joint.lxd" | grep -Fq '\u000a42\u000a'
+    sed -n '2p' "$w/joint.lxd" | grep -Fq 'incorrect restart argument count'
+    sed -n '3p' "$w/joint.lxd" | grep -Fq '\u000a42\u000a'
+    grep -Eq '^[[:space:]]*0x[[:xdigit:]]+:' "$w/joint.log"
+    timeout 60 "$qemu" "${run[@]}" -D "$w/stock.log" "$cli" studio-request "$w" \
+        run-mode '' "$stock" run-mode '' '(+ 42 1)' > "$w/stock.lxd"
+    sed -n '1p' "$w/stock.lxd" | grep -Fq '\u000a41\u000a'
+    sed -n '2p' "$w/stock.lxd" | grep -Fq '\u000a43\u000a'
+    if grep -Eq '^[[:space:]]*0x[[:xdigit:]]+:' "$w/stock.log"; then
+        echo 'Ordinary Studio Run entered the combined owner' >&2
+        exit 1
+    fi
+    echo 'PASS: combined native Run enters the private session owner; stock Run does not'
+    exit
+fi
+
 if [[ ${1:-} == --production-layout-preferences ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-layout-preferences LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; }
     cli=$(realpath -- "$2")

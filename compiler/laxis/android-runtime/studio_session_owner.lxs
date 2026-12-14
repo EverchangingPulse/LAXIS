@@ -14,11 +14,15 @@
 (defn session_owner_bytes () :i64 (+ (session_owner_fd_slot 0) 8))
 (defn session_owner_fd ((owner :i64)) :i64 (word_buffer_get (session_owner_fd_slot owner) 0 1))
 
-(defn studio_owner_session_destroy ((owner :i64)) :i64
-    (if (= owner 0) 0
-        (let ((fd (session_owner_fd owner)))
+(defn session_owner_release ((owner :i64)) :i64
+    (let ((fd (session_owner_fd owner)) (slot (session_owner_fd_slot owner)))
+        (if (= (word_buffer_set slot 0 1 -1) 0)
             (let ((closed (if (< -1 fd) (session_owner_close fd) 0)))
-                (session_owner_free owner)))))
+                (session_owner_free owner))
+            -53)))
+
+(defn studio_owner_session_destroy ((owner :i64)) :i64
+    (if (= owner 0) 0 (session_owner_release owner)))
 
 (defn session_owner_diagnostic ((args :i64) (local :i64) (status :i64)) :i64
     (let ((r (word_buffer_set local 1 7 status))

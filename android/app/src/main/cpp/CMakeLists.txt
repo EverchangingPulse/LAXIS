@@ -24,6 +24,11 @@ if(LAXIS_ENABLE_MIXED_WORKER_RETENTION AND LAXIS_VERIFY_STUDIO_JNI)
     message(FATAL_ERROR "Mixed worker retention is a release-core profile, not a JNI-only verification profile")
 endif()
 
+option(LAXIS_ENABLE_STUDIO_JOINT_RUN "Connect the expanded native Studio Run owner" OFF)
+if(LAXIS_ENABLE_STUDIO_JOINT_RUN AND (LAXIS_VERIFY_STUDIO_JNI OR NOT LAXIS_ENABLE_MIXED_WORKER_RETENTION))
+    message(FATAL_ERROR "Studio joint Run requires the normal Mixed-retention release core")
+endif()
+
 set(LAXIS_RELEASE_STANDALONE_SOURCES "" CACHE STRING "Ordered absolute build-owned .lxs release launcher sources (entry last)")
 include("${laxis_runtime}/components.cmake")
 if(LAXIS_VERIFY_STUDIO_JNI)
@@ -41,6 +46,9 @@ else()
     set(laxis_release_profile "")
     if(LAXIS_ENABLE_MIXED_WORKER_RETENTION)
         list(APPEND laxis_release_profile MIXED_RETENTION)
+    endif()
+    if(LAXIS_ENABLE_STUDIO_JOINT_RUN)
+        list(APPEND laxis_release_profile JOINT_RUN)
     endif()
     laxis_add_android_release_targets(${laxis_release_profile}
         BOOTSTRAP "${LAXIS_STUDIO_BOOTSTRAP}"
