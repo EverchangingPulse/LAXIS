@@ -139,6 +139,13 @@ laxis_owner_session_unlock:
     (let ((forms (read src))
           (allocator (if sparse? "studio_sparse_owner" "studio_owner")))
         (text+ (arm64-studio-session-owner-abi)
+            (if joint
+                (apply text+ (map (fn (form)
+                    (let ((name (text+ (at form 1))))
+                        (if (if (text-prefix? name "session_joint_") true
+                                (eq? name "studio_owner_joint_listing"))
+                            (text+ ".hidden laxis_reader_" name "\n") ""))) joint))
+                "")
             (arm64-standalone-reader-unit
                 (if joint
                     (append (filter (fn (form)

@@ -1002,6 +1002,7 @@ function(laxis_add_studio_joint_run_abi target)
         VERBATIM)
     add_library("${target}" STATIC "${owner}" "${abi}" "${stage}")
     target_link_libraries("${target}" PRIVATE "${joint_STOCK_ABI}")
+    target_link_options("${target}" INTERFACE "LINKER:--exclude-libs,lib${target}.a")
     set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 endfunction()
 

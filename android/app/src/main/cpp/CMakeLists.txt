@@ -57,6 +57,18 @@ else()
 endif()
 # Only the compiled Studio seed and runtime can provide these JNI methods.
 laxis_link_studio_jni(lisp_studio laxis_studio_seed)
+if(LAXIS_ENABLE_STUDIO_JOINT_RUN)
+    find_program(laxis_postlink_bash bash REQUIRED)
+    if(NOT IS_ABSOLUTE "${CMAKE_READELF}" OR NOT EXISTS "${CMAKE_READELF}")
+        message(FATAL_ERROR "Studio joint Run requires the SDK readelf for its private linker ABI gate")
+    endif()
+    foreach(target IN ITEMS lisp_studio lisp)
+        add_custom_command(TARGET "${target}" POST_BUILD
+            COMMAND "${laxis_postlink_bash}" "${laxis_root}/scripts/build-graphics-apk.sh"
+                --verify-gradle-joint-elf "${CMAKE_READELF}" "$<TARGET_FILE:${target}>"
+            VERBATIM)
+    endforeach()
+endif()
 
 # Editor scanner is compiled LAXIS. Only the small AAPCS/JNI adapters are
 # handwritten. Checking in deterministic assembly keeps builds bootstrappable

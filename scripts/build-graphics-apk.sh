@@ -45,6 +45,21 @@ verify_mixed_retention_core() {
     '
 }
 
+verify_joint_run_core() {
+    local readelf=$1 elf=$2
+    [[ -x "$readelf" && -f "$elf" && ! -L "$elf" ]] || return 1
+    LC_ALL=C "$readelf" --symbols --wide "$elf" | LC_ALL=C awk '
+        $8 ~ /^laxis_reader_(studio_owner_joint_listing|bcjo_studio_listing|bcjo_cleanup|boxed_candidate_stage_boxed_full_stage)$/ {
+            if (NF != 8 || $4 != "FUNC" || $5 != "LOCAL" || $6 != "HIDDEN" ||
+                    $7 !~ /^[1-9][0-9]*$/ || $2 !~ /^[[:xdigit:]]+$/ || $2 ~ /^0+$/ ||
+                    seen[$8]++) exit 2
+            ++count
+        }
+        END { if (count != 4) exit 2 }
+    ' || { echo "Studio core lacks the private linked joint Run owner: $elf" >&2; return 1; }
+    printf '%s\n' 'Verified the private compiled Studio joint Run owner.'
+}
+
 verify_core() {
     local bootstrap=$1 readelf=$2 cores=$3 work=$4 file label
     [[ -x "$bootstrap" && -x "$readelf" && -d "$cores" && ! -L "$cores" ]]
@@ -339,6 +354,10 @@ case ${1:-} in
         [[ ! -e "$pending" ]]
         pending=
         printf 'Staged immutable Wiki assets only: %s (no compiled library or APK built)\n' "$out"
+        ;;
+    --verify-gradle-joint-elf)
+        [[ $# == 3 ]] || exit 2
+        verify_joint_run_core "$2" "$3"
         ;;
     --verify-gradle-core)
         [[ $# == 4 ]] || exit 2
