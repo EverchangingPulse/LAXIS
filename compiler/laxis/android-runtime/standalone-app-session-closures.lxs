@@ -43,3 +43,41 @@
             (let ((slot (app_session_alloc_vacant env arena 2 head tail)))
                 (if (= slot 0) (session_dense_pair env head tail) slot))
             (session_dense_pair env head tail))))
+
+; Wide retained mappings are larger than the normal cell allocator's ABI.
+; Route only the exact, quiescent retained environment here; transactions
+; and ordinary arenas keep the stock allocation and mutation policy.
+(defn app_session_wide_cell_arena ((env :i64)) :i64
+    (let ((arena (word_buffer_get env 0 15)) (limit (launch_slots)))
+        (if (if (< 65531 limit) (app_session_retained_arena env arena) 0)
+            (if (= (word_buffer_get arena 1 4) limit)
+                (if (cc_arena_ok arena (word_div (launch_arena_bytes) 8)) arena 0) 0)
+            0)))
+
+(defn app_session_write_dense_cell ((arena :i64) (value :i64)) :i64
+    (let ((handle (+ (word_buffer_get arena 0 4) 1))
+          (aw (word_div (launch_arena_bytes) 8)))
+        (if (< (launch_slots) handle) -53
+            (let ((at (* handle 4)))
+                (if (= (word_buffer_set arena (+ at 1) aw value) 0)
+                    (if (= (word_buffer_set arena (+ at 2) aw 0) 0)
+                        (if (= (word_buffer_set arena (+ at 3) aw 0) 0)
+                            (if (= (word_buffer_set arena at aw 12) 0)
+                                (if (= (word_buffer_set arena 0 aw handle) 0) handle -53) -53) -53)
+                        -53) -53)))))
+
+(defn app_session_cell_new ((env :i64) (value :i64)) :i64
+    (let ((arena (app_session_wide_cell_arena env)))
+        (if (= arena 0) (session_dense_cell_new env value)
+            (if (< (arena_kind arena value) 0) -52
+                (let ((hole (app_session_alloc_vacant env arena 12 value 0)))
+                    (if (= hole 0) (app_session_write_dense_cell arena value) hole))))))
+
+(defn app_session_cell_get ((env :i64) (handle :i64)) :i64
+    (let ((arena (app_session_wide_cell_arena env)))
+        (if (= arena 0) (session_dense_cell_get env handle)
+            (if (= (arena_kind arena handle) 12)
+                (let ((value (word_buffer_get arena (+ (* handle 4) 1)
+                                (word_div (launch_arena_bytes) 8))))
+                    (if (< value 0) -52 value))
+                -52))))

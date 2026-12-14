@@ -9,9 +9,10 @@
 
 ; Current ordinary Studio/Mixed and retained app defaults remain small.
 ; A built-in combined owner with more than 1,024 rows selects the larger
-; handle span. The ceiling remains within the native lexical-cell ABI.
+; handle span for two independent tables with captured callbacks. This
+; profile uses the retained-only lexical-cell allocation and read path.
 (defn event_timer_arena_slot_limit () :i64
-    (if (< 1024 (event_timer_owner_capacity)) 65531 16384))
+    (if (< 1024 (event_timer_owner_capacity)) 131072 16384))
 
 (defn event_timer_arena_words ((arena :i64)) :i64
     (if (word_buffer_valid arena 4)

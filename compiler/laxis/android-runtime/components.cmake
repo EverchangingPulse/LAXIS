@@ -940,7 +940,9 @@ function(laxis_add_standalone_linked_app_library target)
     target_link_libraries("${target}" PRIVATE "${target}_reply" "${target}_entry" c)
     target_link_options("${target}" PRIVATE -Wl,--no-undefined,--exclude-libs,ALL,-z,max-page-size=16384)
     if(app_RETAINED_SESSION)
-        target_link_options("${target}" PRIVATE -Wl,--wrap=laxis_native_closure_new,--wrap=laxis_native_startup_pair)
+        target_link_options("${target}" PRIVATE
+            -Wl,--wrap=laxis_native_closure_new,--wrap=laxis_native_startup_pair
+            -Wl,--wrap=laxis_native_cell_new,--wrap=laxis_native_cell_get)
         target_link_libraries("${target}" PRIVATE m)
     endif()
     set_target_properties("${target}" PROPERTIES OUTPUT_NAME laxis_app C_VISIBILITY_PRESET hidden)
