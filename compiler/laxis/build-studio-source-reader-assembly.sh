@@ -517,7 +517,7 @@ cd "$work"
                     (private-candidate-replace-symbol def 'bcjj_services_open 'bcrrp_services_open))
                   ((eq? (at def 1) 'bcaa_execute)
                     (private-candidate-replace-symbol
-                        (private-candidate-replace-symbol def 'boxed_candidate_copy_condition 'bcrrp_parent_condition)
+                        (private-candidate-replace-symbol def 'boxed_candidate_copy_condition 'bcjr_parent_condition)
                         'bcaa_entry 'bcrrp_entry))
                   ((eq? (at def 1) 'boxed_candidate_joint_probe)
                     (private-candidate-replace-symbol
@@ -526,7 +526,7 @@ cd "$work"
                   ((eq? (at def 1) 'bcjj_close)
                     ; Check/clear the restart locator before the canonical service teardown.
                     (list (at def 0) (at def 1) (at def 2) (at def 3)
-                        (list 'let '((restart_status (bcrrp_close_restart ctl event generation)))
+                        (list 'let '((restart_status (bcjr_close_restart ctl generation)))
                             (list 'if '(= restart_status 0) (at def 4) 'restart_status))))
                   (else def))
             def)))
@@ -606,7 +606,7 @@ cd "$work"
                   '((bct_value 2 "laxis_reader_bct_value") (bcta_arity 1 "laxis_reader_bcta_arity")
                     (bct_alias_op 2 "laxis_reader_bct_alias_op") (bct_alias_id 2 "laxis_reader_bct_alias_id")) nil))
           (if (candidate-restart? mode)
-              '((bcrs_open 3 "laxis_reader_bcrs_open") (bcrs_close 3 "laxis_reader_bcrs_close")
+              '((bcrs_open 3 "laxis_reader_bcrs_open") (bcrs_close 3 "laxis_reader_bcrs_close") (bcrs_at 1 "laxis_reader_bcrs_at")
                 (bcrrp_native_entry 4 "laxis_reader_boxed_run_entry_with_ro")
                 (bcrs_owner 3 "laxis_reader_bcrs_owner") (bcrs_names 3 "laxis_reader_bcrs_names")
                 (bcrs_field 3 "laxis_reader_bcrs_field")
@@ -1031,7 +1031,7 @@ elif [[ $profile == boxed-candidate-timers-probe || $profile == boxed-candidate-
     "$bootstrap" call-task "$work/compiler.lxs" emit-boxed-candidate-timers-probe "($(cat "$root/android-runtime/"{native_boxed_candidate_arena,native_boxed_candidate_geometry,native_boxed_candidate_values,native_boxed_candidate_witness,native_boxed_candidate_result,native_boxed_candidate_activation,native_boxed_candidate_call}.lxs)
 $(if [[ $services == joint || $services == joint-values || $services == joint-restart || $services == joint-restart-values ]]; then cat "$root/android-runtime/native_boxed_candidate_joint.lxs" "$root/tests/native-boxed-candidate-joint-probe.lxs"; else cat "$root/tests/native-boxed-candidate-timers-probe.lxs"; fi)
 $(if [[ $services == aliases ]]; then cat "$root/tests/native-boxed-candidate-timer-alias-probe.lxs"; fi)
-$(if [[ $services == joint-restart || $services == joint-restart-values ]]; then cat "$root/tests/native-boxed-candidate-restart-probe.lxs"; fi)
+$(if [[ $services == joint-restart || $services == joint-restart-values ]]; then cat "$root/android-runtime/native_boxed_candidate_joint_restart.lxs" "$root/tests/native-boxed-candidate-restart-probe.lxs"; fi)
 )" "($(cat "$root/android-runtime/"{native_timer_index_storage,native_timer_index_drain,native_boxed_candidate_timers}.lxs)
 )" "$services" "($(cat "$root/tests/native-boxed-candidate-timers-probe.lxs")
 )" > generated.S

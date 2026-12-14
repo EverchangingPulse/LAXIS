@@ -44,22 +44,12 @@
                                 (bctp_named_bytes arena message 1 (bcrrp_condition_text 1) 32)
                                 0))) 0)) 0)
         (bctp_condition_ok arena status reason)))
-; The normal coordinator calls these two hooks only in the private probe.
+; Assert the real owner rejects a wrong generation and re-open.
 (defn bcrrp_services_open ((ctl :i64) (event :i64) (g :i64)) :i64
-    (let ((opened (bcjj_services_open ctl event g)))
+    (let ((opened (bcjr_services_open ctl event g)))
         (if (= opened 0)
             (let ((env (bcaa_get ctl 1)))
                 (if (= (bcrs_open ctl env (+ g 1)) -52)
-                    (let ((ready (bcrs_open ctl env g)))
-                        (if (= ready 0)
-                            (if (= (bcrs_open ctl env g) -50) 0 -52) ready)) -52))
+                    (if (= (bcrs_open ctl env g) -50) 0 -52)
+                    -52))
             opened)))
-(defn bcrrp_parent_condition ((r :i64) (g :i64) (dst :i64)
-                              (words :i64) (status :i64)) :i64
-    ; A nonlocal transfer with no matching scope is never a parent condition.
-    (if (< status -2097152) -52
-        (boxed_candidate_copy_condition r g dst words status)))
-(defn bcrrp_close_restart ((ctl :i64) (event :i64) (g :i64)) :i64
-    (let ((env (bcaa_get ctl 1)))
-        (if (if (< 0 env) (= (bcaa_get ctl 0) 2) 0)
-            (if (bcg_zero (+ (+ env (bcg_session_offset)) 768) 0 5) 0 (bcrs_close ctl env g)) 0)))

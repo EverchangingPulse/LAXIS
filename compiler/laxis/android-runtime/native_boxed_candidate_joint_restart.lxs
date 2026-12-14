@@ -1,0 +1,24 @@
+; Expanded restart ownership is subordinate to one exact joint activation.
+; An open failure leaves any partial service receipts to the coordinator.
+(defn bcjr_services_open ((ctl :i64) (event :i64) (generation :i64)) :i64
+    (let ((opened (bcjj_services_open ctl event generation)))
+        (if (= opened 0)
+            (bcrs_open ctl (bcaa_get ctl 1) generation)
+            opened)))
+
+; Unwind the dynamic scope before either service or its child is retired.
+; A blank restart locator is expected after a partial open or cleanup retry.
+(defn bcjr_close_restart ((ctl :i64) (generation :i64)) :i64
+    (if (word_buffer_valid ctl 20)
+        (let ((child (bcaa_get ctl 1)))
+            (if (if (< 0 child) (= (bcaa_get ctl 0) 2) 0)
+                (if (bcg_zero (bcrs_at child) 0 5) 0
+                    (bcrs_close ctl child generation))
+                0))
+        -52))
+
+(defn bcjr_parent_condition ((receipt :i64) (generation :i64) (arena :i64)
+                             (words :i64) (status :i64)) :i64
+    ; A nonlocal transfer with no matching scope is never a parent condition.
+    (if (< status -2097152) -52
+        (boxed_candidate_copy_condition receipt generation arena words status)))
