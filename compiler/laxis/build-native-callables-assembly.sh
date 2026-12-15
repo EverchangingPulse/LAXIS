@@ -8,8 +8,10 @@ case ${1:-} in
     --retained-worker-fixture) profile=retained; shift ;;
     --studio-reserve) profile=reserve; shift ;;
     --studio-sparse-boxes) profile=boxes; shift ;;
+    --studio-random) profile=studio-random; shift ;;
+    --studio-random-unit) profile=studio-random-unit; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--sparse-backing|--sparse-fixture|--retained-worker-fixture|--studio-reserve|--studio-sparse-boxes] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--sparse-backing|--sparse-fixture|--retained-worker-fixture|--studio-reserve|--studio-sparse-boxes|--studio-random|--studio-random-unit] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -23,6 +25,18 @@ standalone_reader_sources() {
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
 }
+
+if [[ $profile == studio-random || $profile == studio-random-unit ]]; then
+    {
+        standalone_reader_sources
+        cat -- "$managed"/arm64-native-{random-scalar,random-stream,random-bounded,bigint-random,studio-random-owner}-emitter.lxs
+    } > compiler.lxs
+    "$bootstrap" call-task "$work/compiler.lxs" arm64-emit-studio-random-owner         "($(cat "$root/android-runtime/native_bigint_random.lxs")
+)" ""$profile"" > generated.S
+    test -s generated.S
+    sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
+    exit 0
+fi
 
 if [[ $profile == retained ]]; then
     {
