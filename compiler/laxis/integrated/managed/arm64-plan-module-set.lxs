@@ -1,6 +1,10 @@
 ; The host supplies keys resolved in its original source namespace. This
 ; separate link-planning API leaves original file artifact headers intact.
-(defn arm64-plan-module-set (entry inputs)
-    (let ((catalog (arm64-module-catalog inputs)) (order (array-list)))
-        (arm64-plan-module! entry catalog nil (array-list (sorted-dictionary)) order)
+(defn arm64-plan-module-catalog (entry catalog bounded?)
+    (let ((order (array-list))
+          (planned (if bounded? (array-list nil) (array-list (sorted-dictionary)))))
+        (arm64-plan-module! entry catalog nil planned order bounded?)
         (array-list->list order)))
+
+(defn arm64-plan-module-set (entry inputs)
+    (arm64-plan-module-catalog entry (arm64-module-catalog inputs) false))
