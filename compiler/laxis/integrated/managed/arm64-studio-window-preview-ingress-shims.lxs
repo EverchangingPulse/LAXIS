@@ -1,0 +1,46 @@
+; Native-to-boxed shims for three exact selected worker entries. The raw
+; owner already checks the child lease, generation and event structure.
+; Coordinates use signed worker integer boxing; boxed handles are not addresses.
+(defn window-preview-ingress-argv-cell (field refused)
+    (let ((from (car field)) (out (at field 1)) (boxed (at field 2)))
+        (if boxed
+            (text+ "    mov x0,x19\n    ldr x1,[sp,#" from "]\n"
+                "    bl laxis_reader_worker_console_integer\n    tbnz x0,#63," refused "\n"
+                "    cbz x0," (text+ refused "_invalid") "\n    str x0,[sp,#" out "]\n")
+            (text+ "    ldr x10,[sp,#" from "]\n    str x10,[sp,#" out "]\n"))))
+
+(defn window-preview-ingress-decode-hit (refused)
+    (text+
+        "    tbnz x0,#63," refused "\n    cbz x0," (text+ refused "_invalid") "\n    mov x20,x0\n"
+        "    mov x0,x19\n    bl laxis_reader_circular_session_arena\n    cbz x0," (text+ refused "_invalid") "\n"
+        "    mov x21,x0\n    bl laxis_reader_circular_session_words\n    cbz x0," (text+ refused "_invalid") "\n"
+        "    mov x22,x0\n    mov x0,x21\n    mov x1,x22\n    mov x2,x20\n"
+        "    bl laxis_reader_cc_kind\n    cmp x0,#3\n    b.ne " (text+ refused "_invalid") "\n"
+        "    mov x0,x21\n    mov x1,x22\n    mov x2,x20\n    mov x3,#1\n"
+        "    bl laxis_reader_cc_field\n    cmp x0,#1\n    b.hi " (text+ refused "_invalid") "\n"))
+
+(defn window-preview-ingress-shim (name fixed fields argc hit?)
+    (let ((done (text+ ".Lpreview_ingress_" name "_return"))
+          (entry (text+ "laxis_reader_window_ingress_" name)))
+        (text+
+            ".text\n.p2align 2\n.global " entry "\n.hidden " entry
+            "\n.type " entry ",%function\n" entry ":\n"
+            "    stp x19,x20,[sp,#-112]!\n    stp x21,x30,[sp,#16]\n    str x22,[sp,#96]\n"
+            "    mov x19,x0\n    str x1,[sp,#32]\n"
+            "    stp x2,x3,[sp,#64]\n    str x4,[sp,#80]\n"
+            (apply text+ (map (fn (field) (window-preview-ingress-argv-cell field done)) fields))
+            "    mov x0,x19\n    add x1,sp,#32\n    mov x2,#" argc "\n    bl " fixed "\n"
+            (if hit? (window-preview-ingress-decode-hit done) "")
+            "    b " done "\n" (text+ done "_invalid") ":\n    mov x0,#-52\n"
+            done ":\n    ldr x22,[sp,#96]\n    ldp x21,x30,[sp,#16]\n    ldp x19,x20,[sp],#112\n    ret\n"
+            ".size " entry ",.-" entry "\n")))
+
+(defn arm64-studio-window-preview-ingress-shims (mode)
+    (window-preview-selected-profile mode)
+    (text+
+        (window-preview-ingress-shim "same_hit" "laxis_aot_studio_preview_boxed_hit"
+            '((64 40 true) (72 48 true)) 3 true)
+        (window-preview-ingress-shim "touch" "laxis_aot_studio_preview_boxed_touch"
+            '((64 40 true) (72 48 true) (80 56 true)) 4 false)
+        (window-preview-ingress-shim "key" "laxis_aot_studio_preview_boxed_key"
+            '((64 40 true) (72 48 false)) 3 false)))
