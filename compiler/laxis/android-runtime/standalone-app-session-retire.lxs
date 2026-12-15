@@ -26,17 +26,23 @@
             (if (= kind 0)
                 (if (app_retire_vacant arena aw at)
                     (app_retire_preserve_symbols arena aw roots limit (+ at 1)) -52)
-                (if (app_retire_supported kind)
-                    ; The interner also scans unbound, cached-by-name atoms.
-                    (if (= kind 7)
-                        (if (= (word_buffer_set roots at limit 1) 0)
-                            (app_retire_preserve_symbols arena aw roots limit (+ at 1)) -53)
-                        ; The marker follows both condition edges (fields and
-                        ; first-raise trace); the third field is reserved.
-                        (if (if (if (= kind 11) 1 (= kind 13))
-                                (= (cc_field arena aw at 3) 0) 1)
-                            (app_retire_preserve_symbols arena aw roots limit (+ at 1)) -52))
-                    -52)))))
+                ; Accept only a complete validated ring; orphan private
+                ; nodes still reach the unknown-slot rejection below.
+                (if (= kind 26)
+                    (let ((last (heap_mark_ring_record_end arena aw (- limit 1) at)))
+                        (if (< last 0) last
+                            (app_retire_preserve_symbols arena aw roots limit (+ last 1))))
+                    (if (app_retire_supported kind)
+                        ; The interner also scans unbound, cached-by-name atoms.
+                        (if (= kind 7)
+                            (if (= (word_buffer_set roots at limit 1) 0)
+                                (app_retire_preserve_symbols arena aw roots limit (+ at 1)) -53)
+                            ; The marker follows both condition edges (fields and
+                            ; first-raise trace); the third field is reserved.
+                            (if (if (if (= kind 11) 1 (= kind 13))
+                                    (= (cc_field arena aw at 3) 0) 1)
+                                (app_retire_preserve_symbols arena aw roots limit (+ at 1)) -52))
+                        -52))))))
 
 (defn app_retire_last_live ((marks :i64) (mw :i64) (at :i64)) :i64
     (if (= at 0) 0
