@@ -1,0 +1,64 @@
+; Build-only fixture for the actual named compiler's source-coverage guard.
+; It compares copied source rows; the Studio owner still checks disk freshness.
+(defn named-project-receipt-definitions (root)
+    (let ((files (array-list (sorted-dictionary))))
+        (map (fn (row) (compact-owner-definition row files root))
+            '((arm64-control-name-member? "managed/arm64-control-name-member?.lxs" 2)
+              (arm64-aot-direct-peer-row-matches? "managed/arm64-aot-owned-direct-peer-binding.lxs" 2)
+              (arm64-aot-direct-peer-check "managed/arm64-aot-owned-direct-peer-binding.lxs" 2)
+              (studio-project-named-row? "managed/arm64-studio-project-named-receipt.lxs" 1)
+              (studio-project-named-suffix? "managed/arm64-studio-project-named-receipt.lxs" 2)
+              (studio-project-named-source? "managed/arm64-studio-project-named-receipt.lxs" 1)
+              (studio-project-named-manifest-prefix? "managed/arm64-studio-project-named-receipt.lxs" 5)
+              (studio-project-named-receipt-covered? "managed/arm64-studio-project-named-receipt.lxs" 2)))))
+
+(defn named-project-receipt-fixture-definitions (suite)
+    (let ((forms (read (text+ "(" (read-text-file suite) "\n)"))))
+        (list (compact-owner-find-definition forms 'named-project-receipt-native-case)
+              (compact-owner-find-definition forms 'named-project-receipt-native-cases))))
+
+(defn emit-named-project-receipt-unit (root suite)
+    (let ((forms (append (named-project-receipt-definitions root)
+                   (named-project-receipt-fixture-definitions suite))))
+        (let ((targets (compact-owner-targets forms)))
+            (list true (text+
+                (apply text+ (map (fn (form)
+                    (let ((target (arm64-boxed-target (at form 1) targets)))
+                        (compact-owner-native-entry form (at target 2) targets))) forms))
+                ; Same isolated runner ABI as the packet test; the object is
+                ; linked separately and returns the case results as integers.
+                (compact-owner-native-export targets
+                    'named-project-receipt-native-cases "laxis_test_project_packet")
+                ".section .note.GNU-stack,\"\",%progbits\n")))))
+
+(defn named-project-receipt-native-case (root entry manifest freshness)
+    (let ((sources '(("dep.lxs" "leaf") ("main.lxs" "entry"))))
+        (if (studio-project-named-receipt-covered? root
+                (list true entry sources (append manifest freshness)))
+            1 0)))
+
+(defn named-project-receipt-native-cases ()
+    (let ((root "main.lxp") (entry "main.lxs")
+          (manifests '(("config.lxd" "settings") ("main.lxp" "project")))
+          (exact '(("dep.lxs" "leaf") ("main.lxs" "entry"))))
+        (list
+            (named-project-receipt-native-case root entry manifests exact)
+            (named-project-receipt-native-case "other.lxp" entry manifests exact)
+            (named-project-receipt-native-case root "other.lxs" manifests exact)
+            (named-project-receipt-native-case root entry manifests
+                '(("dep.lxs" "stale") ("main.lxs" "entry")))
+            (named-project-receipt-native-case root entry manifests
+                '(("main.lxs" "entry") ("dep.lxs" "leaf")))
+            (named-project-receipt-native-case root entry manifests '(("dep.lxs" "leaf")))
+            (named-project-receipt-native-case root entry manifests
+                '(("dep.lxs" "leaf") ("main.lxs" "entry") ("extra.lxs" "extra")))
+            (named-project-receipt-native-case root entry (cons (car manifests) manifests) exact)
+            (named-project-receipt-native-case root entry
+                '(("config.lxs" "settings") ("main.lxp" "project")) exact))))
+
+
+; Compare this exact line output with the linked runner's stdout.
+(defn named-project-receipt-expected (unused)
+    (let ((expected '(1 0 0 0 0 0 0 0 0)))
+        (assert-equal expected (named-project-receipt-native-cases))
+        (list true (apply text+ (map (fn (result) (text+ result "\n")) expected)))))
