@@ -1,0 +1,128 @@
+; Private, opt-in whole-image verifier for the ordinary compact two-module
+; family. Its only effect is a verified bit in an owner-owned receipt. The
+; image, the compiler-owned expected events, and the zeroed receipt are
+; separate, bounded borrows from the locked owner. No candidate can supply
+; these pointers, the owner, or the expected generation.
+;
+; Expected event rows (three words each):
+;   unit/load (-1/0): [tag compiler-owned byte pointer length]
+;   coordinate (-2): [tag exact word 0]
+;   managed expression (3): [tag compiler-owned descriptor 0]
+; Canonical event ordering includes all four coordinate rows before every
+; compact expression and all repeated load edges in their source order.
+; Other tags deliberately have no admission here.
+; Receipt: [verified image size events count ordinal owner generation
+;           action-tag body-first body-last begin end line column coord-count].
+; The last eight words are private staging and never survive the call.
+
+(defn managed_set_scrub ((receipt :i64) (at :i64)) :i64
+    (if (= at 16) 0
+        (let ((cleared (word_buffer_set receipt at 16 0)))
+            (managed_set_scrub receipt (+ at 1)))))
+
+(defn managed_set_span ((image :i64) (first :i64) (last :i64)
+                       (expected :i64) (size :i64)) :i64
+    (if (if (< 0 size) (if (< size 4097) (= (- last first) size) 0) 0)
+        (if (word_buffer_valid expected (word_div (+ size 7) 8))
+            (managed_aot_source_same image first expected size 0)
+            0)
+        0))
+
+(defn managed_set_coordinate ((receipt :i64) (first :i64) (last :i64)
+                              (expected :i64) (length :i64)) :i64
+    (let ((at (word_buffer_get receipt 15 16)))
+        (if (if (< at 4) (if (= length 0)
+                (if (= last 0) (= first expected) 0) 0) 0)
+            (let ((saved (word_buffer_set receipt (+ 11 at) 16 first)))
+                (= (word_buffer_set receipt 15 16 (+ at 1)) 0))
+            0)))
+
+(defn managed_set_expression ((receipt :i64) (image :i64) (size :i64) (first :i64)
+                              (last :i64) (trusted :i64)) :i64
+    (if (= (word_buffer_get receipt 15 16) 4)
+        (let ((a (word_buffer_set receipt 8 16 3))
+              (b (word_buffer_set receipt 9 16 first))
+              (c (word_buffer_set receipt 10 16 last))
+              (d (word_buffer_set receipt 15 16 0)))
+            (= (managed_aot_admit_compact_expression image size (+ receipt 64) trusted) 0))
+        0))
+
+(defn managed_set_match ((receipt :i64) (tag :i64) (first :i64) (last :i64)
+                         (expected :i64) (length :i64)) :i64
+    (if (= tag -2)
+        (managed_set_coordinate receipt first last expected length)
+        (let ((image (word_buffer_get receipt 1 16)) (size (word_buffer_get receipt 2 16)))
+            (if (if (< -1 first) (if (< first last) (= (< size last) 0) 0) 0)
+                (if (= tag 3)
+                    (if (= length 0) (managed_set_expression receipt image size first last expected) 0)
+                    (if (if (= tag -1) 1 (= tag 0))
+                        (if (= (word_buffer_get receipt 15 16) 0)
+                            (managed_set_span image first last expected length) 0)
+                        0))
+                0))))
+
+; This is the private sink used by the already-bounded native envelope
+; reader. Return nonzero to abort. Never read or write arbitrary output.
+(defn managed_set_event ((receipt :i64) (tag :i64) (first :i64) (last :i64)) :i64
+    (let ((ordinal (word_buffer_get receipt 5 16)) (count (word_buffer_get receipt 4 16)))
+        (if (if (< -1 ordinal) (< ordinal count) 0)
+            (let ((events (word_buffer_get receipt 3 16)) (offset (* ordinal 3)))
+                (if (= tag (word_buffer_get events offset (* count 3)))
+                    (if (managed_set_match receipt tag first last
+                            (word_buffer_get events (+ offset 1) (* count 3))
+                            (word_buffer_get events (+ offset 2) (* count 3)))
+                        (word_buffer_set receipt 5 16 (+ ordinal 1))
+                        -52)
+                    -52))
+            -52)))
+
+(defn managed_set_check ((receipt :i64) (image :i64) (size :i64)
+                         (events :i64) (count :i64) (owner :i64) (generation :i64)) :i64
+    (if (if (< 0 owner) (if (< 0 generation) (= (managed_set_live_generation owner) generation) 0) 0)
+        (if (if (< 11 size) (if (< size 4194305)
+                (word_buffer_valid image (word_div (+ size 7) 8)) 0) 0)
+            (if (if (< 0 count) (if (< count 1025)
+                    (word_buffer_valid events (* count 3)) 0) 0)
+                (let ((a (word_buffer_set receipt 1 16 image))
+                      (b (word_buffer_set receipt 2 16 size))
+                      (c (word_buffer_set receipt 3 16 events))
+                      (d (word_buffer_set receipt 4 16 count))
+                      (e (word_buffer_set receipt 6 16 owner))
+                      (f (word_buffer_set receipt 7 16 generation)))
+                    (if (= (aot_envelope_project image size receipt) 0)
+                        (if (= (word_buffer_get receipt 5 16) count)
+                            (if (= (word_buffer_get receipt 15 16) 0)
+                                (= (managed_set_live_generation owner) generation) 0) 0)
+                        0))
+                0)
+            0)
+        0))
+
+(defn managed_set_authenticate ((receipt :i64) (image :i64) (size :i64)
+                                (events :i64) (count :i64) (owner :i64) (generation :i64)) :i64
+    (if (word_buffer_valid receipt 16)
+        (let ((clean (managed_set_scrub receipt 0)))
+            (if (managed_set_check receipt image size events count owner generation)
+                (let ((ordinal (word_buffer_set receipt 5 16 0))
+                      (retired (managed_set_scrub receipt 8)))
+                    (word_buffer_set receipt 0 16 1))
+                (let ((retired (managed_set_scrub receipt 0))) -52)))
+        -52))
+
+
+; Read only while the same owner holds both sealed borrows. A verified bit
+; alone never authorizes continued use after a new request or data swap.
+(defn managed_set_receipt_matches ((receipt :i64) (image :i64) (size :i64)
+                                   (events :i64) (count :i64) (owner :i64) (generation :i64)) :i64
+    (if (word_buffer_valid receipt 16)
+        (if (if (= (word_buffer_get receipt 0 16) 1)
+                (if (= (word_buffer_get receipt 1 16) image)
+                    (if (= (word_buffer_get receipt 2 16) size)
+                        (if (= (word_buffer_get receipt 3 16) events)
+                            (= (word_buffer_get receipt 4 16) count) 0) 0) 0) 0)
+            (if (if (= (word_buffer_get receipt 6 16) owner)
+                    (= (word_buffer_get receipt 7 16) generation) 0)
+                (= (managed_set_live_generation owner) generation)
+                0)
+            0)
+        0))

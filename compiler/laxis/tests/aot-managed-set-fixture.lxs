@@ -1,0 +1,151 @@
+; Non-executing ARM64 unit proof. The expected rows come from compiler-owned
+; actions for the real Studio source-span fixture used by prelinked replay,
+; not by decoding the candidate envelope. No native payload is executed.
+(defn managed-set-test-text (label text)
+    (text+ ".balign 8\n" label ":\n" (apply text+ (map (fn (byte) (text+ ".byte " byte "\n")) (text->codepoints text)))))
+
+(defn managed-set-test-expression (label fields)
+    (let ((payload (text->codepoints (at fields 4))))
+        (let ((size (replay-test-le32 payload 8)) (count (replay-test-le32 payload 12)))
+            (let ((source (codepoints->text (managed-set-test-take size (managed-set-test-drop 28 payload)))))
+                (text+
+                    (managed-set-test-text (text+ label "_source") source)
+                    ".balign 8\n" label "_words:\n"
+                    (apply text+ (map (fn (index)
+                        (text+ ".quad " (replay-test-le32 payload (+ (+ 28 size) (* index 4))) "\n"))
+                        (range count)))
+                    ".balign 8\n" label ":\n.quad " label "_source," size ","
+                    label "_words," count "," (replay-test-le32 payload 16) ","
+                    (replay-test-le32 payload 20) "," (replay-test-le32 payload 24) ","
+                    (car fields) "," (at fields 1) "," (at fields 2) "," (at fields 3) "\n")))))
+
+(defn managed-set-test-project (units)
+    (let ((data (array-list)) (events (array-list)) (index 0))
+        (for/list ((module units))
+            (do
+                (array-list-add! data (managed-set-test-text (text+ ".Lunit_" index) (car module)))
+                (array-list-add! events (text+ ".quad -1,.Lunit_" index "," (text-length (car module)) "\n"))
+                (set index (+ index 1))
+                (for/list ((action (at module 1)))
+                    (let ((label (text+ ".Lfixture_" index)) (fields (at action 1)))
+                        (if (eq? (car action) 'load)
+                            (do (array-list-add! data (managed-set-test-text label fields))
+                                (array-list-add! events (text+ ".quad 0," label "," (text-length fields) "\n")))
+                            (do (array-list-add! data (managed-set-test-expression label fields))
+                                (for/list ((position (managed-set-test-take 4 fields)))
+                                    (array-list-add! events (text+ ".quad -2," position ",0\n")))
+                                (array-list-add! events (text+ ".quad 3," label ",0\n"))))
+                        (set index (+ index 1))))))
+        (list (apply text+ (array-list->list data)) (apply text+ (array-list->list events))
+            (array-list-size events))))
+
+(defn managed-set-test-variant (root actions)
+    (list (car root) actions))
+
+(defn managed-set-test-image (index name bytes generation status phase)
+    (list (text+ ".balign 8\n.Lcandidate_" index ":\n"
+              (apply text+ (map (fn (byte) (text+ ".byte " byte "\n")) bytes)))
+          (text+ "  mov w23,#" index "\n  addr x1,.Lcandidate_" index "\n"
+              "  mov x2,#" (length bytes) "\n  mov x5,#" generation "\n"
+              "  mov x6,#" status "\n  mov x7,#" phase "\n  bl .Lrun_case\n"
+              "  cbnz w0,.Ltest_failed\n")
+          name))
+
+(defn managed-set-test-images (units)
+    (let ((dep (car units)) (root (at units 1)))
+        (let ((actions (at root 1)))
+            (let ((canonical (arm64-aot-encode-module-set units)))
+                (list (managed-set-test-image 1 "canonical" canonical 7 0 1)
+                    (managed-set-test-image 2 "old generation" canonical 6 -52 0)
+                    (managed-set-test-image 3 "generation changes after projection" canonical 7 -52 1)
+                    (managed-set-test-image 4 "reordered units" (arm64-aot-encode-module-set (reverse units)) 7 -52 0)
+                    (managed-set-test-image 5 "duplicate unit" (arm64-aot-encode-module-set (list dep dep)) 7 -52 0)
+                    (managed-set-test-image 6 "missing unit" (arm64-aot-encode-module-set (list dep)) 7 -52 0)
+                    (managed-set-test-image 7 "unreachable unit" (arm64-aot-encode-module-set
+                        (append units (list (list "orphan.lxs" (at dep 1))))) 7 -52 0)
+                    (managed-set-test-image 8 "load order or multiplicity" (arm64-aot-encode-module-set
+                        (list dep (managed-set-test-variant root (append (managed-set-test-take 3 actions) (managed-set-test-drop 4 actions))))) 7 -52 0)
+                    (managed-set-test-image 9 "unknown target" (arm64-aot-encode-module-set
+                        (list dep (managed-set-test-variant root (append (managed-set-test-take 3 actions)
+                            (list '(load "alt.lxs")) (managed-set-test-drop 4 actions))))) 7 -52 0)
+                    (managed-set-test-image 10 "action coordinate" (arm64-aot-encode-module-set
+                        (list dep (managed-set-test-variant root (append (managed-set-test-take 2 actions)
+                            (list (list 'compact-artifact (with-at (at (at actions 2) 1) 3 2)))
+                            (managed-set-test-drop 3 actions))))) 7 -52 0)
+                    (managed-set-test-image 11 "action machine word" (arm64-aot-encode-module-set
+                        (list dep (managed-set-test-variant root (append (managed-set-test-take 2 actions)
+                            (list (managed-set-test-flip (at actions 2)))
+                            (managed-set-test-drop 3 actions))))) 7 -52 0)
+                    (managed-set-test-image 12 "unsupported action tag" (arm64-aot-encode-module-set
+                        (list dep (managed-set-test-variant root (append (managed-set-test-take 2 actions)
+                            (list '(binding-reference "x")) (managed-set-test-drop 3 actions))))) 7 -52 0)
+                    (managed-set-test-image 13 "canonical after all refusals" canonical 7 0 1))))))
+
+(defn managed-set-test-flip (action)
+    (let ((fields (at action 1)))
+        (let ((codes (text->codepoints (at fields 4))))
+            (let ((offset (+ 28 (replay-test-le32 codes 8))))
+                (list (car action)
+                    (with-at fields 4 (codepoints->text
+                        (with-at codes offset (bit-xor (at codes offset) 1)))))))))
+
+(defn managed-set-test-data (unused)
+    (let ((sources (list (list "dep.lxs" replay-child) (list "main.lxs" replay-root))))
+        (let ((fragments (map (fn (row)
+                              (cons (car row) (arm64-aot-owned-unit-fragments (at row 1)))) sources)))
+            (let ((units (arm64-emit-module-set "main.lxs" sources fragments)))
+                (arm64-require (arm64-aot-owned-authenticate "main.lxs" sources 1 1
+                    (arm64-aot-encode-module-set units)) "Fixture must have canonical compiler bytes")
+                (let ((expected (managed-set-test-project units)) (images (managed-set-test-images units)))
+                    (list true (text+
+                        ".pushsection .data.rel.ro,\"aw\",%progbits\n" (car expected)
+                        ".balign 8\n.Lexpected:\n" (at expected 1)
+                        (apply text+ (map car images)) ".popsection\n"
+                        (managed-set-test-runner (at expected 2) (apply text+ (map (fn (x) (at x 1)) images))))))))))
+
+(defn managed-set-test-runner (count commands)
+    (text+
+        ".text\n.macro addr reg,label\n  adrp \\reg,\\label\n  add \\reg,\\reg,:lo12:\\label\n.endm\n"
+        ".global main\nmain:\n  stp x23,x30,[sp,#-16]!\n"
+        commands "  mov w23,#0\n.Ltest_failed:\n  mov w0,w23\n  ldp x23,x30,[sp],#16\n  ret\n"
+        ".Lrun_case:\n  stp x19,x30,[sp,#-80]!\n  mov x19,x6\n  mov x6,x5\n"
+        "  addr x0,.Lreceipt\n  addr x3,.Lexpected\n  mov x4,#" count "\n"
+        "  addr x5,.Lgeneration\n  mov x8,#7\n  stp x8,xzr,[x5]\n"
+        "  cmp x23,#3\n  b.ne 1f\n  str x7,[x5,#8]\n1:\n"
+        "  stp x0,x1,[sp,#16]\n  stp x2,x3,[sp,#32]\n  stp x4,x5,[sp,#48]\n  str x6,[sp,#64]\n"
+        "  bl laxis_reader_managed_set_authenticate\n  cmp x0,x19\n  b.ne .Lunexpected\n"
+        "  cbnz x19,4f\n"
+        "  ldp x0,x1,[sp,#16]\n  ldp x2,x3,[sp,#32]\n  ldp x4,x5,[sp,#48]\n  ldr x6,[sp,#64]\n"
+        "  bl laxis_reader_managed_set_receipt_matches\n  cmp x0,#1\n  b.ne .Lunexpected\n"
+        "  ldp x0,x1,[sp,#16]\n  ldp x2,x3,[sp,#32]\n  ldp x4,x5,[sp,#48]\n  ldr x6,[sp,#64]\n"
+        "  add x1,x1,#8\n  bl laxis_reader_managed_set_receipt_matches\n  cbnz x0,.Lunexpected\n"
+        "  ldp x0,x1,[sp,#16]\n  ldp x2,x3,[sp,#32]\n  ldp x4,x5,[sp,#48]\n  ldr x6,[sp,#64]\n"
+        "  str xzr,[x5]\n  bl laxis_reader_managed_set_receipt_matches\n  cbnz x0,.Lunexpected\n"
+        "  addr x9,.Lreceipt\n  add x9,x9,#64\n  mov x11,#8\n  b 2f\n4:\n"
+        "  cset x8,eq\n  cmp x19,#0\n  csel x8,x8,xzr,eq\n"
+        "  addr x9,.Lreceipt\n  ldr x10,[x9],#8\n  cmp x8,x10\n  b.ne .Lunexpected\n"
+        "  mov x11,#15\n2: ldr x10,[x9],#8\n  cbnz x10,.Lunexpected\n"
+        "  subs x11,x11,#1\n  b.ne 2b\n  mov w0,#0\n  b .Ltest_return\n"
+        ".Lunexpected:\n  mov w0,#1\n.Ltest_return:\n  ldp x19,x30,[sp],#80\n  ret\n"
+        ".global fixture_live_generation\nfixture_live_generation:\n  ldp x8,x9,[x0]\n"
+        "  sub x9,x8,x9\n  str x9,[x0]\n  mov x0,x8\n  ret\n"
+        ".global fixture_aot_byte\nfixture_aot_byte:\n  ldrb w0,[x0,x1]\n  ret\n"
+        ".bss\n.balign 8\n.Lreceipt: .skip 128\n.Lgeneration: .skip 16\n"
+        ".section .note.GNU-stack,\"\",%progbits\n"))
+
+(defn managed-set-test-emit (set action envelope)
+    (list true (arm64-standalone-reader-unit
+        (append (read (text+ "(" (read-text-file action) "\n)"))
+                (read (text+ "(" (read-text-file set) "\n)"))
+                (read (text+ "(" (read-text-file envelope) "\n)")))
+        '((native_buffer_capability 0 "")
+          (aot_byte 2 "fixture_aot_byte")
+          (aot_emit_span 4 "laxis_reader_managed_set_event")
+          (managed_set_live_generation 1 "fixture_live_generation")))))
+
+(defn managed-set-test-take (count values)
+    (if (= count 0) nil
+        (cons (car values) (managed-set-test-take (- count 1) (cdr values)))))
+
+(defn managed-set-test-drop (count values)
+    (if (= count 0) values (managed-set-test-drop (- count 1) (cdr values))))
