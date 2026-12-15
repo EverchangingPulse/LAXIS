@@ -1,0 +1,153 @@
+; Selection is purely build-owned. No regular Studio request, protocol
+; flag, or guest value can request this compile-only profile.
+(defn project-compile-only-replace-drain (form)
+    (if (eq? (at form 1) 'project_compiler_drain)
+        (list
+            (cons 'defn (cons 'project_compiler_drain_pair (cdr (cdr form))))
+            '(defn project_compiler_drain ((context :i64) (owner :i64)) :i64
+                (let ((cleaned (project_stage_drain_before_pair context owner)))
+                    (if (= cleaned 0) (project_compiler_drain_pair context owner) cleaned))))
+        (list form)))
+
+(defn project-compile-only-native-declarations (controller stage)
+    (append (apply append (map project-compile-only-replace-drain controller)) stage))
+
+; These are the definitions selected in place of stock
+; studio-project-run-plan, not additions to the default runtime namespace.
+(defn project-compile-only-boxed-declarations ()
+    '((defn studio-project-compile-only-result (snapshot)
+         (let ((result (studio-owned-project-compile-only (ps-root) snapshot)))
+             (if (= result 1)
+                 (list false "Project compiled for verification only; not run.")
+                 (list false "Project compile-only verification refused."))))
+      (defn studio-project-run-plan (root)
+         (studio-project-run-plan-by root (fn (snapshot) (studio-project-compile-only-result snapshot))))))
+
+; Explicitly selected by the private profile only. No fixed stock allocation
+; is probed for the Project pointer; the optional owner sizes first.
+(defn project-compile-only-owner-definitions (forms)
+    (append (apply append (map (fn (form)
+                (let ((name (at form 1)))
+                    (cond
+                        ((eq? name 'session_owner_bytes) nil)
+                        ((eq? name 'studio_owner_session_destroy) nil)
+                        ((eq? name 'session_owner_request_locked)
+                            (list (cons 'defn (cons 'session_owner_request_locked_stock (cdr (cdr form))))))
+                        (else (list form)))))
+                forms))
+        '((defn session_owner_bytes () :i64 (project_profile_extent))
+          (defn session_owner_request_locked ((owner :i64) (args :i64) (consumer :i64)) :i64
+              (let ((cleaned (project_retained_before_reply owner 0)))
+                  (if (= cleaned 0)
+                      (session_owner_request_locked_stock owner args consumer)
+                      cleaned)))
+          (defn studio_owner_session_destroy ((owner :i64)) :i64
+              (if (= owner 0) 0
+                  (let ((lock (session_owner_lock owner)))
+                      (if (= (session_owner_claim lock) 1)
+                          (let ((project_closed (project_retained_before_destroy owner)))
+                              (let ((cleaned (if (= project_closed 0)
+                                                 (session_joint_cleanup_current owner) project_closed)))
+                                  (let ((status (if (= cleaned 0) (session_owner_release owner) cleaned)))
+                                      (if (= status 0) 0
+                                          (let ((unlocked (session_owner_unlock lock))) status)))))
+                          -50)))))))
+
+; The existing boxed declaration lowering matches named entries by index.
+; Both labels below are generated for this selected profile, never accepted
+; from the workspace. The compile bridge preserves env/argv/arity registers.
+(defn project-compile-only-boxed-aliases (compile-index root-index)
+    (text+
+        ".text\n.Llinked_boxed_" compile-index ":\n    b laxis_reader_project_profile_boxed_compile_only\n"
+        ".global laxis_project_profile_current_root\n.hidden laxis_project_profile_current_root\n"
+        ".set laxis_project_profile_current_root,.Llinked_boxed_" root-index "\n"))
+
+(defn project-compile-only-select-boxed (forms)
+    (apply append (map (fn (form)
+        (if (eq? (at form 1) 'studio-project-run-plan)
+            (project-compile-only-boxed-declarations)
+            (list form)))
+        forms)))
+
+; Stock artifact framing uses its own sink. Preserve its exact reader
+; syntax and byte semantics under private symbols for this verifier.
+(defn project-compile-only-envelope-term (form names)
+    (if (cons? form)
+        (cons (project-compile-only-envelope-term (car form) names)
+            (project-compile-only-envelope-term (cdr form) names))
+        (if (if (symbol? form) (arm64-control-name-member? form names) false)
+            (read (text+ "project_" form))
+            form)))
+
+(defn project-compile-only-envelope (forms)
+    (let ((names (map (fn (form) (at form 1)) forms)))
+        (map (fn (form) (project-compile-only-envelope-term form names)) forms)))
+
+(defn project-compile-only-imports ()
+    '((native_buffer_capability 0 "")
+      (project_stage_map 6 "mmap") (project_stage_unmap 2 "munmap")
+      (project_compiler_map 6 "mmap") (project_compiler_unmap 2 "munmap")
+      (project_stage_compile 3 "laxis_project_compile_copied_pair")
+      (project_profile_current_root 3 "laxis_project_profile_current_root")
+      (project_profile_root_equal 3 "laxis_reader_native_value_eq")
+      (project_profile_truth 2 "laxis_reader_native_value_truth")
+      (project_profile_box_i64 2 "laxis_native_box_literal_i64")
+      (project_child_map 6 "mmap") (project_child_unmap 2 "munmap")
+      (project_child_environment_init 6 "laxis_environment_init")
+      (project_child_private_services 6 "laxis_reader_studio_worker_private_services")
+      (session_joint_live 1 "laxis_reader_session_joint_live")
+      (session_joint_record 1 "laxis_reader_session_joint_record")
+      (session_owner_fd 1 "laxis_reader_session_owner_fd")
+      (launch_request_fd 1 ".Lproject_launch_active_fd")
+      (launch_request_identity 3 "laxis_reader_launch_request_identity")
+      (circular_session_arena 1 "laxis_reader_circular_session_arena")
+      (circular_session_words 1 "laxis_reader_circular_session_words")
+      (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+      (cc_kind 3 "laxis_reader_cc_kind")
+      (cc_field 4 "laxis_reader_cc_field")
+      (pco_map 6 "mmap") (pco_unmap 2 "munmap")
+      (pco_arena_init 4 "laxis_app_arena_init")
+      (pco_text 3 "laxis_arena_text") (pco_text_address 2 "laxis_arena_text_view")
+      (pco_cons 3 "laxis_arena_cons") (pco_car 2 "laxis_arena_car")
+      (pco_cdr 2 "laxis_arena_cdr") (pco_scalar 3 "laxis_arena_scalar")
+      (pco_kind 2 "laxis_arena_kind") (pco_payload 2 "laxis_arena_scalar_payload")
+      (pco_store_byte 3 ".Lproject_store_byte")
+      (pair_map 6 "mmap") (pair_unmap 2 "munmap") (pair_protect 3 "mprotect")
+      (aot_byte 2 "laxis_reader_project_profile_byte")
+      (aot_emit_span 4 "laxis_reader_managed_set_event")
+      (aot_envelope_project 3 "laxis_reader_project_aot_envelope_project")))
+
+(defn project-compile-only-bridge-target ()
+    '(studio-owned-project-compile-only 2 2160 "native Project compile-only bridge"))
+
+(defn project-compile-only-picked-boxed-targets (targets)
+    (let ((initial (arm64-boxed-target 'studio-owned-project-compile-only targets))
+          (root (arm64-boxed-target 'ps-root targets)))
+        (arm64-require (not (null? root)) "Project compile-only profile requires its compiled ps-root")
+        (arm64-require (null? initial) "Duplicate private Project compile-only ABI target")
+        (let ((bridge (project-compile-only-bridge-target)))
+            (let ((index (at bridge 2)))
+                (arm64-require (null? (filter (fn (target) (= (at target 2) index)) targets))
+                    "Project compile-only ABI label overlaps another definition")
+                (list (append targets (list bridge))
+                    (project-compile-only-boxed-aliases index (at root 2)))))))
+
+; Private object only; owner, compiler object, boxed selector and launcher
+; remain distinct targets. Helpers here are the exact low-level ABI (u8
+; store, existing w32 active descriptor) and introduce no parallel policy.
+(defn emit-project-compile-only-native (controller stage envelope)
+    (let ((owned (project-compile-only-native-declarations (read controller) (read stage)))
+          (framing (append (project-compile-only-envelope (read envelope))
+                       '((defn project_profile_byte ((base :i64) (offset :i64)) :i64
+                           (literal_byte base offset))))))
+        (list true (text+
+            (arm64-standalone-reader-unit owned (project-compile-only-imports))
+            (arm64-standalone-reader-unit framing
+                '((native_buffer_capability 0 "")
+                  (aot_byte 2 "laxis_reader_project_profile_byte")
+                  (aot_emit_span 4 "laxis_reader_managed_set_event")))
+            (apply text+ (map (fn (form) (text+ ".hidden laxis_reader_" (at form 1) "\n"))
+                (append owned framing)))
+            ".text\n.Lproject_store_byte:\n    strb w2,[x0,x1]\n    mov x0,#0\n    ret\n"
+            ".Lproject_launch_active_fd:\n    ldr w0,[x0,#120]\n    ret\n"
+            ".section .note.GNU-stack,\"\",%progbits\n"))))
