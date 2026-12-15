@@ -112,6 +112,32 @@
                     initial))
             12)))
 
+(defn window_poll_fixture_descriptors ((child :i64) (active :i64) (args :i64)) :i64
+    (let ((arena (circular_session_arena child)))
+        (let ((aw (circular_session_words arena)))
+            (let ((put (word_buffer_set args 0 2 active))
+                  (bad (console_window_session_poll child args 2)))
+                (if (if (= (cc_kind arena aw bad) 3) (= (cc_field arena aw bad 1) -51) 0)
+                    (let ((poll (console_window_session_poll child args 1))
+                          (waited (console_window_session_wait child args 1)))
+                        (if (if (= (cc_kind arena aw poll) 14)
+                                (if (= (cc_kind arena aw waited) 3)
+                                    (= (cc_field arena aw waited 1) -55) 0) 0)
+                            0 36))
+                    35)))))
+
+(defn window_poll_fixture_admitted ((child :i64) (root :i64) (resource :i64)
+                                     (title :i64) (canvas :i64)) :i64
+    (let ((scratch (fixture_map 0 4096 3 34 -1 0)))
+        (if (< 0 scratch)
+            (let ((tested (window_poll_fixture_descriptors child resource scratch)))
+                (let ((released (fixture_unmap scratch 4096)))
+                    (if (= released 0)
+                        (if (= tested 0) (window_poll_fixture_live child root resource title canvas)
+                            tested)
+                        38)))
+            37)))
+
 (defn window_poll_fixture_seed ((child :i64)) :i64
     (let ((arena (circular_session_arena child)))
         (let ((aw (circular_session_words arena)))
@@ -124,7 +150,7 @@
                             (if (= (word_buffer_set (worker_console_session_slot child) 0 1 root) 0)
                                 (let ((resource (console_window_open_resource child root title canvas)))
                                     (if (< 0 resource)
-                                        (window_poll_fixture_live child root resource title canvas) 6))
+                                        (window_poll_fixture_admitted child root resource title canvas) 6))
                                 5)
                             4))
                     3)))))

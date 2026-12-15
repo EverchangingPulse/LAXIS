@@ -22,8 +22,8 @@
             (arm64-require (= (map (fn (f) (at f 1)) fresh) (window-console-runtime-names))
                            "Window runtime names differ from actual declarations")
             (arm64-require (= (map (fn (name) (at (arm64-boxed-circular-primitive name) 1))
-                                  (window-console-primitives)) '(2 1 1 1)) "Window arity mismatch")
-            (list true "PASS: exact stock Console opener/wrapper rewrites and four ABI arities"))))
+                                  (window-console-primitives)) '(2 1 1 1 1 1)) "Window arity mismatch")
+            (list true "PASS: exact stock Console opener/wrapper rewrites and stock ABI arities"))))
 (defn emit-window-unit-runtime ()
     (arm64-require (launch-window-console?) "Window fixture requires retained profile")
     (list true (launch-runtime-assembly

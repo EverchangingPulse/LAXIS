@@ -477,10 +477,13 @@ fi
     cat "$root/android-runtime/arm64_worker_platform.lxs"; printf '\n'
     if [[ $window_console == true ]]; then
         cat -- "$managed/arm64-studio-console-window-emitter.lxs"; printf '\n'
-        cp "$root/android-runtime/studio_console_window_bindings.lxs" console-window-bindings.lxs
+        { cat "$root/android-runtime/studio_console_window_bindings.lxs"; printf '\n'
+          cat "$root/android-runtime/studio_console_window_fifo.lxs"; printf '\n'
+        } > console-window-bindings.lxs
         { cat "$root/android-runtime/native_console_window_state.lxs"; printf '\n'
           cat "$root/android-runtime/native_console_window_resource.lxs"; printf '\n'
           cat "$root/android-runtime/native_console_window_calls.lxs"; printf '\n'
+          cat "$root/android-runtime/native_console_window_poll.lxs"; printf '\n'
         } > console-window-worker.lxs
         printf '%s\n' '(defn launch-window-console? () true)'
     else
@@ -3441,8 +3444,12 @@ fi
                         (launch-runtime-export 'studio-runtime-open-session
                             "laxis_aot_studio_console_open" (car emitted))
                         (if (launch-window-console?)
-                            (launch-runtime-export 'studio-runtime-open-window-session
-                                "laxis_aot_studio_window_console_open" (car emitted)) "")
+                            (text+ (launch-runtime-export 'studio-runtime-open-window-session
+                                       "laxis_aot_studio_window_console_open" (car emitted))
+                                   (launch-runtime-export 'window-fifo-pop
+                                       "laxis_aot_studio_window_fifo_pop" (car emitted))
+                                   (launch-runtime-export 'window-fifo-closed-event
+                                       "laxis_aot_studio_window_closed" (car emitted))) "")
                         (if assets?
                             (let ((target (arm64-boxed-target 'studio-runtime-open-asset-session (car emitted))))
                                 (arm64-require (not (null? target)) "Missing private Console opener")

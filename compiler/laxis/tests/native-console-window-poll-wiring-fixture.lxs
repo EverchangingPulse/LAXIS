@@ -1,0 +1,32 @@
+; Compile-time unit for the exact stock launch declaration path only.
+(defn window-poll-wiring-contains? (tree value)
+    (if (= tree value) true
+        (if (cons? tree)
+            (if (window-poll-wiring-contains? (car tree) value) true
+                (window-poll-wiring-contains? (cdr tree) value))
+            false)))
+
+(defn check-window-poll-descriptors ()
+    (let ((primitives (window-console-primitives)))
+        (arm64-require (arm64-control-name-member? '%studio-native-window-poll primitives)
+            "Window retained Console does not declare poll")
+        (arm64-require (arm64-control-name-member? '%studio-native-window-wait primitives)
+            "Window retained Console does not declare wait")
+        (arm64-require (= (arm64-boxed-circular-primitive '%studio-native-window-poll)
+                            '("native_window_poll" 1 "laxis_reader_console_window_session_poll"))
+            "Unexpected Window poll descriptor")
+        (arm64-require (= (arm64-boxed-circular-primitive '%studio-native-window-wait)
+                            '("native_window_wait" 1 "laxis_reader_console_window_session_wait"))
+            "Unexpected Window wait descriptor")
+        (let ((runtime (read (text+ "(" (read-text-file "studio-runtime-worker.lxs") "\n)")))
+              (additions (read (text+ "(" (read-text-file "console-window-bindings.lxs") "\n)"))))
+            (let ((selected (window-console-runtime-forms runtime additions)))
+                (arm64-require (window-poll-wiring-contains? selected
+                    '(studio-window-answer (%studio-native-window-poll (car arguments))))
+                    "Poll binding does not call fixed descriptor")
+                (arm64-require (window-poll-wiring-contains? selected
+                    '(studio-window-answer (%studio-native-window-wait (car arguments))))
+                    "Wait binding does not call fixed descriptor")
+                (arm64-require (if (window-poll-wiring-contains? selected 'window-fifo-push) false true)
+                    "Unowned FIFO producer leaked into retained binder")
+                (list true "PASS: fixed arity-one Window poll/wait binder and descriptors, read-only FIFO helpers only")))))

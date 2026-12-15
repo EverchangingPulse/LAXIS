@@ -107,3 +107,22 @@
                 (if (< input 0) input
                     (window_poll_live child published resource input wait))))
         -52))
+
+; Both hidden descriptors enter under the same retained evaluation lock
+; as Window construction. Box private status values for the Lisp handler.
+(defn window_poll_session ((child :i64) (args :i64) (count :i64)
+                           (wait :i64)) :i64
+    (let ((result (if (= count 1)
+                      (if (if (worker_mixed_role child) (word_buffer_valid args 1) 0)
+                          (let ((published (word_buffer_get (worker_console_session_slot child) 0 1)))
+                              (console_window_poll_owner child published
+                                  (word_buffer_get args 0 1) wait))
+                          -50)
+                      -51)))
+        (if (< result 0) (worker_console_integer child result) result)))
+
+(defn console_window_session_poll ((child :i64) (args :i64) (count :i64)) :i64
+    (window_poll_session child args count 0))
+
+(defn console_window_session_wait ((child :i64) (args :i64) (count :i64)) :i64
+    (window_poll_session child args count 1))

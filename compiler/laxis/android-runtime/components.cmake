@@ -288,7 +288,9 @@ function(laxis_generate_workspace_seed target)
                         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_console_window_state.lxs"
                         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_console_window_resource.lxs"
                         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_console_window_calls.lxs"
-                        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_console_window_bindings.lxs")
+                        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_console_window_poll.lxs"
+                        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_console_window_bindings.lxs"
+                        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_console_window_fifo.lxs")
                 endif()
             endif()
             if(seed_CONSOLE_ASSETS)
