@@ -17,7 +17,7 @@
         -52))
 
 
-; Retry an interrupted compile retirement, not the selected compiler.
+; Retry owned retirement without invoking the selected compiler or guest.
 ; Caller enters the explicit outer teardown gate before reaching this.
 (defn condition_controller_retry_locked ((owner :i64) (context :i64)) :i64
     (if (if (condition_outer_pending_scope context owner)
@@ -26,11 +26,14 @@
         (let ((lock (condition_controller_owner_lock owner)))
             (if (= (condition_controller_claim lock) 1)
                 (let ((image (condition_outer_retry_image context owner)))
-                    (let ((status (if (= image 0)
-                                        (if (condition_transient_pending context)
-                                            (condition_transient_drain context) 0)
+                    (let ((source (if (= image 0)
+                                        (condition_outer_retry_source context owner)
                                         image)))
-                        (let ((unlocked (condition_controller_unlock lock))) status)))
+                        (let ((status (if (= source 0)
+                                            (if (condition_transient_pending context)
+                                                (condition_transient_drain context) 0)
+                                            source)))
+                            (let ((unlocked (condition_controller_unlock lock))) status))))
                 -50))
         -52))
 

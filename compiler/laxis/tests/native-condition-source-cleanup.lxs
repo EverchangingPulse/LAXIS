@@ -1,0 +1,55 @@
+; Native source lease lifecycle, using the real sealed-resource owner
+; with deterministic mmap, generation, lock and unmap boundaries.
+(defn condition_source_cleanup_diff ((a :i64) (b :i64)) :i64 (if (= a b) 0 1))
+
+(defn condition_source_cleanup_stage ((context :i64) (owner :i64)) :i64
+    (let ((locked (source_fixture_inner 1)) (armed (source_fixture_fault 2))
+          (receipt (condition_outer_receipt context)))
+        (let ((mapping (owner_resource_allocate owner 1 receipt 81920)))
+            (let ((status
+                    (if (< 0 mapping)
+                        (if (= (owner_resource_seal owner 1 receipt) 0)
+                            (if (= (owner_resource_take owner 1 receipt) mapping)
+                                (owner_resource_release owner receipt)
+                                -52)
+                            -52)
+                        -52)))
+                (let ((unlocked (source_fixture_inner 0))) status)))))
+
+(defn condition_source_cleanup_first ((context :i64) (owner :i64)) :i64
+    (let ((receipt (condition_outer_receipt context)))
+        (if (condition_source_cleanup_diff (condition_outer_enter context owner) 0) 1
+        (if (condition_source_cleanup_diff (condition_source_cleanup_stage context owner) -53) 2
+        (if (condition_source_cleanup_diff (word_buffer_get receipt 4 5) 4) 3
+        (if (condition_source_cleanup_diff (condition_outer_leave_image context (+ owner 8) 1) -52) 4
+        (if (condition_source_cleanup_diff (condition_outer_leave_image context owner 2) -52) 5
+        (if (condition_source_cleanup_diff (condition_outer_leave_image context owner 1) -53) 6
+        (if (condition_source_cleanup_diff (condition_outer_enter context owner) -50) 7
+        (if (condition_source_cleanup_diff (condition_outer_retry context (+ owner 8)) -52) 8
+        (let ((drift (source_fixture_generation_set 2)))
+            (let ((stale (condition_outer_retry context owner)))
+                (let ((restore (source_fixture_generation_set 1)))
+                    (if (condition_source_cleanup_diff stale -52) 9
+                    (if (condition_source_cleanup_diff (source_fixture_unmaps) 1) 10
+                    (if (condition_source_cleanup_diff (condition_outer_retry context owner) -53) 11
+                    (if (condition_source_cleanup_diff (word_buffer_get receipt 1 5) 1) 12
+                    (if (condition_source_cleanup_diff (condition_outer_retry context owner) 0) 13
+                    (if (condition_source_cleanup_diff (source_fixture_unmaps) 3) 14
+                    (if (condition_source_cleanup_diff (condition_outer_retry context owner) -52) 15
+                    (if (condition_source_cleanup_diff (source_fixture_unmaps) 3) 16
+                    (if (condition_source_cleanup_diff (condition_outer_enter context owner) 0) 17
+                        (if (condition_source_cleanup_diff (condition_outer_leave_image context owner 1) 0) 18 0)))))))))))))))))))))))
+
+(defn condition_source_cleanup_close ((context :i64) (owner :i64)) :i64
+    (if (condition_source_cleanup_diff (condition_outer_enter context owner) 0) 19
+    (if (condition_source_cleanup_diff (condition_source_cleanup_stage context owner) -53) 20
+    (if (condition_source_cleanup_diff (condition_outer_leave_image context owner 1) -53) 21
+    (if (condition_source_cleanup_diff (condition_outer_close context) -53) 22
+    (if (condition_source_cleanup_diff (word_buffer_get context 2 18) 3) 23
+    (if (condition_source_cleanup_diff (source_fixture_destroyed) 0) 24
+    (if (condition_source_cleanup_diff (condition_outer_close context) 0) 25
+    (if (condition_source_cleanup_diff (source_fixture_destroyed) 1) 26 0)))))))))
+
+(defn condition_source_cleanup_unit ((context :i64) (owner :i64)) :i64
+    (let ((first (condition_source_cleanup_first context owner)))
+        (if (= first 0) (condition_source_cleanup_close context owner) first)))

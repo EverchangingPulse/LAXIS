@@ -59,9 +59,15 @@
             1)
         1))
 
+(defn condition_outer_source_pending ((context :i64)) :i64
+    (if (owner_resource_empty (word_buffer_get context 1 9)
+                              (condition_outer_receipt context))
+        0 1))
+
 (defn condition_outer_work_pending ((context :i64)) :i64
     (if (condition_outer_image_pending context) 1
-        (condition_transient_pending context)))
+        (if (condition_outer_source_pending context) 1
+            (condition_transient_pending context))))
 
 ; Take the outer gate before an ordinary inner request. Its native handler
 ; keeps the matching context only in its explicitly scoped internal call.
@@ -91,19 +97,29 @@
             (condition_outer_unlock (condition_outer_lock context)))
         -52))
 
-; The image-capable controller knows the exact generation it entered.
-; Leave may release the outer gate, never the active image or its receipt.
+(defn condition_outer_leave_pending_ok ((context :i64) (generation :i64)) :i64
+    (if (if (condition_outer_image_pending context)
+            (if (= (word_buffer_get context 13 18) 2)
+                (= (word_buffer_get context 16 18) generation) 0) 1)
+        (if (condition_outer_source_pending context)
+            (let ((receipt (condition_outer_receipt context)))
+                (if (= (word_buffer_get receipt 4 5) 4)
+                    (= (word_buffer_get receipt 1 5) generation) 0))
+            1)
+        0))
+
+; The execution controller knows the exact generation it entered. Leave
+; may release the outer gate, never a pending image or source lease.
 (defn condition_outer_leave_image ((context :i64) (owner :i64) (generation :i64)) :i64
     (if (condition_outer_can_leave context owner)
         (let ((current (condition_outer_leave_current owner generation)))
             (if (= current 1)
-                (if (condition_outer_image_pending context)
-                    (if (if (= (word_buffer_get context 13 18) 2)
-                            (= (word_buffer_get context 16 18) generation) 0)
+                (if (condition_outer_leave_pending_ok context generation)
+                    (let ((pending (if (condition_outer_image_pending context) 1
+                                        (condition_outer_source_pending context))))
                         (let ((released (condition_outer_unlock (condition_outer_lock context))))
-                            (if (= released 0) -53 released))
-                        -52)
-                    (condition_outer_unlock (condition_outer_lock context)))
+                            (if (= released 0) (if pending -53 0) released)))
+                    -52)
                 (if (= current -50) -50 -52)))
         -52))
 
@@ -173,6 +189,25 @@
             0)
         -52))
 
+; Cleanup-only: no readability can be recovered from phase 4.
+; The two locks and retained generation still identify the accepted owner.
+(defn condition_outer_retry_source ((context :i64) (owner :i64)) :i64
+    (if (condition_outer_pending_scope context owner)
+        (if (condition_outer_source_pending context)
+            (let ((receipt (condition_outer_receipt context)))
+                (if (if (= (word_buffer_get receipt 4 5) 4)
+                        (condition_outer_image_current owner (word_buffer_get receipt 1 5)) 0)
+                    (owner_resource_release owner receipt)
+                    -52))
+            0)
+        -52))
+
+(defn condition_outer_retire_source ((context :i64) (owner :i64)) :i64
+    (let ((receipt (condition_outer_receipt context)))
+        (if (= (word_buffer_get receipt 4 5) 4)
+            (condition_outer_retry_source context owner)
+            (owner_resource_release owner receipt))))
+
 ; Called ONLY by the fixed pre-destroy handler that holds the real inner
 ; session lock, synchronously within condition_outer_close's outer gate.
 (defn condition_outer_retire_receipt ((context :i64) (owner :i64)) :i64
@@ -185,8 +220,8 @@
                 (if (condition_transient_pending context)
                     (let ((drained (condition_transient_drain context)))
                         (if (condition_transient_pending context) -53
-                            (owner_resource_release owner (condition_outer_receipt context))))
-                    (owner_resource_release owner (condition_outer_receipt context)))
+                            (condition_outer_retire_source context owner)))
+                    (condition_outer_retire_source context owner))
                 image))
         -52))
 
