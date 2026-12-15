@@ -16,7 +16,7 @@
 
 (defn condition_outer_valid ((context :i64)) :i64
     (if (if (< 0 context) (if (= (bit-and context 4095) 0)
-            (word_buffer_valid context 20) 0) 0)
+            (word_buffer_valid context 21) 0) 0)
         (if (= (word_buffer_get context 0 9) context)
             (let ((phase (word_buffer_get context 2 9)))
                 (if (< 0 phase) (< phase 5) 0))

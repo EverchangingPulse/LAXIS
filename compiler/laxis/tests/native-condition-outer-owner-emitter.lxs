@@ -31,6 +31,7 @@
                   (condition_outer_owner_cleanup 2 "laxis_reader_condition_controller_cleanup_locked")
                   (condition_outer_owner_retry 2 "laxis_reader_condition_controller_retry_locked")
                   (condition_transient_compiler_close 2 "laxis_reader_boxed_producer_close")
+                  (condition_transient_metadata_close_raw 2 "laxis_reader_boxed_producer_close")
                   (condition_transient_protect 3 "mprotect")
                   (condition_transient_erase 3 "memset")
                   (condition_transient_unmap 2 "munmap")
@@ -129,7 +130,7 @@
         "laxis_test_condition_snapshot_open:\n"
         "    adrp x9,.Lcondition_snapshot_count_cell\n    add x9,x9,:lo12:.Lcondition_snapshot_count_cell\n"
         "    ldr x10,[x9]\n    add x10,x10,#1\n    str x10,[x9]\n"
-        "    b laxis_reader_boxed_run_metadata_open\n"
+        "    b laxis_reader_worker_program_allocate\n"
         ".Lcondition_snapshot_count:\n"
         "    adrp x9,.Lcondition_snapshot_count_cell\n    ldr x0,[x9,:lo12:.Lcondition_snapshot_count_cell]\n    ret\n"
         ".Lcondition_snapshot_fault:\n"

@@ -22,7 +22,27 @@
             0)
         0))
 
-(defn condition_snapshot_compiler_record ((compiler :i64) (bytes :i64) (length :i64)
+(defn condition_snapshot_prepare_owner ((owner :i64)) :i64
+    (let ((ready (condition_snapshot_initialize owner)))
+        (if (< ready 0) ready
+            (condition_snapshot_bind owner (condition_snapshot_session owner)))))
+
+(defn condition_snapshot_metadata_record ((context :i64) (address :i64) (n :i64)
+                                         (scratch :i64) (memo :i64) (out :i64)) :i64
+    (let ((metadata (condition_snapshot_allocate_metadata)))
+        (if (< 0 metadata)
+            (if (= (condition_transient_metadata context metadata) 0)
+                (let ((ready (condition_snapshot_prepare_owner metadata)))
+                    (let ((result (if (= ready 0)
+                                        (condition_snapshot_record metadata address n scratch memo out)
+                                        ready)))
+                        (if (= (condition_transient_close_metadata context) 0)
+                            result -53)))
+                -53)
+            -53)))
+
+(defn condition_snapshot_compiler_record ((context :i64) (compiler :i64)
+                                         (bytes :i64) (length :i64)
                                          (scratch :i64) (memo :i64) (out :i64)) :i64
     (let ((source (condition_snapshot_text compiler bytes length)))
         (if (< 0 source)
@@ -36,7 +56,7 @@
                                         (let ((n (condition_snapshot_text_size arena words listing))
                                               (address (condition_snapshot_text_base arena words listing)))
                                             (if (if (< 0 n) (if (< n 65537) (< 0 address) 0) 0)
-                                                (condition_snapshot_record address n scratch memo out)
+                                                (condition_snapshot_metadata_record context address n scratch memo out)
                                                 -52))
                                         -52)))
                             (if (< listing 0) listing -52)))
@@ -45,13 +65,16 @@
 
 (defn condition_snapshot_build_record ((context :i64) (bytes :i64) (length :i64)
                                       (scratch :i64) (memo :i64) (out :i64)) :i64
-    (let ((compiler (condition_snapshot_open_compiler)))
+    (let ((compiler (condition_snapshot_allocate_compiler)))
         (if (< 0 compiler)
             (if (= (condition_transient_compiler context compiler) 0)
-                (let ((record (condition_snapshot_compiler_record compiler bytes length scratch memo out)))
-                    (if (= (condition_transient_close_compiler context) 0)
-                        (if (< record -1048576) -52 record)
-                        -53))
+                (let ((ready (condition_snapshot_prepare_owner compiler)))
+                    (let ((record (if (= ready 0)
+                                        (condition_snapshot_compiler_record context compiler bytes length scratch memo out)
+                                        ready)))
+                        (if (= (condition_transient_close_compiler context) 0)
+                            (if (< record -1048576) -52 record)
+                            -53)))
                 -53)
             -53)))
 
