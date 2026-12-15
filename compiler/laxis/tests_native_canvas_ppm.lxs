@@ -1,6 +1,6 @@
 ; The fixture host grants immutable bytes instead of a workspace or path.
 ; Cases: binary/comments/CRLF, trailing bytes, short raster, wrong format,
-; bad maximum, missing separator, invalid size, and a non-text handle.
+; bad maximum, missing separator, invalid size, header EOF, and a non-text handle.
 
 (defn canvas_ppm_test_pixels ((arena :i64) (words :i64) (canvas :i64)) :i64
     (if (< 0 canvas)
@@ -18,10 +18,11 @@
                 (if (canvas_ppm_test_pixels arena words result)
                     (if (= (+ slots 1) (word_buffer_get arena 0 words))
                         (= (+ (bit-and (+ text 7) -8) 8) (word_buffer_get arena 2 words)) 0) 0)
-                (if (= result (if (= case_id 2) -1
+                (if (= result (if (= case_id 10) -1
+                    (if (= case_id 2) -9
                     (if (= case_id 3) -3
                     (if (= case_id 4) -5
                     (if (= case_id 5) -6
-                    (if (= case_id 6) -7 (if (= case_id 9) -53 -52)))))))
+                    (if (= case_id 6) -7 (if (= case_id 9) -53 -52))))))))
                     (if (= slots (word_buffer_get arena 0 words))
                         (= text (word_buffer_get arena 2 words)) 0) 0)))))

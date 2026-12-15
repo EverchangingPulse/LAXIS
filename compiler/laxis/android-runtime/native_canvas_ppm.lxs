@@ -66,6 +66,6 @@
                                     (let ((pixels (* width height)))
                                         ; The historical reader allows bytes after one complete raster.
                                         (if (< (- length (word_buffer_get plan 4 6)) (* pixels 3))
-                                            -1
+                                            -9 ; short raster; -1 is reserved for header EOF
                                             (canvas_ppm_decode arena words plan width height pixels))))))))))
         -52))
