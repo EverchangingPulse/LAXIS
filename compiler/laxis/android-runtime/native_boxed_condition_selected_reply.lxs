@@ -1,0 +1,53 @@
+; Private typed endpoint for a closed selected Run. Its caller owns both
+; gates and supplied the current joint generation. No guest handle,
+; mutable source pointer, generation allocation, or fallback enters here.
+(defn condition_selected_reply_kind ((owner :i64) (handle :i64)) :i64
+    (let ((arena (condition_selected_reply_arena owner)))
+        (if (< 0 arena)
+            (let ((words (condition_selected_reply_words arena)))
+                (if (cc_arena_ok arena words) (cc_kind arena words handle) -1))
+            -1)))
+
+(defn condition_selected_reply_value ((owner :i64) (value :i64)) :i64
+    (if (< value -1048576)
+        (let ((handle (- -1048576 value)))
+            (if (= (condition_selected_reply_kind owner handle) 13) value -52))
+        (if (< value 0)
+            (let ((boxed (condition_selected_reply_box owner value)))
+                (if (< boxed 0) boxed (condition_selected_reply_pair owner boxed 0)))
+            ; The closed condition profile returns compact signed integers.
+            ; Nil is the existing zero handle; arbitrary objects are not.
+            (if (if (= value 0) 1 (= (condition_selected_reply_kind owner value) 3))
+                (condition_selected_reply_pair owner value 1)
+                -52))))
+
+(defn condition_selected_execute_taken ((context :i64) (owner :i64)
+                                       (generation :i64) (receipt :i64)) :i64
+    (let ((taken (owner_resource_take owner generation receipt)))
+        (if (< 0 taken)
+            (let ((length (word_buffer_get taken 0 1)))
+                (if (if (< 0 length) (< length 65537) 0)
+                    (condition_selected_execute_snapshot context owner generation (+ taken 8) length)
+                    -52))
+            (if (< taken 0) taken -52))))
+
+(defn condition_selected_execute_reply ((context :i64) (owner :i64)
+                                       (generation :i64)) :i64
+    (let ((receipt (condition_selected_reply_borrow context owner)))
+        (if (if (< 0 receipt) (condition_selected_reply_current owner generation) 0)
+            (if (if (owner_resource_empty owner receipt)
+                    (= (condition_selected_reply_pending context) 0) 0)
+                (let ((captured (condition_source_copy_start owner generation receipt)))
+                    (if (= captured 0)
+                        (let ((result (condition_selected_execute_taken context owner generation receipt)))
+                            (let ((released (owner_resource_release owner receipt)))
+                                (if (= released 0)
+                                    (if (condition_selected_reply_current owner generation)
+                                        (if (= (condition_selected_reply_pending context) 0)
+                                            (condition_selected_reply_value owner result)
+                                            (if (< result 0) result -53))
+                                        -52)
+                                    released)))
+                        captured))
+                -50)
+            -52)))
