@@ -25,6 +25,8 @@
                   (condition_outer_unlock 1 ".Lcondition_outer_unlock")
                   (condition_outer_owner_root 1 "laxis_reader_session_joint_root_p")
                   (condition_outer_owner_live 1 "laxis_reader_session_joint_live")
+                  (condition_outer_image_current 2 "laxis_reader_condition_controller_current")
+                  (condition_outer_leave_current 2 "laxis_reader_condition_controller_leave_current")
                   (condition_outer_owner_cleanup 2 "laxis_reader_condition_controller_cleanup_locked")
                   (condition_outer_owner_retry 2 "laxis_reader_condition_controller_retry_locked")
                   (condition_transient_compiler_close 2 "laxis_reader_boxed_producer_close")

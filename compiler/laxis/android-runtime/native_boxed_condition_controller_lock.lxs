@@ -21,11 +21,26 @@
 ; Caller enters the explicit outer teardown gate before reaching this.
 (defn condition_controller_retry_locked ((owner :i64) (context :i64)) :i64
     (if (if (condition_outer_pending_scope context owner)
-            (if (condition_transient_pending context)
+            (if (condition_outer_work_pending context)
                 (condition_controller_owner_root owner) 0) 0)
         (let ((lock (condition_controller_owner_lock owner)))
             (if (= (condition_controller_claim lock) 1)
-                (let ((status (condition_transient_drain context)))
-                    (let ((unlocked (condition_controller_unlock lock))) status))
+                (let ((image (condition_outer_retry_image context owner)))
+                    (let ((status (if (= image 0)
+                                        (if (condition_transient_pending context)
+                                            (condition_transient_drain context) 0)
+                                        image)))
+                        (let ((unlocked (condition_controller_unlock lock))) status)))
                 -50))
         -52))
+
+; The outer gate is held but normal dispatch already released its inner
+; lock. Re-acquire only to validate this leave, never to rerun a request.
+(defn condition_controller_leave_current ((owner :i64) (generation :i64)) :i64
+    (if (condition_controller_owner_root owner)
+        (let ((lock (condition_controller_owner_lock owner)))
+            (if (= (condition_controller_claim lock) 1)
+                (let ((valid (condition_controller_current owner generation)))
+                    (let ((unlocked (condition_controller_unlock lock))) valid))
+                -50))
+        0))
