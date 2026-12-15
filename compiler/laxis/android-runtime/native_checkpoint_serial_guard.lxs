@@ -1,0 +1,22 @@
+; Private retained Console checkpoint boundary. Only the synchronous Studio
+; request path that already holds this trusted owner's lock may call it.
+; The gate observes the lock; it is not proof of the caller's ownership.
+; Never use the disposable Mixed slot or the shared role-4 tag as authority.
+(defn checkpoint_serial_console_current ((owner :i64) (env :i64) (root :i64)) :i64
+    (let ((slot (session_owner_console_gate owner)))
+        (if (if (< 0 slot) (if (< 0 env) (< 0 root) 0) 0)
+            (if (= (word_buffer_get slot 0 1) env)
+                (if (checkpoint_owner_role env)
+                    (= (word_buffer_get (worker_console_session_slot env) 0 1) root)
+                    0)
+                0)
+            0)))
+
+; Admission precedes argument and arena access. A stale or retiring worker
+; is an infrastructure refusal, not an exception in any guest environment.
+; Scheduling or publishing an await under this owner lock is separate.
+(defn checkpoint_dispatch_serial_locked ((owner :i64) (env :i64) (root :i64)
+                                          (operation :i64) (args :i64) (argc :i64)) :i64
+    (if (checkpoint_serial_console_current owner env root)
+        (checkpoint_dispatch_owned env operation args argc)
+        -50))
