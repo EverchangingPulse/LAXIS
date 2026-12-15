@@ -396,3 +396,34 @@
                     -50)
                 -53))
         -53))
+
+; The native interner scans every occupied slot, including unbound symbols.
+; Include them before marking so their scope links are also retained.
+(defn heap_console_pin_symbols ((arena :i64) (aw :i64) (roots :i64)
+                                (limit :i64) (at :i64)) :i64
+    (if (= at limit) 0
+        (if (= (cc_kind arena aw at) 7)
+            (if (= (word_buffer_set roots at limit 1) 0)
+                (heap_console_pin_symbols arena aw roots limit (+ at 1)) -53)
+            (heap_console_pin_symbols arena aw roots limit (+ at 1)))))
+
+(defn heap_console_last_mark ((marks :i64) (words :i64) (at :i64)) :i64
+    (if (= at 0) 0
+        (if (= (word_buffer_get marks at words) 1) at
+            (heap_console_last_mark marks words (- at 1)))))
+
+; Read-only cut point for a future slot-only, nonmoving retirement pass.
+; Capture checks the entire workspace before exposing the split to marking.
+; A successful plan never changes the arena, including its text frontier.
+(defn native_heap_console_slot_cut ((env :i64) (aw :i64) (session :i64)
+                                   (scratch :i64) (sw :i64)) :i64
+    (let ((roots (native_heap_capture_console_roots env aw session scratch sw)))
+        (if (< roots 0) roots
+            (let ((arena (word_buffer_get env 0 2311)) (used (- roots 1))
+                  (marks (+ scratch (* roots 8))) (mw (- sw roots)))
+                (if (< mw (+ (* used 2) 1)) -53
+                    (let ((symbols (heap_console_pin_symbols arena aw scratch roots 1)))
+                        (if (< symbols 0) symbols
+                            (let ((live (native_heap_mark_root_bitmap arena aw scratch roots marks mw)))
+                                (if (< live 0) live
+                                    (heap_console_last_mark marks mw used))))))))))
