@@ -1,0 +1,91 @@
+; Audit one repository-owned compiler helper, not arbitrary guest syntax.
+; Record each child AST as read, without evaluating or normalizing it.
+(defn condition-edge-no-deferred-self (x)
+    (if (cons? x)
+        (if (eq? (car x) 'quote) nil
+            (do (condition-edge-no-deferred-self (car x))
+                (condition-edge-no-deferred-self (cdr x))))
+        (arm64-require (not (eq? x 'arm64-boxed-startup-value)) "Deferred source edge")))
+
+(defn condition-edge-all (xs)
+    (if (null? xs) true (if (car xs) (condition-edge-all (cdr xs)) false)))
+
+(defn condition-edge-sequence (xs tail)
+    (if (null? xs) nil
+        (append (condition-edge-inspect (car xs) (if (null? (cdr xs)) tail false))
+                (condition-edge-sequence (cdr xs) tail))))
+
+(defn condition-edge-bindings (xs)
+    (if (null? xs) nil
+        (append (condition-edge-inspect (at (car xs) 1) false)
+                (condition-edge-bindings (cdr xs)))))
+
+(defn condition-edge-clauses (xs tail)
+    (if (null? xs) nil
+        (append (condition-edge-inspect (car (car xs)) false)
+                (append (condition-edge-sequence (cdr (car xs)) tail)
+                        (condition-edge-clauses (cdr xs) tail)))))
+
+(defn condition-edge-inspect (x tail)
+    (if (not (cons? x))
+        (do (arm64-require (not (eq? x 'arm64-boxed-startup-value)) "Indirect source edge") nil)
+        (let ((op (car x)) (args (cdr x)))
+            (cond
+                ((eq? op 'quote) nil)
+                ((eq? op 'arm64-boxed-startup-value)
+                    (arm64-require (if (list? args) (= (length args) 9) false) "Wrong source edge arity")
+                    (arm64-require (condition-edge-all (list
+                        (eq? (at args 1) 'visible) (eq? (at args 2) 'prior)
+                        (eq? (at args 4) 'end) (= (at args 5) '(+ depth 1))
+                        (eq? (at args 6) 'params) (eq? (at args 7) 'targets) (eq? (at args 8) 'locals)
+                        (list? (at args 3)) (= (length (at args 3)) 3)
+                        (eq? (car (at args 3)) 'text+) (eq? (at (at args 3) 1) 'label)
+                        (string? (at (at args 3) 2)))) "Unexpected source edge context")
+                    (cons (list (at (at args 3) 2) tail (car args))
+                          (condition-edge-sequence args false)))
+                ((eq? op 'if)
+                    (append (condition-edge-inspect (at args 0) false)
+                            (append (condition-edge-inspect (at args 1) tail)
+                                    (if (= (length args) 3)
+                                        (condition-edge-inspect (at args 2) tail) nil))))
+                ((eq? op 'cond) (condition-edge-clauses args tail))
+                ((eq? op 'let) (append (condition-edge-bindings (car args))
+                                       (condition-edge-sequence (cdr args) tail)))
+                ((eq? op 'do) (condition-edge-sequence args tail))
+                ((eq? op 'fn) (do (condition-edge-no-deferred-self args) nil))
+                (else (append (condition-edge-inspect op false)
+                              (condition-edge-sequence args false)))))))
+
+(defn condition-edge-refuses? (form diagnostic)
+    (try (do (condition-edge-inspect form true) false)
+        (catch condition failure (= (ex-message failure) diagnostic))))
+
+(defn condition-source-edges-contract (backend)
+    (let ((def (condition-profile-form 'arm64-boxed-startup-value (condition-profile-read backend))))
+        (arm64-require (= (at def 2) '(value visible prior label end depth params targets locals))
+            "Changed source header")
+        (arm64-require
+            (= (map (fn (row) (list (car row) (at row 1)))
+                    (condition-edge-sequence (cdr (cdr (cdr def))) true))
+                '(("_guest_native_ir" true) ("_legacy_parallel" true)
+                  ("_error_value" false) ("_error_type" false) ("_record_list" false)
+                  ("_setter_name" false) ("_deadline" false) ("_sum_items" false)
+                  ("_comprehension_list" false) ("_unicode" true) ("_apply_text" false)
+                  ("_starter_intent" false) ("_random_bound" false) ("_operand" false)))
+            "Changed source edge table"))
+    (arm64-require (condition-edge-all (list
+        (condition-edge-refuses? '(apply arm64-boxed-startup-value inputs) "Indirect source edge")
+        (condition-edge-refuses? '(arm64-boxed-startup-value value) "Wrong source edge arity")
+        (condition-edge-refuses? '(arm64-boxed-startup-value value visible prior
+            (text+ label "_x") end depth params targets locals) "Unexpected source edge context")
+        (condition-edge-refuses? '(arm64-boxed-startup-value value visible alternate
+            (text+ label "_x") end (+ depth 1) params targets locals) "Unexpected source edge context")
+        (condition-edge-refuses? '(fn () (arm64-boxed-startup-value value visible prior
+            (text+ label "_x") end (+ depth 1) params targets locals)) "Deferred source edge")
+        (null? (condition-edge-inspect '(fn () (quote (apply arm64-boxed-startup-value inputs))) true))
+        (= (map (fn (row) (at row 1))
+            (condition-edge-inspect '(do
+                (arm64-boxed-startup-value value visible prior (text+ label "_x") end (+ depth 1) params targets locals)
+                (arm64-boxed-startup-value value visible prior (text+ label "_y") end (+ depth 1) params targets locals)) true))
+            '(false true)))) "Edge audit control failed")
+    (list true "Exact compiler source: 3 tail, 11 non-tail direct edges and seven controls pass"))
