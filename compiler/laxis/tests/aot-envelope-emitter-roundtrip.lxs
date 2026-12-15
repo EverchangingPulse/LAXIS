@@ -1,0 +1,93 @@
+; Run with the source equivalents of load-compiler.lxs and artifact-writer.lxs.
+; Invoke the actual compiler emitter, not a stub or a synthetic artifact table.
+
+(defn aot-emitter-check (condition label)
+    (if condition unit (error (text+ "AOT emitter roundtrip: " label))))
+
+(defn aot-emitter-word (image offset)
+    (+ (+ (at image offset) (* 256 (at image (+ offset 1))))
+       (+ (* 65536 (at image (+ offset 2))) (* 16777216 (at image (+ offset 3))))))
+
+(defn aot-emitter-field (image offset octets)
+    (let ((size (aot-emitter-word image offset)) (i (+ offset 4)) (rest octets))
+        (aot-emitter-check (= size (length octets)) "field length")
+        (loop (cons? rest)
+            (aot-emitter-check (= (car rest) (at image i)) "field octet")
+            (set i (+ i 1))
+            (set rest (cdr rest)))
+        i))
+
+(defn aot-emitter-action (image offset tag octets)
+    (aot-emitter-check (= tag (aot-emitter-word image offset)) "ordered action tag")
+    (aot-emitter-field image (+ offset 4) octets))
+
+(defn aot-emitter-image (fragment)
+    (arm64-emit-module-set "main.lxs"
+        '(("main.lxs" "(load \"dep.lxs\")\n(load \"dep.lxs\")\n(+ 40 2)")
+          ("dep.lxs" "(def vector-length vector-size)"))
+        (list (list "main.lxs" "(load \"dep.lxs\")" "(load \"dep.lxs\")" fragment)
+              (list "dep.lxs" "(def vector-length vector-size)"))))
+
+(defn aot-emitter-roundtrip (units compact?)
+    (let ((image (arm64-aot-encode-module-set units)))
+        (aot-emitter-check (= (at image 6) (if compact? 50 49)) "magic version")
+        (aot-emitter-check (= (aot-emitter-word image 8) 2) "unit count")
+        (let ((dep (aot-emitter-field image 12 (text->codepoints "dep.lxs"))))
+            (aot-emitter-check (= (aot-emitter-word image dep) 1) "dependency action count")
+            (let ((main (aot-emitter-action image (+ dep 4) 2 (text->codepoints "vector-size"))))
+                (let ((start (aot-emitter-field image main (text->codepoints "main.lxs"))))
+                    (aot-emitter-check (= (aot-emitter-word image start) 3) "entry action count")
+                    (let ((load1 (aot-emitter-action image (+ start 4) 0 (text->codepoints "dep.lxs"))))
+                        (let ((load2 (aot-emitter-action image load1 0 (text->codepoints "dep.lxs"))))
+                            (let ((emitted (at (at (at units 1) 1) 2)))
+                                (let ((payload (at emitted 1)))
+                                    (if compact?
+                                        (do
+                                            (aot-emitter-check (= 3 (aot-emitter-word image load2)) "compact tag")
+                                            (let ((i 0))
+                                                (loop (< i 4)
+                                                    (aot-emitter-check (= (at payload i)
+                                                        (aot-emitter-word image (+ (+ load2 8) (* i 4))))
+                                                        "compact source coordinate")
+                                                    (set i (+ i 1))))
+                                            (let ((octets (text->codepoints (at payload 4))))
+                                                (aot-emitter-check (> (length octets) 8) "compact native artifact")
+                                                (aot-emitter-check (= (+ 16 (length octets))
+                                                    (aot-emitter-word image (+ load2 4))) "compact field length")
+                                                (let ((i (+ load2 24)) (rest octets))
+                                                    (loop (cons? rest)
+                                                        (aot-emitter-check (= (car rest) (at image i)) "compact native octet")
+                                                        (set rest (cdr rest))
+                                                        (set i (+ i 1)))
+                                                    (aot-emitter-check (= i (length image)) "compact end of image"))))
+                                        (let ((octets (text->codepoints payload)))
+                                            (aot-emitter-check (> (length octets) 8) "native artifact")
+                                            (aot-emitter-check (= (length image)
+                                                (aot-emitter-action image load2 1 octets)) "end of image"))))))))))
+        image))
+
+(print (aot-emitter-roundtrip (aot-emitter-image "\n\n(+ 40 2)") false))
+(print (aot-emitter-roundtrip (aot-emitter-image '(34 42 3 1 "(+ 40 2)")) true))
+
+; Supply more than 100 actual compiler actions to the ARM64 production reader
+; fixture, whose compatibility assertions include compact metadata projection.
+(defn aot-emitter-stress-image ()
+    (let ((load-text "(load \"dep.lxs\")") (expression "(+ 40 2)")
+          (dependency "(def vector-length vector-size)") (fragments (array-list))
+          (source "") (offset 0) (line 3))
+        (set source (text+ load-text "\n" load-text "\n"))
+        (set offset (text-length source))
+        (array-list-add! fragments load-text)
+        (array-list-add! fragments load-text)
+        (loop (< line 104)
+            (let ((end (+ offset (text-length expression))))
+                (array-list-add! fragments (list offset end line 1 expression))
+                (set source (text+ source expression "\n"))
+                (set offset (+ end 1))
+                (set line (+ line 1))))
+        (arm64-aot-encode-module-set
+            (arm64-emit-module-set "main.lxs"
+                (list (list "main.lxs" source) (list "dep.lxs" dependency))
+                (list (cons "main.lxs" (array-list->list fragments)) (list "dep.lxs" dependency))))))
+
+(print (aot-emitter-stress-image))

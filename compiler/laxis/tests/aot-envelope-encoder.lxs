@@ -1,0 +1,87 @@
+; LAXIS owner tests for port-files' persisted AOT producer contract.
+(defn aot-encoder-check (condition label)
+    (if condition unit (error (text+ "AOT envelope encoder: " label))))
+
+(defn aot-encoder-rejects (value)
+    (try (do (arm64-aot-encode-module-set value) false)
+         (catch error failure true)))
+
+(defn aot-encoder-many-compact (count)
+    (let ((rows (array-list)) (remaining count))
+        (loop (< 0 remaining)
+            (array-list-add! rows '(compact-artifact (0 1 1 0 (65 66))))
+            (set remaining (- remaining 1)))
+        (array-list->list rows)))
+
+(defn aot-encoder-many-loads (count)
+    (let ((rows (array-list)) (remaining count))
+        (loop (< 0 remaining)
+            (array-list-add! rows '(load "dep.lxs"))
+            (set remaining (- remaining 1)))
+        (array-list->list rows)))
+
+(defn aot-encoder-ascii (count)
+    (let ((result "") (chunk "a") (remaining count))
+        (loop (< 0 remaining)
+            (if (= (% remaining 2) 1) (set result (text+ result chunk)) unit)
+            (set remaining (/ (- remaining (% remaining 2)) 2))
+            (if (< 0 remaining) (set chunk (text+ chunk chunk)) unit))
+        result))
+
+(defn aot-encoder-legacy-boundary ()
+    ; 12 header + 8 empty-name unit framing + 8 artifact framing.
+    (let ((payload (aot-encoder-ascii (- 1048576 28))))
+        (aot-encoder-check (= (length (arm64-aot-encode-module-set
+            (list (list "" (list (list 'artifact payload)))))) 1048576) "legacy limit inclusive")
+        (aot-encoder-check (aot-encoder-rejects
+            (list (list "" (list (list 'artifact (text+ payload "a")))))) "legacy limit plus one")))
+
+(defn aot-envelope-encoder-tests ()
+    (let ((legacy (arm64-aot-encode-module-set
+                    '(("legacy" ((load "dep.lxs") (artifact (1 2 255)))))))
+          (extended (arm64-aot-encode-module-set
+                    (list (list "alpha"
+                        (append '((load "dep.lxs") (artifact (1 2))
+                                  (binding-reference "helper")
+                                  (compact-artifact (0 1 1 0 (3)))
+                                  (compact-seed (0 1 1 0 "seed" (4)))
+                                  (compact-declaration (0 1 1 0 (5)))
+                                  (peer-artifact (6))
+                                  (compact-peer-declaration (0 1 1 0 (7))))
+                                (aot-encoder-many-compact 100)))
+                          (list "beta" '((binding-reference "helper")))))))
+        (aot-encoder-check (= (at legacy 0) 76) "legacy magic")
+        (aot-encoder-check (= (at legacy 6) 49) "legacy version")
+        (aot-encoder-check (= (at extended 6) 50) "extended version")
+        (aot-encoder-check (= (at extended 8) 2) "multi-unit count")
+        (aot-encoder-check (aot-encoder-rejects '(("x" ((unknown "bad"))))) "unknown action")
+        (aot-encoder-check (aot-encoder-rejects '(("x" ((artifact (256)))))) "invalid octet")
+        (aot-encoder-check (aot-encoder-rejects
+            (list (list "x" (aot-encoder-many-compact 2049)))) "action limit")
+        (aot-encoder-check (aot-encoder-rejects
+            (list (list "x" (aot-encoder-many-loads 129)))) "legacy count limit")
+        (let ((loads-128 (aot-encoder-many-loads 128))
+              (loads-129 (aot-encoder-many-loads 129)))
+            (aot-encoder-check (= 50 (at (arm64-aot-encode-module-set
+                (list (list "legacy-unit" loads-128)
+                      '("peer-unit" ((peer-artifact (6)))))) 6)) "128 loads beside peer unit")
+            (aot-encoder-check (aot-encoder-rejects
+                (list (list "legacy-unit" loads-129)
+                      '("compact-unit" ((compact-artifact (0 1 1 0 (3)))))))
+                "compact in another unit does not raise unit limit")
+            (aot-encoder-check (aot-encoder-rejects
+                (list (list "peer-unit" (cons '(peer-artifact (6)) loads-128))))
+                "peer alone does not raise unit limit")
+            (aot-encoder-check (= 50 (at (arm64-aot-encode-module-set
+                (list (list "compact-unit"
+                    (cons '(compact-artifact (0 1 1 0 (3))) loads-128)))) 6))
+                "compact raises own unit limit"))
+        (aot-encoder-check (aot-encoder-rejects '(bad-unit)) "malformed unit")
+        (aot-encoder-check (aot-encoder-rejects '(("x" bad-actions))) "malformed action list")
+        (aot-encoder-check (aot-encoder-rejects '(("x" (bad-action)))) "malformed action")
+        (aot-encoder-legacy-boundary)
+        (list legacy extended)))
+
+(let ((images (aot-envelope-encoder-tests)))
+    (print (at images 0))
+    (print (at images 1)))
