@@ -1,0 +1,39 @@
+; Exact private captured value shape, genuine named compiler, no file effects.
+(def named-receipt-manifests
+    '(("modules/dep/dep.lxd" "(lxd module dep manifest)")
+      ("main.lxp" "(project manifest)")))
+
+(defn named-receipt-test-capture (compile manifests saved)
+    (list true "main.lxs" compile (append manifests saved)))
+
+(defn named-receipt-test (unused)
+    (let ((a (direct-test-sources peer-bind-dependency direct-test-root))
+          (b (direct-test-sources peer-bind-changed direct-test-root)))
+        (let ((candidate (arm64-aot-owned-direct-peer "main.lxs" a 1)))
+            (assert-equal candidate (arm64-aot-owned-direct-peer "main.lxs" b 1))
+            (assert-equal true (studio-project-named-receipt-check "main.lxp"
+                (named-receipt-test-capture a named-receipt-manifests a) 1 candidate))
+            (assert-equal true (studio-project-named-receipt-check "main.lxp"
+                (named-receipt-test-capture b named-receipt-manifests b) 1 candidate))
+            (assert-equal false (studio-project-named-receipt-check "main.lxp"
+                (named-receipt-test-capture a named-receipt-manifests b) 1 candidate))
+            (assert-equal false (studio-project-named-receipt-check "other.lxp"
+                (named-receipt-test-capture a named-receipt-manifests a) 1 candidate))
+            (assert-equal false (studio-project-named-receipt-check "main.lxp"
+                (named-receipt-test-capture a (cdr named-receipt-manifests) (reverse a)) 1 candidate))
+            (assert-equal false (studio-project-named-receipt-check "main.lxp"
+                (named-receipt-test-capture a named-receipt-manifests (cdr a)) 1 candidate))
+            (assert-equal false (studio-project-named-receipt-check "main.lxp"
+                (named-receipt-test-capture a named-receipt-manifests (cons (car a) a)) 1 candidate))
+            (assert-equal false (studio-project-named-receipt-check "main.lxp"
+                (named-receipt-test-capture a nil a) 1 candidate))
+            (assert-equal false (studio-project-named-receipt-check "main.lxp"
+                (named-receipt-test-capture a (cons '("unexpected.lxs" "body") named-receipt-manifests) a)
+                1 candidate))
+            (assert-equal false (studio-project-named-receipt-check "main.lxp"
+                (named-receipt-test-capture a (cons '("main.lxp" 81) (cdr named-receipt-manifests)) a)
+                1 candidate))
+            (assert-equal false (studio-project-named-receipt-check "main.lxp"
+                (named-receipt-test-capture a (cons (car named-receipt-manifests) named-receipt-manifests) a)
+                1 candidate))
+            (list true "Named compile sources must equal the complete ordered freshness suffix"))))
