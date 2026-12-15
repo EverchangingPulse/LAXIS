@@ -8716,9 +8716,10 @@ laxis_reader_native_condition_p:
     ret
 .size laxis_reader_native_condition_p, .-laxis_reader_native_condition_p
 .p2align 2
-.global laxis_reader_native_condition_make
-.type laxis_reader_native_condition_make,%function
-laxis_reader_native_condition_make:
+.global laxis_reader_native_condition_make_raw
+.hidden laxis_reader_native_condition_make_raw
+.type laxis_reader_native_condition_make_raw,%function
+laxis_reader_native_condition_make_raw:
     stp x29, x30, [sp, #-16]!
     mov x29, sp
     str x0, [sp, #-16]!
@@ -8726,7 +8727,7 @@ laxis_reader_native_condition_make:
     str x2, [sp, #-16]!
     str x3, [sp, #-16]!
     str x4, [sp, #-16]!
-.Llaxis_reader_native_condition_make_body:
+.Llaxis_reader_native_condition_make_raw_body:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -8749,7 +8750,7 @@ laxis_reader_native_condition_make:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_native_condition_make_lqf
+    cbz x0, .Llaxis_reader_native_condition_make_raw_lqf
     sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -8765,7 +8766,7 @@ laxis_reader_native_condition_make:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_native_condition_make_lqtf
+    cbz x0, .Llaxis_reader_native_condition_make_raw_lqtf
     sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -8781,10 +8782,10 @@ laxis_reader_native_condition_make:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_native_condition_make_lqttf
+    cbz x0, .Llaxis_reader_native_condition_make_raw_lqttf
     movz x0, #0
-    b .Llaxis_reader_native_condition_make_lqttj
-.Llaxis_reader_native_condition_make_lqttf:
+    b .Llaxis_reader_native_condition_make_raw_lqttj
+.Llaxis_reader_native_condition_make_raw_lqttf:
     sub x9, x29, #80
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -8792,10 +8793,10 @@ laxis_reader_native_condition_make:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, eq
-    cbz x0, .Llaxis_reader_native_condition_make_lqttef
+    cbz x0, .Llaxis_reader_native_condition_make_raw_lqttef
     movz x0, #1
-    b .Llaxis_reader_native_condition_make_lqttej
-.Llaxis_reader_native_condition_make_lqttef:
+    b .Llaxis_reader_native_condition_make_raw_lqttej
+.Llaxis_reader_native_condition_make_raw_lqttef:
     sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -8806,17 +8807,17 @@ laxis_reader_native_condition_make:
     ldr x1, [sp, #0]
     bl laxis_reader_native_condition_handle_p
     add sp, sp, #32
-.Llaxis_reader_native_condition_make_lqttej:
-.Llaxis_reader_native_condition_make_lqttj:
-    b .Llaxis_reader_native_condition_make_lqtj
-.Llaxis_reader_native_condition_make_lqtf:
+.Llaxis_reader_native_condition_make_raw_lqttej:
+.Llaxis_reader_native_condition_make_raw_lqttj:
+    b .Llaxis_reader_native_condition_make_raw_lqtj
+.Llaxis_reader_native_condition_make_raw_lqtf:
     movz x0, #0
-.Llaxis_reader_native_condition_make_lqtj:
-    b .Llaxis_reader_native_condition_make_lqj
-.Llaxis_reader_native_condition_make_lqf:
+.Llaxis_reader_native_condition_make_raw_lqtj:
+    b .Llaxis_reader_native_condition_make_raw_lqj
+.Llaxis_reader_native_condition_make_raw_lqf:
     movz x0, #0
-.Llaxis_reader_native_condition_make_lqj:
-    cbz x0, .Llaxis_reader_native_condition_make_lf
+.Llaxis_reader_native_condition_make_raw_lqj:
+    cbz x0, .Llaxis_reader_native_condition_make_raw_lf
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -8838,11 +8839,11 @@ laxis_reader_native_condition_make:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_native_condition_make_ltlf
+    cbz x0, .Llaxis_reader_native_condition_make_raw_ltlf
     sub x9, x29, #112
     ldr x0, [x9]
-    b .Llaxis_reader_native_condition_make_body_return
-.Llaxis_reader_native_condition_make_ltlf:
+    b .Llaxis_reader_native_condition_make_raw_body_return
+.Llaxis_reader_native_condition_make_raw_ltlf:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -8865,11 +8866,11 @@ laxis_reader_native_condition_make:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_native_condition_make_ltlelf
+    cbz x0, .Llaxis_reader_native_condition_make_raw_ltlelf
     sub x9, x29, #128
     ldr x0, [x9]
-    b .Llaxis_reader_native_condition_make_body_return
-.Llaxis_reader_native_condition_make_ltlelf:
+    b .Llaxis_reader_native_condition_make_raw_body_return
+.Llaxis_reader_native_condition_make_raw_ltlelf:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -8892,11 +8893,11 @@ laxis_reader_native_condition_make:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_native_condition_make_ltlelelf
+    cbz x0, .Llaxis_reader_native_condition_make_raw_ltlelelf
     sub x9, x29, #144
     ldr x0, [x9]
-    b .Llaxis_reader_native_condition_make_body_return
-.Llaxis_reader_native_condition_make_ltlelelf:
+    b .Llaxis_reader_native_condition_make_raw_body_return
+.Llaxis_reader_native_condition_make_raw_ltlelelf:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -8919,11 +8920,11 @@ laxis_reader_native_condition_make:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_native_condition_make_ltlelelelf
+    cbz x0, .Llaxis_reader_native_condition_make_raw_ltlelelelf
     sub x9, x29, #160
     ldr x0, [x9]
-    b .Llaxis_reader_native_condition_make_body_return
-.Llaxis_reader_native_condition_make_ltlelelelf:
+    b .Llaxis_reader_native_condition_make_raw_body_return
+.Llaxis_reader_native_condition_make_raw_ltlelelelf:
     sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -8942,21 +8943,287 @@ laxis_reader_native_condition_make:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_native_condition_make_ltlelelelelf
+    cbz x0, .Llaxis_reader_native_condition_make_raw_ltlelelelelf
     movz x0, #65483
     movk x0, #65535, lsl #16
     movk x0, #65535, lsl #32
     movk x0, #65535, lsl #48
-    b .Llaxis_reader_native_condition_make_body_return
-.Llaxis_reader_native_condition_make_ltlelelelelf:
+    b .Llaxis_reader_native_condition_make_raw_body_return
+.Llaxis_reader_native_condition_make_raw_ltlelelelelf:
     sub x9, x29, #176
     ldr x0, [x9]
-    b .Llaxis_reader_native_condition_make_body_return
-.Llaxis_reader_native_condition_make_lf:
+    b .Llaxis_reader_native_condition_make_raw_body_return
+.Llaxis_reader_native_condition_make_raw_lf:
     movz x0, #65484
     movk x0, #65535, lsl #16
     movk x0, #65535, lsl #32
     movk x0, #65535, lsl #48
+    b .Llaxis_reader_native_condition_make_raw_body_return
+.Llaxis_reader_native_condition_make_raw_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_native_condition_make_raw, .-laxis_reader_native_condition_make_raw
+.p2align 2
+.global laxis_reader_native_condition_payload_status
+.type laxis_reader_native_condition_payload_status,%function
+laxis_reader_native_condition_payload_status:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+.Llaxis_reader_native_condition_payload_status_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_native_arena
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_arena_kind
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_arena_kind
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_arena_kind
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_condition_payload_status_llqf
+    movz x0, #1
+    b .Llaxis_reader_native_condition_payload_status_llqj
+.Llaxis_reader_native_condition_payload_status_llqf:
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_condition_payload_status_llqef
+    movz x0, #1
+    b .Llaxis_reader_native_condition_payload_status_llqej
+.Llaxis_reader_native_condition_payload_status_llqef:
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+.Llaxis_reader_native_condition_payload_status_llqej:
+.Llaxis_reader_native_condition_payload_status_llqj:
+    cbz x0, .Llaxis_reader_native_condition_payload_status_llf
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_native_condition_payload_status_body_return
+.Llaxis_reader_native_condition_payload_status_llf:
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_condition_payload_status_llef
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_condition_payload_status_lletqf
+    movz x0, #1
+    b .Llaxis_reader_native_condition_payload_status_lletqj
+.Llaxis_reader_native_condition_payload_status_lletqf:
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #13
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+.Llaxis_reader_native_condition_payload_status_lletqj:
+    cbz x0, .Llaxis_reader_native_condition_payload_status_lletf
+    movz x0, #0
+    b .Llaxis_reader_native_condition_payload_status_body_return
+.Llaxis_reader_native_condition_payload_status_lletf:
+    movz x0, #2
+    b .Llaxis_reader_native_condition_payload_status_body_return
+.Llaxis_reader_native_condition_payload_status_llef:
+    movz x0, #1
+    b .Llaxis_reader_native_condition_payload_status_body_return
+.Llaxis_reader_native_condition_payload_status_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_native_condition_payload_status, .-laxis_reader_native_condition_payload_status
+.p2align 2
+.global laxis_reader_native_condition_make
+.type laxis_reader_native_condition_make,%function
+laxis_reader_native_condition_make:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+.Llaxis_reader_native_condition_make_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_native_arena
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_arena_kind
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_condition_make_lf
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_native_condition_make_body_return
+.Llaxis_reader_native_condition_make_lf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_native_condition_payload_status
+    add sp, sp, #64
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_condition_make_lelf
+    sub x9, x29, #112
+    ldr x0, [x9]
+    b .Llaxis_reader_native_condition_make_body_return
+.Llaxis_reader_native_condition_make_lelf:
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #7
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_condition_make_lelef
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_condition_make_leletf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_native_condition_make_raw
+    add sp, sp, #80
+    b .Llaxis_reader_native_condition_make_body_return
+.Llaxis_reader_native_condition_make_leletf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_native_condition_payload_failure
+    add sp, sp, #32
+    b .Llaxis_reader_native_condition_make_body_return
+.Llaxis_reader_native_condition_make_lelef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_native_condition_expected_symbol
+    add sp, sp, #16
     b .Llaxis_reader_native_condition_make_body_return
 .Llaxis_reader_native_condition_make_body_return:
     mov sp, x29
@@ -23817,7 +24084,7 @@ laxis_reader_native_signal_expected_condition:
     ldr x2, [sp, #32]
     ldr x3, [sp, #16]
     ldr x4, [sp, #0]
-    bl laxis_reader_native_condition_make
+    bl laxis_reader_native_condition_make_raw
     add sp, sp, #80
     str x0, [sp, #-16]!
     sub x9, x29, #64
@@ -23912,7 +24179,7 @@ laxis_reader_native_error_expected_text:
     ldr x2, [sp, #32]
     ldr x3, [sp, #16]
     ldr x4, [sp, #0]
-    bl laxis_reader_native_condition_make
+    bl laxis_reader_native_condition_make_raw
     add sp, sp, #80
     str x0, [sp, #-16]!
     sub x9, x29, #64
@@ -23943,6 +24210,247 @@ laxis_reader_native_error_expected_text:
     ldp x29, x30, [sp], #16
     ret
 .size laxis_reader_native_error_expected_text, .-laxis_reader_native_error_expected_text
+.p2align 2
+.global laxis_reader_native_condition_expected_symbol
+.type laxis_reader_native_condition_expected_symbol,%function
+laxis_reader_native_condition_expected_symbol:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_native_condition_expected_symbol_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl .Lconstructor_type_error_type
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_condition_expected_symbol_lf
+    sub x9, x29, #32
+    ldr x0, [x9]
+    b .Llaxis_reader_native_condition_expected_symbol_body_return
+.Llaxis_reader_native_condition_expected_symbol_lf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl .Lconstructor_expected_symbol_text
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_condition_expected_symbol_lelf
+    sub x9, x29, #48
+    ldr x0, [x9]
+    b .Llaxis_reader_native_condition_expected_symbol_body_return
+.Llaxis_reader_native_condition_expected_symbol_lelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_native_condition_make_raw
+    add sp, sp, #80
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_condition_expected_symbol_lelelf
+    sub x9, x29, #64
+    ldr x0, [x9]
+    b .Llaxis_reader_native_condition_expected_symbol_body_return
+.Llaxis_reader_native_condition_expected_symbol_lelelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_native_condition_raise
+    add sp, sp, #32
+    b .Llaxis_reader_native_condition_expected_symbol_body_return
+.Llaxis_reader_native_condition_expected_symbol_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_native_condition_expected_symbol, .-laxis_reader_native_condition_expected_symbol
+.p2align 2
+.global laxis_reader_native_condition_bad_cause
+.type laxis_reader_native_condition_bad_cause,%function
+laxis_reader_native_condition_bad_cause:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_native_condition_bad_cause_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl .Lsignal_runtime_error_type
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_condition_bad_cause_lf
+    sub x9, x29, #32
+    ldr x0, [x9]
+    b .Llaxis_reader_native_condition_bad_cause_body_return
+.Llaxis_reader_native_condition_bad_cause_lf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl .Lconstructor_bad_cause_text
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_condition_bad_cause_lelf
+    sub x9, x29, #48
+    ldr x0, [x9]
+    b .Llaxis_reader_native_condition_bad_cause_body_return
+.Llaxis_reader_native_condition_bad_cause_lelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_native_condition_make_raw
+    add sp, sp, #80
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_condition_bad_cause_lelelf
+    sub x9, x29, #64
+    ldr x0, [x9]
+    b .Llaxis_reader_native_condition_bad_cause_body_return
+.Llaxis_reader_native_condition_bad_cause_lelelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_native_condition_raise
+    add sp, sp, #32
+    b .Llaxis_reader_native_condition_bad_cause_body_return
+.Llaxis_reader_native_condition_bad_cause_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_native_condition_bad_cause, .-laxis_reader_native_condition_bad_cause
+.p2align 2
+.global laxis_reader_native_condition_payload_failure
+.type laxis_reader_native_condition_payload_failure,%function
+laxis_reader_native_condition_payload_failure:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+.Llaxis_reader_native_condition_payload_failure_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_condition_payload_failure_f
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_native_error_expected_text
+    add sp, sp, #16
+    b .Llaxis_reader_native_condition_payload_failure_body_return
+.Llaxis_reader_native_condition_payload_failure_f:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #2
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_condition_payload_failure_ef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_native_condition_bad_cause
+    add sp, sp, #16
+    b .Llaxis_reader_native_condition_payload_failure_body_return
+.Llaxis_reader_native_condition_payload_failure_ef:
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_native_condition_payload_failure_body_return
+.Llaxis_reader_native_condition_payload_failure_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_native_condition_payload_failure, .-laxis_reader_native_condition_payload_failure
 .p2align 2
 .global laxis_reader_native_signal
 .type laxis_reader_native_signal,%function
@@ -24097,6 +24605,88 @@ laxis_reader_native_signal:
 .byte 101
 .byte 120
 .byte 116
+.popsection
+.text
+.Lconstructor_type_error_type:
+    adrp x1, .Lconstructor_type_error_type_bytes
+    add x1, x1, :lo12:.Lconstructor_type_error_type_bytes
+    mov x2, #11
+    b laxis_native_intern_build_symbol
+.pushsection .rodata
+.Lconstructor_type_error_type_bytes:
+.byte 58
+.byte 116
+.byte 121
+.byte 112
+.byte 101
+.byte 45
+.byte 101
+.byte 114
+.byte 114
+.byte 111
+.byte 114
+.popsection
+.Lconstructor_expected_symbol_text:
+    adrp x1, .Lconstructor_expected_symbol_text_bytes
+    add x1, x1, :lo12:.Lconstructor_expected_symbol_text_bytes
+    mov x2, #15
+    b laxis_native_startup_literal_text
+.pushsection .rodata
+.Lconstructor_expected_symbol_text_bytes:
+.byte 101
+.byte 120
+.byte 112
+.byte 101
+.byte 99
+.byte 116
+.byte 101
+.byte 100
+.byte 32
+.byte 115
+.byte 121
+.byte 109
+.byte 98
+.byte 111
+.byte 108
+.popsection
+.Lconstructor_bad_cause_text:
+    adrp x1, .Lconstructor_bad_cause_text_bytes
+    add x1, x1, :lo12:.Lconstructor_bad_cause_text_bytes
+    mov x2, #31
+    b laxis_native_startup_literal_text
+.pushsection .rodata
+.Lconstructor_bad_cause_text_bytes:
+.byte 101
+.byte 120
+.byte 112
+.byte 101
+.byte 99
+.byte 116
+.byte 101
+.byte 100
+.byte 32
+.byte 99
+.byte 111
+.byte 110
+.byte 100
+.byte 105
+.byte 116
+.byte 105
+.byte 111
+.byte 110
+.byte 32
+.byte 111
+.byte 114
+.byte 32
+.byte 110
+.byte 105
+.byte 108
+.byte 32
+.byte 99
+.byte 97
+.byte 117
+.byte 115
+.byte 101
 .popsection
 .text
 .p2align 2
@@ -54074,15 +54664,21 @@ laxis_reader_condition_primitive_make_ex_info:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    bl laxis_condition_exception_name
+    sub x9, x29, #32
+    ldr x0, [x9]
     str x0, [sp, #-16]!
-    movz x0, #15
+    sub x9, x29, #48
+    ldr x0, [x9]
     str x0, [sp, #-16]!
-    ldr x0, [sp, #32]
-    ldr x1, [sp, #16]
-    ldr x2, [sp, #0]
-    bl laxis_reader_condition_primitive_named
-    add sp, sp, #48
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_native_condition_payload_status
+    add sp, sp, #64
     str x0, [sp, #-16]!
     sub x9, x29, #80
     ldr x0, [x9]
@@ -54096,10 +54692,43 @@ laxis_reader_condition_primitive_make_ex_info:
     ldr x0, [x9]
     b .Llaxis_reader_condition_primitive_make_ex_info_body_return
 .Llaxis_reader_condition_primitive_make_ex_info_lf:
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_condition_primitive_make_ex_info_lef
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #80
+    bl laxis_condition_exception_name
+    str x0, [sp, #-16]!
+    movz x0, #15
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_condition_primitive_named
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_condition_primitive_make_ex_info_letlf
+    sub x9, x29, #96
+    ldr x0, [x9]
+    b .Llaxis_reader_condition_primitive_make_ex_info_body_return
+.Llaxis_reader_condition_primitive_make_ex_info_letlf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
     sub x9, x29, #32
@@ -54116,8 +54745,20 @@ laxis_reader_condition_primitive_make_ex_info:
     ldr x2, [sp, #32]
     ldr x3, [sp, #16]
     ldr x4, [sp, #0]
-    bl laxis_reader_native_condition_make
+    bl laxis_reader_native_condition_make_raw
     add sp, sp, #80
+    b .Llaxis_reader_condition_primitive_make_ex_info_body_return
+.Llaxis_reader_condition_primitive_make_ex_info_lef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_native_condition_payload_failure
+    add sp, sp, #32
     b .Llaxis_reader_condition_primitive_make_ex_info_body_return
 .Llaxis_reader_condition_primitive_make_ex_info_body_return:
     mov sp, x29

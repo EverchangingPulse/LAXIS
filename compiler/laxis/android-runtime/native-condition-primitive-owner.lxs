@@ -21,8 +21,12 @@
 
 (defn condition_primitive_make_ex_info ((env :i64) (message :i64)
                                         (data :i64) (cause :i64)) :i64
-    (let ((type (condition_primitive_named env (condition_exception_name) 15)))
-        (if (< type 0) type (condition_make env type message data cause))))
+    (let ((payload (condition_payload_status env message data cause)))
+        (if (< payload 0) payload
+            (if (= payload 0)
+                (let ((type (condition_primitive_named env (condition_exception_name) 15)))
+                    (if (< type 0) type (condition_make_raw env type message data cause)))
+                (condition_payload_failure env payload)))))
 
 (defn condition_primitive_error ((env :i64) (args :i64) (count :i64)) :i64
     (if (condition_primitive_present args count 1 1)

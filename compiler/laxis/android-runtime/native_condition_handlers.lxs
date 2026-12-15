@@ -28,7 +28,7 @@
         (if (< type 0) type
             (let ((message (signal_expected_condition_text env)))
                 (if (< message 0) message
-                    (let ((condition (native_condition_make env type message 0 0)))
+                    (let ((condition (native_condition_make_raw env type message 0 0)))
                         (if (< condition 0) condition
                             (native_condition_raise env condition))))))))
 
@@ -37,9 +37,31 @@
         (if (< type 0) type
             (let ((message (error_expected_text env)))
                 (if (< message 0) message
-                    (let ((condition (native_condition_make env type message 0 0)))
+                    (let ((condition (native_condition_make_raw env type message 0 0)))
                         (if (< condition 0) condition
                             (native_condition_raise env condition))))))))
+
+(defn native_condition_expected_symbol ((env :i64)) :i64
+    (let ((type (constructor_type_error_type env)))
+        (if (< type 0) type
+            (let ((message (constructor_expected_symbol_text env)))
+                (if (< message 0) message
+                    (let ((condition (native_condition_make_raw env type message 0 0)))
+                        (if (< condition 0) condition
+                            (native_condition_raise env condition))))))))
+
+(defn native_condition_bad_cause ((env :i64)) :i64
+    (let ((type (signal_runtime_error_type env)))
+        (if (< type 0) type
+            (let ((message (constructor_bad_cause_text env)))
+                (if (< message 0) message
+                    (let ((condition (native_condition_make_raw env type message 0 0)))
+                        (if (< condition 0) condition
+                            (native_condition_raise env condition))))))))
+
+(defn native_condition_payload_failure ((env :i64) (status :i64)) :i64
+    (if (= status 1) (native_error_expected_text env)
+        (if (= status 2) (native_condition_bad_cause env) -52)))
 
 (defn native_signal ((env :i64) (value :i64)) :i64
     (let ((arena (native_arena env)))

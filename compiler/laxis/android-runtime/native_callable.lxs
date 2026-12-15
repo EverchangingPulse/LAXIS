@@ -555,7 +555,7 @@
 (defn native_condition_p ((env :i64) (value :i64)) :i64
     (native_box_bool env (native_condition_handle_p (native_arena env) value)))
 
-(defn native_condition_make ((env :i64) (type :i64) (message :i64)
+(defn native_condition_make_raw ((env :i64) (type :i64) (message :i64)
                              (data :i64) (cause :i64)) :i64
     (let ((arena (native_arena env)))
         (if (if (= (native_kind arena type) 7)
@@ -573,6 +573,29 @@
                                             (let ((handle (native_condition_new arena fields)))
                                                 (if (< handle 0) -53 handle))))))))))
             -52)))
+
+; Separate ABI ownership from public operand diagnostics. A missing handle is
+; not a Lisp value and cannot cause an allocation or notify a Lisp handler.
+(defn native_condition_payload_status ((env :i64) (message :i64)
+                                        (data :i64) (cause :i64)) :i64
+    (let ((arena (native_arena env)))
+        (let ((m (native_kind arena message)) (d (native_kind arena data))
+              (c (native_kind arena cause)))
+            (if (if (< m 0) 1 (if (< d 0) 1 (< c 0))) -52
+                (if (= m 1)
+                    (if (if (= cause 0) 1 (= c 13)) 0 2)
+                    1)))))
+
+(defn native_condition_make ((env :i64) (type :i64) (message :i64)
+                             (data :i64) (cause :i64)) :i64
+    (let ((kind (native_kind (native_arena env) type)))
+        (if (< kind 0) -52
+            (let ((payload (native_condition_payload_status env message data cause)))
+                (if (< payload 0) payload
+                    (if (= kind 7)
+                        (if (= payload 0) (native_condition_make_raw env type message data cause)
+                            (native_condition_payload_failure env payload))
+                        (native_condition_expected_symbol env)))))))
 
 (defn native_condition_raise ((env :i64) (value :i64)) :i64
     (let ((result (native_signal env value)))

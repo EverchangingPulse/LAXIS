@@ -21,6 +21,9 @@
                      (condition_exception_name 0 "laxis_condition_exception_name")
                      (condition_error_name 0 "laxis_condition_error_name")
                      (condition_make 5 "laxis_reader_native_condition_make")
+                     (condition_make_raw 5 "laxis_reader_native_condition_make_raw")
+                     (condition_payload_status 4 "laxis_reader_native_condition_payload_status")
+                     (condition_payload_failure 2 "laxis_reader_native_condition_payload_failure")
                      (condition_raise_value 3 "laxis_reader_native_raise_error_value")))
             ".text\n.p2align 2\n"
             (condition-primitive-label "exception" ":exception-info")

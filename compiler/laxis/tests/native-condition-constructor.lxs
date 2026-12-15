@@ -1,0 +1,30 @@
+; Run these exact forms in the reference evaluator and as Console requests to
+; the linked ARM64 production CLI. Output is quoted source/expected pairs.
+(for/list ((row
+  '(("(condition 42 17 nil 42)" "(:type-error \"expected symbol\")")
+    ("(condition 'warning 17 nil 42)" "(:runtime-error \"expected text\")")
+    ("(condition 'warning \"x\" nil 42)" "(:runtime-error \"expected condition or nil cause\")")
+    ("(ex-info 17 nil 42)" "(:runtime-error \"expected text\")")
+    ("(ex-info \"x\" nil 42)" "(:runtime-error \"expected condition or nil cause\")")
+    ("(funcall condition 42 17 nil 42)" "(:type-error \"expected symbol\")")
+    ("(funcall condition 'warning 17 nil 42)" "(:runtime-error \"expected text\")")
+    ("(apply condition (list 'warning \"x\" nil 42))" "(:runtime-error \"expected condition or nil cause\")")
+    ("(funcall ex-info 17 nil 42)" "(:runtime-error \"expected text\")")
+    ("(apply ex-info (list \"x\" nil 42))" "(:runtime-error \"expected condition or nil cause\")"))))
+    (print (text+ "(try " (car row) " (catch default e (list (condition-type e) (ex-message e))))"))
+    (print (at row 1)))
+
+(for/list ((row
+  '(("(let ((e (condition ':warning \"hé\" '(1 2) (ex-info \"root\" 42)))) (list (condition-type e) (ex-message e) (ex-data e) (ex-message (ex-cause e))))"
+     "(:warning \"hé\" (1 2) \"root\")")
+    ("(let ((e (funcall ex-info \"payload\" 'value))) (list (condition-type e) (ex-message e) (ex-data e) (ex-cause e)))"
+     "(:exception-info \"payload\" value ())")
+    ("(let ((seen nil)) (list (try (condition (do (set seen (cons 1 seen)) 42) (do (set seen (cons 2 seen)) 17) nil (do (set seen (cons 3 seen)) 42)) (catch default e (ex-message e))) seen))"
+     "(\"expected symbol\" (3 2 1))")
+    ("(let ((seen 0)) (list (handler-case (handler-bind ((:type-error (fn (e) (set seen (+ seen 1))))) (condition 42 17 nil 42)) (:type-error (e) (ex-message e))) seen))"
+     "(\"expected symbol\" 1)")
+    ("(handler-bind ((:runtime-error (fn (e) (invoke-restart 'use-value 42)))) (restart-case (ex-info 17 nil 42) (use-value (value) value)))"
+     "42")
+    ("42" "42"))))
+    (print (car row))
+    (print (at row 1)))
