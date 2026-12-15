@@ -1,0 +1,70 @@
+; Owner-private environment, separate from the copied value arena and the
+; Studio runtime. Ledger [phase owner generation environment], explicit
+; retention on failed teardown. No executable mapping or guest callbacks.
+(defn project_child_extent () :i64 32768)
+(defn project_child_args ((env :i64)) :i64 (+ env 27144))
+(defn project_child_get ((ledger :i64) (index :i64)) :i64
+    (word_buffer_get ledger index 4))
+(defn project_child_set ((ledger :i64) (index :i64) (value :i64)) :i64
+    (word_buffer_set ledger index 4 value))
+(defn project_child_clear ((ledger :i64) (index :i64)) :i64
+    (if (= index 4) 0
+        (let ((cleared (project_child_set ledger index 0)))
+            (project_child_clear ledger (+ index 1)))))
+(defn project_child_empty ((ledger :i64) (index :i64)) :i64
+    (if (= index 4) 1
+        (if (= (project_child_get ledger index) 0)
+            (project_child_empty ledger (+ index 1)) 0)))
+
+(defn project_child_origin ((ledger :i64) (owner :i64) (generation :i64)) :i64
+    (if (if (word_buffer_valid ledger 4)
+            (if (< 0 owner) (< 0 generation) 0) 0)
+        (if (= (project_child_get ledger 1) owner)
+            (= (project_child_get ledger 2) generation) 0)
+        0))
+
+(defn project_child_close ((ledger :i64) (owner :i64) (generation :i64)) :i64
+    (if (project_child_origin ledger owner generation)
+        (let ((env (project_child_get ledger 3)) (phase (project_child_get ledger 0)))
+            (if (if (< 0 env) (if (< 0 phase) (< phase 3) 0) 0)
+                (let ((hidden (project_child_set ledger 0 1)))
+                    (if (= (project_child_unmap env (project_child_extent)) 0)
+                        (project_child_clear ledger 0)
+                        -53))
+                -52))
+        -52))
+
+(defn project_child_initialize ((env :i64) (arena :i64) (capture :i64)) :i64
+    (let ((ready (project_child_environment_init env arena (+ env 18496) 16 (+ env 18752) 256)))
+        (if (= ready 0)
+            (let ((services (project_child_private_services env (+ env 26944) 0 64 0 64)))
+                (if (= services 0)
+                    (word_buffer_set (project_child_args env) 0 1 capture)
+                    services))
+            ready)))
+
+; arena and capture are exclusively borrowed from the already accepted
+; pco child receipt, never supplied by a workspace program or user request.
+(defn project_child_open ((ledger :i64) (owner :i64) (generation :i64)
+                          (arena :i64) (capture :i64)) :i64
+    (if (if (word_buffer_valid ledger 4) (project_child_empty ledger 0) 0)
+        (if (if (< 0 owner) (if (< 0 generation) (if (< 0 arena) (< 0 capture) 0) 0) 0)
+            (let ((env (project_child_map 0 (project_child_extent) 3 34 -1 0)))
+                (if (< 0 env)
+                    (let ((saved_owner (project_child_set ledger 1 owner))
+                          (saved_gen (project_child_set ledger 2 generation))
+                          (saved_env (project_child_set ledger 3 env)))
+                        (let ((pending (project_child_set ledger 0 1))
+                              (ready (project_child_initialize env arena capture)))
+                            (if (= ready 0)
+                                (let ((committed (project_child_set ledger 0 2))) env)
+                                (let ((closed (project_child_close ledger owner generation)))
+                                    (if (< closed 0) closed ready)))))
+                    -53))
+            -52)
+        -52))
+
+(defn project_child_live ((ledger :i64) (owner :i64) (generation :i64)) :i64
+    (if (project_child_origin ledger owner generation)
+        (if (= (project_child_get ledger 0) 2) (project_child_get ledger 3) 0)
+        0))

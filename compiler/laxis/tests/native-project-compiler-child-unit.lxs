@@ -1,0 +1,67 @@
+; Native thin fixture. Exact root environment and inert worker service
+; initializers, actual mmap and two real child arenas. The compiler object
+; is checked separately; no artifact executes in this unit.
+(defn child_test_left () :i64 (static_word_buffer 4))
+(defn child_test_right () :i64 (static_word_buffer 4))
+(defn child_test_fault () :i64 (static_word_buffer 1))
+(defn child_test_fail ((value :i64)) :i64 (word_buffer_set (child_test_fault) 0 1 value))
+(defn project_child_unmap ((memory :i64) (size :i64)) :i64
+    (if (= (word_buffer_get (child_test_fault) 0 1) 1) -53 (child_test_unmap memory size)))
+
+(defn child_test_fields ((env :i64) (arena :i64) (capture :i64)) :i64
+    (if (= (word_buffer_get env 0 2311) arena)
+        (if (= (word_buffer_get env 3 2311) 16)
+            (if (= (word_buffer_get env 4 2311) 256)
+                (if (= (word_buffer_get env 14 2311) (+ env 26944))
+                    (if (= (word_buffer_get (+ env 26944) 15 25) 2)
+                        (if (= (word_buffer_get (+ env 26944) 2 25) 0)
+                            (= (word_buffer_get (project_child_args env) 0 1) capture) 0) 0) 0) 0) 0) 0))
+
+(defn child_test_retry ((left :i64) (right :i64) (keep :i64)) :i64
+    (let ((blocked (child_test_fail 1)))
+        (if (= (project_child_close left 11 31) -53)
+            (if (= (project_child_live left 11 31) 0)
+                (if (= (project_child_close left 11 32) -52)
+                    (if (= (project_child_live right 12 32) keep)
+                        (let ((opened (child_test_fail 0)))
+                            (if (= (project_child_close left 11 31) 0)
+                                (if (= (project_child_close right 12 32) 0)
+                                    (if (if (project_child_empty left 0) (project_child_empty right 0) 0)
+                                        0 83)
+                                    82)
+                                81))
+                        80)
+                    79)
+                78)
+            77)))
+
+(defn child_test_environment ((first :i64) (second :i64)
+                              (first_capture :i64) (second_capture :i64)) :i64
+    (let ((left (child_test_left)) (right (child_test_right)))
+        (let ((one (project_child_open left 11 31 first first_capture))
+              (two (project_child_open right 12 32 second second_capture)))
+            (if (if (< 0 one) (< 0 two) 0)
+                (if (= one two) 70
+                    (if (= (project_child_open left 11 32 first first_capture) -52)
+                        (if (child_test_fields one first first_capture)
+                            (if (child_test_fields two second second_capture)
+                                (if (= (project_child_live left 12 31) 0)
+                                    (child_test_retry left right two) 76)
+                                75)
+                            74)
+                        73))
+                72))))
+
+(defn child_test_main () :i64
+    (let ((one (project_child_map 0 1572896 3 34 -1 0))
+          (two (project_child_map 0 1572896 3 34 -1 0)))
+        (if (if (< 0 one) (< 0 two) 0)
+            (if (= (child_test_arena one 1572896 16384 1048576) 0)
+                (if (= (child_test_arena two 1572896 16384 1048576) 0)
+                    (let ((result (child_test_environment one two
+                                      (child_test_scalar one 3 31) (child_test_scalar two 3 32))))
+                        (let ((first (child_test_unmap one 1572896))
+                              (second (child_test_unmap two 1572896))) result))
+                    62)
+                61)
+            60)))

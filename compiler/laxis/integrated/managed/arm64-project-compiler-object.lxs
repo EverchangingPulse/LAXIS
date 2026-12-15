@@ -1,0 +1,23 @@
+; Build-owned bounded compiler object. Load the existing native compiler
+; catalogue's declaration selection and lowering helpers, not its fixtures
+; or test exports. This object cannot install or call a compiled artifact.
+(defn project-compiler-object-definitions (catalogue-path root packet-path callback-path)
+    (let ((catalogue (read (read-text-file catalogue-path)))
+          (files (array-list (sorted-dictionary))))
+        (append (map (fn (row) (compact-owner-definition row files root)) catalogue)
+            (read (text+ "(" (read-text-file packet-path) "\n)"))
+            (read (text+ "(" (read-text-file callback-path) "\n)")))))
+
+(defn emit-project-compiler-object (catalogue root packets callback)
+    (let ((definitions (project-compiler-object-definitions catalogue root packets callback)))
+        (let ((wide (filter (fn (row) (< 8 (at row 1))) (compact-owner-targets definitions))))
+            (let ((forms (map (fn (form) (launch-boxed-selection-pack-definition form wide)) definitions)))
+                (let ((targets (compact-owner-targets forms)))
+                    (list true (text+
+                        (apply text+ (map (fn (form)
+                            (let ((target (arm64-boxed-target (at form 1) targets)))
+                                (compact-owner-native-entry form (at target 2) targets)))
+                            forms))
+                        (compact-owner-native-export targets 'studio-project-compile-pair "laxis_project_compile_copied_pair")
+                        ".hidden laxis_project_compile_copied_pair\n"
+                        ".section .note.GNU-stack,\"\",%progbits\n")))))))
