@@ -106,7 +106,7 @@
             (if (= kind 1)
                 (let ((condition (native_condition_make env error_type value 0 0)))
                     (if (< condition 0) condition (native_condition_raise env condition)))
-                -52))))
+                (if (< kind 0) -52 (native_error_expected_text env))))))
 
 ; Unsigned restoring division on little-endian magnitude buffers. All
 ; scratch buffers have a spare high byte for the shifted remainder.

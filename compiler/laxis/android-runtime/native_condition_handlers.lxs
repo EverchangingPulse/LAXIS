@@ -32,6 +32,15 @@
                         (if (< condition 0) condition
                             (native_condition_raise env condition))))))))
 
+(defn native_error_expected_text ((env :i64)) :i64
+    (let ((type (signal_runtime_error_type env)))
+        (if (< type 0) type
+            (let ((message (error_expected_text env)))
+                (if (< message 0) message
+                    (let ((condition (native_condition_make env type message 0 0)))
+                        (if (< condition 0) condition
+                            (native_condition_raise env condition))))))))
+
 (defn native_signal ((env :i64) (value :i64)) :i64
     (let ((arena (native_arena env)))
         (if (= (native_kind arena value) 13)

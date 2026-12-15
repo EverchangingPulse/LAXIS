@@ -1,0 +1,18 @@
+; Run these exact forms in the reference evaluator and as Console requests
+; to the linked ARM64 production CLI. Output is quoted source/expected pairs.
+(for/list ((form '("(error 42)" "(error nil)" "(error false)"
+                    "(error 'invalid)" "(error '(1 2))"
+                    "(funcall error 42)" "(apply error (list nil))")))
+    (print (text+ "(try " form " (catch :runtime-error e (list (condition-type e) (ex-message e))))"))
+    (print "(:runtime-error \"expected text\")"))
+
+(for/list ((row
+    '(("(try (error \"ordinary\") (catch :error e (list (condition-type e) (ex-message e))))"
+       "(:error \"ordinary\")")
+      ("(try (funcall error (condition ':custom \"original\" 42 (ex-info \"cause\" 5))) (catch :custom e (list (condition-type e) (ex-message e) (ex-data e) (ex-message (ex-cause e)))))"
+       "(:custom \"original\" 42 \"cause\")")
+      ("(handler-bind ((:runtime-error (fn (e) (invoke-restart 'use-value 42)))) (restart-case (error 42) (use-value (value) value)))"
+       "42")
+      ("42" "42"))))
+    (print (car row))
+    (print (at row 1)))

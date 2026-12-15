@@ -23849,6 +23849,101 @@ laxis_reader_native_signal_expected_condition:
     ret
 .size laxis_reader_native_signal_expected_condition, .-laxis_reader_native_signal_expected_condition
 .p2align 2
+.global laxis_reader_native_error_expected_text
+.type laxis_reader_native_error_expected_text,%function
+laxis_reader_native_error_expected_text:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_native_error_expected_text_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl .Lsignal_runtime_error_type
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_error_expected_text_lf
+    sub x9, x29, #32
+    ldr x0, [x9]
+    b .Llaxis_reader_native_error_expected_text_body_return
+.Llaxis_reader_native_error_expected_text_lf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl .Lerror_expected_text
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_error_expected_text_lelf
+    sub x9, x29, #48
+    ldr x0, [x9]
+    b .Llaxis_reader_native_error_expected_text_body_return
+.Llaxis_reader_native_error_expected_text_lelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_native_condition_make
+    add sp, sp, #80
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_error_expected_text_lelelf
+    sub x9, x29, #64
+    ldr x0, [x9]
+    b .Llaxis_reader_native_error_expected_text_body_return
+.Llaxis_reader_native_error_expected_text_lelelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_native_condition_raise
+    add sp, sp, #32
+    b .Llaxis_reader_native_error_expected_text_body_return
+.Llaxis_reader_native_error_expected_text_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_native_error_expected_text, .-laxis_reader_native_error_expected_text
+.p2align 2
 .global laxis_reader_native_signal
 .type laxis_reader_native_signal,%function
 laxis_reader_native_signal:
@@ -23980,6 +24075,28 @@ laxis_reader_native_signal:
 .byte 105
 .byte 111
 .byte 110
+.popsection
+.text
+.Lerror_expected_text:
+    adrp x1, .Lerror_expected_text_bytes
+    add x1, x1, :lo12:.Lerror_expected_text_bytes
+    mov x2, #13
+    b laxis_native_startup_literal_text
+.pushsection .rodata
+.Lerror_expected_text_bytes:
+.byte 101
+.byte 120
+.byte 112
+.byte 101
+.byte 99
+.byte 116
+.byte 101
+.byte 100
+.byte 32
+.byte 116
+.byte 101
+.byte 120
+.byte 116
 .popsection
 .text
 .p2align 2
@@ -30063,10 +30180,26 @@ laxis_reader_native_raise_error_value:
     add sp, sp, #32
     b .Llaxis_reader_native_raise_error_value_body_return
 .Llaxis_reader_native_raise_error_value_lef:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_raise_error_value_leef
     movz x0, #65484
     movk x0, #65535, lsl #16
     movk x0, #65535, lsl #32
     movk x0, #65535, lsl #48
+    b .Llaxis_reader_native_raise_error_value_body_return
+.Llaxis_reader_native_raise_error_value_leef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_native_error_expected_text
+    add sp, sp, #16
     b .Llaxis_reader_native_raise_error_value_body_return
 .Llaxis_reader_native_raise_error_value_body_return:
     mov sp, x29
