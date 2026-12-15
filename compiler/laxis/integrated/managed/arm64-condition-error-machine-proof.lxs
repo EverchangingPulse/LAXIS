@@ -1,0 +1,41 @@
+; Host proof for one exact two-child emitter branch. All other leaves
+; remain reference calls; this is not a replacement product compiler.
+(defn arm64-condition-error-machine-proof (form visible prior label end depth params targets locals)
+    (let ((frames nil) (fragment "") (needed true)
+          (value form) (site label) (level depth))
+        (loop (if needed true (not (null? frames)))
+            (if needed
+                (if (if (arm64-source-head? value 'error)
+                        (not (arm64-boxed-lexical-call? value params locals)) false)
+                    (do
+                        (arm64-boxed-public-restart-protect value prior)
+                        (arm64-require
+                            (< level (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12) 33 13))
+                            "Boxed startup expression nesting limit")
+                        (arm64-require (arm64-phase-form? value 'error 2) "Native error requires one operand")
+                        (arm64-require
+                            (if (arm64-boxed-unshadowed? 'error visible prior params locals)
+                                (null? (arm64-boxed-target 'error targets)) false)
+                            "Native error is shadowed or contextual")
+                        (set frames (cons (list 'await-value site level) frames))
+                        (set value (at value 1))
+                        (set site (text+ site "_error_value"))
+                        (set level (+ level 1)))
+                    (do
+                        (set fragment (arm64-boxed-startup-value value visible prior site end level params targets locals))
+                        (set needed false)))
+                (let ((frame (car frames)))
+                    (set frames (cdr frames))
+                    (if (eq? (car frame) 'await-value)
+                        (do
+                            (set frames (cons (list 'await-type (at frame 1) (at frame 2) fragment) frames))
+                            (set value '(quote :error))
+                            (set site (text+ (at frame 1) "_error_type"))
+                            (set level (+ (at frame 2) 1))
+                            (set needed true))
+                        (set fragment
+                            (text+ (at frame 3) "    str x0, [sp, #-16]!\n" fragment
+                                "    mov x2, x0\n    ldr x1, [sp], #16\n    ldr x0, [x29, #16]\n"
+                                "    bl laxis_reader_native_raise_error_value\n"
+                                (arm64-boxed-branch-error end)))))))
+        fragment))

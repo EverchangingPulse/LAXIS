@@ -1,0 +1,33 @@
+; Host-side exact ARM64 emission comparison, not a loaded compiler.
+(defn condition-observe-machine (f args)
+    (try (list 'ok (apply f args))
+         (catch condition failure (list 'rejected (ex-message failure)))))
+
+(defn condition-error-machine-check (value depth params targets expected)
+    (let ((args (list value nil nil "unit_case" "unit_exit" depth params targets (list nil 0 false))))
+        (let ((stock (condition-observe-machine arm64-boxed-startup-value args))
+              (machine (condition-observe-machine arm64-condition-error-machine-proof args)))
+            (arm64-require (= stock machine) "Machine output differs")
+            (let ((result (at stock 1)))
+                (arm64-require (= expected (list (car stock)
+                    (if (eq? (car stock) 'ok) (text-length result) result)))
+                    "Unexpected stock byte count or diagnostic")))))
+
+(defn condition-error-machine-unit (unused)
+    (condition-error-machine-check '(error "x") 0 nil nil '(ok 783))
+    (condition-error-machine-check '(error (error "bad")) 0 nil nil '(ok 1350))
+    (condition-error-machine-check '(error evidence) 0 '(evidence) nil '(ok 511))
+    (condition-error-machine-check '(error) 0 nil nil '(rejected "Native error requires one operand"))
+    (condition-error-machine-check '(error missing) 0 nil nil
+        '(rejected "Boxed initializer needs an earlier binding: missing"))
+    (condition-error-machine-check '(error (error missing)) 11 nil nil
+        '(rejected "Boxed startup expression nesting limit"))
+    (condition-error-machine-check '(error "x") 11 nil nil '(ok 783))
+    (condition-error-machine-check '(error "x") 12 nil nil
+        '(rejected "Boxed startup expression nesting limit"))
+    (condition-error-machine-check '(error "x") 0 '(error) nil '(ok 541))
+    (condition-error-machine-check '(error "x") 0 nil '((error 1 "custom" nil))
+        '(rejected "Native error is shadowed or contextual"))
+    (condition-error-machine-check '(error "x") 13 nil '((error 1 "custom" nil))
+        '(rejected "Boxed startup expression nesting limit"))
+    (list true "Eleven exact error-emitter comparisons pass"))
