@@ -1,0 +1,5 @@
+(let ((image (canvas 1 1 42)))
+    (let ((right (handler-case (pixel image 1 0) (error (c) (ex-message c))))
+          (left (handler-case (pixel image -1 0) (error (c) (ex-message c)))))
+        (draw-pixel image 1 0 255)
+        (list right left (pixel image 0 0))))

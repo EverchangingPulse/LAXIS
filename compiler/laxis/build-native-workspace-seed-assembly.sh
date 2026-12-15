@@ -536,7 +536,10 @@ fi
             "laxis_native_intern_build_symbol")
         ".p2align 2\n.hidden laxis_canvas_error_text\n"
         (launch-trie-literal "laxis_canvas_error_text"
-            "canvas dimensions must be 1..4096" "laxis_native_startup_literal_text")))
+            "canvas dimensions must be 1..4096" "laxis_native_startup_literal_text")
+        ".p2align 2\n.hidden laxis_canvas_pixel_outside_text\n"
+        (launch-trie-literal "laxis_canvas_pixel_outside_text"
+            "pixel outside canvas" "laxis_native_startup_literal_text")))
 
 (defn launch-type-names ()
     (let ((names '(":nil" ":string" ":cons" ":i64" ":bool" ":function" ":function" ":symbol"
@@ -885,6 +888,7 @@ fi
               (ppm_store_byte 3 "laxis_canvas_store_byte")
               (canvas_error_type 1 "laxis_canvas_error_type")
               (canvas_error_text 1 "laxis_canvas_error_text")
+              (canvas_pixel_outside_text 1 "laxis_canvas_pixel_outside_text")
               (canvas_raise 3 "laxis_reader_native_raise_error_value")
               (cc_kind 3 "laxis_reader_cc_kind")
               (cc_field 4 "laxis_reader_cc_field")

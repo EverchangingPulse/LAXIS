@@ -25,3 +25,16 @@
                         -53)))
             -52)
         -51))
+
+
+; Only a valid Canvas and valid coordinates outside its rectangle produce
+; this condition. Drawing outside still clips, and wrong types stay distinct.
+(defn canvas_session_pixel_checked ((env :i64) (args :i64) (count :i64)) :i64
+    (let ((result (canvas_session_pixel_status env args count)))
+        (if (= result -65)
+            (let ((type (canvas_error_type env)))
+                (if (< type 0) type
+                    (let ((message (canvas_pixel_outside_text env)))
+                        (if (< message 0) message
+                            (canvas_raise env message type)))))
+            result)))

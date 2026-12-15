@@ -1290,7 +1290,7 @@
         ((eq? name 'canvas?) '("canvas_predicate" 1 "laxis_reader_canvas_session_predicate"))
         ((eq? name 'canvas-size) '("canvas_size" 1 "laxis_reader_canvas_session_size"))
         ((eq? name 'rgb) '("canvas_rgb" 3 "laxis_reader_canvas_session_rgb"))
-        ((eq? name 'pixel) '("canvas_pixel" 3 "laxis_reader_canvas_session_pixel"))
+        ((eq? name 'pixel) '("canvas_pixel" 3 "laxis_reader_canvas_session_pixel_checked"))
         ((eq? name 'clear) '("canvas_clear" 2 "laxis_reader_canvas_session_clear"))
         ((eq? name 'draw-pixel) '("canvas_draw_pixel" 4 "laxis_reader_canvas_session_draw_pixel"))
         ((eq? name 'draw-rect) '("canvas_draw_rect" 6 "laxis_reader_canvas_session_draw_rect"))
