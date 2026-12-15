@@ -787,6 +787,7 @@ fi
               (trace_truncated_address 0 "laxis_stack_trace_truncated_address")
               (trace_unknown_address 0 "laxis_stack_trace_unknown_address")
               (trace_function_address 0 "laxis_stack_trace_function_address")
+              (native_signal_expected_condition 1 "laxis_reader_native_signal_expected_condition")
               ))
         (arm64-standalone-reader-unit
             (read (text+ "(" (read-text-file "text-lines.lxs") "\n)"))

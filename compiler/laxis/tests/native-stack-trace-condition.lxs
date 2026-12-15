@@ -1,0 +1,28 @@
+; Language-level reference vectors. The isolated native runner checks the
+; stack-trace leaf separately from Studio and LAXIS dynamic dispatch.
+(defn stack-trace-valid-vectors ()
+    '(("(stack-trace (ex-info \"unraised\" nil))" "()")
+      ("(try (throw (ex-info \"raised\" nil)) (catch :exception-info e (list (cons? (stack-trace e)) (= (length (stack-trace e)) (length (condition-trace e))))))"
+       "(true true)")
+      ("(list (cons? (stack-trace)) (cons? (funcall stack-trace)))" "(true true)")))
+
+(defn stack-trace-invalid-vectors ()
+    '(("(try (stack-trace 42) (catch :runtime-error e (list (condition-type e) (ex-message e))))"
+       "(:runtime-error \"expected condition\")")
+      ("(try (funcall stack-trace nil) (catch :runtime-error e (list (condition-type e) (ex-message e))))"
+       "(:runtime-error \"expected condition\")")
+      ("(try (apply stack-trace (list \"text\")) (catch :runtime-error e (list (condition-type e) (ex-message e))))"
+       "(:runtime-error \"expected condition\")")
+      ("(handler-bind ((:runtime-error (fn (e) (invoke-restart 'use-value 42)))) (restart-case (stack-trace false) (use-value (value) value)))"
+       "42")
+      ("42" "42")))
+
+(defn stack-trace-combined-vectors ()
+    (let ((valid (stack-trace-valid-vectors)) (invalid (stack-trace-invalid-vectors)))
+        (list (at invalid 0) (at invalid 1) (at invalid 2)
+              (at valid 0) (at valid 1) (at valid 2)
+              (at invalid 3) (at invalid 4))))
+
+(for/list ((row (stack-trace-combined-vectors)))
+    (print (car row))
+    (print (at row 1)))

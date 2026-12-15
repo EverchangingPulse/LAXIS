@@ -110,7 +110,9 @@
                     (if (cc_arena_ok arena words)
                         (if (= count 0) (stack_trace_current env arena words)
                             (let ((condition (word_buffer_get args 0 count)))
-                                (if (= (cc_kind arena words condition) 13)
-                                    (cc_field arena words condition 2) -52))) -53)))
+                                (let ((kind (cc_kind arena words condition)))
+                                    (if (< kind 0) -52
+                                        (if (= kind 13) (cc_field arena words condition 2)
+                                            (native_signal_expected_condition env)))))) -53)))
             -52)
         -51))
