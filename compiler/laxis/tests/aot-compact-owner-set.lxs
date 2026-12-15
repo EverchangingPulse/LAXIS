@@ -1,0 +1,54 @@
+; Native Studio reads all locations from these exact saved source values.
+(defn compact-owner-set-sources ()
+    '(("dep.lxs" "(+ 40 2)")
+      ("main.lxs" "; header\r\n(load \"dep.lxs\")\r\n\n(+ 1 2)\n(load \"dep.lxs\")")))
+
+(defn compact-owner-set-fixture ()
+    (arm64-aot-owned-compile-compact-set "main.lxs" (compact-owner-set-sources)))
+
+(defn compact-owner-set-unapproved ()
+    (arm64-aot-owned-compile-compact-set "main.lxs"
+        '(("main.lxs" "(set x 42)"))))
+
+; Independent host compiler reference uses explicit physical fixture
+; coordinates. These rows never enter the native owner or its planner.
+(defn compact-owner-set-host-reference (unused)
+    (let ((sources (compact-owner-set-sources))
+          (fragments '(("dep.lxs" (0 8 1 1 "(+ 40 2)"))
+                       ("main.lxs" (10 26 2 1 "(load \"dep.lxs\")")
+                                   (29 36 4 1 "(+ 1 2)")
+                                   (37 53 5 1 "(load \"dep.lxs\")")))))
+        (list true (apply text+ (map (fn (byte) (text+ byte "\n"))
+            (arm64-aot-encode-module-set (arm64-emit-module-set "main.lxs" sources fragments)))))))
+
+(defn compact-owner-set-fixture-reader (source)
+    (cond
+        ((eq? source "(+ 40 2)") (list true '((0 8 (+ 40 2)))))
+        ((eq? source "; header\r\n(load \"dep.lxs\")\r\n\n(+ 1 2)\n(load \"dep.lxs\")")
+            (list true '((10 26 (load "dep.lxs")) (29 36 (+ 1 2)) (37 53 (load "dep.lxs")))))
+        ((eq? source "(set x 42)") (list true '((0 10 (set x 42)))))
+        ((eq? source "(+ 1 nil)") (list true '((0 9 (+ 1 nil)))))
+        ((eq? source "(load \"absent.lxs\")") (list true '((0 19 (load "absent.lxs")))))
+        (else (list false 0))))
+
+(defn compact-owner-set-fixture-rejection (sources)
+    (try
+        (do (arm64-aot-owned-compile-compact-set "main.lxs" sources) false)
+        (catch condition failure (ex-message failure))))
+
+(defn compact-owner-set-host-checks (unused)
+    (set compact-owner-set-read-count 0)
+    (arm64-require (cons? (compact-owner-set-fixture)) "Expected compiled module-set bytes")
+    (arm64-require (= compact-owner-set-read-count 2) "Owned source must be read exactly once per unit")
+    (arm64-require (eq? (compact-owner-set-fixture-rejection '(("main.lxs" "(set x 42)")))
+        "Owned AOT compact profile needs a closed i64 addition") "Native profile must not execute stores")
+    (arm64-require (eq? (compact-owner-set-fixture-rejection '(("main.lxs" "(+ 1 nil)")))
+        "Owned AOT compact profile needs a closed i64 addition") "Native profile must reject non-i64 addition")
+    (arm64-require (eq? (compact-owner-set-fixture-rejection '(("main.lxs" "(load \"absent.lxs\")")))
+        "Missing native module input absent.lxs") "Native profile must reject a missing dependency")
+    (arm64-require (eq? (compact-owner-set-fixture-rejection (reverse (compact-owner-set-sources)))
+        "Owned AOT entry must be last") "Native profile must reject reordered dependencies")
+    (arm64-require (eq? (compact-owner-set-fixture-rejection
+        (cons '("orphan.lxs" "(+ 40 2)") (compact-owner-set-sources)))
+        "Owned AOT snapshot includes unreachable units") "Native profile must reject unreachable sources")
+    (list true "PASS owned compact set rejects stores, non-i64 addition and invalid dependency scope"))

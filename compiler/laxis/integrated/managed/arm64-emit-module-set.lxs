@@ -131,6 +131,9 @@
                 (list 'artifact (arm64-aot-declaration-record fragment '(literal-binding))))
             (true (list 'artifact (arm64-aot-meta-record fragment form templates)))))
 
+(defn arm64-aot-compact-expression-record (begin end line column artifact)
+    (list 'compact-artifact (list begin end line column artifact)))
+
 (defn arm64-aot-compact-action (fragment form)
     (let ((size (length fragment)) (source (at fragment 4)))
         (cond
@@ -146,9 +149,9 @@
                                 (if (arm64-wiki-table-definition? form) '(empty-wiki-tables) '(literal-binding)))
                             (arm64-compile-file-port source)))))
             (true
-                (list 'compact-artifact
-                    (list (at fragment 0) (at fragment 1) (at fragment 2) (at fragment 3)
-                        (arm64-compile-file-port source)))))))
+                (arm64-aot-compact-expression-record
+                    (at fragment 0) (at fragment 1) (at fragment 2) (at fragment 3)
+                    (arm64-compile-file-port source))))))
 
 (defn arm64-aot-seed-expression (source form)
     (if (if (cons? form) (eq? (car form) 'define-menu) false)

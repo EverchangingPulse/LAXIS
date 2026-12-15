@@ -1,19 +1,35 @@
 ; Private planner for the compiler owner's bounded request snapshot.
 ; Read through Studio's reader directly, not the bootstrap host's read.
 ; The default host graph parser and its dictionary visited set stay unchanged.
-(defn arm64-aot-owned-plan-forms (source)
-    (let ((read-result (studio-source-forms source)) (forms nil))
-        (arm64-require (car read-result) "Owned AOT source reader refused source")
-        (let ((rows (at read-result 1)))
-            (loop (cons? rows)
-                (set forms (cons (at (car rows) 2) forms))
-                (set rows (cdr rows))))
+(defn arm64-aot-owned-source-rows (source)
+    (let ((result (studio-source-forms source)))
+        (arm64-require (car result) "Owned AOT source reader refused source")
+        (at result 1)))
+
+(defn arm64-aot-owned-forms-from-rows (rows)
+    (let ((pending rows) (forms nil))
+        (loop (cons? pending)
+            (set forms (cons (at (car pending) 2) forms))
+            (set pending (cdr pending)))
         (reverse forms)))
 
-(defn arm64-aot-owned-plan (entry sources)
+(defn arm64-aot-owned-plan-by (entry sources parse)
     (arm64-require (if (list? sources)
         (if (cons? sources) (< (length sources) 33) false) false)
         "Expected 1..32 owned AOT source units")
-    (arm64-plan-module-catalog entry
-        (arm64-module-catalog-by sources (fn (source) (arm64-aot-owned-plan-forms source)))
-        true))
+    (arm64-plan-module-catalog entry (arm64-module-catalog-by sources parse) true))
+
+(defn arm64-aot-owned-plan (entry sources)
+    (arm64-aot-owned-plan-by entry sources
+        (fn (name source) (arm64-aot-owned-forms-from-rows (arm64-aot-owned-source-rows source)))))
+
+; Retain the same reader values and physical positions that produced the
+; plan. The caller cannot supply a second parse, source span or fragment.
+(defn arm64-aot-owned-plan-capture (entry sources)
+    (let ((captures nil))
+        (let ((plan (arm64-aot-owned-plan-by entry sources
+                        (fn (name source)
+                            (let ((rows (arm64-aot-owned-source-rows source)))
+                                (set captures (cons (list name rows) captures))
+                                (arm64-aot-owned-forms-from-rows rows))))))
+            (list plan (reverse captures)))))

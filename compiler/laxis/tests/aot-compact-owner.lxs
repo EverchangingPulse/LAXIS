@@ -41,7 +41,9 @@
         (reverse out)))
 
 (defn compact-owner-native-entry (form index targets)
-    (text+ (arm64-boxed-linked-entry-with-state form index targets '(("%studio-workspace-capability" 12)))
+    (text+ (try
+                (arm64-boxed-linked-entry-with-state form index targets '(("%studio-workspace-capability" 12)))
+                (catch condition failure (error (text+ (at form 1) ": " (ex-message failure)))))
         ".pushsection .data.rel.ro.laxis_closure,\"aw\",%progbits\n.p2align 3\n"
         ".Lstudiocall_" index ":\n"
         "    .quad " (length (at form 2)) ", 0, .Llinked_boxed_" index "\n.popsection\n"))
@@ -123,6 +125,9 @@
                               (compact-owner-builtin-shape defs)
                               (list 'defn 'compact-owner-width-check nil
                                   (list 'length (list 'quote (quote-spine-fixture 256 nil))))
+                              (compact-owner-find-definition fixture 'compact-owner-set-sources)
+                              (compact-owner-find-definition fixture 'compact-owner-set-fixture)
+                              (compact-owner-find-definition fixture 'compact-owner-set-unapproved)
                               (compact-owner-find-definition fixture 'compact-owner-fixture))))))
 
 (defn compact-owner-native-export (targets name symbol)
@@ -144,6 +149,8 @@
                         (compact-owner-native-export targets 'compact-owner-fixture "laxis_test_owner_compact")
                         (compact-owner-native-export targets 'compact-owner-builtin-shapes "laxis_test_owner_builtin")
                         (compact-owner-native-export targets 'compact-owner-width-check "laxis_test_owner_width")
+                        (compact-owner-native-export targets 'compact-owner-set-fixture "laxis_test_owner_compact_set")
+                        (compact-owner-native-export targets 'compact-owner-set-unapproved "laxis_test_owner_compact_reject")
                         ".section .note.GNU-stack,\"\",%progbits\n")))))))
 
 (defn compact-owner-runner (unused)
@@ -175,7 +182,14 @@
         " ldr x1,=arena_end-arena\n"
         " mov x2,#8192\n"
         " mov x3,#1048576\n"
+        " cmp x22,#4\n"
+        " b.ne compact_small_arena\n"
+        " mov x2,#16384\n"
+        " bl laxis_app_arena_init\n"
+        " b compact_arena_checked\n"
+        "compact_small_arena:\n"
         " bl laxis_arena_init\n"
+        "compact_arena_checked:\n"
         " expect 0,1\n"
         " mov x0,x20\n"
         " mov x1,x19\n"
@@ -204,8 +218,18 @@
         " mov x2,#0\n"
         " cmp x22,#2\n"
         " b.eq check_builtin\n"
-        " b.gt check_width\n"
+        " cmp x22,#3\n"
+        " b.eq check_width\n"
+        " cmp x22,#4\n"
+        " b.eq check_compact_set\n"
+        " cmp x22,#5\n"
+        " b.eq check_compact_reject\n"
+        " b.gt check_compact_budget\n"
         " bl laxis_test_owner_compact\n"
+        " b check_octets\n"
+        "check_compact_set:\n"
+        " bl laxis_test_owner_compact_set\n"
+        "check_octets:\n"
         " mov x26,#4\n"
         " cmp x0,#0\n"
         " b.lt fail\n"
@@ -266,6 +290,22 @@
         " bl puts\n"
         " mov w0,#0\n"
         " b done\n"
+        "check_compact_reject:\n"
+        " bl laxis_test_owner_compact_reject\n"
+        " cmp x0,#0\n"
+        " mov x26,#11\n"
+        " b.ge fail\n"
+        " addr x0,reject_pass\n"
+        " bl puts\n"
+        " mov w0,#0\n"
+        " b done\n"
+        "check_compact_budget:\n"
+        " bl laxis_test_owner_compact_set\n"
+        " expect -53,12\n"
+        " addr x0,budget_pass\n"
+        " bl puts\n"
+        " mov w0,#0\n"
+        " b done\n"
         "fail:\n"
         " mov x2,x0\n"
         " mov x1,x26\n"
@@ -290,7 +330,7 @@
         "env: .skip 18496\n"
         "frames: .skip 256\n"
         "rows: .skip 8192\n"
-        "arena: .skip 1310752\n"
+        "arena: .skip 1572896\n"
         "arena_end:\n"
         ".section .note.GNU-stack,\"\",%progbits\n"
         ".text\n"
@@ -303,5 +343,7 @@
         "output_fmt: .asciz \"%ld\\n\"\n"
         "builtin_pass: .asciz \"PASS 276 native builtins and arity controls\"\n"
         "width_pass: .asciz \"PASS native 256-item quoted list\"\n"
+        "reject_pass: .asciz \"PASS native compact compiler refuses out-of-profile store\"\n"
+        "budget_pass: .asciz \"PASS unchanged 8192-slot arena refuses this module set with -53\"\n"
         "usage_fmt: .asciz \"boxed slots high-water %ld text bytes %ld\\n\"\n"
     )))

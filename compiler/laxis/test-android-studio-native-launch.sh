@@ -9,7 +9,8 @@ if [[ ${1:-} == --production-managed-compact ]]; then
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
     managed="$root/integrated/managed"
-    fixture="$root/tests/aot-compact-owner.lxs"
+    fixture="$work/compact-fixture.lxs"
+    cat -- "$root/tests/aot-compact-owner.lxs" "$root/tests/aot-compact-owner-set.lxs" > "$fixture"
     catalogue="$root/tests/aot-compact-owner-catalogue.lxd"
     (
         for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
@@ -28,7 +29,17 @@ if [[ ${1:-} == --production-managed-compact ]]; then
         cat -- "$root/integrated/${unit%.lxc}.lxs"
         printf '\n'
     done < <(sed -nE 's/^\(load "([^"]+)"\)$/\1/p' "$root/integrated/load-compiler.lxs") > "$work/host-compiler.lxs"
-    cat -- "$root/integrated/artifact-writer.lxs" "$fixture" >> "$work/host-compiler.lxs"
+    cat -- "$root/integrated/artifact-writer.lxs" "$managed"/arm64-aot-owned-{plan,catalog,compact-set}.lxs \
+        "$fixture" >> "$work/host-compiler.lxs"
+    cat >> "$work/host-compiler.lxs" <<'LAXIS'
+(def compact-owner-set-read-count 0)
+(defn studio-source-forms (text)
+    (set compact-owner-set-read-count (+ compact-owner-set-read-count 1))
+    (compact-owner-set-fixture-reader text))
+LAXIS
+    "$bootstrap" call-task "$work/host-compiler.lxs" compact-owner-set-host-checks no
+    "$bootstrap" call-task "$work/host-compiler.lxs" compact-owner-set-host-reference no \
+        | sed '/^$/d' > "$work/host-set-reference.lxd"
     "$bootstrap" call-task "$work/host-compiler.lxs" compact-owner-host-reference '(+ 40 2)' \
         | sed '/^$/d' > "$work/host-reference.lxd"
     archives=(
@@ -52,6 +63,11 @@ if [[ ${1:-} == --production-managed-compact ]]; then
     echo 'PASS exact 120 native LAXCE1 octets match original host compiler'
     timeout 30 "$qemu" "$work/compact-compiler.lxc" builtins
     timeout 30 "$qemu" "$work/compact-compiler.lxc" width 256
+    timeout 30 "$qemu" "$work/compact-compiler.lxc" set bytes exact > "$work/native-set-result.lxd"
+    cmp "$work/host-set-reference.lxd" "$work/native-set-result.lxd"
+    printf 'PASS exact %s native LAXAOT2 octets match original host module-set compiler\n' "$(wc -l < "$work/native-set-result.lxd")"
+    timeout 30 "$qemu" "$work/compact-compiler.lxc" reject out of profile
+    timeout 30 "$qemu" "$work/compact-compiler.lxc" refuse at original 8192 slots
     exit 0
 fi
 if [[ ${1:-} == --production-managed-replay ]]; then
