@@ -1,0 +1,174 @@
+; Private data-only request boundary. The owner supplies a coherent receipt
+; immediately after a validated workspace capture, not from request text.
+; The future caller is the claimed studio_owner_session_request while its
+; studio-project-aot-snapshot and current-scope check still belong to that
+; request. Copying these values neither vouches for filesystem freshness
+; nor grants any authority to install or run the returned bytes.
+; Control words: [phase generation parent-arena parent-words child-arena
+;                 child-capture]. Phases: 0 empty, 1 copying, 2 ready,
+; 3 exported, 4 pending retirement. No address or boxed value is a reply.
+; Data-only proof uses the same fixed slot/text limits as the existing
+; private program metadata arena. No persistent Studio arena is resized.
+(defn pco_bytes () :i64 (+ 32 (+ (* 16384 32) 1048576)))
+(defn pco_disjoint ((a :i64) (n :i64) (b :i64) (m :i64)) :i64
+    (let ((end (+ a n)) (other (+ b m)))
+        (if (if (< 0 a) (if (< a end) (if (< 0 b) (< b other) 0) 0) 0)
+            (if (< a b) (= (< b end) 0) (= (< a other) 0))
+            0)))
+
+(defn pco_slot ((scope :i64) (index :i64)) :i64
+    (word_buffer_get scope index 6))
+(defn pco_set ((scope :i64) (index :i64) (value :i64)) :i64
+    (word_buffer_set scope index 6 value))
+(defn pco_blank ((scope :i64) (index :i64)) :i64
+    (if (= index 6) 1
+        (if (= (pco_slot scope index) 0) (pco_blank scope (+ index 1)) 0)))
+(defn pco_clear ((scope :i64) (index :i64)) :i64
+    (if (= index 6) 0
+        (let ((gone (pco_set scope index 0))) (pco_clear scope (+ index 1)))))
+
+(defn pco_close ((scope :i64) (generation :i64)) :i64
+    (if (word_buffer_valid scope 6)
+        (if (if (= generation (pco_slot scope 1)) (< 0 generation) 0)
+            (let ((base (pco_slot scope 4)))
+                (if (if (< 0 (pco_slot scope 0))
+                        (if (< (pco_slot scope 0) 5) (< 0 base) 0) 0)
+                    (let ((retiring (pco_set scope 0 4)))
+                        (if (= (pco_unmap base (pco_bytes)) 0) (pco_clear scope 0) -53))
+                    -52))
+            -52)
+        -52))
+
+(defn pco_copy_text ((src :i64) (sw :i64) (dst :i64)
+                    (value :i64) (key :i64)) :i64
+    ; A linked text can share tag 1. Its nonzero external pointer is never
+    ; followed by this owner; accept only bytes stored in the valid parent slab.
+    (if (if (= (cc_kind src sw value) 1) (= (cc_field src sw value 3) 0) 0)
+        (let ((at (cc_field src sw value 1)) (size (cc_field src sw value 2))
+              (used (word_buffer_get src 2 sw)))
+            (if (if (< -1 at)
+                    (if (< -1 size) (if (< size 131073)
+                        (if (= (< used at) 0) (= (< (- used at) size) 0) 0) 0) 0) 0)
+                (if (if (= key 1) (< 0 size) 1)
+                    (let ((copied (pco_text dst (pco_text_address src value) size)))
+                        (if (< copied 0) -53 copied))
+                    -52)
+                -52))
+        -52))
+
+(defn pco_pair ((dst :i64) (head :i64) (tail :i64)) :i64
+    (if (< head 0) head
+        (if (< tail 0) tail
+            (let ((value (pco_cons dst head tail))) (if (< value 0) -53 value)))))
+
+(defn pco_copy_row ((src :i64) (sw :i64) (dst :i64) (row :i64)) :i64
+    (let ((tail (pco_cdr src row)))
+        (if (if (< 0 tail) (= (pco_cdr src tail) 0) 0)
+            (let ((name (pco_copy_text src sw dst (pco_car src row) 1)))
+                (if (< name 0) name
+                    (let ((bytes (pco_copy_text src sw dst (pco_car src tail) 0)))
+                        (if (< bytes 0) bytes
+                            (pco_pair dst name (pco_pair dst bytes 0))))))
+            -52)))
+
+(defn pco_copy_rows ((src :i64) (sw :i64) (dst :i64) (rows :i64) (left :i64)) :i64
+    (if (= rows 0) 0
+        (if (if (< 0 left) (= (cc_kind src sw rows) 2) 0)
+            (let ((row (pco_copy_row src sw dst (pco_car src rows))))
+                (if (< row 0) row
+                    (pco_pair dst row (pco_copy_rows src sw dst (pco_cdr src rows) (- left 1)))))
+            -52)))
+
+(defn pco_copy_lists ((src :i64) (sw :i64) (dst :i64) (entry :i64)
+                      (sources :i64) (freshness :i64)) :i64
+    (let ((name (pco_copy_text src sw dst entry 1)))
+        (if (< name 0) name
+            (let ((copied (pco_copy_rows src sw dst sources 32)))
+                (if (< copied 0) copied
+                    (let ((fresh (pco_copy_rows src sw dst freshness 64)))
+                        (if (< fresh 0) fresh
+                            (let ((flag (pco_scalar dst 4 1)))
+                                (if (< flag 0) -53
+                                    (pco_pair dst flag (pco_pair dst name
+                                        (pco_pair dst copied (pco_pair dst fresh 0)))))))))))))
+
+(defn pco_copy_capture ((src :i64) (sw :i64) (dst :i64) (capture :i64)) :i64
+    (let ((flag (pco_car src capture)) (name (pco_cdr src capture)))
+        (if (if (= (cc_kind src sw flag) 4) (= (pco_payload src flag) 1) 0)
+            (let ((sources (pco_cdr src name)))
+                (let ((freshness (pco_cdr src sources)))
+                    (if (if (< 0 freshness)
+                            (if (= (pco_cdr src freshness) 0)
+                                (if (< 0 (pco_car src sources)) (< 0 (pco_car src freshness)) 0) 0) 0)
+                        (pco_copy_lists src sw dst (pco_car src name)
+                            (pco_car src sources) (pco_car src freshness))
+                        -52)))
+            -52)))
+
+(defn pco_adopt ((scope :i64) (generation :i64) (src :i64) (sw :i64)
+                 (capture :i64) (child :i64)) :i64
+    (let ((gen (pco_set scope 1 generation)) (parent (pco_set scope 2 src))
+          (words (pco_set scope 3 sw)) (base (pco_set scope 4 child)))
+        (let ((opening (pco_set scope 0 1))
+              (init (pco_arena_init child (pco_bytes) 16384 1048576)))
+            (let ((copy (if (= init 0) (pco_copy_capture src sw child capture) -53)))
+                (if (< copy 0)
+                    (let ((closed (pco_close scope generation))) (if (< closed 0) closed copy))
+                    (let ((saved (pco_set scope 5 copy))) (pco_set scope 0 2)))))))
+
+(defn pco_open ((scope :i64) (generation :i64) (captured_generation :i64)
+                (src :i64) (sw :i64) (capture :i64)) :i64
+    (if (if (word_buffer_valid scope 6)
+            (if (< 0 generation) (if (= generation captured_generation) (pco_blank scope 0) 0) 0) 0)
+        (if (if (cc_arena_ok src sw) (pco_disjoint scope 48 src (* sw 8)) 0)
+            (let ((child (pco_map 0 (pco_bytes) 3 34 -1 0)))
+                (if (< 0 child) (pco_adopt scope generation src sw capture child) -53))
+            -52)
+        -52))
+
+; Compiled body is invoked only by a future closed owner. This step accepts
+; its result handle privately and copies an entire checked octet list before
+; publishing the byte count; it does not interpret any artifact format.
+(defn pco_octet_count ((arena :i64) (rows :i64) (budget :i64) (count :i64)) :i64
+    (if (= rows 0) count
+        (if (if (< 0 budget) (= (pco_kind arena rows) 2) 0)
+            (let ((item (pco_car arena rows)))
+                (if (= (pco_kind arena item) 3)
+                    (let ((byte (pco_payload arena item)))
+                        (if (if (< -1 byte) (< byte 256) 0)
+                            (pco_octet_count arena (pco_cdr arena rows) (- budget 1) (+ count 1)) -52))
+                    -52))
+            -52)))
+
+(defn pco_copy_octets ((arena :i64) (rows :i64) (out :i64) (at :i64)) :i64
+    (if (= rows 0) 0
+        (let ((saved (pco_store_byte out at (pco_payload arena (pco_car arena rows)))))
+            (pco_copy_octets arena (pco_cdr arena rows) out (+ at 1)))))
+
+(defn pco_outside ((scope :i64) (ptr :i64) (n :i64)) :i64
+    (if (pco_disjoint scope 48 ptr n)
+        (if (pco_disjoint (pco_slot scope 2) (* 8 (pco_slot scope 3)) ptr n)
+            (pco_disjoint (pco_slot scope 4) (pco_bytes) ptr n) 0)
+        0))
+
+(defn pco_publish ((scope :i64) (generation :i64) (value :i64) (sink :i64)) :i64
+    (if (if (word_buffer_valid scope 6)
+            (if (< 0 generation)
+                (if (= generation (pco_slot scope 1)) (= (pco_slot scope 0) 2) 0) 0) 0)
+        (if (if (word_buffer_valid sink 3) (pco_outside scope sink 24) 0)
+            (let ((out (word_buffer_get sink 0 3)) (n (word_buffer_get sink 1 3))
+                  (arena (pco_slot scope 4)))
+                (if (if (if (< 0 n) (< n 16385) 0)
+                        (if (= (word_buffer_get sink 2 3) 0)
+                            (if (word_buffer_valid out (word_div (+ n 7) 8))
+                                (if (pco_outside scope out n) (pco_disjoint sink 24 out n) 0) 0) 0) 0)
+                    (let ((size (if (cc_arena_ok arena (word_div (pco_bytes) 8))
+                                        (pco_octet_count arena value 16384 0) -52)))
+                        (if (< 0 size)
+                            (if (< n size) -53
+                                (let ((written (pco_copy_octets arena value out 0)))
+                                    (let ((published (word_buffer_set sink 2 3 size))) (pco_set scope 0 3))))
+                            -52))
+                    -52))
+            -52)
+        -52))

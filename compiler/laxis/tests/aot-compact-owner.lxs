@@ -117,7 +117,7 @@
                         (list 'compact-owner-builtin-count (list 'quote (at chunks 2))))
                     -1)))))
 
-(defn compact-owner-exact-definitions (catalogue-path root fixture-path)
+(defn compact-owner-exact-definitions (catalogue-path root fixture-path mode)
     (let ((catalogue (read (read-text-file catalogue-path))) (files (array-list (sorted-dictionary))))
         (let ((defs (map (fn (row) (compact-owner-definition row files root)) catalogue))
               (fixture (read (text+ "(" (read-text-file fixture-path) "\n)"))))
@@ -130,15 +130,20 @@
                               (compact-owner-find-definition fixture 'compact-owner-set-large-sources)
                               (compact-owner-find-definition fixture 'compact-owner-set-large-fixture)
                               (compact-owner-find-definition fixture 'compact-owner-set-unapproved)
-                              (compact-owner-find-definition fixture 'compact-owner-fixture))))))
+                              (compact-owner-find-definition fixture 'compact-owner-fixture))
+                (if (eq? mode "transfer")
+                    (list (compact-owner-find-definition fixture 'compact-owner-capture-seed)
+                          (compact-owner-find-definition fixture 'compact-owner-compile-copied-capture))
+                    nil)))))
+
 
 (defn compact-owner-native-export (targets name symbol)
     (let ((row (arm64-boxed-target name targets)))
         (arm64-require (not (null? row)) "Missing fixture entry")
         (text+ ".global " symbol "\n.set " symbol ",.Llinked_boxed_" (at row 2) "\n")))
 
-(defn compact-owner-emit (catalogue-path root fixture-path)
-    (let ((defs (compact-owner-exact-definitions catalogue-path root fixture-path)))
+(defn compact-owner-emit (catalogue-path root fixture-path mode)
+    (let ((defs (compact-owner-exact-definitions catalogue-path root fixture-path mode)))
         (let ((wide (filter (fn (row) (< 8 (at row 1))) (compact-owner-targets defs))))
             (let ((compiled (map (fn (form) (launch-boxed-selection-pack-definition form wide)) defs)))
                 (let ((targets (compact-owner-targets compiled)) (out (array-list)) (index 0))
@@ -154,9 +159,13 @@
                         (compact-owner-native-export targets 'compact-owner-set-fixture "laxis_test_owner_compact_set")
                         (compact-owner-native-export targets 'compact-owner-set-large-fixture "laxis_test_owner_compact_large")
                         (compact-owner-native-export targets 'compact-owner-set-unapproved "laxis_test_owner_compact_reject")
+                        (if (eq? mode "transfer")
+                            (text+ (compact-owner-native-export targets 'compact-owner-capture-seed "laxis_test_owner_capture_seed")
+                                   (compact-owner-native-export targets 'compact-owner-compile-copied-capture "laxis_test_owner_compile_copied_capture"))
+                            "")
                         ".section .note.GNU-stack,\"\",%progbits\n")))))))
 
-(defn compact-owner-runner (unused)
+(defn compact-owner-runner (mode)
     (list true (text+
         ".text\n"
         ".global main\n"
@@ -222,6 +231,8 @@
         " mov x0,x20\n"
         " mov x1,#0\n"
         " mov x2,#0\n"
+        (if (eq? mode "transfer")
+            " cmp x22,#9\n b.eq .Lcompact_owner_transfer_test\n" "")
         " cmp x22,#2\n"
         " b.eq check_builtin\n"
         " cmp x22,#3\n"
@@ -319,6 +330,7 @@
         " bl puts\n"
         " mov w0,#0\n"
         " b done\n"
+        (if (eq? mode "transfer") (compact-owner-transfer-entry) "")
         "fail:\n"
         " mov x2,x0\n"
         " mov x1,x26\n"

@@ -1,0 +1,35 @@
+; Optional linked proof. This fixed receipt belongs to the test owner only;
+; arbitrary request text cannot supply either the trusted pointer or its
+; generation. Real workspace freshness/authority is not modeled here.
+(defn pco_test_invoke_copied ((scope :i64) (generation :i64)
+                             (private_env :i64) (sink :i64)) :i64
+    (let ((child (pco_slot scope 4)) (copied (pco_slot scope 5)))
+        (let ((initialized (pco_test_env_init private_env child
+                              (+ private_env 18496) 16 (+ private_env 18752) 256)))
+            (if (< initialized 0) initialized
+                (let ((services (pco_test_inert_services private_env (+ private_env 26944) 0 64 0 64)))
+                    (if (< services 0) services
+                        (let ((args (+ private_env 27144)))
+                            (if (= (word_buffer_set args 0 1 copied) 0)
+                                (let ((value (pco_test_compile private_env args 1)))
+                                    (if (< value 0) value
+                                        (pco_publish scope generation value sink)))
+                                -53))))))))
+
+(defn pco_test_run_copied ((trusted :i64) (receipt :i64) (observed :i64)
+                          (scope :i64) (private_env :i64) (sink :i64)) :i64
+    (if (if (= trusted receipt) (word_buffer_valid trusted 5) 0)
+        (let ((generation (word_buffer_get trusted 0 5)))
+            (if (if (< 0 generation)
+                    (if (= observed generation) (= (word_buffer_get trusted 4 5) 1) 0) 0)
+                (if (= (word_buffer_set trusted 4 5 2) 0)
+                    (let ((opened (pco_open scope generation observed
+                                    (word_buffer_get trusted 1 5) (word_buffer_get trusted 2 5)
+                                    (word_buffer_get trusted 3 5))))
+                        (if (< opened 0) opened
+                            (let ((result (pco_test_invoke_copied scope generation private_env sink)))
+                                (let ((closed (pco_close scope generation)))
+                                    (if (< closed 0) closed result)))))
+                    -53)
+                -52))
+        -52))

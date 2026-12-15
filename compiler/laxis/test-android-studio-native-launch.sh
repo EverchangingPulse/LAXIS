@@ -57,8 +57,40 @@ if [[ ${1:-} == --production-condition-profile ]]; then
     printf 'PASS: isolated condition profile, nine ARM64 cases; no resolver substitutions\n'
     exit 0
 fi
-if [[ ${1:-} == --production-managed-compact ]]; then
-    (( $# == 5 )) || { echo "Usage: $0 --production-managed-compact STUDIO_BUILD LLVM_BIN QEMU_AARCH64 LAXIS_BOOTSTRAP" >&2; exit 2; }
+if [[ ${1:-} == --production-managed-transfer ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --production-managed-transfer LLVM_BIN QEMU_AARCH64 LAXIS_BOOTSTRAP" >&2; exit 2; }
+    llvm=$(realpath -- "$2"); qemu=$(realpath -- "$3"); bootstrap=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    managed="$root/integrated/managed"
+    (
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
+            standalone-reader-backend; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$root/tests/aot-compiler-owner-transfer-emitter.lxs"
+    ) > "$work/transfer-emitter.lxs"
+    (
+        sed '/^; Scratch value constructors/,$d' "$root/native_circular_cons.lxs"
+        cat -- "$root/android-runtime/native_project_compiler_transfer.lxs" \
+            "$root/tests/aot-compiler-owner-transfer.lxs"
+    ) > "$work/transfer-source.lxs"
+    "$bootstrap" call-task "$work/transfer-emitter.lxs" aot-compiler-owner-transfer-proof \
+        "($(cat -- "$work/transfer-source.lxs"))" > "$work/transfer.lxd"
+    "$llvm/aarch64-linux-android26-clang" -static -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384 \
+        -x assembler "$work/transfer.lxd" -x none "$root/standalone-proof/bionic-test-tls.S" \
+        "$root/standalone-runtime/value-arena.S" -o "$work/transfer.lxc"
+    generated=$(( $(wc -c < "$work/transfer.lxd") + $(wc -c < "$work/transfer.lxc") ))
+    (( generated < 10485760 ))
+    timeout 30 "$qemu" "$work/transfer.lxc"
+    printf 'Generated ARM64 proof assembly and binary: %s bytes\n' "$generated"
+    exit 0
+fi
+if [[ ${1:-} == --production-managed-compact || ${1:-} == --production-managed-owner-compact ]]; then
+    mode=regular
+    [[ $1 != --production-managed-owner-compact ]] || mode=transfer
+    (( $# == 5 )) || { echo "Usage: $0 [--production-managed-compact|--production-managed-owner-compact] STUDIO_BUILD LLVM_BIN QEMU_AARCH64 LAXIS_BOOTSTRAP" >&2; exit 2; }
     build=$(realpath -- "$2"); llvm=$(realpath -- "$3")
     qemu=$(realpath -- "$4"); bootstrap=$(realpath -- "$5")
     work=$(mktemp -d)
@@ -66,6 +98,9 @@ if [[ ${1:-} == --production-managed-compact ]]; then
     managed="$root/integrated/managed"
     fixture="$work/compact-fixture.lxs"
     cat -- "$root/tests/aot-compact-owner.lxs" "$root/tests/aot-compact-owner-set.lxs" > "$fixture"
+    if [[ $mode == transfer ]]; then
+        cat -- "$root/tests/aot-compact-owner-transfer-entry.lxs" >> "$fixture"
+    fi
     catalogue="$root/tests/aot-compact-owner-catalogue.lxd"
     (
         for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
@@ -75,11 +110,14 @@ if [[ ${1:-} == --production-managed-compact ]]; then
             cat -- "$managed/arm64-$unit.lxs"; printf '\n'
         done
         cat -- "$root/tests/aot-quoted-spine.lxs" "$fixture"
+        if [[ $mode == transfer ]]; then
+            cat -- "$root/tests/aot-compiler-owner-transfer-emitter.lxs"
+        fi
     ) > "$work/compact-bootstrap.lxs"
     "$bootstrap" call-task "$work/compact-bootstrap.lxs" quote-spine-test no
     "$bootstrap" call-task "$work/compact-bootstrap.lxs" compact-owner-emit \
-        "$catalogue" "$root/integrated" "$fixture" > "$work/compact-compiler.lxd"
-    "$bootstrap" call-task "$fixture" compact-owner-runner no > "$work/compact-runner.lxd"
+        "$catalogue" "$root/integrated" "$fixture" "$mode" > "$work/compact-compiler.lxd"
+    "$bootstrap" call-task "$fixture" compact-owner-runner "$mode" > "$work/compact-runner.lxd"
     while IFS= read -r unit; do
         cat -- "$root/integrated/${unit%.lxc}.lxs"
         printf '\n'
@@ -110,11 +148,39 @@ LAXIS
         archives[$i]="$build/${archives[$i]}"
         [[ -s ${archives[$i]} ]] || { echo "Missing built production archive: ${archives[$i]}" >&2; exit 1; }
     done
-    "$llvm/aarch64-linux-android26-clang" -static \
+    extra_assembly=()
+    strip=()
+    if [[ $mode == transfer ]]; then
+        cat -- "$root/android-runtime/native_project_compiler_transfer.lxs" \
+            "$root/tests/aot-compact-owner-transfer-compile.lxs" > "$work/owned-transfer.lxs"
+        "$bootstrap" call-task "$work/compact-bootstrap.lxs" aot-compiler-owner-with-compact \
+            "($(cat -- "$work/owned-transfer.lxs"))" > "$work/transfer.lxd"
+        extra_assembly+=("$work/transfer.lxd")
+        strip+=(-Wl,--strip-all)
+        free_kib=$(df -Pk "$work" | awk 'NR == 2 {print $4}')
+        (( free_kib >= 327680 )) || { echo "Compiler owner fixture needs 320 MiB free before exact relink." >&2; exit 1; }
+    fi
+    "$llvm/aarch64-linux-android26-clang" -static "${strip[@]}" \
         -Wl,--no-undefined,--wrap=laxis_studio_launch_services,--gc-sections,-z,max-page-size=16384 \
-        -x assembler "$work/compact-runner.lxd" "$work/compact-compiler.lxd" \
+        -x assembler "$work/compact-runner.lxd" "$work/compact-compiler.lxd" "${extra_assembly[@]}" \
         -x none "$root/standalone-proof/bionic-test-tls.S" \
         -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/compact-compiler.lxc"
+    if [[ $mode == transfer ]]; then
+        proof_bytes=$(( $(wc -c < "$work/compact-runner.lxd") + $(wc -c < "$work/compact-compiler.lxd") + \
+            $(wc -c < "$work/transfer.lxd") + $(wc -c < "$work/compact-compiler.lxc") ))
+        (( proof_bytes <= 31457280 )) || { echo "Compiler owner fixture exceeded 30 MiB generated budget." >&2; exit 1; }
+        timeout 30 "$qemu" "$work/compact-compiler.lxc" compile exact captured receipt through copied byte sink \
+            > "$work/native-transfer-result.lxd"
+        cmp "$work/host-set-reference.lxd" "$work/native-transfer-result.lxd"
+        while IFS= read -r byte; do
+            printf -v escaped '\\x%02x' "$byte"
+            printf '%b' "$escaped"
+        done < "$work/native-transfer-result.lxd" | sha256sum | awk '{ print "Raw artifact SHA-256: " $1 }'
+        printf 'PASS copied owner produced exact %s LAXAOT2 octets; forged, stale and spent receipts rejected\n' \
+            "$(wc -l < "$work/native-transfer-result.lxd")"
+        printf 'Temporary generated assembly and stripped ELF: %s bytes\n' "$proof_bytes"
+        exit 0
+    fi
     timeout 30 "$qemu" "$work/compact-compiler.lxc" > "$work/native-result.lxd"
     [[ $(wc -l < "$work/native-result.lxd") == 120 ]]
     cmp "$work/host-reference.lxd" "$work/native-result.lxd"

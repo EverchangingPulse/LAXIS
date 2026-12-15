@@ -1,0 +1,159 @@
+; Native tests of the exact snapshot copy and byte-only result boundary.
+; No compiler entry is invoked and these specimen octets are not executable.
+(defn pco_test_text ((arena :i64) (name :i64) (size :i64)) :i64
+    (pco_text arena (pco_test_blob name) size))
+
+(defn pco_test_row ((arena :i64) (key :i64) (bytes :i64)) :i64
+    (pco_pair arena key (pco_pair arena bytes 0)))
+
+(defn pco_test_capture ((arena :i64) (state :i64)) :i64
+    (let ((entry (pco_test_text arena 0 8)) (code (pco_test_text arena 1 8))
+          (manifest (pco_test_text arena 2 8)) (metadata (pco_test_text arena 3 19)))
+        (let ((source_row (pco_test_row arena entry code))
+              (manifest_row (pco_test_row arena manifest metadata)))
+            (let ((sources (pco_pair arena source_row 0))
+                  (freshness (pco_pair arena manifest_row (pco_pair arena source_row 0))))
+                (let ((saved1 (word_buffer_set state 0 4 code))
+                      (saved2 (word_buffer_set state 1 4 source_row))
+                      (saved3 (word_buffer_set state 2 4 sources))
+                      (saved4 (word_buffer_set state 3 4 metadata)))
+                    (pco_pair arena (pco_scalar arena 4 1)
+                        (pco_pair arena entry (pco_pair arena sources (pco_pair arena freshness 0)))))))))
+
+(defn pco_test_match ((left :i64) (right :i64) (n :i64) (at :i64)) :i64
+    (if (= at n) 1
+        (if (= (literal_byte left at) (literal_byte right at))
+            (pco_test_match left right n (+ at 1)) 0)))
+
+(defn pco_test_text_exact ((arena :i64) (value :i64) (blob :i64) (size :i64)) :i64
+    (if (if (= (pco_kind arena value) 1) (= (cc_field arena 196612 value 2) size) 0)
+        (pco_test_match (pco_text_address arena value) (pco_test_blob blob) size 0)
+        0))
+
+(defn pco_test_rows_exact ((child :i64) (source :i64) (fresh :i64) (fresh_source :i64)) :i64
+    (if (pco_test_text_exact child (pco_car child source) 0 8)
+        (if (pco_test_text_exact child (pco_car child fresh) 2 8)
+            (if (pco_test_text_exact child (pco_car child (pco_cdr child fresh)) 3 19)
+                (if (pco_test_text_exact child (pco_car child fresh_source) 0 8)
+                    (pco_test_text_exact child (pco_car child (pco_cdr child fresh_source)) 1 8)
+                    0) 0) 0)
+        0))
+
+(defn pco_test_copy_exact ((parent :i64) (state :i64) (scope :i64)) :i64
+    (let ((child (pco_slot scope 4)) (root (pco_slot scope 5)))
+        (if (pco_test_text_exact child (pco_car child (pco_cdr child root)) 0 8)
+            (let ((body (pco_cdr child (pco_cdr child root))) (code (word_buffer_get state 0 4)))
+                (let ((source (pco_car child (pco_car child body)))
+                      (freshness (pco_car child (pco_cdr child body))))
+                    (let ((fresh (pco_car child freshness))
+                          (fresh_source (pco_car child (pco_cdr child freshness))))
+                        (if (pco_test_rows_exact child source fresh fresh_source)
+                            (let ((a (pco_text_address child (pco_car child (pco_cdr child source))))
+                                  (b (pco_text_address child (pco_car child (pco_cdr child fresh))))
+                                  (src (pco_text_address parent code)))
+                                (if (if (= a src) 0
+                                        (= (= b (pco_text_address parent (word_buffer_get state 3 4))) 0))
+                                    (let ((changed (pco_store_byte src 0 120)))
+                                        (pco_test_match a (pco_test_blob 1) 8 0))
+                                    0))
+                            0))))
+            0)))
+
+(defn pco_test_bad_capture ((parent :i64) (pw :i64) (state :i64) (scope :i64)
+                           (capture :i64)) :i64
+    (let ((code (word_buffer_get state 0 4)) (row (word_buffer_get state 1 4))
+          (sources (word_buffer_get state 2 4)))
+        (let ((row_item (+ (* 4 (pco_cdr parent row)) 1)))
+            (let ((corrupted (word_buffer_set parent row_item pw (pco_scalar parent 3 9))))
+                (let ((malformed (pco_open scope 37 37 parent pw capture)))
+                    (let ((restored (word_buffer_set parent row_item pw code)))
+                        (if (if (= malformed -52) (pco_blank scope 0) 0)
+                            (let ((borrowed (word_buffer_set parent (+ (* 4 code) 3) pw (pco_test_blob 1))))
+                                (let ((foreign (pco_open scope 37 37 parent pw capture)))
+                                    (let ((unborrowed (word_buffer_set parent (+ (* 4 code) 3) pw 0)))
+                                        (if (if (= foreign -52) (pco_blank scope 0) 0)
+                                            (let ((cycle (word_buffer_set parent (+ (* 4 sources) 2) pw sources)))
+                                                (let ((looped (pco_open scope 37 37 parent pw capture)))
+                                                    (let ((uncycled (word_buffer_set parent (+ (* 4 sources) 2) pw 0)))
+                                                        (if (if (= looped -52) (pco_blank scope 0) 0) 0 -12))))
+                                            -11))))
+                            -10)))))))
+
+(defn pco_test_octets ((arena :i64) (at :i64)) :i64
+    (if (= at 12) 0
+        (pco_pair arena (pco_scalar arena 3 (literal_byte (pco_test_blob 4) at))
+            (pco_test_octets arena (+ at 1)))))
+
+(defn pco_test_output_refuse ((scope :i64) (sink :i64) (out :i64)
+                              (parent :i64) (good :i64) (bad :i64)) :i64
+    (if (= (pco_publish scope 36 good sink) -52)
+        (if (= (pco_publish scope 37 bad sink) -52)
+            (let ((alias (word_buffer_set sink 0 3 (pco_slot scope 4))))
+                (let ((inside (pco_publish scope 37 good sink)))
+                    (let ((parent_alias (word_buffer_set sink 0 3 parent)))
+                        (let ((outside (pco_publish scope 37 good sink)))
+                            (let ((restored (word_buffer_set sink 0 3 out))
+                                  (small (word_buffer_set sink 1 3 8)))
+                                (let ((overflow (pco_publish scope 37 good sink)))
+                                    (let ((reset (word_buffer_set sink 1 3 16)))
+                                        (if (if (= inside -52) (if (= outside -52)
+                                                (if (= overflow -53) (= (word_buffer_get sink 2 3) 0) 0) 0) 0)
+                                            (if (= (literal_byte out 0) 170) 0 -17)
+                                            -16))))))))
+            -15)
+        -14))
+
+(defn pco_test_cyclic_output ((child :i64) (scope :i64) (sink :i64)) :i64
+    (let ((octet (pco_scalar child 3 1)))
+        (let ((improper (pco_pair child octet octet)) (cyclic (pco_pair child octet 0)))
+            (let ((made_cycle (word_buffer_set child (+ (* 4 cyclic) 2) 196612 cyclic)))
+                (if (if (= (pco_publish scope 37 improper sink) -52)
+                        (if (= (pco_publish scope 37 cyclic sink) -52)
+                            (= (pco_publish scope 37 0 sink) -52) 0) 0)
+                    (= (word_buffer_get sink 2 3) 0)
+                    0)))))
+
+(defn pco_test_retirement ((scope :i64) (sink :i64) (out :i64) (value :i64)) :i64
+    (let ((injected (pco_test_fail_unmap)))
+        (if (= (pco_close scope 37) -53)
+            (if (if (= (pco_slot scope 0) 4) (= (pco_publish scope 37 value sink) -52) 0)
+                (if (= (pco_close scope 37) 0)
+                    (if (if (pco_blank scope 0) (pco_test_match out (pco_test_blob 4) 12 0) 0)
+                        0 -21)
+                    -20)
+                -24)
+            -23)))
+
+(defn pco_test_output ((parent :i64) (scope :i64) (sink :i64) (out :i64)) :i64
+    (let ((child (pco_slot scope 4)))
+        (let ((good (pco_test_octets child 0)) (bad (pco_pair child (pco_scalar child 4 1) 0)))
+            (let ((checked (pco_test_output_refuse scope sink out parent good bad)))
+                (if (pco_test_cyclic_output child scope sink)
+                    (if (< checked 0) checked
+                    (if (= (pco_publish scope 37 good sink) 0)
+                        (if (if (= (word_buffer_get sink 2 3) 12)
+                                (= (pco_publish scope 37 good sink) -52) 0)
+                            (pco_test_retirement scope sink out good)
+                            -19)
+                        -18))
+                    -22)))))
+
+(defn pco_test_run ((parent :i64) (state :i64) (scope :i64)
+                   (sink :i64) (out :i64)) :i64
+    (let ((pw 163844))
+        (let ((init (pco_test_arena_init parent (* pw 8) 8192 1048576))
+              (a (word_buffer_set sink 0 3 out)) (b (word_buffer_set sink 1 3 16))
+              (c (pco_store_byte out 0 170)))
+            (if (= init 0)
+                (let ((capture (pco_test_capture parent state)))
+                    (if (if (= (pco_open scope 37 36 parent pw capture) -52)
+                            (pco_blank scope 0) 0)
+                        (let ((bad (pco_test_bad_capture parent pw state scope capture)))
+                            (if (< bad 0) bad
+                                (if (= (pco_open scope 37 37 parent pw capture) 0)
+                                    (if (pco_test_copy_exact parent state scope)
+                                        (pco_test_output parent scope sink out)
+                                        -13)
+                                    -8)))
+                        -7))
+                -6))))

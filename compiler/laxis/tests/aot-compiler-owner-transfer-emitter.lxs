@@ -1,0 +1,112 @@
+; Offline link fixture. Fixed imports expose data allocation and copying only.
+(defn aot-compiler-owner-transfer-base-imports ()
+    '((native_buffer_capability 0 "")
+      (pco_map 6 "mmap") (pco_arena_init 4 "laxis_app_arena_init")
+      (pco_text 3 "laxis_arena_text") (pco_text_address 2 "laxis_arena_text_view")
+      (pco_cons 3 "laxis_arena_cons") (pco_car 2 "laxis_arena_car")
+      (pco_cdr 2 "laxis_arena_cdr") (pco_scalar 3 "laxis_arena_scalar")
+      (pco_kind 2 "laxis_arena_kind") (pco_payload 2 "laxis_arena_scalar_payload")
+      (pco_store_byte 3 ".Lpco_store_byte")))
+
+(defn aot-compiler-owner-transfer-byte-abi ()
+    ".text\n.Lpco_store_byte:\n  strb w2,[x0,x1]\n  mov x0,#0\n  ret\n")
+
+(defn aot-compiler-owner-transfer-proof (source)
+    (list true (text+
+        (arm64-standalone-reader-unit (read source)
+            (append (aot-compiler-owner-transfer-base-imports)
+                '((pco_unmap 2 ".Lpco_test_unmap")
+                  (pco_test_fail_unmap 0 ".Lpco_test_fail_unmap")
+                  (pco_test_arena_init 4 "laxis_arena_init")
+                  (pco_test_blob 1 ".Lpco_test_blob"))))
+        (aot-compiler-owner-transfer-byte-abi)
+        ".text\n"
+        ".macro pco_addr reg,label\n"
+        "  adrp \\reg,\\label\n"
+        "  add \\reg,\\reg,:lo12:\\label\n"
+        ".endm\n"
+        ".Lpco_test_fail_unmap:\n"
+        "  pco_addr x9,.Lpco_test_unmap_fault\n"
+        "  mov x10,#1\n"
+        "  str x10,[x9]\n"
+        "  mov x0,#0\n"
+        "  ret\n"
+        ".Lpco_test_unmap:\n"
+        "  pco_addr x9,.Lpco_test_unmap_fault\n"
+        "  ldr x10,[x9]\n"
+        "  cbz x10,.Lpco_test_unmap_real\n"
+        "  str xzr,[x9]\n"
+        "  mov x0,#-1\n"
+        "  ret\n"
+        ".Lpco_test_unmap_real:\n"
+        "  b munmap\n"
+        ".Lpco_test_blob:\n"
+        "  cmp x0,#4\n"
+        "  b.hi .Lpco_no_blob\n"
+        "  pco_addr x1,.Lpco_blob_table\n"
+        "  ldr x0,[x1,x0,lsl #3]\n"
+        "  ret\n"
+        ".Lpco_no_blob:\n"
+        "  mov x0,#0\n"
+        "  ret\n"
+        ".global main\n"
+        ".type main,%function\n"
+        "main:\n"
+        "  stp x29,x30,[sp,#-32]!\n"
+        "  mov x29,sp\n"
+        "  pco_addr x0,.Lpco_test_parent\n"
+        "  pco_addr x1,.Lpco_test_state\n"
+        "  pco_addr x2,.Lpco_test_scope\n"
+        "  pco_addr x3,.Lpco_test_sink\n"
+        "  pco_addr x4,.Lpco_test_output\n"
+        "  bl laxis_reader_pco_test_run\n"
+        "  cbz x0,.Lpco_pass\n"
+        "  mov x1,x0\n"
+        "  pco_addr x0,.Lpco_fail\n"
+        "  bl printf\n"
+        "  mov w0,#1\n"
+        "  b .Lpco_done\n"
+        ".Lpco_pass:\n"
+        "  pco_addr x0,.Lpco_success\n"
+        "  bl puts\n"
+        "  mov w0,#0\n"
+        ".Lpco_done:\n"
+        "  ldp x29,x30,[sp],#32\n"
+        "  ret\n"
+        ".section .rodata\n"
+        ".balign 8\n"
+        ".Lpco_blob_table: .quad .Lpco_entry,.Lpco_code,.Lpco_manifest,.Lpco_metadata,.Lpco_octets\n"
+        ".Lpco_entry: .ascii \"main.lxs\"\n"
+        ".Lpco_code: .ascii \"(+ 40 2)\"\n"
+        ".Lpco_manifest: .ascii \"root.lxd\"\n"
+        ".Lpco_metadata: .ascii \"validated manifest!\"\n"
+        ".Lpco_octets: .ascii \"LAXAOT2\\n\"\n"
+        "  .byte 0,1,128,255\n"
+        ".Lpco_fail: .asciz \"FAIL native compiler-owner transfer control %ld\\n\"\n"
+        ".Lpco_success: .asciz \"PASS isolated compiler arena, exact snapshot, octet-only handoff and retirement\"\n"
+        ".bss\n"
+        ".balign 8\n"
+        ".Lpco_test_parent: .skip 1310752\n"
+        ".Lpco_test_state: .skip 32\n"
+        ".Lpco_test_scope: .skip 48\n"
+        ".Lpco_test_unmap_fault: .skip 8\n"
+        ".Lpco_test_sink: .skip 24\n"
+        ".Lpco_test_output: .skip 16\n"
+        ".section .note.GNU-stack,\"\",%progbits\n")))
+
+
+; In the optional proof, resolve the real boxed Studio metadata primitives
+; from the fixed archive. No fault injection or alternate compiler body.
+(defn aot-compiler-owner-with-compact (source)
+    (list true (text+
+        (arm64-standalone-reader-unit (read source)
+            (append (aot-compiler-owner-transfer-base-imports)
+                '((pco_unmap 2 "munmap")
+                  (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+                  (cc_kind 3 "laxis_reader_cc_kind")
+                  (cc_field 4 "laxis_reader_cc_field")
+                  (pco_test_env_init 6 "laxis_environment_init")
+                  (pco_test_inert_services 6 "laxis_reader_studio_worker_private_services")
+                  (pco_test_compile 3 "laxis_test_owner_compile_copied_capture"))))
+        (aot-compiler-owner-transfer-byte-abi)
+        ".section .note.GNU-stack,\"\",%progbits\n")))

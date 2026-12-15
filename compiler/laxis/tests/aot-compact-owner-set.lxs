@@ -63,3 +63,14 @@
         (cons '("orphan.lxs" "(+ 40 2)") (compact-owner-set-sources)))
         "Owned AOT snapshot includes unreachable units") "Native profile must reject unreachable sources")
     (list true "PASS owned compact set rejects stores, non-i64 addition and invalid dependency scope"))
+
+; These exact source/manifest bytes are fixed proof data, not a real workspace
+; lease. The native fixture owns the resulting capture and its receipt.
+(defn compact-owner-capture-seed ()
+    (let ((sources (compact-owner-set-sources)))
+        (list true "main.lxs" sources
+            (cons '("dep.lxd" "(module (name \"dep\") (sources (\"dep.lxs\")))")
+                (cons '("root.lxd" "(project (name \"native-proof\") (sources (\"main.lxs\")))") sources)))))
+
+(defn compact-owner-compile-copied-capture (capture)
+    (arm64-aot-owned-compile-compact-set (at capture 1) (at capture 2)))
