@@ -16,10 +16,18 @@
 ; studio-project-run-plan, not additions to the default runtime namespace.
 (defn project-compile-only-boxed-declarations ()
     '((defn studio-project-compile-only-result (snapshot)
-         (let ((result (studio-owned-project-compile-only (ps-root) snapshot)))
-             (if (= result 1)
-                 (list false "Project compiled for verification only; not run.")
-                 (list false "Project compile-only verification refused."))))
+         (let ((root (ps-root)))
+             (let ((result (studio-owned-project-compile-only root snapshot)))
+                 (if (= result 1)
+                     ; The native lease verified and drained its immutable
+                     ; result. The enclosing dispatch still holds the Studio
+                     ; lock and its active workspace descriptor, but another
+                     ; process may have changed a saved file during compilation.
+                     (if (if (eq? root (ps-root))
+                             (studio-project-input-fresh? (at snapshot 3)) false)
+                         (list false "Project compiled for verification only; not run.")
+                         (list false "Project inputs changed during compile-only verification; not run."))
+                     (list false "Project compile-only verification refused.")))))
       (defn studio-project-run-plan (root)
          (studio-project-run-plan-by root (fn (snapshot) (studio-project-compile-only-result snapshot))))))
 
