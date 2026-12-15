@@ -20,17 +20,23 @@
 (defn worker_program_span () :i64
     (+ (worker_program_console_ranges 0) (* 8 (worker_program_console_range_words))))
 
-(defn worker_program_bare_open () :i64
+(defn worker_program_allocate () :i64
     (let ((env (worker_platform_map 0 (worker_program_span) 3 34 -1 0)))
-        (if (< 0 env)
-            (let ((arena (worker_child_arena env)))
-                (let ((initialized (worker_program_arena_init arena (worker_program_arena_bytes)
-                                    (worker_program_slots) (worker_program_text_bytes))))
-                    (let ((ready (if (< initialized 0) initialized (worker_child_header env arena))))
-                        (if (< ready 0)
-                            (let ((released (worker_platform_unmap env (worker_program_span)))) ready)
-                            env))))
-            -53)))
+        (if (< 0 env) env -53)))
+
+(defn worker_program_initialize ((env :i64)) :i64
+    (let ((arena (worker_child_arena env)))
+        (let ((initialized (worker_program_arena_init arena (worker_program_arena_bytes)
+                            (worker_program_slots) (worker_program_text_bytes))))
+            (if (< initialized 0) initialized (worker_child_header env arena)))))
+
+(defn worker_program_bare_open () :i64
+    (let ((env (worker_program_allocate)))
+        (if (< env 0) env
+            (let ((ready (worker_program_initialize env)))
+                (if (< ready 0)
+                    (let ((released (worker_platform_unmap env (worker_program_span)))) ready)
+                    env)))))
 
 ; The ledger is untouched by guest callbacks and bare child services.
 (defn worker_program_timer_slot ((env :i64)) :i64 (worker_program_service_ledger env))
