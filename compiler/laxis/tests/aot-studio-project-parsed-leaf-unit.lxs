@@ -1,9 +1,17 @@
 ; The authoritative captured rows are the only parsed input. Verify the
 ; complete tag-1 action, not merely the destination or output size.
+(defn named-parsed-assert-leaf (expected actual)
+    (assert-equal (at expected 1) (at actual 1))
+    (assert-equal (car (car expected)) (car (car actual)))
+    (let ((octets (at (car actual) 1)))
+        (assert-equal true (list? octets))
+        (assert-equal (arm64-aot-checked-octets (at (car expected) 1))
+                      (arm64-aot-checked-octets octets))))
+
 (defn named-parsed-leaf-result (source)
     (let ((sources (direct-test-sources source direct-test-root)))
         (let ((capture (arm64-aot-owned-direct-import-capture "main.lxs" sources 1)))
-            (assert-equal (studio-project-named-leaf capture)
+            (named-parsed-assert-leaf (studio-project-named-leaf capture)
                 (studio-project-named-parsed-leaf capture)))))
 
 (defn named-parsed-leaf-test (unused)
@@ -34,7 +42,7 @@
             (let ((expected (studio-project-named-leaf capture)))
                 (assert-equal 1 named-parsed-rereads)
                 (set named-parsed-rereads 0)
-                (assert-equal expected (studio-project-named-parsed-leaf capture))
+                (named-parsed-assert-leaf expected (studio-project-named-parsed-leaf capture))
                 (assert-equal 0 named-parsed-rereads))))
     (list true "Parsed Project dependency never re-enters the generic file reader"))
 
@@ -60,3 +68,47 @@
                     (assert-equal '(366 476) (map length actual))
                     (assert-equal stock actual)))))
     (list true "Fixed named Project child entry preserves both payloads without rereading"))
+
+; This is an emission-only check with declared link targets. It does not
+; supply their implementations or claim an independently linked owner.
+(defn named-parsed-native-form (path name targets)
+    (let ((forms (read (text+ "(" (read-text-file path) "\n)"))))
+        (compact-owner-native-entry
+            (compact-owner-find-definition forms name) 20 targets)))
+
+(defn named-parsed-native-leaf-selection-test (managed)
+    (let ((targets
+            '((arm64-require 2 0 "named")
+              (studio-project-named-receipt-covered? 2 1 "named")
+              (arm64-aot-owned-direct-import-capture 3 2 "named")
+              (arm64-aot-owned-direct-peer-captured 1 3 "named")
+              (arm64-aot-encode-module-set 1 4 "named")
+              (studio-project-named-leaf 1 5 "named")
+              (studio-project-named-parsed-leaf 1 6 "named")
+              (studio-project-named-compile-parsed-pair 2 7 "named")
+              (studio-project-named-compile-image-by 3 8 "named")
+              (studio-project-named-packet-from-image 1 9 "named")))
+          (image-path (text+ managed "/arm64-studio-project-named-image.lxs"))
+          (parsed-path (text+ managed "/arm64-studio-project-parsed-leaf.lxs")))
+        (let ((stock (named-parsed-native-form image-path 'studio-project-named-compile-image targets))
+              (parsed (named-parsed-native-form parsed-path 'studio-project-named-compile-parsed-pair targets))
+              (shared (named-parsed-native-form image-path 'studio-project-named-compile-image-by targets)))
+            (assert-equal true (text-contains? stock "    bl .Llinked_boxed_8\n"))
+            (assert-equal true (text-contains? parsed "    bl .Llinked_boxed_8\n"))
+            (assert-equal true (text-contains? shared "    bl .Llinked_boxed_5\n"))
+            (assert-equal true (text-contains? shared "    bl .Llinked_boxed_6\n"))
+            (assert-equal false (text-contains? shared "    blr "))))
+    (list true "Native named image uses direct leaf calls in both branches"))
+
+(defn named-parsed-native-octets-test (managed)
+    (let ((targets
+            '((arm64-require 2 0 "named")
+              (arm64-aot-owned-ascii! 1 1 "named")
+              (arm64-aot-direct-peer-span 4 2 "named")
+              (arm64-aot-direct-peer-padded 3 3 "named")
+              (arm64-compile-module-forms 2 4 "named")))
+          (path (text+ managed "/arm64-studio-project-parsed-leaf.lxs")))
+        (let ((assembly (named-parsed-native-form path 'studio-project-named-parsed-leaf targets)))
+            (assert-equal true (text-contains? assembly "    bl .Llinked_boxed_4\n"))
+            (assert-equal false (text-contains? assembly "laxis_reader_text_session_from_points"))))
+    (list true "Native named dependency returns compiler octets directly"))

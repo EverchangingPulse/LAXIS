@@ -15,7 +15,7 @@
                         "Named Project dependency must emit an ordinary declaration")
                     (list declaration span))))))
 
-(defn studio-project-named-compile-image-by (root capture compile-leaf)
+(defn studio-project-named-compile-image-by (root capture parsed?)
     (arm64-require (studio-project-named-receipt-covered? root capture)
         "Named Project sources lack exact freshness coverage")
     (let ((captured (arm64-aot-owned-direct-import-capture (at capture 1) (at capture 2) 1)))
@@ -23,7 +23,9 @@
                             (= (length (at captured 4)) 1) false)
             "Named Project image needs one declaration, one load and one caller")
         (let ((peer (arm64-aot-owned-direct-peer-captured captured))
-              (leaf (compile-leaf captured))
+              (leaf (if parsed?
+                        (studio-project-named-parsed-leaf captured)
+                        (studio-project-named-leaf captured)))
               (relation (car captured)))
             (let ((image (arm64-aot-encode-module-set
                             (list (list (at relation 2) (list (car leaf)))
@@ -34,4 +36,4 @@
                 (list image relation (at peer 2) (at leaf 1))))))
 
 (defn studio-project-named-compile-image (root capture)
-    (studio-project-named-compile-image-by root capture studio-project-named-leaf))
+    (studio-project-named-compile-image-by root capture false))
