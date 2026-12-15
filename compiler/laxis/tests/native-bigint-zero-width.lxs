@@ -1,0 +1,111 @@
+; Focused ARM64 branch proof. Execute selected exact native division definitions
+; from native_product.lxs with tagged fixture operands. Numeric-condition
+; and nonzero division leaves report distinct sentinels. The fixture never
+; performs a quadratic divide or requests a larger allocation.
+(defn bigint-zero-fixture-native-forms (path)
+    (filter (fn (form) (arm64-control-name-member? (at form 1)
+        '(division_big division_divisor_zero native_divide_or_remainder
+          native_value_divide native_value_remainder)))
+        (read (text+ "(" (read-text-file path) "\n)"))))
+
+(defn bigint-zero-fixture-case (row id)
+    (text+
+        "  mov x0,#1\n  mov x1,#" (at row 1) "\n  mov x2,#" (at row 2) "\n"
+        "  bl laxis_reader_native_value_" (car row) "\n"
+        "  mov x9,#" (at row 3) "\n  cmp x0,x9\n"
+        "  mov x10,#" id "\n  b.ne .Lbigint_zero_failed\n"))
+
+(defn bigint-zero-fixture (path condition-path mode)
+    (arm64-require (arm64-control-name-member? mode '("original" "fixed")) "Expected bigint fixture mode")
+    (let ((wide-zero (if (eq? mode "original") -53 -70)))
+        (let ((rows (list (list "divide" 1 2 wide-zero) (list "remainder" 1 2 wide-zero)
+                      (list "divide" 1 3 wide-zero) (list "remainder" 1 3 wide-zero)
+                      '("divide" 1 4 -53) '("remainder" 1 5 -53)
+                      '("divide" 1 10 -53) '("remainder" 1 11 -53)
+                      '("divide" 6 3 -52) '("remainder" 6 2 -52)
+                      '("divide" 7 3 -52) '("remainder" 8 7 -52)
+                      '("divide" 8 5 -71) '("remainder" 8 4 -71)
+                      '("divide" 2 3 -70) '("remainder" 4 2 -70)
+                      '("divide" 8 3 -70)
+                      '("divide" 9 2 -53) '("remainder" 9 3 -53))))
+            (let ((checks nil) (id 1))
+                (loop (cons? rows)
+                    (set checks (cons (bigint-zero-fixture-case (car rows) id) checks))
+                    (set rows (cdr rows))
+                    (set id (+ id 1)))
+                (list true (text+
+                    (arm64-standalone-reader-unit
+                        (append (bigint-zero-fixture-native-forms path)
+                            (filter (fn (form) (eq? (at form 1) 'wide_real_numeric_condition))
+                                (read (text+ "(" (read-text-file condition-path) "\n)"))))
+                        '((native_arena 1 ".Lzero_arena")
+                          (native_kind 2 ".Lzero_kind")
+                          (native_add_supported 1 ".Lzero_supported")
+                          (native_bool_payload 2 ".Lzero_payload")
+                          (native_box_word 2 ".Lzero_bad")
+                          (native_div_real 6 ".Lzero_bad")
+                          (native_numeric_condition 2 "laxis_reader_wide_real_numeric_condition")
+                          (wide_real_numeric_symbol 2 ".Lzero_condition_symbol")
+                          (wide_real_numeric_text 2 ".Lzero_condition_text")
+                          (wide_real_condition 5 ".Lzero_condition_make")
+                          (wide_real_raise_condition 2 ".Lzero_condition_raise")
+                          (word_div 2 ".Lzero_bad")
+                          (word_rem 2 ".Lzero_bad")
+                          (native_big_width 2 ".Lzero_width")
+                          (native_big_digit 4 ".Lzero_digit")
+                          (division_load 8 ".Lzero_div_load")))
+                    ".text\n.global _start\n_start:\n"
+                    (apply text+ (reverse checks))
+                    "  mov w0,#0\n  b .Lbigint_zero_exit\n"
+                    ".Lbigint_zero_failed:\n  mov w0,w10\n"
+                    ".Lbigint_zero_exit:\n  mov x8,#93\n  svc #0\n"
+                    ".Lzero_arena:\n  ret\n"
+                    ".Lzero_kind:\n"
+                    "  cmp x1,#2\n  b.eq .Lzero_word\n"
+                    "  cmp x1,#4\n  b.eq .Lzero_word\n"
+                    "  cmp x1,#6\n  b.eq .Lzero_text\n"
+                    "  cmp x1,#7\n  b.eq .Lzero_invalid\n"
+                    "  mov x0,#10\n  ret\n"
+                    ".Lzero_word:\n  mov x0,#3\n  ret\n"
+                    ".Lzero_text:\n  mov x0,#1\n  ret\n"
+                    ".Lzero_invalid:\n  mov x0,#-50\n  ret\n"
+                    ".Lzero_supported:\n  cmp x0,#3\n  cset x0,eq\n  ret\n"
+                    ".Lzero_payload:\n  cmp x1,#2\n  mov x0,#256\n  csel x0,xzr,x0,eq\n  ret\n"
+                    ".Lzero_width:\n  cmp x1,#9\n  b.eq .Lzero_corrupt_width\n  cmp x1,#10\n  b.eq .Lzero_two_width\n  cmp x1,#1\n  mov x0,#513\n  mov x9,#1\n  csel x0,x0,x9,eq\n  ret\n"
+                    ".Lzero_corrupt_width:\n  mov x0,#-52\n  ret\n"
+                    ".Lzero_two_width:\n  mov x0,#2\n  ret\n"
+                    ".Lzero_digit:\n  cmp x1,#11\n  b.eq .Lzero_negative_digit\n"
+                    "  cmp x1,#3\n  b.eq .Lzero_zero_digit\n  cmp x1,#10\n  b.eq .Lzero_zero_digit\n"
+                    "  mov x0,#1\n  ret\n"
+                    ".Lzero_zero_digit:\n  mov x0,#0\n  ret\n"
+                    ".Lzero_negative_digit:\n  mov x0,#255\n  ret\n"
+                    ".Lzero_condition_symbol:\n  cbnz x1,.Lzero_bad\n  mov x0,#25\n  ret\n"
+                    ".Lzero_condition_text:\n  cbnz x1,.Lzero_bad\n  mov x0,#26\n  ret\n"
+                    ".Lzero_condition_make:\n  cmp x1,#25\n  b.ne .Lzero_bad\n  cmp x2,#26\n  b.ne .Lzero_bad\n"
+                    "  cbnz x3,.Lzero_bad\n  cbnz x4,.Lzero_bad\n  mov x0,#27\n  ret\n"
+                    ".Lzero_condition_raise:\n  cmp x1,#27\n  b.ne .Lzero_bad\n  mov x0,#-70\n  ret\n"
+                    ".Lzero_div_load:\n"
+                    "  cmp x2,#2\n  b.eq .Lzero_through_load\n"
+                    "  cmp x2,#3\n  b.eq .Lzero_through_load\n"
+                    "  mov x0,#-71\n  ret\n"
+                    ".Lzero_through_load:\n  mov x0,#-70\n  ret\n"
+                    ".Lzero_bad:\n  mov x0,#-99\n  ret\n"
+                    ".data\n.byte 1\n.section .note.GNU-stack,\"\",%progbits\n"))))))
+
+(defn bigint-zero-fixture-arity (path)
+    (let ((forms (bigint-zero-fixture-native-forms path)))
+        (for/list ((name '(native_value_divide native_value_remainder)))
+            (let ((definition (car (filter (fn (form) (eq? (at form 1) name)) forms))))
+                (arm64-require (= (length (at definition 2)) 3)
+                               "Native divide/remainder ABI arity changed")
+                (arm64-require
+                    (try
+                        (do (arm64-standalone-reader-unit
+                                (list (list 'defn 'bigint_arity_probe '((env :i64) (left :i64))
+                                           ':i64 (list name 'env 'left)))
+                                (list (list name (length (at definition 2)) "unused_proof_target")))
+                            false)
+                        (catch condition failure
+                            (eq? (ex-message failure) "Standalone reader call arity mismatch")))
+                    "Expected the short native divide/remainder call to be refused")))
+        (list true "PASS native divide/remainder entry arities unchanged")))

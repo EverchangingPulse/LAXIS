@@ -169,15 +169,26 @@
                             (division_result env a b rest width mode na nb))))
                 -53))))))
 
+; Canonical bigint zero is the single byte 0. Check the divisor before
+; allocating workspace or applying the nonzero division work limit.
+(defn division_divisor_zero ((arena :i64) (right :i64)
+                              (right_word :i64) (width :i64)) :i64
+    (if right_word (= (native_bool_payload arena right) 0)
+        (if (= width 1) (= (native_big_digit arena right 0 0) 0) 0)))
+
 (defn division_big ((env :i64) (arena :i64) (left :i64) (right :i64)
                      (left_word :i64) (right_word :i64) (mode :i64)) :i64
     (let ((lw (if left_word 8 (native_big_width arena left)))
           (rw (if right_word 8 (native_big_width arena right))))
-        (let ((width (+ 1 (if (< lw rw) rw lw))))
-            ; Bound quadratic work and native stack use, as for product.
-            (if (if (< 0 lw) (if (< 0 rw) (< width 513) 0) 0)
-                (division_load env left right lw rw (+ left_word (* right_word 2)) width mode)
-                -53))))
+        (if (if (< 0 lw) (< 0 rw) 0)
+            (if (division_divisor_zero arena right right_word rw)
+                (native_numeric_condition env 0)
+                (let ((width (+ 1 (if (< lw rw) rw lw))))
+                    ; Bound quadratic nonzero work and native stack use.
+                    (if (< width 513)
+                        (division_load env left right lw rw (+ left_word (* right_word 2)) width mode)
+                        -53)))
+            -53)))
 
 (defn native_divide_or_remainder ((env :i64) (left :i64) (right :i64) (mode :i64)) :i64
     (let ((arena (native_arena env)))
