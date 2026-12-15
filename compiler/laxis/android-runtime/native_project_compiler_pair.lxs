@@ -1,0 +1,132 @@
+; Private pair transport for one locked compiler release lease. Inputs are
+; compiler-owned octet lists, not caller-invented pointers or artifacts.
+; The controller knows (owner, scope, generation) independently of the
+; child arena. It guarantees the same owner remains live through teardown.
+; pair_lease_live checks the controller's capability, not the contents of
+; scope: it still works after pco_close has cleared the child scope.
+; Receipt: [phase owner generation scope mapping image-length packet-length].
+; Phase 1=retirement only; phase 2=both RO, child closed and current lease.
+; The mapping is data-only (RW to RO), never executable. No public selector
+; uses these functions. The caller must pair its actual source/scope receipt.
+
+(defn pair_reset ((receipt :i64) (at :i64)) :i64
+    (if (= at 7) 0
+        (let ((cleared (word_buffer_set receipt at 7 0)))
+            (pair_reset receipt (+ at 1)))))
+
+(defn pair_empty ((receipt :i64) (at :i64)) :i64
+    (if (= at 7) 1
+        (if (= (word_buffer_get receipt at 7) 0)
+            (pair_empty receipt (+ at 1)) 0)))
+
+(defn pair_origin ((receipt :i64) (owner :i64) (scope :i64) (generation :i64)) :i64
+    (if (if (word_buffer_valid receipt 7) (if (< 0 owner) (< 0 generation) 0) 0)
+        (if (if (= (word_buffer_get receipt 1 7) owner)
+                (= (word_buffer_get receipt 2 7) generation) 0)
+            (= (word_buffer_get receipt 3 7) scope) 0)
+        0))
+
+; Revoke first, then unmap. If unmap fails, retain the exact mapping and its
+; originating tuple, even if a newer request has advanced the owner's lease.
+; The trusted controller invokes retry, not a guest with these scalar fields.
+(defn pair_retire ((receipt :i64) (owner :i64) (scope :i64) (generation :i64)) :i64
+    (if (pair_origin receipt owner scope generation)
+        (let ((base (word_buffer_get receipt 4 7)) (phase (word_buffer_get receipt 0 7)))
+            (if (if (< 0 base) (if (< 0 phase) (< phase 3) 0) 0)
+                (let ((hidden (word_buffer_set receipt 0 7 1)))
+                    (let ((image (word_buffer_set receipt 5 7 0))
+                          (packet (word_buffer_set receipt 6 7 0)))
+                        (if (= (pair_unmap base 32768) 0)
+                            (pair_reset receipt 0) -53)))
+                -52))
+        -52))
+
+(defn pair_discoverable ((receipt :i64) (owner :i64) (scope :i64) (generation :i64)) :i64
+    (if (pair_origin receipt owner scope generation)
+        (if (= (word_buffer_get receipt 0 7) 2)
+            (pair_lease_live owner scope generation)
+            0)
+        0))
+
+(defn pair_valid_shape ((scope :i64) (receipt :i64) (owner :i64) (generation :i64)) :i64
+    (if (if (word_buffer_valid scope 6) (word_buffer_valid receipt 7) 0)
+        (if (if (pair_empty receipt 0) (= (pco_slot scope 0) 2) 0)
+            (if (if (< 0 owner) (if (< 0 generation) (= (pco_slot scope 1) generation) 0) 0)
+                (if (if (pco_outside scope receipt 56)
+                        (cc_arena_ok (pco_slot scope 4) (word_div (pco_bytes) 8)) 0)
+                    (pair_lease_live owner scope generation)
+                    0)
+                0)
+            0)
+        0))
+
+(defn pair_copy_seal ((receipt :i64) (scope :i64) (base :i64)
+                      (image :i64) (packet :i64) (image_size :i64) (packet_size :i64)) :i64
+    (if (pco_outside scope base 32768)
+        (if (pco_disjoint receipt 56 base 32768)
+            (let ((arena (pco_slot scope 4)))
+                (if (= (pair_copy_octets arena image base 0) 0)
+                    (if (= (pair_copy_octets arena packet (+ base 16384) 0) 0)
+                        (if (= (pair_protect base 32768 1) 0)
+                            (let ((first (word_buffer_set receipt 5 7 image_size)))
+                                (word_buffer_set receipt 6 7 packet_size))
+                            -53)
+                        -53)
+                    -53))
+            -52)
+        -52))
+
+(defn pair_prepare ((receipt :i64) (owner :i64) (scope :i64) (generation :i64)
+                    (image :i64) (packet :i64) (image_size :i64) (packet_size :i64)) :i64
+    (let ((base (pair_map 0 32768 3 34 -1 0)))
+        (if (< 0 base)
+            (let ((a (word_buffer_set receipt 1 7 owner))
+                  (b (word_buffer_set receipt 2 7 generation))
+                  (c (word_buffer_set receipt 3 7 scope))
+                  (d (word_buffer_set receipt 4 7 base)))
+                (let ((pending (word_buffer_set receipt 0 7 1)))
+                    (pair_copy_seal receipt scope base image packet image_size packet_size)))
+            -53)))
+
+(defn pair_prepare_lists ((receipt :i64) (owner :i64) (scope :i64)
+                          (generation :i64) (image :i64) (packet :i64)) :i64
+    (let ((arena (pco_slot scope 4)))
+        (let ((image_size (pco_octet_count arena image 16384 0))
+              (packet_size (pco_octet_count arena packet 16384 0)))
+            (if (if (< 0 image_size) (< 0 packet_size) 0)
+                (pair_prepare receipt owner scope generation image packet image_size packet_size)
+                -52))))
+
+(defn pair_prepare_value ((receipt :i64) (owner :i64) (scope :i64)
+                          (generation :i64) (value :i64)) :i64
+    (let ((arena (pco_slot scope 4)))
+        (if (= (pco_kind arena value) 2)
+            (let ((tail (pco_cdr arena value)))
+                (if (if (= (pco_kind arena tail) 2) (= (pco_cdr arena tail) 0) 0)
+                    (pair_prepare_lists receipt owner scope generation
+                        (pco_car arena value) (pco_car arena tail))
+                    -52))
+            -52)))
+
+(defn pair_rollback ((receipt :i64) (owner :i64) (scope :i64) (generation :i64) (status :i64)) :i64
+    (if (= (word_buffer_get receipt 0 7) 1)
+        (let ((released (pair_retire receipt owner scope generation)))
+            (if (< released 0) released status))
+        status))
+
+; Release the copied compiler arena prior to publication. This consumes
+; a live compiler scope only when the controlling release lease matched.
+; On pco_close failure that scope keeps its own existing teardown ledger.
+(defn pair_seal_and_release ((receipt :i64) (owner :i64) (scope :i64)
+                             (generation :i64) (value :i64)) :i64
+    (if (pair_valid_shape scope receipt owner generation)
+        (let ((prepared (pair_prepare_value receipt owner scope generation value)))
+            (let ((closed (pco_close scope generation)))
+                (if (= closed 0)
+                    (if (= prepared 0)
+                        (if (pair_lease_live owner scope generation)
+                            (word_buffer_set receipt 0 7 2)
+                            (pair_rollback receipt owner scope generation -52))
+                        (pair_rollback receipt owner scope generation prepared))
+                    (pair_rollback receipt owner scope generation closed))))
+        -52))

@@ -1,0 +1,165 @@
+; Native unit only. Actual mmap/RO/munmap and compiler arena/copy helpers.
+; Fault imports are local to this fixture, not available in Studio.
+(defn aot-compiler-owner-pair-emit (source)
+    (list true (text+
+        (arm64-standalone-reader-unit (read source)
+            (append (aot-compiler-owner-transfer-base-imports)
+                '((pco_unmap 2 "laxis_reader_pair_test_child_unmap")
+                  (pco_test_fail_unmap 0 "laxis_reader_pair_test_noop")
+                  (pco_test_arena_init 4 "laxis_arena_init")
+                  (pco_test_blob 1 ".Lpair_blob")
+                  (pair_map 6 "laxis_reader_pair_test_map")
+                  (pair_unmap 2 "laxis_reader_pair_test_unmap")
+                  (pair_protect 3 "laxis_reader_pair_test_protect")
+                  (pair_lease_live 3 "laxis_reader_pair_test_lease")
+                  (pair_copy_octets 4 "laxis_reader_pair_test_copy")
+                  (pair_test_os_map 6 "mmap")
+                  (pair_test_os_unmap 2 "munmap")
+                  (pair_test_os_protect 3 "mprotect")
+                  (pair_test_parent 0 ".Lpair_parent")
+                  (pair_test_init 4 "laxis_arena_init"))))
+        (aot-compiler-owner-transfer-byte-abi)
+        ".text\n.Lpair_parent:\n  adrp x0,.Lpair_parent_data\n  add x0,x0,:lo12:.Lpair_parent_data\n  ret\n.Lpair_blob:\n  adrp x1,.Lpair_blobs\n  add x1,x1,:lo12:.Lpair_blobs\n"
+        "  ldr x0,[x1,x0,lsl #3]\n  ret\n"
+        ".global main\n.set main,laxis_reader_pair_test_main\n"
+        ".section .rodata\n.balign 8\n"
+        ".Lpair_blobs: .quad .Lpair_entry,.Lpair_code,.Lpair_manifest,.Lpair_metadata,.Lpair_octets\n"
+        ".Lpair_entry: .ascii \"main.lxs\"\n.Lpair_code: .ascii \"(+ 40 2)\"\n"
+        ".Lpair_manifest: .ascii \"root.lxd\"\n.Lpair_metadata: .ascii \"validated manifest!\"\n"
+        ".Lpair_octets: .ascii \"LAXAOT2\\n\"\n  .byte 0,1,128,255\n"
+        ".bss\n.balign 8\n.Lpair_parent_data: .skip 1310752\n"
+        ".section .note.GNU-stack,\"\",%progbits\n")))
+
+(defn pair_test_noop () :i64 0)
+(defn pair_test_owner () :i64 (static_word_buffer 8))
+(defn pair_test_scope () :i64 (static_word_buffer 6))
+(defn pair_test_receipt () :i64 (static_word_buffer 7))
+(defn pair_test_capture_state () :i64 (static_word_buffer 4))
+(defn pair_test_field ((at :i64)) :i64 (word_buffer_get (pair_test_owner) at 8))
+(defn pair_test_set ((at :i64) (value :i64)) :i64 (word_buffer_set (pair_test_owner) at 8 value))
+
+(defn pair_test_lease ((owner :i64) (scope :i64) (generation :i64)) :i64
+    (if (if (= owner (pair_test_owner)) (= scope (pair_test_scope)) 0)
+        (= generation (pair_test_field 1)) 0))
+
+(defn pair_test_map ((address :i64) (size :i64) (prot :i64)
+                     (flags :i64) (fd :i64) (offset :i64)) :i64
+    (if (= (pair_test_field 0) 9) -1
+        (let ((mapped (pair_test_os_map address size prot flags fd offset)))
+            (let ((saved (pair_test_set 2 mapped))) mapped))))
+
+(defn pair_test_copy ((arena :i64) (rows :i64) (out :i64) (at :i64)) :i64
+    (let ((next (+ (pair_test_field 3) 1)))
+        (let ((recorded (pair_test_set 3 next)))
+            (if (if (= (pair_test_field 0) 2) (= next 2) 0)
+                -1 (pco_copy_octets arena rows out at)))))
+
+(defn pair_test_protect ((base :i64) (size :i64) (prot :i64)) :i64
+    (let ((recorded (pair_test_set 4 prot)))
+        (if (if (= (pair_test_field 0) 3) 1 (= (pair_test_field 0) 6))
+            -1 (pair_test_os_protect base size prot))))
+
+(defn pair_test_child_unmap ((base :i64) (size :i64)) :i64
+    (if (if (= (pair_test_field 0) 4) (= (pair_test_field 5) 0) 0)
+        (let ((injected (pair_test_set 5 1))) -1)
+        (let ((closed (pair_test_os_unmap base size)))
+            (if (= (pair_test_field 0) 5)
+                (let ((newgen (pair_test_set 1 38))) closed)
+                closed))))
+
+(defn pair_test_unmap ((base :i64) (size :i64)) :i64
+    (if (if (= base (pair_test_field 2)) (= size 32768) 0)
+        (if (if (= (pair_test_field 0) 6) (= (pair_test_field 6) 0) 0)
+            (let ((injected (pair_test_set 6 1))
+                  (advanced (pair_test_set 1 38))) -1)
+            (pair_test_os_unmap base size))
+        -1))
+
+(defn pair_test_product ((scope :i64) (mode :i64)) :i64
+    (let ((child (pco_slot scope 4)))
+        (let ((image (pco_test_octets child 0))
+              (packet (pco_pair child (pco_scalar child (if (= mode 1) 4 3) 177)
+                        (pco_pair child (pco_scalar child 3 255) 0))))
+            (pco_pair child image (pco_pair child packet 0)))))
+
+(defn pair_test_ready ((receipt :i64) (owner :i64) (scope :i64)) :i64
+    (if (if (= (word_buffer_get receipt 5 7) 12) (= (word_buffer_get receipt 6 7) 2) 0)
+        (if (if (pco_blank scope 0) (= (pair_test_field 4) 1) 0)
+            (let ((base (word_buffer_get receipt 4 7)))
+                (if (if (pco_test_match base (pco_test_blob 4) 12 0)
+                        (if (= (literal_byte base 16384) 177)
+                            (= (literal_byte base 16385) 255) 0) 0)
+                    (let ((changed (pair_test_set 1 38)))
+                        (if (= (pair_discoverable receipt owner scope 37) 0)
+                            (if (= (pair_retire receipt owner scope 37) 0)
+                                (if (pair_empty receipt 0) 0 15)
+                                14)
+                            13))
+                    12))
+            11)
+        10))
+
+(defn pair_test_retry ((receipt :i64) (owner :i64) (scope :i64)) :i64
+    (if (if (= (word_buffer_get receipt 0 7) 1)
+            (= (word_buffer_get receipt 4 7) (pair_test_field 2)) 0)
+        (if (if (= (pair_retire receipt owner scope 38) -52)
+                (if (= (pair_retire receipt (+ owner 8) scope 37) -52)
+                    (= (word_buffer_get receipt 6 7) 0) 0) 0)
+            (if (= (pair_retire receipt owner scope 37) 0)
+                (if (pair_empty receipt 0) 0 28)
+                27)
+            26)
+        25))
+
+(defn pair_test_failure ((receipt :i64) (owner :i64) (scope :i64) (mode :i64)) :i64
+    (if (= (pair_discoverable receipt owner scope 37) 0)
+        (if (= mode 6) (pair_test_retry receipt owner scope)
+            (if (pair_empty receipt 0)
+                (if (= mode 4)
+                    (if (= (pco_slot scope 0) 4)
+                        (if (= (pco_close scope 37) 0) 0 24) 23)
+                    (if (if (= mode 7) 1 (= mode 8))
+                        (if (= (pco_slot scope 0) 2)
+                            (if (= (pco_close scope 37) 0) 0 22) 21)
+                        (if (pco_blank scope 0)
+                            (if (= mode 1)
+                                (if (= (pair_test_field 2) 0) 0 31)
+                                (if (= mode 2)
+                                    (if (if (= (pair_test_field 3) 2)
+                                            (= (pair_test_field 4) 0) 0) 0 30)
+                                    0))
+                            29)))
+                20))
+        19))
+
+(defn pair_test_case ((mode :i64)) :i64
+    (let ((parent (pair_test_parent)) (scope (pair_test_scope))
+          (owner (pair_test_owner)) (receipt (pair_test_receipt))
+          (state (pair_test_capture_state)))
+        (let ((a (pair_test_set 0 mode)) (b (pair_test_set 1 37))
+              (c (pair_test_set 2 0)) (d (pair_test_set 3 0))
+              (e (pair_test_set 4 0)) (f (pair_test_set 5 0)) (g (pair_test_set 6 0))
+              (arena (pair_test_init parent 1310752 8192 1048576)))
+            (if (= arena 0)
+                (let ((capture (pco_test_capture parent state)))
+                    (if (= (pco_open scope 37 37 parent 163844 capture) 0)
+                        (let ((value (pair_test_product scope mode)))
+                            (let ((changed (if (= mode 7) (pair_test_set 1 38) 0)))
+                                (let ((status (pair_seal_and_release receipt (if (= mode 8) (+ owner 8) owner) scope 37 value)))
+                                    (if (= mode 0)
+                                        (if (if (= status 0)
+                                                (pair_discoverable receipt owner scope 37) 0)
+                                            (pair_test_ready receipt owner scope) 32)
+                                        (if (= status (if (if (= mode 1) 1 (if (= mode 5) 1 (if (= mode 7) 1 (= mode 8)))) -52 -53))
+                                            (pair_test_failure receipt owner scope mode)
+                                            33)))))
+                        34))
+                35))))
+
+(defn pair_test_cases ((mode :i64)) :i64
+    (if (= mode 10) 0
+        (let ((status (pair_test_case mode)))
+            (if (= status 0) (pair_test_cases (+ mode 1))
+                (+ (* 20 mode) status)))))
+
+(defn pair_test_main () :i64 (pair_test_cases 0))
