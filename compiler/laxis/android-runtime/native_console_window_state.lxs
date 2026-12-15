@@ -1,0 +1,100 @@
+; Private retained Console Window owner. The published worker session is
+; (window-state-cell . interpreter-session). Startup allocates the cell and
+; wrapper before publishing either. Neither is returned to the Studio UI.
+; The cell contains nil initially, then (generation-box . canvas-or-nil).
+; Always replace the whole state after allocation/validation, never mutate
+; the old descriptor. A closed Window retains the generation, not its slab.
+
+(defn console_window_prepare_root ((child :i64) (session :i64)) :i64
+    (let ((arena (circular_session_arena child)))
+        (let ((aw (circular_session_words arena)))
+            (if (if (worker_mixed_role child) (= (cc_kind arena aw session) 2) 0)
+                (let ((cell (worker_console_cell child 0)))
+                    (if (< 0 cell) (worker_console_pair child cell session) -53))
+                -52))))
+
+(defn console_window_root_cell ((child :i64) (published :i64)) :i64
+    (if (worker_mixed_role child)
+        (if (if (< 0 published)
+                (= (word_buffer_get (worker_console_session_slot child) 0 1) published) 0)
+            (let ((arena (circular_session_arena child)))
+                (let ((aw (circular_session_words arena)))
+                    (if (if (= (cc_kind arena aw published) 2)
+                            (= (cc_kind arena aw (cc_field arena aw published 2)) 2) 0)
+                        (let ((cell (cc_field arena aw published 1)))
+                            (if (= (cc_kind arena aw cell) 12) cell -52))
+                        -52)))
+            -50)
+        -50))
+
+(defn console_window_generation ((arena :i64) (aw :i64) (state :i64)) :i64
+    (if (= state 0) 0
+        (if (= (cc_kind arena aw state) 2)
+            (let ((tag (cc_field arena aw state 1)))
+                (if (= (cc_kind arena aw tag) 3)
+                    (let ((generation (cc_field arena aw tag 1)))
+                        (if (< 0 generation) generation -52))
+                    -52))
+            -52)))
+
+(defn console_window_publish ((child :i64) (cell :i64) (next :i64)
+                              (canvas :i64)) :i64
+    (let ((version (worker_console_integer child next)))
+        (if (< 0 version)
+            (let ((state (worker_console_pair child version canvas)))
+                (if (< 0 state)
+                    (let ((store (cr_cell_set child cell state)))
+                        (if (< store 0) store next))
+                    (if (< state 0) state -53)))
+            (if (< version 0) version -53))))
+
+(defn console_window_canvas_ok ((arena :i64) (aw :i64) (canvas :i64)) :i64
+    (if (= (cc_kind arena aw canvas) 52)
+        (heap_mark_canvas_leaf_ok arena aw canvas) 0))
+
+; Synchronous native owner transition under Studio's already-held lock.
+; 'canvas' must come from this same child's interpreter/effect route; an
+; arbitrary UI integer is not admission. Zero closes the current Window.
+(defn console_window_replace ((child :i64) (published :i64) (version :i64)
+                              (canvas :i64)) :i64
+    (let ((cell (console_window_root_cell child published)))
+        (if (< cell 0) cell
+            (let ((arena (circular_session_arena child)))
+                (let ((aw (circular_session_words arena)))
+                    (let ((state (cc_field arena aw cell 1)))
+                        (let ((current (console_window_generation arena aw state)))
+                            (if (< current 0) current
+                                (if (= current version)
+                                    (if (if (= canvas 0) 1 (console_window_canvas_ok arena aw canvas))
+                                        (if (< current 9223372036854775807)
+                                            (console_window_publish child cell (+ current 1) canvas) -53)
+                                        -52)
+                                    -50)))))))))
+
+; This private leaf borrows the Canvas slab only while synchronously copying
+; bytes into caller-owned staging. No boxed handle or address crosses back.
+; Return 0 for no Window, positive u32 word count for an accepted frame, and
+; negative status for stale/invalid or insufficient staging.
+(defn console_window_frame ((child :i64) (published :i64) (out :i64)
+                            (capacity :i64)) :i64
+    (let ((cell (console_window_root_cell child published)))
+        (if (< cell 0) cell
+            (let ((arena (circular_session_arena child)))
+                (let ((aw (circular_session_words arena)))
+                    (let ((state (cc_field arena aw cell 1)))
+                        (if (< (console_window_generation arena aw state) 0) -52
+                            (if (= state 0) 0
+                                (let ((canvas (cc_field arena aw state 2)))
+                                    (if (= canvas 0) 0
+                                        (if (console_window_canvas_ok arena aw canvas)
+                                            (if (if (< 0 capacity) (< capacity 16777219) 0)
+                                                (if (let ((ow (word_div (+ capacity 1) 2)))
+                                                      (if (word_buffer_valid out ow)
+                                                          (heap_mark_disjoint child
+                                                              (word_div (worker_program_span) 8) out ow) 0))
+                                                    (mobile_frame_export (canvas_base arena aw canvas)
+                                                        (canvas_packed_width arena aw canvas)
+                                                        (canvas_width arena aw canvas)
+                                                        (canvas_height arena aw canvas) out capacity)
+                                                    -53) -53)
+                                            -52)))))))))))

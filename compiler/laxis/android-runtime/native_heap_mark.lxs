@@ -174,6 +174,19 @@
         (if (if (= other owner) 1 (heap_mark_queue_other_span arena aw owner start end other))
             (heap_mark_queue_ranges arena aw owner start end (- other 1)) 0)))
 
+(defn heap_mark_canvas_leaf_ok ((arena :i64) (aw :i64) (handle :i64)) :i64
+    ; A Canvas stores opaque RGB pairs, not boxed edges. Validate the
+    ; published slab before accepting its slot as a nonmoving leaf.
+    (let ((width (cc_field arena aw handle 1)) (height (cc_field arena aw handle 2))
+          (offset (cc_field arena aw handle 3)) (live (word_buffer_get arena 2 aw)))
+        (if (if (if (< 0 width) (< width 4097) 0) (if (< 0 height) (< height 4097) 0) 0)
+            (if (if (< -1 offset) (if (= (bit-and offset 7) 0) (= (< live offset) 0) 0) 0)
+                (let ((bytes (* 8 (word_div (+ (* width height) 1) 2))))
+                    (if (< (- live offset) bytes) 0
+                        (heap_mark_queue_ranges arena aw handle offset
+                            (+ offset bytes) (word_buffer_get arena 0 aw))))
+                0) 0)))
+
 (defn heap_mark_queue_word ((address :i64) (byte :i64) (value :i64)) :i64
     (if (< byte 0) value
         (heap_mark_queue_word address (- byte 1) (+ (* value 256) (literal_byte address byte)))))
@@ -260,6 +273,23 @@
                     (heap_mark_finish scratch sw (- at 1) (+ total 1)) -53)
                 (heap_mark_finish scratch sw (- at 1) total)))))
 
+(defn heap_mark_window_resource_stamp () :i64 5494765741356302663)
+
+(defn heap_mark_window_resource_ok ((arena :i64) (aw :i64) (handle :i64)) :i64
+    (if (if (= (cc_kind arena aw handle) 47)
+            (= (cc_field arena aw handle 3) (heap_mark_window_resource_stamp)) 0)
+        (let ((cell (cc_field arena aw handle 1))
+              (version (cc_field arena aw handle 2)))
+            (if (if (= (cc_kind arena aw cell) 12) (< 0 version) 0)
+                (let ((record (cc_field arena aw cell 1)))
+                    (if (= (cc_kind arena aw record) 2)
+                        (let ((current (cc_field arena aw record 1)))
+                            (if (= (cc_kind arena aw current) 3)
+                                (= (< (cc_field arena aw current 1) version) 0) 0))
+                        0))
+                0))
+        0))
+
 (defn heap_mark_edges ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
                        (used :i64) (next :i64) (handle :i64)) :i64
     (let ((kind (cc_kind arena aw handle)) (a (cc_field arena aw handle 1))
@@ -277,7 +307,12 @@
                             (if (= kind 25)
                                 (heap_mark_queue_edges arena aw scratch sw used next handle)
                                 (if (= kind 54) (heap_mark_worker_leaf arena aw a b c next)
-                                    (heap_mark_record_edges arena aw scratch sw used next handle kind)))))))))))
+                                    (if (= kind 52)
+                                        (if (heap_mark_canvas_leaf_ok arena aw handle) next -52)
+                                        (if (= kind 47)
+                                            (if (heap_mark_window_resource_ok arena aw handle)
+                                                (heap_mark_enqueue scratch sw used next a) -52)
+                                            (heap_mark_record_edges arena aw scratch sw used next handle kind)))))))))))))
 
 (defn heap_mark_drain ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
                        (used :i64) (index :i64) (next :i64)) :i64

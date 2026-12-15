@@ -1,0 +1,96 @@
+; A retained Console Window resource names a child-owned state cell and
+; one generation, not a platform address. Resource tags do not cross
+; worker transfer. Rendering resolves the current Canvas at call time.
+
+(defn console_window_mint_resource ((arena :i64) (aw :i64) (cell :i64)
+                                    (version :i64)) :i64
+    (let ((slot (+ (word_buffer_get arena 0 aw) 1)))
+        (if (< (word_buffer_get arena 1 aw) slot) -53
+            (let ((stored (ordered_store_slot arena aw slot 47 cell version
+                              (heap_mark_window_resource_stamp))))
+                (if (< stored 0) stored
+                    (if (= (word_buffer_set arena 0 aw slot) 0) slot -53))))))
+
+; Every accepted Window carries a private preallocated closed record.
+; In the live pair its third, GC-traced slot is the close record handle,
+; never a source origin. The record is not passed to user cons operators.
+; Closing therefore remains possible with no value slots left.
+(defn console_window_open_record ((child :i64) (cell :i64) (next :i64)
+                                  (canvas :i64)) :i64
+    (let ((arena (circular_session_arena child)))
+        (let ((aw (circular_session_words arena)))
+            (let ((version (worker_console_integer child next)))
+                (if (< 0 version)
+                    (let ((closed (worker_console_pair child version 0)))
+                        (if (< 0 closed)
+                            (let ((live (worker_console_pair child version canvas)))
+                                (if (< 0 live)
+                                    (let ((stamp (word_buffer_set arena (+ (* live 4) 3) aw closed)))
+                                        (if (= stamp 0)
+                                            (let ((resource (console_window_mint_resource arena aw cell next)))
+                                                (if (< resource 0) resource
+                                                    (let ((commit (cr_cell_set child cell live)))
+                                                        (if (< commit 0) commit resource))))
+                                            -53))
+                                    (if (< live 0) live -53)))
+                            (if (< closed 0) closed -53)))
+                    (if (< version 0) version -53))))))
+
+; The four new rows are private until the last cell write. Check room
+; before touching the arena; allocation failure cannot replace the old
+; window. As before, only this serialized child can publish the cell.
+(defn console_window_open_resource ((child :i64) (published :i64) (title :i64)
+                                    (canvas :i64)) :i64
+    (let ((cell (console_window_root_cell child published)))
+        (if (< cell 0) cell
+            (let ((arena (circular_session_arena child)))
+                (let ((aw (circular_session_words arena)))
+                    (if (if (= (cc_kind arena aw title) 1)
+                            (console_window_canvas_ok arena aw canvas) 0)
+                        (let ((current (console_window_generation arena aw (cc_field arena aw cell 1))))
+                            (if (< current 0) current
+                                (if (if (< current 9223372036854775807)
+                                        (= (< (- (word_buffer_get arena 1 aw)
+                                                   (word_buffer_get arena 0 aw)) 4) 0) 0)
+                                    (console_window_open_record child cell (+ current 1) canvas)
+                                    -53)))
+                        -52))))))
+
+; 0 means a valid older or closed Window. Foreign cell, wrong namespace,
+; impossible future generation or malformed state are errors, never a
+; fallback to the current frame. The active handle yields its Canvas.
+(defn console_window_resource_canvas ((child :i64) (published :i64)
+                                      (resource :i64)) :i64
+    (let ((cell (console_window_root_cell child published)))
+        (if (< cell 0) cell
+            (let ((arena (circular_session_arena child)))
+                (let ((aw (circular_session_words arena)))
+                    (if (if (= (cc_field arena aw resource 1) cell)
+                            (heap_mark_window_resource_ok arena aw resource) 0)
+                        (let ((state (cc_field arena aw cell 1)))
+                            (if (= (console_window_generation arena aw state)
+                                   (cc_field arena aw resource 2))
+                                (let ((canvas (cc_field arena aw state 2)))
+                                    (if (if (= canvas 0) 1 (console_window_canvas_ok arena aw canvas))
+                                        canvas -52))
+                                0))
+                        -52))))))
+
+; Old Window identities may be closed again. That operation does not
+; close or read the replacement. Success is returned as raw 1.
+(defn console_window_close_resource ((child :i64) (published :i64)
+                                      (resource :i64)) :i64
+    (let ((canvas (console_window_resource_canvas child published resource)))
+        (if (< canvas 0) canvas
+            (if (= canvas 0) 1
+                (let ((arena (circular_session_arena child))
+                      (cell (console_window_root_cell child published)))
+                    (let ((aw (circular_session_words arena)))
+                        (let ((live (cc_field arena aw cell 1)))
+                            (let ((closed (cc_field arena aw live 3)))
+                                (if (if (= (cc_kind arena aw closed) 2)
+                                        (if (= (cc_field arena aw closed 1) (cc_field arena aw live 1))
+                                            (= (cc_field arena aw closed 2) 0) 0) 0)
+                                    (let ((stored (cr_cell_set child cell closed)))
+                                        (if (< stored 0) stored 1))
+                                    -52)))))))))

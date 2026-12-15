@@ -1,0 +1,54 @@
+; Frame wire model shared by native window owners and thin display adapters.
+; Input is the borrowed Canvas slab (two RGB24 values per aligned u64).
+; Output is [width, height, opaque ARGB8888...], one aligned u32 per word.
+; The caller owns actual byte spans and must not publish on negative result.
+; -52 invalid geometry or source, -53 insufficient/aliased output or store.
+(defn mobile_frame_dimension_ok ((dimension :i64)) :i64
+    (if (< 0 dimension) (< dimension 4097) 0))
+
+(defn mobile_frame_words ((width :i64) (height :i64)) :i64
+    (if (if (mobile_frame_dimension_ok width) (mobile_frame_dimension_ok height) 0)
+        (+ 2 (* width height)) -52))
+
+(defn mobile_frame_source_ok ((source :i64) (words :i64) (needed :i64)) :i64
+    (if (< 0 source)
+        (if (= (bit-and source 7) 0) (= words needed) 0) 0))
+
+(defn mobile_frame_disjoint ((source :i64) (source_bytes :i64) (output :i64)
+                             (output_bytes :i64)) :i64
+    (if (if (< 0 output) (= (bit-and output 3) 0) 0)
+        (if (< output source) (= (< (- source output) output_bytes) 0)
+            (= (< (- output source) source_bytes) 0))
+        0))
+
+(defn mobile_frame_opaque ((color :i64)) :i64
+    (+ 4278190080 (bit-and color 16777215)))
+
+(defn mobile_frame_copy_words ((source :i64) (source_words :i64) (output :i64)
+                               (pixels :i64) (index :i64)) :i64
+    (if (< index pixels)
+        (let ((pair (word_buffer_get source (word_div index 2) source_words)))
+            (if (< pair 0) -52
+                (if (= (mobile_frame_store_u32 output (+ index 2) (mobile_frame_opaque pair)) 0)
+                    (let ((next (+ index 1)))
+                        (if (if (< next pixels)
+                                (= (mobile_frame_store_u32 output (+ next 2)
+                                     (mobile_frame_opaque (word_div pair 4294967296))) 0) 1)
+                            (mobile_frame_copy_words source source_words output pixels (+ index 2)) -53))
+                    -53)))
+        (+ pixels 2)))
+
+(defn mobile_frame_export ((source :i64) (source_words :i64) (width :i64) (height :i64)
+                           (output :i64) (capacity :i64)) :i64
+    (let ((length (mobile_frame_words width height)))
+        (if (< length 0) length
+            (let ((pixels (- length 2)))
+                (if (mobile_frame_source_ok source source_words (word_div (+ pixels 1) 2))
+                    (if (if (< capacity length) 0
+                            (mobile_frame_disjoint source (* source_words 8) output (* length 4)))
+                        (if (= (mobile_frame_store_u32 output 0 width) 0)
+                            (if (= (mobile_frame_store_u32 output 1 height) 0)
+                                (mobile_frame_copy_words source source_words output pixels 0) -53)
+                            -53)
+                        -53)
+                    -52)))))
