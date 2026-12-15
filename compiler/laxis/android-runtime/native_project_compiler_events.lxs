@@ -1,0 +1,173 @@
+; Owner-private LAXEVT1 to managed verifier projection. Packet contains no
+; native addresses. A distinct private 96 KiB scratch span owns all derived
+; pointers; it is never returned, mapped executable, or kept across requests.
+; Scratch header: cursor, coordinate count; rows start after header.
+(defn project_events_words () :i64 12288)
+(defn project_events_rows ((scratch :i64)) :i64 (+ scratch 16))
+(defn project_events_word ((scratch :i64) (index :i64)) :i64
+    (word_buffer_get scratch index (project_events_words)))
+(defn project_events_put ((scratch :i64) (index :i64) (value :i64)) :i64
+    (word_buffer_set scratch index (project_events_words) value))
+(defn project_events_clear ((scratch :i64) (index :i64)) :i64
+    (if (= index (project_events_words)) 0
+        (let ((cleared (project_events_put scratch index 0)))
+            (project_events_clear scratch (+ index 1)))))
+
+(defn project_events_octets ((packet :i64) (at :i64) (remaining :i64)
+                             (scale :i64) (value :i64)) :i64
+    (if (= remaining 0) value
+        (project_events_octets packet (+ at 1) (- remaining 1)
+            (* scale 256) (+ value (* scale (literal_byte packet at))))))
+
+(defn project_events_copy ((scratch :i64) (target :i64) (packet :i64)
+                           (at :i64) (remaining :i64)) :i64
+    (if (= remaining 0) 0
+        (let ((width (if (< remaining 8) remaining 8)))
+            (let ((saved (project_events_put scratch target
+                             (project_events_octets packet at width 1 0))))
+                (project_events_copy scratch (+ target 1) packet (+ at width) (- remaining width))))))
+
+(defn project_events_instructions ((scratch :i64) (target :i64) (packet :i64)
+                                   (at :i64) (remaining :i64)) :i64
+    (if (= remaining 0) 0
+        (let ((saved (project_events_put scratch target (managed_aot_le32 packet at))))
+            (project_events_instructions scratch (+ target 1) packet (+ at 4) (- remaining 1)))))
+
+(defn project_events_row ((scratch :i64) (row :i64) (tag :i64)
+                          (data :i64) (size :i64)) :i64
+    (let ((first (+ 2 (* row 3))))
+        (let ((a (project_events_put scratch first tag))
+              (b (project_events_put scratch (+ first 1) data)))
+            (project_events_put scratch (+ first 2) size))))
+
+(defn project_events_name ((scratch :i64) (packet :i64) (row :i64)
+                           (tag :i64) (at :i64) (size :i64)) :i64
+    (let ((cursor (project_events_word scratch 0)))
+        (let ((next (+ cursor (word_div (+ size 7) 8))))
+            (if (if (= (project_events_word scratch 1) 0)
+                    (if (< 0 size) (if (< size 4097) (< next (project_events_words)) 0) 0)
+                    0)
+                (let ((written (project_events_copy scratch cursor packet at size))
+                      (saved (project_events_put scratch 0 next)))
+                    (project_events_row scratch row tag (+ scratch (* cursor 8)) size))
+                -52))))
+
+(defn project_events_descriptor ((scratch :i64) (packet :i64) (row :i64)
+                                 (at :i64) (source :i64) (count :i64)) :i64
+    (let ((cursor (project_events_word scratch 0))
+          (source_words (word_div (+ source 7) 8)))
+        (let ((source_slot (+ cursor 11))
+              (coord (+ 3 (* (- row 4) 3))))
+            (let ((word_slot (+ source_slot source_words)))
+                (if (< (+ word_slot count) (project_events_words))
+                    (let ((a (project_events_put scratch cursor (+ scratch (* source_slot 8))))
+                          (b (project_events_put scratch (+ cursor 1) source))
+                          (c (project_events_put scratch (+ cursor 2) (+ scratch (* word_slot 8))))
+                          (d (project_events_put scratch (+ cursor 3) count))
+                          (e (project_events_put scratch (+ cursor 4) (managed_aot_le32 packet (+ at 16))))
+                          (f (project_events_put scratch (+ cursor 5) (managed_aot_le32 packet (+ at 20))))
+                          (g (project_events_put scratch (+ cursor 6) (managed_aot_le32 packet (+ at 24))))
+                          (h (project_events_put scratch (+ cursor 7) (project_events_word scratch coord)))
+                          (i (project_events_put scratch (+ cursor 8) (project_events_word scratch (+ coord 3))))
+                          (j (project_events_put scratch (+ cursor 9) (project_events_word scratch (+ coord 6))))
+                          (k (project_events_put scratch (+ cursor 10) (project_events_word scratch (+ coord 9))))
+                          (copy (project_events_copy scratch source_slot packet (+ at 28) source))
+                          (inst (project_events_instructions scratch word_slot packet (+ (+ at 28) source) count))
+                          (next (project_events_put scratch 0 (+ word_slot count)))
+                          (done (project_events_put scratch 1 0)))
+                        (project_events_row scratch row 3 (+ scratch (* cursor 8)) 0))
+                    -52)))))
+
+(defn project_events_expression ((scratch :i64) (packet :i64) (row :i64)
+                                 (at :i64) (size :i64)) :i64
+    (if (if (= (project_events_word scratch 1) 4) (< 28 size) 0)
+        (if (managed_aot_magic packet at 0)
+            (let ((source (managed_aot_le32 packet (+ at 8)))
+                  (count (managed_aot_le32 packet (+ at 12))))
+                (if (if (if (< 0 source) (< 0 count) 0)
+                        (if (< count 2049) (= size (+ (+ 28 source) (* count 4))) 0) 0)
+                    (project_events_descriptor scratch packet row at source count)
+                    -52))
+            -52)
+        -52))
+
+(defn project_events_coordinate ((scratch :i64) (row :i64) (value :i64)) :i64
+    (let ((count (project_events_word scratch 1)))
+        (if (< count 4)
+            (let ((saved (project_events_put scratch 1 (+ count 1))))
+                (project_events_row scratch row -2 value 0))
+            -52)))
+
+(defn project_events_read ((scratch :i64) (packet :i64) (size :i64)
+                            (count :i64) (row :i64) (at :i64)) :i64
+    (if (= row count)
+        (if (if (= at size) (= (project_events_word scratch 1) 0) 0) count -52)
+        (if (< (+ at 7) size)
+            (let ((tag (managed_aot_le32 packet at)) (field (managed_aot_le32 packet (+ at 4)))
+                  (body (+ at 8)))
+                (if (= tag 3)
+                    (if (= (project_events_coordinate scratch row field) 0)
+                        (project_events_read scratch packet size count (+ row 1) body)
+                        -52)
+                    (if (< size (+ body field)) -52
+                        (let ((parsed (if (= tag 4)
+                                          (project_events_expression scratch packet row body field)
+                                          (if (= tag 1) (project_events_name scratch packet row -1 body field)
+                                              (if (= tag 2) (project_events_name scratch packet row 0 body field)
+                                                  -52)))))
+                            (if (= parsed 0)
+                                (project_events_read scratch packet size count (+ row 1) (+ body field))
+                                -52)))))
+            -52)))
+
+(defn project_events_magic ((packet :i64) (index :i64)) :i64
+    (if (= index 8) 1
+        (if (= (literal_byte packet index) (literal_byte "LAXEVT1\n" index))
+            (project_events_magic packet (+ index 1)) 0)))
+
+(defn project_events_decode ((scratch :i64) (packet :i64) (size :i64)) :i64
+    (if (if (< 11 size) (if (< size 16385)
+            (if (word_buffer_valid scratch (project_events_words))
+                (word_buffer_valid packet (word_div (+ size 7) 8)) 0) 0) 0)
+        (if (pco_disjoint scratch (* (project_events_words) 8) packet size)
+            (let ((clean (project_events_clear scratch 0)))
+                (if (project_events_magic packet 0)
+                    (let ((count (managed_aot_le32 packet 8)))
+                        (if (if (< 0 count) (< count 1025) 0)
+                            (let ((cursor (project_events_put scratch 0 (+ 2 (* count 3)))))
+                                (let ((parsed (project_events_read scratch packet size count 0 12)))
+                                    (if (< 0 parsed) parsed
+                                        (let ((cleared (project_events_clear scratch 0))) -52))))
+                            -52))
+                    -52))
+            -52)
+        -52))
+
+; The paired transfer owner supplies both immutable maps and the independent
+; live generation probe used by managed_set_authenticate. Once checked, do
+; not retain even the temporary receipt: its pointers name this scratch.
+(defn project_events_authenticate ((scratch :i64) (receipt :i64) (image :i64)
+                                   (image_size :i64) (packet :i64) (packet_size :i64)
+                                   (owner :i64) (generation :i64)) :i64
+    (if (if (word_buffer_valid receipt 16)
+            (if (word_buffer_valid scratch (project_events_words))
+                (if (< 0 image_size) (if (< image_size 16385)
+                    (if (< 0 packet_size) (< packet_size 16385) 0) 0) 0) 0) 0)
+        (let ((extent (* (project_events_words) 8)))
+            (if (if (pco_disjoint scratch extent image image_size)
+                    (if (pco_disjoint receipt 128 scratch extent)
+                        (if (pco_disjoint receipt 128 image image_size)
+                            (if (pco_disjoint receipt 128 packet packet_size)
+                                (if (pco_disjoint scratch extent packet packet_size)
+                                    (pco_disjoint image image_size packet packet_size) 0) 0) 0) 0) 0)
+                (let ((clean (managed_set_scrub receipt 0))
+                      (count (project_events_decode scratch packet packet_size)))
+                    (let ((status (if (< 0 count)
+                                      (managed_set_authenticate receipt image image_size
+                                          (project_events_rows scratch) count owner generation)
+                                      -52)))
+                        (let ((receipt_clean (managed_set_scrub receipt 0))
+                              (scratch_clean (project_events_clear scratch 0)))
+                            status)))
+                -52))
+        -52))
