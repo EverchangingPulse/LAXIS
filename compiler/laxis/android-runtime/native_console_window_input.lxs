@@ -1,0 +1,135 @@
+; Private Window ingress leaf. Calls are serialized by the retained Console
+; owner; an Android adapter must resolve its token before entering here.
+; The rooted cell contains the single (fifo buttons pressed) snapshot.
+; No caller-supplied mutable handles, callbacks or next states are accepted.
+(defn window_input_snapshot_ok ((arena :i64) (aw :i64) (state :i64)) :i64
+    (if (= state 0) 1
+        (if (= (window_poll_at_tail arena aw state 3) 0)
+            (let ((queue (cc_field arena aw state 1))
+                  (buttons (cc_field arena aw (window_poll_at_tail arena aw state 1) 1))
+                  (pressed (cc_field arena aw (window_poll_at_tail arena aw state 2) 1)))
+                (if (if (= (cc_kind arena aw queue) 2)
+                        (if (< -1 (window_poll_count arena aw queue))
+                            (window_poll_list_head_ok arena aw buttons) 0) 0)
+                    (if (= pressed 0) 1 (= (cc_kind arena aw pressed) 1))
+                    0))
+            0)))
+
+(defn window_input_commit ((child :i64) (published :i64) (resource :i64)
+                           (before :i64) (next :i64)) :i64
+    (if (< next 0) next
+        (let ((cell (console_window_input_cell child published resource)))
+            (if (< cell 0) cell
+                (let ((arena (circular_session_arena child)))
+                    (let ((aw (circular_session_words arena)))
+                        (if (= (cc_field arena aw cell 1) before)
+                            (if (window_input_snapshot_ok arena aw next)
+                                (if (= before next) 1
+                                    (if (= (cr_cell_set child cell next) next) 1 -53))
+                                -52)
+                            -50)))))))
+
+(defn window_input_live_touch ((child :i64) (published :i64) (resource :i64)
+                               (before :i64) (action :i64) (x :i64) (y :i64)) :i64
+    (let ((same (if (= action 1) (window_ingress_same_hit child before x y) 0)))
+        (if (< same 0) same
+            (let ((mode (mobile_touch_mode 0 action same)))
+                (if (= mode 0) 1
+                    (let ((next (window_ingress_touch child before mode x y)))
+                        (if (= next 0) -52
+                            (window_input_commit child published resource before next))))))))
+
+(defn console_window_touch_owner ((child :i64) (published :i64) (resource :i64)
+                                  (action :i64) (x :i64) (y :i64)) :i64
+    (let ((cell (console_window_input_cell child published resource)))
+        (if (< cell 0) cell
+            (if (if (< -2147483649 x) (if (< x 2147483648)
+                        (if (< -2147483649 y) (< y 2147483648) 0) 0) 0)
+                (let ((arena (circular_session_arena child)))
+                    (let ((aw (circular_session_words arena)))
+                        (let ((before (cc_field arena aw cell 1)))
+                            (if (window_input_snapshot_ok arena aw before)
+                                (window_input_live_touch child published resource before action x y)
+                                -52))))
+                -52))))
+
+; The transport supplies a boxed, same-child validated text handle. Raw
+; key bytes are copied by the native binder, not by this owner.
+(defn console_window_key_owner ((child :i64) (published :i64) (resource :i64)
+                                (pressed :i64) (key :i64)) :i64
+    (let ((cell (console_window_input_cell child published resource)))
+        (if (< cell 0) cell
+            (if (if (= pressed 0) 1 (= pressed 1))
+                (let ((arena (circular_session_arena child)))
+                    (let ((aw (circular_session_words arena)))
+                        (let ((before (cc_field arena aw cell 1)))
+                            (if (if (text_value_ok arena aw key)
+                                    (window_input_snapshot_ok arena aw before) 0)
+                                (let ((mode (mobile_key_mode 0 (text_value_size arena aw key) pressed)))
+                                    (if (< mode 0) -52
+                                        (let ((next (window_ingress_key child before mode key)))
+                                            (if (= next 0) -52
+                                                (window_input_commit child published resource before next)))))
+                                -52))))
+                -52))))
+
+(defn window_input_pop_commit ((child :i64) (published :i64) (resource :i64)
+                               (before :i64) (packet :i64)) :i64
+    (if (< packet 0) packet
+        (let ((arena (circular_session_arena child)))
+            (let ((aw (circular_session_words arena)))
+                (if (= (window_poll_at_tail arena aw packet 2) 0)
+                    (let ((event (cc_field arena aw packet 1))
+                          (next (cc_field arena aw (cc_field arena aw packet 2) 1)))
+                        (if (if (= (cc_kind arena aw event) 2)
+                                (if (window_input_snapshot_ok arena aw next)
+                                    (if (= (cc_field arena aw (cc_field arena aw before 2) 1)
+                                           (cc_field arena aw (cc_field arena aw next 2) 1))
+                                        (= (cc_field arena aw (window_poll_at_tail arena aw before 2) 1)
+                                           (cc_field arena aw (window_poll_at_tail arena aw next 2) 1)) 0) 0) 0)
+                            (let ((queue (cc_field arena aw before 1)))
+                                (if (window_poll_next_matches arena aw queue
+                                        (cc_field arena aw next 1) event (window_poll_count arena aw queue))
+                                    (let ((commit (window_input_commit child published resource before next)))
+                                        (if (< commit 0) commit event))
+                                    -52))
+                            -52))
+                    -52)))))
+
+(defn console_window_input_poll_owner ((child :i64) (published :i64) (resource :i64)
+                                       (wait :i64)) :i64
+    (if (if (= wait 0) 1 (= wait 1))
+        (let ((cell (console_window_input_cell child published resource)))
+            (if (= cell -54) (window_poll_closed child)
+                (if (< cell 0) cell
+                    (let ((arena (circular_session_arena child)))
+                        (let ((aw (circular_session_words arena)))
+                            (let ((before (cc_field arena aw cell 1)))
+                                (if (window_input_snapshot_ok arena aw before)
+                                    (let ((count (if (= before 0) 0
+                                                     (window_poll_count arena aw (cc_field arena aw before 1)))))
+                                        (let ((mode (mobile_event_mode 0 count wait)))
+                                            (if (= mode 2) (window_poll_unit child)
+                                                (if (= mode 3) -55
+                                                    (window_input_pop_commit child published resource before
+                                                        (window_ingress_pop child before))))))
+                                    -52)))))))
+        -52))
+
+; The caller gives six already evaluated operands (ID, label, x, y, w, h).
+; Resource identity is checked before invoking the fixed compiled builder.
+(defn console_window_button_owner ((child :i64) (published :i64) (resource :i64)
+                                   (args :i64)) :i64
+    (let ((cell (console_window_input_cell child published resource)))
+        (if (< cell 0) cell
+            (if (word_buffer_valid args 6)
+                (let ((arena (circular_session_arena child)))
+                    (let ((aw (circular_session_words arena)))
+                        (let ((before (cc_field arena aw cell 1)))
+                            (if (window_input_snapshot_ok arena aw before)
+                                (let ((next (window_ingress_button child before args)))
+                                    (if (= next 0) -52
+                                        (let ((result (window_input_commit child published resource before next)))
+                                            (if (< result 0) result (word_buffer_get args 0 6)))))
+                                -52))))
+                -52))))

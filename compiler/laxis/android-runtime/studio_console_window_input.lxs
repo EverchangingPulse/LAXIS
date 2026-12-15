@@ -1,0 +1,65 @@
+; Immutable aggregate for one live Window. Nil is its initial empty state.
+; Only the serialized owner publishes this whole value in one cell write.
+(defn window-input-fifo (state)
+    (if (null? state) (window-fifo-empty) (car state)))
+
+(defn window-input-buttons (state)
+    (if (null? state) nil (at state 1)))
+
+(defn window-input-pressed (state)
+    (if (null? state) nil (at state 2)))
+
+(defn window-input-button (state id label x y width height)
+    (let ((buttons (window-buttons-put (window-input-buttons state) id label x y width height)))
+        (if (null? buttons) nil
+            (list (window-input-fifo state) buttons (window-input-pressed state)))))
+
+(defn window-input-hit (state x y)
+    (window-buttons-hit (window-input-buttons state) x y))
+
+(defn window-input-same-hit? (state x y)
+    (let ((pressed (window-input-pressed state)))
+        (if (null? pressed) false (= pressed (window-input-hit state x y)))))
+
+(defn window-input-event (state event pressed)
+    (list (window-fifo-push (window-input-fifo state) event)
+          (window-input-buttons state) pressed))
+
+; Mode is minted by mobile_touch_mode after private owner admission.
+(defn window-input-touch (state mode x y)
+    (if (if (window-fifo-position? x) (window-fifo-position? y) false)
+        (let ((pressed (window-input-pressed state)))
+            (cond
+                ((= mode 0) state)
+                ((= mode 1)
+                    (list (window-input-fifo state) (window-input-buttons state)
+                          (window-input-hit state x y)))
+                ((= mode 2)
+                    (list (window-input-fifo state) (window-input-buttons state) nil))
+                ((= mode 3) (window-input-event state (list 'pointer-move x y) pressed))
+                ((= mode 4)
+                    (if (window-input-same-hit? state x y)
+                        (window-input-event state (list 'click pressed x y) nil) nil))
+                ((= mode 5) (window-input-event state (list 'pointer-up x y) nil))
+                (else nil)))
+        nil))
+
+; Mode is minted by mobile_key_mode. Recheck the boxed event shape before
+; queueing so a malformed caller cannot evict a valid event.
+(defn window-input-key (state mode key)
+    (if (if (= mode 0) true (= mode 1))
+        (let ((event (list (if (= mode 1) 'key-down 'key-up) key)))
+            (if (window-fifo-event? event)
+                (window-input-event state event (window-input-pressed state))
+                nil))
+        nil))
+
+(defn window-input-pop (state)
+    (let ((popped (window-fifo-pop (window-input-fifo state))))
+        (if (unit? (car popped)) (list (car popped) state)
+            (list (car popped)
+                (list (at popped 1) (window-input-buttons state) (window-input-pressed state))))))
+
+; The typed ABI unboxes the result before passing it to mobile_touch_mode.
+(defn window-input-hit-status (state x y)
+    (if (window-input-same-hit? state x y) 1 0))
