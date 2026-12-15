@@ -89,20 +89,21 @@
 ; LAXIS beside the artifact encoder: the platform file adapter should only
 ; write these bytes, never choose tags or reinterpret compiler actions.
 ; Keep large envelopes independent of the maximum size of one array-list.
-; The buffer keeps a byte count and ordered, fixed-size octet chunks.
+; Count complete chunks once and query the current length only when needed.
+; Keeping a separate boxed count per appended byte needlessly fills the arena.
 (defn arm64-aot-buffer ()
-    (let ((size 0) (current (array-list)) (chunks nil))
+    (let ((filled 0) (current (array-list)) (chunks nil))
         (fn (operation byte)
             (cond
-                ((eq? operation 'size) size)
+                ((eq? operation 'size) (+ filled (array-list-size current)))
                 ((eq? operation 'chunks)
                     (reverse (cons (array-list->list current) chunks)))
                 (true
                     (if (= (array-list-size current) 16384)
                         (do (set chunks (cons (array-list->list current) chunks))
-                            (set current (array-list))) unit)
-                    (array-list-add! current byte)
-                    (set size (+ size 1)))))))
+                            (set current (array-list))
+                            (set filled (+ filled 16384))) unit)
+                    (array-list-add! current byte))))))
 
 (defn arm64-aot-byte-count (buffer)
     (buffer 'size 0))
@@ -131,24 +132,22 @@
                 (arm64-aot-push! out (car remaining))
                 (set remaining (cdr remaining))))))
 
-(defn arm64-aot-octet! (out value)
-    (arm64-require (if (integer? value) (if (< value 0) false (< value 256)) false)
-        "Invalid AOT artifact octet")
-    (arm64-aot-room! out 1)
-    (arm64-aot-push! out value))
+(defn arm64-aot-octet? (value)
+    (if (integer? value) (if (< value 0) false (< value 256)) false))
 
 (defn arm64-aot-octets! (out bytes)
-    (if (string? bytes)
-        (let ((points (text->codepoints bytes)))
-            (loop (not (null? points))
-                (arm64-aot-octet! out (car points))
-                (set points (cdr points))))
-        (if (list? bytes)
-            (let ((remaining bytes))
-                (loop (not (null? remaining))
-                    (arm64-aot-octet! out (car remaining))
-                    (set remaining (cdr remaining))))
-            (arm64-require false "Expected AOT artifact octets"))))
+    (let ((points (if (string? bytes) (text->codepoints bytes)
+                        (do (arm64-require (list? bytes) "Expected AOT artifact octets") bytes))))
+        (let ((pending points))
+            (loop (cons? pending)
+                (arm64-require (arm64-aot-octet? (car pending)) "Invalid AOT artifact octet")
+                (set pending (cdr pending))))
+        ; Check complete capacity and types before changing the target.
+        (arm64-aot-room! out (length points))
+        (let ((pending points))
+            (loop (cons? pending)
+                (arm64-aot-push! out (car pending))
+                (set pending (cdr pending))))))
 
 (defn arm64-aot-field! (out bytes)
     (let ((size (arm64-aot-byte-count bytes)))
