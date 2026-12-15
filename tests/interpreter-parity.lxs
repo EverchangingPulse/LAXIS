@@ -43,6 +43,14 @@
       (let ((x 0)) ((outer 20) 22)))))
 (for/list ((form parity-forms)) (expect-parity form))
 
+(assert-equal '(33 (11 22) (1 2 3) (11 22 1 2 3))
+  (laxis-interpreter-read-eval
+    "(do (def seen nil) (defn mark (x) (set seen (cons x seen)) x)
+         (list (+ (mark 11) (mark 22)) (reverse seen)
+               (list (mark 1) (mark 2) (mark 3)) (reverse seen)))"
+    (laxis-interpreter-environment-with-services print nil)))
+
+
 (def guest (laxis-interpreter-environment))
 (laxis-interpreter-read-eval "(def n 7)" guest)
 (assert-equal 7 (laxis-interpreter-read-eval "n" guest))

@@ -921,10 +921,19 @@
 
 (defn %li-operands (forms frame evaluated map-placeholders?)
   (if (null? forms) (reverse evaluated)
-      (let ((form (car forms)))
+      (let ((form (car forms)) (rest (cdr forms)))
         (let ((value (if (if map-placeholders? (eq? form '_) false)
                          '_ (laxis-interpreter-eval form frame))))
-          (%li-operands (cdr forms) frame (cons value evaluated) map-placeholders?)))))
+          (if (if (null? evaluated) (not map-placeholders?) false)
+              ; Short strict calls do not need a reversed temporary list.
+              ; Evaluate each operand exactly once, in source order.
+              (cond
+                ((null? rest) (list value))
+                ((null? (cdr rest))
+                  (let ((second (laxis-interpreter-eval (car rest) frame)))
+                    (list value second)))
+                (else (%li-operands rest frame (cons value evaluated) map-placeholders?)))
+              (%li-operands rest frame (cons value evaluated) map-placeholders?))))))
 
 (defn %li-bind-parameters (parameters arguments frame)
   (if (null? parameters) unit
@@ -2287,15 +2296,15 @@
           (if (> (length clauses) 64) (error "too many comprehension clauses") unit)
           (reverse (%li-comprehension clauses (cdr args) frame nil))))
       (else
-        (let ((operative (%li-operative-at operator frame))
-              (transformer (%li-transformer-at operator frame)))
+        (let ((binding (if (symbol? operator)
+                            (%li-lookup-identifier operator frame 'probe nil) nil)))
           (cond
-            (operative
-              (%li-run-transformer (raw-slot operative 'transformer) args frame
-                (raw-slot operative 'caller-name)))
-            (transformer
+            ((%li-object-of? binding %li-operative)
+              (%li-run-transformer (raw-slot binding 'transformer) args frame
+                (raw-slot binding 'caller-name)))
+            ((%li-object-of? binding %li-transformer)
               (if (= expansions 128) (error "macro expansion limit exceeded")
-                  (%li-eval (%li-expand transformer args frame) frame (+ expansions 1))))
+                  (%li-eval (%li-expand binding args frame) frame (+ expansions 1))))
             (else
               (let ((function (laxis-interpreter-eval operator frame)))
                 (let ((values (if (if (eq? function %li-map-entry) (cons? args) false)
