@@ -1,0 +1,52 @@
+; Native fixture with the actual controller, pair lease, and verifier.
+; Only the external live request and official lock probes are test doubles.
+(defn named-lease-test-call (owner generation expected probes)
+    (text+
+        "    addr x9,.Lprobes\n    str xzr,[x9]\n"
+        "    addr x0,.Lcontext\n    addr x1," owner "\n    mov x2,#" generation "\n"
+        "    bl laxis_reader_project_named_verify_current\n"
+        "    mov x9,#" expected "\n    cmp x0,x9\n    b.ne .Lfail\n"
+        "    addr x9,.Lprobes\n    ldr x10,[x9]\n    cmp x10,#" probes "\n    b.ne .Lfail\n"
+        "    add x19,x19,#1\n"))
+
+(defn native-project-named-lease-fixture (unused)
+    (let ((sources (direct-test-sources direct-test-leaf direct-test-root)))
+        (let ((capture (named-receipt-test-capture sources named-receipt-manifests sources)))
+            (let ((image (car (studio-project-named-compile-image "main.lxp" capture)))
+                  (packet (studio-project-named-compile-packet "main.lxp" capture)))
+                (list true (text+
+                    ".text\n.macro addr reg,sym\nadrp \\reg,\\sym\nadd \\reg,\\reg,:lo12:\\sym\n.endm\n"
+                    ".global _start\n_start:\n    mov x19,#1\n"
+                    (named-lease-test-call ".Lowner" 7 0 4)
+                    (named-lease-test-call ".Lforeign" 7 -52 0)
+                    (named-lease-test-call ".Lowner" 8 -52 0)
+                    "    addr x9,.Llocked\n    str xzr,[x9]\n"
+                    (named-lease-test-call ".Lowner" 7 -52 0)
+                    "    addr x9,.Llocked\n    mov x10,#1\n    str x10,[x9]\n"
+                    "    addr x9,.Lbudget\n    mov x10,#2\n    str x10,[x9]\n"
+                    (named-lease-test-call ".Lowner" 7 -52 3)
+                    "    addr x9,.Lbudget\n    mov x10,#8\n    str x10,[x9]\n"
+                    "    addr x9,.Lcontext\n    mov x10,#1\n    str x10,[x9,#112]\n"
+                    (named-lease-test-call ".Lowner" 7 -52 1)
+                    "    addr x9,.Lcontext\n    mov x10,#2\n    str x10,[x9,#112]\n"
+                    "    mov x10,#475\n    str x10,[x9,#160]\n"
+                    (named-lease-test-call ".Lowner" 7 -52 4)
+                    "    mov x19,#0\n.Lfail:\n    mov x0,x19\n    mov x8,#93\n    svc #0\n"
+                    ".global laxis_test_named_locked\nlaxis_test_named_locked:\n"
+                    "    addr x9,.Lowner\n    cmp x0,x9\n    b.ne .Ldeny\n"
+                    "    addr x9,.Llocked\n    ldr x0,[x9]\n    ret\n"
+                    ".global laxis_test_named_live\nlaxis_test_named_live:\n"
+                    "    addr x9,.Lowner\n    cmp x0,x9\n    b.ne .Ldeny\n"
+                    "    cmp x1,#31\n    b.ne .Ldeny\n    cmp x2,#41\n    b.ne .Ldeny\n"
+                    "    cmp x3,#7\n    b.ne .Ldeny\n"
+                    "    addr x9,.Lprobes\n    ldr x10,[x9]\n    add x10,x10,#1\n    str x10,[x9]\n"
+                    "    addr x9,.Lbudget\n    ldr x9,[x9]\n    cmp x10,x9\n    cset x0,ls\n    ret\n"
+                    ".Ldeny:\n    mov x0,#0\n    ret\n"
+                    ".data\n.p2align 3\n.Lowner: .quad 0\n.Lforeign: .quad 0\n"
+                    ".Llocked: .quad 1\n.Lbudget: .quad 8\n.Lprobes: .quad 0\n"
+                    ".Lcontext: .quad .Lcontext,.Lowner,7,41,32\n    .skip 72\n"
+                    "    .quad 2,.Lcontext,7,.Lcontext+64,.Lnamed_live_image,366,476\n"
+                    (named-native-test-bytes "live_image" image)
+                    ; named-native-test-bytes pads the 366-byte image to 368.
+                    "    .skip 16016\n"
+                    (named-native-test-bytes "live_packet" packet)))))))

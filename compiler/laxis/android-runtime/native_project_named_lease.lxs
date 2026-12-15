@@ -1,0 +1,16 @@
+; Owner-private entry for a separately selected named compile-only lane.
+; Reuse the controller's actual locked live-request and phase-two receipt.
+; This does not select a compiler, grant activation, or replace file freshness.
+(defn project_named_verify_current ((context :i64) (owner :i64) (generation :i64)) :i64
+    (if (= (project_compiler_discoverable context owner generation) 1)
+        (let ((receipt (project_compiler_receipt context)))
+            (let ((base (word_buffer_get receipt 4 7))
+                  (image_size (word_buffer_get receipt 5 7))
+                  (packet_size (word_buffer_get receipt 6 7)))
+                (if (if (< 0 base) (< base (+ base 32768)) 0)
+                    (let ((matched (project_named_packet_matches base image_size
+                                       (+ base 16384) packet_size)))
+                        (if (= (project_compiler_discoverable context owner generation) 1)
+                            matched -52))
+                    -52)))
+        -52))
