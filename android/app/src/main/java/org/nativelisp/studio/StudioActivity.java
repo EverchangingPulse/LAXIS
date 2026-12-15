@@ -117,7 +117,7 @@ public final class StudioActivity extends Activity {
         return null;
     }
 
-    private void postLinkedPreviewTouch(long token, byte[] packet) {
+    private void postLinkedPreviewInput(long token, byte[] packet) {
         if (packet == null || worker.isShutdown()) return;
         worker.execute(() -> {
             if (linkedSession[0] != token || linkedPreviewInputMissing) return;
@@ -133,11 +133,59 @@ public final class StudioActivity extends Activity {
         return new GraphicsSurface(this) {
             private int pointer = -1;
             private int lastX, lastY;
+            private final java.util.LinkedHashMap<Long, Integer> heldKeys = new java.util.LinkedHashMap<>();
+
+            { setFocusable(false); }
+
+            private long physicalKey(int keyCode, KeyEvent event) {
+                return ((long) event.getDeviceId() << 32) | (keyCode & 0xffffffffL);
+            }
+
+            @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
+                if (!hasFocus() || busy || token <= 0 ||
+                        event.getDeviceId() == android.view.KeyCharacterMap.VIRTUAL_KEYBOARD ||
+                        !event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD) ||
+                        event.isCtrlPressed() || event.isAltPressed() || event.isMetaPressed())
+                    return super.onKeyDown(keyCode, event);
+                long id = physicalKey(keyCode, event);
+                Integer pressed = heldKeys.get(id);
+                if (pressed == null && event.getRepeatCount() != 0)
+                    return super.onKeyDown(keyCode, event);
+                int codePoint = pressed == null ? event.getUnicodeChar() : pressed;
+                byte[] packet = frame.keyPacket(true, codePoint);
+                if (packet == null) return super.onKeyDown(keyCode, event);
+                heldKeys.put(id, codePoint);
+                postLinkedPreviewInput(token, packet);
+                return true;
+            }
+
+            @Override public boolean onKeyUp(int keyCode, KeyEvent event) {
+                Integer pressed = heldKeys.remove(physicalKey(keyCode, event));
+                if (pressed == null) return super.onKeyUp(keyCode, event);
+                postLinkedPreviewInput(token, frame.keyPacket(false, pressed));
+                return true;
+            }
+
+            private void releaseKeys() {
+                for (int pressed : heldKeys.values())
+                    postLinkedPreviewInput(token, frame.keyPacket(false, pressed));
+                heldKeys.clear();
+            }
+
+            @Override protected void onFocusChanged(boolean focused, int direction, android.graphics.Rect prior) {
+                if (!focused) releaseKeys();
+                super.onFocusChanged(focused, direction, prior);
+            }
+
+            @Override public void onWindowFocusChanged(boolean focused) {
+                if (!focused) releaseKeys();
+                super.onWindowFocusChanged(focused);
+            }
 
             private void finishTouch(int action) {
                 if (pointer == -1) return;
                 pointer = -1;
-                postLinkedPreviewTouch(token, frame.touchPacket(action, lastX, lastY));
+                postLinkedPreviewInput(token, frame.touchPacket(action, lastX, lastY));
                 if (action == MotionEvent.ACTION_UP) performClick();
             }
 
@@ -147,10 +195,13 @@ public final class StudioActivity extends Activity {
                     if (busy || token <= 0 || !frame.acceptsTouch() || !hasFrame() ||
                             getWidth() <= 0 || getHeight() <= 0) return false;
                     finishTouch(MotionEvent.ACTION_CANCEL);
+                    // Only an intentional tap opts this Preview into keyboard focus.
+                    setFocusableInTouchMode(true);
+                    requestFocus();
                     pointer = event.getPointerId(0);
                     lastX = logicalX(event.getX());
                     lastY = logicalY(event.getY());
-                    postLinkedPreviewTouch(token, frame.touchPacket(action, lastX, lastY));
+                    postLinkedPreviewInput(token, frame.touchPacket(action, lastX, lastY));
                 } else if (pointer == -1) {
                     return false;
                 } else if (action == MotionEvent.ACTION_CANCEL) {
@@ -171,6 +222,7 @@ public final class StudioActivity extends Activity {
             }
 
             @Override protected void onDetachedFromWindow() {
+                releaseKeys();
                 finishTouch(MotionEvent.ACTION_CANCEL);
                 super.onDetachedFromWindow();
             }

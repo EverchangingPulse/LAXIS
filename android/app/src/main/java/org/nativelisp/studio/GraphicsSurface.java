@@ -57,6 +57,19 @@ class GraphicsSurface extends View {
                     .putLong(action).putLong(x).putLong(y).array();
         }
 
+        byte[] keyPacket(boolean down, int codePoint) {
+            if (!acceptsTouch() || !Character.isValidCodePoint(codePoint) ||
+                    Character.isISOControl(codePoint) ||
+                    (codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE))
+                return null;
+            // Each physical key produces one scalar, at most four UTF-8 bytes.
+            byte[] key = new String(Character.toChars(codePoint))
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            return java.nio.ByteBuffer.allocate(56 + key.length).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    .putLong(1).putLong(epoch).putLong(generation).putLong(2)
+                    .putLong(down ? 1 : 0).putLong(0).putLong(key.length).put(key).array();
+        }
+
         static LinkedFrame decode(byte[] bytes, int used) {
             if (used < 48 || used > bytes.length || (used & 7) != 0) return null;
             java.nio.ByteBuffer wire = java.nio.ByteBuffer.wrap(bytes, 0, used)
