@@ -1,0 +1,36 @@
+; Private sibling of stock request admission. Reuse the exact owner/FD,
+; span, transaction and boxing checks. Only the raw call gains context.
+(defn condition_launch_deliver ((env :i64) (fd :i64) (args :i64) (context :i64)) :i64
+    (let ((opened (launch_request_set_fd env (+ fd 1))))
+        (let ((value (condition_launch_dispatch_raw env args 3 context)))
+            (let ((closed (launch_request_set_fd env 0)))
+                (if (< value 0) value
+                    (if (< (launch_request_kind (launch_request_word env 0) value) 0)
+                        -52 value))))))
+
+(defn condition_launch_admitted ((env :i64) (fd :i64) (spans :i64) (context :i64)) :i64
+    (let ((begun (launch_request_begin env)))
+        (if (< begun 0) begun
+            (let ((boxed (launch_request_box env spans (+ spans 48) 0)))
+                (if (< boxed 0) (launch_request_rollback env boxed)
+                    (let ((committed (launch_request_commit env)))
+                        (if (< committed 0) (launch_request_rollback env committed)
+                            (condition_launch_deliver env fd (+ spans 48) context))))))))
+
+(defn condition_launch_request ((env :i64) (fd :i64) (spans :i64)
+                                (stat :i64) (context :i64)) :i64
+    (let ((data (launch_request_word spans 0)))
+        (if (if (= data 0) 0
+                (if (= (launch_request_word spans 8) 4)
+                    (= (launch_request_memcmp data (launch_request_init_name) 4) 0) 0))
+            -3
+            (if (if (launch_request_owner_valid env 2)
+                    (if (condition_launch_dispatch_present)
+                        (launch_request_identity env fd stat) 0) 0)
+                (if (if (launch_request_text_valid spans 0 256)
+                        (if (= (launch_request_word spans 8) 0) 0
+                            (if (launch_request_text_valid spans 16 1048576)
+                                (launch_request_text_valid spans 32 1048576) 0)) 0)
+                    (condition_launch_admitted env fd spans context)
+                    -3)
+                -50))))

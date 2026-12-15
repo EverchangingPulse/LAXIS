@@ -1,0 +1,91 @@
+; Build-only normal joint owner overlay. The single extra pointer follows
+; the entire existing joint receipt; generic and preview sizes are unchanged.
+(defn session_condition_slot ((owner :i64)) :i64
+    (+ (session_joint_record owner) 224))
+(defn session_condition_bytes () :i64 (+ (session_condition_slot 0) 8))
+
+(defn session_condition_attach ((owner :i64)) :i64
+    (let ((slot (session_condition_slot owner)))
+        (if (if (session_joint_root_p owner)
+                (= (word_buffer_get slot 0 1) 0) 0)
+            (let ((context (condition_outer_allocate)))
+                (if (< 0 context)
+                    ; Before attach this is an owned, unpaired mapping.
+                    ; If attach fails, keep it for native destroy.
+                    (let ((stored (word_buffer_set slot 0 1 (- 0 context))))
+                        (if (= stored 0)
+                            (let ((attached (condition_outer_attach context owner)))
+                                (if (= attached 0)
+                                    (word_buffer_set slot 0 1 context)
+                                    attached))
+                            -53))
+                    context))
+            -52)))
+
+; Both initialization and boot have already succeeded in the raw owner.
+; If the optional private allocation is unavailable, unrelated requests
+; keep their existing behavior; the selected native thunk refuses scope.
+(defn session_condition_start_ready ((owner :i64) (args :i64) (local :i64)) :i64
+    (let ((ready (session_owner_start_ready owner args local)))
+        (if (< ready 0) ready
+            (let ((condition_scope (session_condition_attach owner))) ready))))
+
+(defn session_condition_close_attachment ((owner :i64)) :i64
+    (let ((slot (session_condition_slot owner)))
+        (let ((context (word_buffer_get slot 0 1)))
+            (if (= context 0) 0
+                (let ((closed (if (< context 0) (condition_outer_close (- 0 context))
+                                    (condition_outer_detach context owner))))
+                    (if (= closed 0) (word_buffer_set slot 0 1 0) closed))))))
+
+; The original normal joint destroy body is bound under a fixed private
+; label. Never destroy the externally visible raw owner on detach failure.
+(defn session_condition_destroy ((owner :i64)) :i64
+    (if (= owner 0) 0
+        (let ((detached (session_condition_close_attachment owner)))
+            (if (= detached 0) (session_condition_original_destroy owner) detached))))
+
+(defn session_condition_request_locked ((owner :i64) (args :i64) (consume :i64)
+                                        (context :i64)) :i64
+    (let ((wire (session_owner_wire_begin owner consume)))
+        (if (< wire 0) wire
+            (let ((value (session_condition_dispatch owner (session_owner_fd owner) args context)))
+                (let ((result (if (< value 0) value
+                                  (session_owner_consume consume (session_owner_arena owner)
+                                       value (word_buffer_get args 8 9)))))
+                    (session_owner_wire_finish owner wire result))))))
+
+(defn session_condition_request_active ((owner :i64) (args :i64) (consume :i64)
+                                        (context :i64)) :i64
+    (let ((entered (condition_outer_enter context owner)))
+        (if (= entered 0)
+            (let ((lock (session_owner_lock owner)))
+                (if (= (session_owner_claim lock) 1)
+                    (let ((result (session_condition_request_locked owner args consume context)))
+                        (let ((generation (word_buffer_get (session_joint_generation owner) 0 1)))
+                            (let ((unlocked (session_owner_unlock lock)))
+                                (let ((left (if (< 0 generation)
+                                                (condition_outer_leave_image context owner generation)
+                                                (condition_outer_leave context owner))))
+                                    (if (= left 0) result left)))))
+                    (let ((left (condition_outer_leave context owner)))
+                        (if (= left 0) -50 left))))
+            (if (= entered -50)
+                ; An incoming request may finish pending cleanup, never
+                ; run the incoming request or replay the preceding one.
+                (let ((retired (condition_outer_retry context owner)))
+                    (if (if (= retired 0) 1 (= retired -52)) -50 retired))
+                entered))))
+
+(defn session_condition_request ((args :i64)) :i64
+    (let ((owner (word_buffer_get args 0 9)) (consume (word_buffer_get args 7 9)))
+        (if (if (= owner 0) 0 (if (= consume 0) 0 1))
+            (let ((context (word_buffer_get (session_condition_slot owner) 0 1)))
+                (if (< 0 context)
+                    (session_condition_request_active owner args consume context)
+                    (let ((lock (session_owner_lock owner)))
+                        (if (= (session_owner_claim lock) 1)
+                            (let ((result (session_condition_request_locked owner args consume 0)))
+                                (let ((unlocked (session_owner_unlock lock))) result))
+                            -50))))
+            -3)))

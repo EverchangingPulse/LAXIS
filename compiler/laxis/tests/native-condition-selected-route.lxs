@@ -1,0 +1,24 @@
+; Source selector test, not a Studio/Android integration run.
+(defn condition_selected_required_form ()
+    '(try (error "plain") (catch :warning skipped 0) (catch :error c 42)))
+
+(defn condition_selected_expect (actual expected description)
+    (if (= actual expected) unit
+        (error (text+ description ": expected " expected ", got " actual))))
+
+(defn condition_selected_route_contract ()
+    (list
+        (condition_selected_test_route (condition_selected_required_form))
+        (condition_selected_test_route 42)))
+
+(defn condition_selected_source_contract ()
+    (list
+        (studio-condition-selected-source "(try (error \"plain\") (catch :error c 42))")
+        (studio-condition-selected-source "42")
+        (studio-condition-selected-source "'(try (error \"literal\") (catch :error c 42))")
+        (studio-condition-selected-source "(try (error \"plain\") (catch :warning c 42))")
+        (studio-condition-selected-source "(try (error \"plain\") (catch :error c 42)) 0")
+        (studio-condition-selected-source "(try (error \"plain\") (catch :error c (clock-ms)))")
+        (studio-condition-selected-source "(try (error \"plain\") (catch :error c 42)")
+        (studio-condition-selected-source "; comment\r\n(try (error \"é\") (catch :error c 42))")
+        (studio-condition-selected-source "")))

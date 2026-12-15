@@ -1,0 +1,17 @@
+; Native Editor Run only. The build-owned selected dispatcher supplies the
+; direct native target; do not install this target as a guest binding.
+(defn studio-condition-selected-form? (source)
+    (let ((parsed (studio-source-forms source)))
+        (if (car parsed)
+            (let ((rows (at parsed 1)))
+                (if (= (length rows) 1)
+                    (arm64-condition-profile-source? (at (car rows) 2))
+                    false))
+            false)))
+
+(defn studio-condition-selected-source (source)
+    (if (studio-condition-selected-form? source)
+        ; A refusal after admission is terminal. Do not retry compilation
+        ; or evaluate the same expression through the stock scalar route.
+        (studio-condition-selected-native)
+        (studio-scalar-run-source source)))

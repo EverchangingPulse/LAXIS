@@ -273,3 +273,28 @@
                         (let ((released (condition_outer_unlock lock))) status)))
                 -50))
         -52))
+
+; The stock transport retains the raw inner pointer. Its sidecar must
+; retire first. The caller quiesces entrants and clears its attachment
+; only after this returns zero; raw owner destruction is a separate step.
+(defn condition_outer_detach ((context :i64) (owner :i64)) :i64
+    (if (condition_outer_valid context)
+        (let ((lock (condition_outer_lock context)))
+            (if (= (condition_outer_claim lock) 1)
+                (let ((status
+                        (if (if (= (word_buffer_get context 1 9) owner)
+                                (if (< 0 owner)
+                                    (let ((phase (word_buffer_get context 2 9)))
+                                        (if (= phase 2) 1 (= phase 3))) 0) 0)
+                            (let ((marked (word_buffer_set context 2 9 3)))
+                                (if (= marked 0)
+                                    (condition_outer_owner_cleanup owner context)
+                                    -53))
+                            -52)))
+                    (if (= status 0)
+                        (if (= (condition_outer_unmap context (condition_outer_extent)) 0)
+                            0
+                            (let ((released (condition_outer_unlock lock))) -53))
+                        (let ((released (condition_outer_unlock lock))) status)))
+                -50))
+        -52))

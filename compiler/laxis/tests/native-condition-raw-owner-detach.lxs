@@ -1,0 +1,29 @@
+; Native raw-handle lifetime unit: the external transport keeps the raw
+; session pointer on a failed Condition sidecar unmap.
+(defn condition_detach_diff ((a :i64) (b :i64)) :i64 (if (= a b) 0 1))
+
+(defn condition_detach_unit ((context :i64) (owner :i64)) :i64
+    (let ((armed (condition_detach_fixture_fail)))
+        (if (condition_detach_diff (condition_detach_fixture_call context owner) -53) 1
+        (if (condition_detach_diff (condition_detach_fixture_raw_destroyed) 0) 2
+        (if (condition_detach_diff (condition_detach_fixture_call context (+ owner 8)) -52) 3
+        (if (condition_detach_diff (condition_detach_fixture_call context owner) 0) 4
+        (if (condition_detach_diff (condition_detach_fixture_raw_destroyed) 0) 5
+        (if (condition_detach_diff (condition_detach_fixture_closed) 1) 6 0))))))))
+
+; The named normal-joint attachment uses only its assigned word and never
+; causes raw destruction while the exact attached mapping is still held.
+(defn condition_detach_profile_unit ((context :i64) (owner :i64)) :i64
+    (let ((slot (session_condition_slot owner)))
+        (if (condition_detach_diff (- slot owner) 1870456) 7
+        (if (condition_detach_diff (session_condition_bytes) 1870464) 8
+        (if (condition_detach_diff (session_condition_attach owner) 0) 9
+        (if (condition_detach_diff (word_buffer_get slot 0 1) context) 10
+        (if (condition_detach_diff (session_condition_attach owner) -52) 11
+        (let ((armed (condition_detach_fixture_fail)))
+            (if (condition_detach_diff (session_condition_destroy owner) -53) 12
+            (if (condition_detach_diff (condition_detach_fixture_raw_destroyed) 0) 13
+            (if (condition_detach_diff (word_buffer_get slot 0 1) context) 14
+            (if (condition_detach_diff (session_condition_destroy owner) 0) 15
+            (if (condition_detach_diff (word_buffer_get slot 0 1) 0) 16
+            (if (condition_detach_diff (condition_detach_fixture_raw_destroyed) 1) 17 0))))))))))))))
