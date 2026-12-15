@@ -1,0 +1,65 @@
+; Dispatcher and both owners are native. The argument span belongs to the
+; fixture, not to the environment or a guest value.
+(defn checkpoint_dispatch_test_integer ((env :i64) (n :i64)) :i64
+    (let ((arena (fixture_arena env)))
+        (cc_box_scalar arena (fixture_words arena) 3 n)))
+
+(defn checkpoint_dispatch_test_bool ((env :i64) (value :i64) (expected :i64)) :i64
+    (let ((arena (fixture_arena env)))
+        (let ((words (fixture_words arena)))
+            (if (= (cc_kind arena words value) 4)
+                (= (cc_field arena words value 1) expected) 0))))
+
+(defn checkpoint_dispatch_test_fault ((env :i64) (code :i64) (size :i64)) :i64
+    (let ((error_value (fixture_condition env code)))
+        (if (< 0 error_value)
+            (let ((arena (fixture_arena env)) (message (fixture_field env error_value 1)))
+                (= (fixture_text_size arena (fixture_words arena) message) size))
+            0)))
+
+(defn checkpoint_dispatch_test_run ((env :i64) (args :i64) (value :i64)
+                                    (zero :i64) (negative :i64)) :i64
+    (let ((a (word_buffer_set args 0 2 value))
+          (b (word_buffer_set args 1 2 zero)))
+        (if (checkpoint_dispatch_test_bool env (checkpoint_dispatch_owned env 2 args 2) 0)
+            (if (checkpoint_dispatch_test_bool env (checkpoint_dispatch_owned env 1 args 1) 0)
+                (if (checkpoint_dispatch_test_bool env (checkpoint_dispatch_owned env 1 args 1) 1)
+                    (if (checkpoint_dispatch_test_bool env (checkpoint_dispatch_owned env 2 args 2) 1)
+                        (if (checkpoint_dispatch_test_fault env (checkpoint_dispatch_owned env 1 args 1) 27)
+                            (let ((c (word_buffer_set args 1 2 negative)))
+                                (if (checkpoint_dispatch_test_fault env (checkpoint_dispatch_owned env 2 args 2) 48) 0 11))
+                            10)
+                        9)
+                    8)
+                7)
+            6)))
+
+(defn checkpoint_dispatch_test_refusal ((env :i64) (other :i64) (args :i64)
+                                        (value :i64) (negative :i64)) :i64
+    (let ((a (word_buffer_set args 0 2 value))
+          (b (word_buffer_set args 1 2 negative)))
+        (if (= (checkpoint_dispatch_owned 0 0 args 1) -52)
+            (if (= (checkpoint_dispatch_owned env 9 args 1) -52)
+                (if (= (checkpoint_dispatch_owned env 1 0 1) -52)
+                    (if (checkpoint_dispatch_test_fault env (checkpoint_dispatch_owned env 1 1 2) 24)
+                        (if (checkpoint_dispatch_test_fault other (checkpoint_dispatch_owned other 2 args 2) 19)
+                            (let ((c (word_buffer_set args 1 2 value)))
+                                (if (checkpoint_dispatch_test_fault env (checkpoint_dispatch_owned env 2 args 2) 16) 0 22))
+                            21)
+                        20)
+                    19)
+                18)
+            17)))
+
+(defn checkpoint_dispatch_fixture ((env :i64) (other :i64) (args :i64)) :i64
+    (let ((two (checkpoint_dispatch_test_integer env 2))
+          (zero (checkpoint_dispatch_test_integer env 0))
+          (negative (checkpoint_dispatch_test_integer env -1)))
+        (let ((a (word_buffer_set args 0 2 two)))
+            (let ((value (checkpoint_dispatch_owned env 0 args 1)))
+                (if (< 0 value)
+                    (let ((fault (checkpoint_dispatch_test_refusal env other args value negative)))
+                        (if (= fault 0)
+                            (checkpoint_dispatch_test_run env args value zero negative)
+                            fault))
+                    16)))))

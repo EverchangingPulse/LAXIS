@@ -1,0 +1,17 @@
+; Private dispatcher. The caller must exclusively own the trusted worker
+; environment and argument span. The role check verifies the owner layout,
+; not exclusivity. This name is not registered in any guest binding map.
+(defn checkpoint_dispatch_owned ((env :i64) (operation :i64)
+                                 (args :i64) (argc :i64)) :i64
+    (if (if (< 0 env) (checkpoint_owner_role env) 0)
+        (if (if (< operation 0) 0 (< operation 3))
+            (if (= argc (if (= operation 2) 2 1))
+                (if (circular_arguments_ok args argc)
+                    (let ((status (if (= operation 0) (checkpoint_session_make env args argc)
+                                    (if (= operation 1) (checkpoint_session_arrive env args argc)
+                                        (checkpoint_session_await env args argc)))))
+                        (checkpoint_project_status env operation status))
+                    -52)
+                (checkpoint_project_status env operation -51))
+            -52)
+        -52))
