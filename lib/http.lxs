@@ -1,4 +1,70 @@
-(defn http-request (method url headers body) (do (net-request method url headers body)))
+; This policy runs before the platform effect. URL parsing, TLS, redirects
+; and response limits remain the responsibility of the transport.
+(defn http-request-method? (method)
+    (if (eq? method "GET") true
+        (if (eq? method "HEAD") true
+            (if (eq? method "OPTIONS") true
+                (if (eq? method "DELETE") true
+                    (if (eq? method "POST") true (eq? method "PUT")))))))
+
+(defn http-header-token-point? (point)
+    (if (if (< 47 point) (< point 58) false) true
+        (if (if (< 64 point) (< point 91) false) true
+            (if (if (< 96 point) (< point 123) false) true
+                (if (< point 128)
+                    (text-contains? "!#$%&'*+.^_`|~-" (codepoints->text (list point)))
+                    false)))))
+
+(defn http-header-lower-point (point)
+    (if (if (< 64 point) (< point 91) false) (+ point 32) point))
+
+(defn http-header-name? (name)
+    (let ((points (text->codepoints name)) (valid true))
+        (let ((pending points))
+            (loop (if valid (cons? pending) false)
+                (set valid (http-header-token-point? (car pending)))
+                (set pending (cdr pending))))
+        (if (if valid (cons? points) false)
+            (let ((lower (codepoints->text (map http-header-lower-point points))))
+                (not (if (eq? lower "host") true
+                    (if (eq? lower "content-length") true
+                        (if (eq? lower "transfer-encoding") true (eq? lower "connection"))))))
+            false)))
+
+(defn http-header-valid? (header)
+    (if (if (list? header) (= (length header) 2) false)
+        (let ((name (car header)) (value (at header 1)))
+            (if (if (string? name) (string? value) false)
+                (if (if (text-valid-utf8? name) (text-valid-utf8? value) false)
+                    (if (http-header-name? name)
+                        (not (if (text-contains? value "\r") true (text-contains? value "\n")))
+                        false)
+                    false)
+                false))
+        false))
+
+(defn http-validate-request (method url headers body)
+    (if (if (string? method) (http-request-method? method) false) unit
+        (error "unsupported HTTP method"))
+    (if (if (string? url) (text-valid-utf8? url) false) unit
+        (error "HTTP URL must be UTF-8 text"))
+    (if (if (string? body) (text-valid-utf8? body) false) unit
+        (error "HTTP body must be UTF-8 text"))
+    (let ((size (text-length body)))
+        (if (> size 1048576) (error "request too large") unit)
+        (if (if (> size 0) (not (if (eq? method "POST") true (eq? method "PUT"))) false)
+            (error "body requires POST or PUT") unit))
+    (if (if (list? headers) (not (> (length headers) 32)) false) unit
+        (error "invalid HTTP header list"))
+    (let ((pending headers))
+        (loop (cons? pending)
+            (if (http-header-valid? (car pending)) unit (error "invalid request header"))
+            (set pending (cdr pending))))
+    unit)
+
+(defn http-request (method url headers body)
+    (http-validate-request method url headers body)
+    (net-request method url headers body))
 (defn http-get (url) (do (http-request "GET" url nil "")))
 (defn http-get-with (url headers) (do (http-request "GET" url headers "")))
 (defn http-post (url headers body) (do (http-request "POST" url headers body)))
