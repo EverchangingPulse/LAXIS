@@ -1,0 +1,22 @@
+; Host fixture for the fixed, private one-argument boxed entry. The source
+; capture and compilation are real, but no Studio selector calls this yet.
+(defn named-entry-refusal (bundle expected)
+    (assert-equal expected
+        (try (do (studio-project-compile-copied-named-pair bundle) nil)
+             (catch condition failure (ex-message failure)))))
+
+(defn named-entry-test (unused)
+    (let ((sources (direct-test-sources direct-test-leaf direct-test-root)))
+        (let ((capture (named-receipt-test-capture sources named-receipt-manifests sources)))
+            (let ((malformed "Named Project child argument must contain root text and one capture"))
+                (named-entry-refusal nil malformed)
+                (named-entry-refusal (list "main.lxp") malformed)
+                (named-entry-refusal (list "main.lxp" capture 'extra) malformed)
+                (named-entry-refusal (cons "main.lxp" 12) malformed)
+                (named-entry-refusal (cons "main.lxp" (cons capture 12)) malformed)
+                (named-entry-refusal (list 42 capture) malformed)
+                (named-entry-refusal (list "other.lxp" capture)
+                    "Named Project sources lack exact freshness coverage")
+                (assert-equal (studio-project-named-compile-pair "main.lxp" capture)
+                    (studio-project-compile-copied-named-pair (list "main.lxp" capture)))
+                (list true "One named child argument matches exact canonical image and packet")))))
