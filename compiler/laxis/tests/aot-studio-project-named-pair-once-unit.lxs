@@ -1,0 +1,26 @@
+; Exercise the actual source planner/compiler, but intercept its call count.
+(def named-pair-once-original studio-project-named-compile-image)
+(def named-pair-once-count 0)
+
+(defn studio-project-named-compile-image (root capture)
+    (set named-pair-once-count (+ named-pair-once-count 1))
+    (named-pair-once-original root capture))
+
+(defn named-pair-once-test (unused)
+    (let ((sources (direct-test-sources direct-test-leaf direct-test-root)))
+        (let ((capture (named-receipt-test-capture sources named-receipt-manifests sources)))
+            (let ((canonical (named-pair-once-original "main.lxp" capture))
+                  (packet (studio-project-named-compile-packet "main.lxp" capture)))
+                (set named-pair-once-count 0)
+                (let ((pair (studio-project-named-compile-pair "main.lxp" capture)))
+                    (assert-equal 1 named-pair-once-count)
+                    (assert-equal 2 (length pair))
+                    (assert-equal (car canonical) (car pair))
+                    (assert-equal packet (at pair 1))
+                    (assert-equal (car pair) (named-packet-test-tail packet 110))
+                    (assert-equal '(366 476) (map length pair))
+                    (assert-equal "Named Project sources lack exact freshness coverage"
+                        (try (do (studio-project-named-compile-pair "other.lxp" capture) nil)
+                             (catch condition failure (ex-message failure))))
+                    (assert-equal 2 named-pair-once-count)
+                    (list true "One genuine Project compile produced the two exact sealed pair values"))))))
