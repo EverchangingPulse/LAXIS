@@ -318,10 +318,12 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/studio_scalar_file_build.lxs" scalar-file-build.lxs
     cp "$root/android-runtime/studio_scalar_inspect.lxs" scalar-inspect.lxs
     if (( profile == 3 )); then
-        cat "$root/android-runtime/studio_scalar_run.lxs" \
+        cat "$root/android-runtime/studio_project_run_inputs.lxs" \
+            "$root/android-runtime/studio_scalar_run.lxs" \
             "$root/android-runtime/studio_boxed_run_source.lxs" > scalar-run.lxs
     else
-        cat "$root/android-runtime/studio_scalar_run.lxs" > scalar-run.lxs
+        cat "$root/android-runtime/studio_project_run_inputs.lxs" \
+            "$root/android-runtime/studio_scalar_run.lxs" > scalar-run.lxs
         cat >> scalar-run.lxs <<'LXS'
 
 (defn studio-native-run-source (source)

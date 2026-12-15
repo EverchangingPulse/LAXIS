@@ -470,6 +470,7 @@ function(laxis_generate_workspace_seed target)
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../lib/collections.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_scalar_file_build.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_scalar_inspect.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_project_run_inputs.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_scalar_run.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_boxed_run_source.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_native_task.lxs"

@@ -25,6 +25,15 @@
         (set status (if (car result) "Native Run succeeded" "Native Run failed"))
         (set panel (if (car result) "Console" "Problems"))))
 
+; Preserve the ordinary workspace read limit for the single-source route.
+; Execute the saved value we read, never the active editor buffer.
+(defn studio-project-run-captured (record entry)
+    (let ((source (host-read entry))
+          (manifest (host-read (car record))))
+        (if (studio-project-input-manifest-match? record manifest)
+            (studio-scalar-run-source source)
+            (list false "Project Run manifest changed before execution."))))
+
 ; Run may enter the scalar native lane only for a complete one-source plan.
 ; A dependency or additional source is not ignored or evaluated as text.
 (defn studio-project-run-plan (root)
@@ -36,7 +45,7 @@
                         (let ((sources (at (car record) 2))
                               (entry (ps-entry-path root (at (car record) 1))))
                             (if (if (= (length sources) 1) (eq? entry (car sources)) false)
-                                (studio-scalar-run-source (host-read entry))
+                                (studio-project-run-captured (car record) entry)
                                 (list false "Project Run needs a linked native image for multiple source files.")))
                         (list false "Project Run needs a linked native image for project dependencies.")))
                 plan))))

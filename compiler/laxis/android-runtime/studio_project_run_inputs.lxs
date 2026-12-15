@@ -1,0 +1,91 @@
+; The planner owns graph validation and order. The catalogue consumes only
+; source rows; the freshness check also covers the exact saved manifests.
+(defn studio-project-input-read (path)
+    (let ((bytes (studio-test-explorer-read path)))
+        (if (string? bytes)
+            (if (< 131072 (text-length bytes))
+                (list false (text+ path ": Project Run input exceeds 128 KiB."))
+                (list true bytes))
+            (list false (text+ path ": Could not capture Project Run input.")))))
+
+(defn studio-project-input-capture (paths files total rows)
+    (if (null? paths) (list true (reverse rows) total)
+        (let ((path (car paths)))
+            (if (if (string? path) (if (host-safe-path? path) (member? path files) false) false)
+                (let ((read (studio-project-input-read path)))
+                    (if (car read)
+                        (let ((bytes (at read 1)))
+                            (let ((next (+ total (text-length bytes))))
+                                (if (< 262144 next)
+                                    (list false "Project Run inputs exceed 256 KiB.")
+                                    (studio-project-input-capture (cdr paths) files next
+                                        (cons (list path bytes) rows)))))
+                        read))
+                (list false (if (string? path) (text+ "Invalid Project Run input: " path) "Invalid Project Run input path."))))))
+
+(defn studio-project-input-datum=? (left right)
+    (if (cons? left)
+        (if (cons? right)
+            (if (studio-project-input-datum=? (car left) (car right))
+                (studio-project-input-datum=? (cdr left) (cdr right)) false)
+            false)
+        (if (cons? right) false (eq? left right))))
+
+(defn studio-project-input-manifest-match? (record bytes)
+    (let ((module (ps-module-name (car record))))
+        (let ((parsed (if module (lxd-read bytes) (host-layout-read bytes))))
+            (if (car parsed)
+                (if module
+                    (if (eq? (at parsed 1) 'module)
+                        (if (eq? (at parsed 2) module)
+                            (studio-project-input-datum=? (at record 1) (at parsed 3))
+                            false)
+                        false)
+                    (studio-project-input-datum=? (at record 1) (at parsed 1)))
+                false))))
+
+(defn studio-project-input-manifests-match? (records rows)
+    (if (null? records) (null? rows)
+        (let ((record (car records)) (row (car rows)))
+            (if (if (eq? (car record) (car row))
+                    (studio-project-input-manifest-match? record (at row 1)) false)
+                (studio-project-input-manifests-match? (cdr records) (cdr rows))
+                false))))
+
+(defn studio-project-input-fresh? (rows)
+    (if (null? rows) true
+        (let ((row (car rows)))
+            (let ((saved (studio-project-input-read (car row))))
+                (if (if (car saved) (eq? (at row 1) (at saved 1)) false)
+                    (studio-project-input-fresh? (cdr rows))
+                    false)))))
+
+; Accept the stock successful plan from the same host-files listing. Capture
+; rereads each manifest and requires structural equivalence to the planned
+; document; it does not claim that comments or layout bytes match its first read.
+; The result is (true entry compile-rows freshness-rows), or a failure.
+(defn studio-project-run-inputs (root plan files)
+    (if (not (car plan)) plan
+        (let ((records (at plan 1)))
+            (if (null? records) (list false "Project Run has no planned files.")
+                (let ((owner (car (reverse records)))
+                      (paths (ps-unique (reduce append (map (fn (row) (at row 2)) records) nil))))
+                    (if (not (eq? root (car owner)))
+                        (list false "Project Run expects the root manifest last.")
+                        (let ((entry (ps-entry-path root (at owner 1))))
+                            (if (not (member? entry (at owner 2)))
+                                (list false "Project Run entry is not owned by the root project.")
+                                (if (< 64 (+ (length paths) (length records)))
+                                    (list false "Project Run supports at most 64 captured inputs.")
+                                    (let ((manifests (studio-project-input-capture
+                                                      (map car records) files 0 nil)))
+                                        (if (not (car manifests)) manifests
+                                            (if (not (studio-project-input-manifests-match?
+                                                       records (at manifests 1)))
+                                                (list false "Project Run manifest changed during planning.")
+                                                (let ((sources (studio-project-input-capture
+                                                                paths files (at manifests 2) nil)))
+                                                    (if (car sources)
+                                                        (list true entry (at sources 1)
+                                                            (append (at manifests 1) (at sources 1)))
+                                                        sources))))))))))))))
