@@ -40,6 +40,22 @@
                         (if (worker_mixed_role child) child -52))))
             -52)))
 
+; Transfer and marking use the same local mapping, in sequence. The
+; transfer memo may be released as soon as the reply belongs to the UI.
+(defn worker_console_scratch_words () :i64
+    (+ (* 3 (worker_program_slots)) 2))
+
+(defn worker_console_retire_slots ((env :i64) (arena :i64) (aw :i64)
+                                  (session :i64) (scratch :i64)) :i64
+    (let ((used (word_buffer_get arena 0 aw)))
+        (if (< used (word_div (worker_program_slots) 2)) 0
+            (let ((cut (native_heap_console_slot_cut env aw session scratch
+                           (worker_console_scratch_words))))
+                ; Resource-backed or unrecognized live graphs simply skip
+                ; this optimization. Do not rewind the raw text slab.
+                (if (if (< cut 0) 0 (< cut used))
+                    (word_buffer_set arena 0 aw cut) 0)))))
+
 (defn worker_console_eval ((ui :i64) (child :i64) (source :i64)
                             (memo :i64) (mw :i64)) :i64
     (let ((origin (circular_session_arena ui)) (target (circular_session_arena child))
@@ -48,13 +64,17 @@
             (if (< 0 session)
                 (let ((copied (worker_result_copy origin ow target tw source memo mw)))
                     (if (< copied 0) copied
-                        (worker_transfer_outcome target tw origin ow
-                            (worker_console_eval_session child session copied) memo mw)))
+                        (let ((reply (worker_transfer_outcome target tw origin ow
+                                      (worker_console_eval_session child session copied) memo mw)))
+                            (if (< 0 reply)
+                                (let ((retired (worker_console_retire_slots child target tw session memo)))
+                                    reply)
+                                reply))))
                 -52))))
 
 (defn worker_console_with_scratch ((ui :i64) (source :i64) (provider :i64)) :i64
     (let ((words (worker_batch_memo_words)))
-        (let ((bytes (* 8 words)))
+        (let ((bytes (* 8 (worker_console_scratch_words))))
             (let ((memo (worker_platform_map 0 bytes 3 34 -1 0)))
                 (if (< 0 memo)
                     (let ((child (worker_console_child ui provider memo words)))

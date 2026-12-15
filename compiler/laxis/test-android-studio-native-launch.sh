@@ -3,6 +3,47 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
 
+if [[ ${1:-} == --production-console-retirement ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-console-retirement LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; }
+    python3 - "$(realpath -- "$3")" "$(realpath -- "$2")" <<'PYTHON'
+import json
+import subprocess
+import sys
+import tempfile
+
+qemu, cli = sys.argv[1:]
+workload = "(do" + " (* 6 7)" * 35 + ")"
+register = ("(do (def seen 0) "
+            "(def scheduled (after-ms 9 (let ((v 42)) (fn (due) (set seen v))))) scheduled)")
+deliver = "(list (advance-time-ms 9) seen)"
+requests = [register] + [workload] * 27 + [deliver, "(do (print 17) 29)", "(* 6 7)"]
+
+def consoles(model):
+    if isinstance(model, list):
+        if len(model) > 3 and model[0] == "console" and isinstance(model[3], str):
+            yield model[3]
+        else:
+            for child in model:
+                yield from consoles(child)
+
+with tempfile.TemporaryDirectory() as work:
+    args = [qemu, cli, "studio-request", work, "panel", "Console", ""]
+    for source in requests:
+        args += ["eval", source, ""]
+    run = subprocess.run(args, text=True, capture_output=True, timeout=90)
+    assert run.returncode == 0, (run.returncode, run.stderr)
+    outputs = [json.loads(row) for row in run.stdout.splitlines()]
+    assert len(outputs) == len(requests) + 1, len(outputs)
+    for model in outputs[2:29]:
+        assert any(text.endswith("\n42\n") for text in consoles(model)), model
+    expected = (f"> {deliver}\n(1 42)\n\n"
+                "> (do (print 17) 29)\n17\n29\n\n> (* 6 7)\n42\n")
+    assert any(text.endswith(expected) for text in consoles(outputs[-1])), outputs[-1]
+print("PASS: Console reuses temporary slots while preserving capture and output")
+PYTHON
+    exit 0
+fi
+
 if [[ ${1:-} == --production-extract-method ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-extract-method LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; }
     python3 - "$(realpath -- "$3")" "$(realpath -- "$2")" <<'PYTHON'

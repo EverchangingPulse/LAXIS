@@ -313,6 +313,9 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_batch.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_program.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_studio_console_owner.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_timer_event_layout.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_heap_mark.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_heap_roots.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_bindings.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_runtime_worker.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_runtime_worker.lxd"
@@ -397,7 +400,7 @@ function(laxis_generate_workspace_seed target)
                         set(profile --production-sparse-queue-silent)
                     endif()
                 endif()
-                foreach(unit IN ITEMS native_timer_event_layout native_heap_mark native_heap_roots native_heap_sparse_mark studio_sparse_reachability)
+                foreach(unit IN ITEMS native_heap_sparse_mark studio_sparse_reachability)
                     list(APPEND stage_policy "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${unit}.lxs")
                 endforeach()
             endif()

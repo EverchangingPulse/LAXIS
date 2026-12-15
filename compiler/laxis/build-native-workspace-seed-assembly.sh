@@ -358,12 +358,18 @@ LXS
           cat "$root/android-runtime/native_worker_batch.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_program.lxs"; printf '\n'
           cat "$root/android-runtime/native_studio_console_owner.lxs"; printf '\n'
+          if [[ $owned_services == false ]]; then
+              cat "$root/android-runtime/native_timer_event_layout.lxs"; printf '\n'
+          fi
+          for unit in native_heap_mark native_heap_roots; do
+              cat "$root/android-runtime/${unit}.lxs"; printf '\n'
+          done
           if [[ $sparse_queue == true ]]; then
               for unit in owner_storage queue_ranges queue_boxes worker_transfer worker_graph live_owner; do
                   cat "$root/android-runtime/studio_sparse_${unit}.lxs"; printf '\n'
               done
               if [[ $sparse_audit != false ]]; then
-                  for unit in native_timer_event_layout native_heap_mark native_heap_roots native_heap_sparse_mark studio_sparse_reachability; do
+                  for unit in native_heap_sparse_mark studio_sparse_reachability; do
                       cat "$root/android-runtime/${unit}.lxs"; printf '\n'
                   done
               fi
@@ -3700,6 +3706,18 @@ fi
                     (arm64-reader-entry-catalog (append preceding rest) imports))
                 (launch-worker-typed-block rest (append preceding chunk) imports)))))
 
+(defn launch-worker-timer-layout-imports ()
+    ; The compiled service archive owns these symbols in production.
+    ; Compatibility profiles emit the layout locally for their legacy ABI.
+    (if (null? (launch-owned-service-bindings)) nil
+        '((event_timer_owner_capacity 0 "laxis_reader_event_timer_owner_capacity")
+          (event_timer_owner_levels 0 "laxis_reader_event_timer_owner_levels")
+          (event_timer_owner_magic 0 "laxis_reader_event_timer_owner_magic")
+          (event_timer_owner_timer_words 0 "laxis_reader_event_timer_owner_timer_words")
+          (timer_event_public_capacity 1 "laxis_reader_timer_event_public_capacity")
+          (timer_event_public_timer_words 1 "laxis_reader_timer_event_public_timer_words")
+          (timer_event_public_event_words 1 "laxis_reader_timer_event_public_event_words"))))
+
 (defn launch-worker-service-imports ()
     ; Profiles with the compiled public owner also use it for workers.
     ; The compatibility-only profiles still compile against their old ABI.
@@ -3753,6 +3771,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
             (append (launch-mixed-worker-imports) (if audit? (launch-worker-audit-imports) nil)
                     (if sparse? (launch-worker-sparse-imports (eq? audit? 3)) nil)
                     (launch-worker-service-imports)
+                    (launch-worker-timer-layout-imports)
                     (if sparse? nil (launch-wiki-catalogue-imports))
                     '((native_buffer_capability 0 "")
               (worker_platform_start 3 "laxis_worker_platform_start")
