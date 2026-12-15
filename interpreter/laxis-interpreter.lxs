@@ -186,7 +186,15 @@
   (let ((raw (%li-guest-slot-read value key)) (session (%li-session-frame caller)))
     (let ((hook (%li-inherited-slot-policy (class-of value) 1
                    (raw-slot session 'classes) (raw-slot session 'slot-policies))))
-      (if (null? hook) raw (%li-call hook (list value key raw) caller)))))
+      (let ((exposed (if (null? hook) raw (%li-call hook (list value key raw) caller))))
+        ; A reader can mask, replace or rewrite the slot. Force only the
+        ; original canonical promise if that very value is still stored.
+        (if (if (object? raw)
+                (if (eq? (class-of raw) %promise-class)
+                    (if (eq? exposed raw) (eq? (%li-guest-slot-read value key) raw) false)
+                    false)
+                false)
+            (force raw) exposed)))))
 
 (defn %li-guest-set-slot (value key replacement caller)
   (let ((raw (%li-guest-slot-read value key)) (session (%li-session-frame caller)))
