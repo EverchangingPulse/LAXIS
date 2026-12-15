@@ -89,3 +89,32 @@
                                                         (list true entry (at sources 1)
                                                             (append (at manifests 1) (at sources 1)))
                                                         sources))))))))))))))
+
+; These rows are value copies of saved text, not an authority token. The
+; request owner must mint its private receipt only after this check returns.
+; An external writer is not locked: this proves repeated observations match,
+; not that the directory stayed unchanged between observations.
+(defn studio-project-run-explicit? (records)
+    (if (null? records) true
+        (if (eq? (ps-field (at (car records) 1) 'sources nil) 'auto)
+            false
+            (studio-project-run-explicit? (cdr records)))))
+
+(defn studio-project-run-receipt-inputs (root plan files)
+    (if (not (car plan)) plan
+        (if (studio-project-run-explicit? (at plan 1))
+            (let ((snapshot (studio-project-run-inputs root plan files)))
+                (if (car snapshot)
+                    (if (< 32 (length (at snapshot 2)))
+                        (list false "Project Run supports at most 32 compiler sources.")
+                        (let ((current-files (host-files)))
+                            (let ((current-plan (ps-plan-in root current-files)))
+                                (if (if (car current-plan)
+                                        (studio-project-input-datum=? (at plan 1) (at current-plan 1))
+                                        false)
+                                    (if (studio-project-input-fresh? (at snapshot 3))
+                                        snapshot
+                                        (list false "Project Run inputs changed during receipt capture."))
+                                    (list false "Project Run plan changed during receipt capture.")))))
+                    snapshot))
+            (list false "Project Run compiler receipt requires explicitly declared sources."))))

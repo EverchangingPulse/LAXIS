@@ -34,9 +34,16 @@
             (studio-scalar-run-source source)
             (list false "Project Run manifest changed before execution."))))
 
-; Run may enter the scalar native lane only for a complete one-source plan.
-; A dependency or additional source is not ignored or evaluated as text.
-(defn studio-project-run-plan (root)
+(defn studio-project-run-linked (root plan files linked-owner reason)
+    (if (null? linked-owner)
+        (list false reason)
+        (let ((snapshot (studio-project-run-receipt-inputs root plan files)))
+            (if (car snapshot) (funcall linked-owner snapshot) snapshot))))
+
+; The launch-owned caller chooses the capability, never the request payload.
+; Stock Run has no linked owner yet, so it performs no extra saved reads and
+; returns the original unsupported results. The scalar path is unchanged.
+(defn studio-project-run-plan-by (root linked-owner)
     (let ((files (host-files)))
         (let ((plan (ps-plan-in root files)))
             (if (car plan)
@@ -46,9 +53,14 @@
                               (entry (ps-entry-path root (at (car record) 1))))
                             (if (if (= (length sources) 1) (eq? entry (car sources)) false)
                                 (studio-project-run-captured (car record) entry)
-                                (list false "Project Run needs a linked native image for multiple source files.")))
-                        (list false "Project Run needs a linked native image for project dependencies.")))
+                                (studio-project-run-linked root plan files linked-owner
+                                    "Project Run needs a linked native image for multiple source files.")))
+                        (studio-project-run-linked root plan files linked-owner
+                            "Project Run needs a linked native image for project dependencies.")))
                 plan))))
+
+(defn studio-project-run-plan (root)
+    (studio-project-run-plan-by root nil))
 
 (defn ps-run-plan ()
     (let ((result (studio-project-run-plan (ps-root))))
