@@ -34,6 +34,33 @@
             (condition-primitive-label "mixed_numeric_type" ":runtime-error")
             (condition-primitive-label "mixed_numeric_message" message))))
 
+; Conversion diagnostics belong to the public constructor, never to the
+; bounded decimal primitive also used by the source reader.
+(defn condition-primitive-bigint-constructor ()
+    (text+
+        ".text\n.p2align 2\n.hidden laxis_native_bigint_constructor_condition\n"
+        ".type laxis_native_bigint_constructor_condition,%function\n"
+        "laxis_native_bigint_constructor_condition:\n"
+        "    stp x19,x30,[sp,#-48]!\n    stp x20,x21,[sp,#16]\n    str x22,[sp,#32]\n"
+        "    mov x19,x0\n    cbz x1,1f\n"
+        "    bl laxis_condition_mixed_numeric_type_name\n    mov x20,x0\n    mov x2,#14\n"
+        "    adrp x21,.Lcondition_bigint_invalid_decimal_bytes\n"
+        "    add x21,x21,:lo12:.Lcondition_bigint_invalid_decimal_bytes\n    mov x22,#19\n    b 2f\n"
+        "1:\n    bl laxis_condition_bigint_integer_type_name\n    mov x20,x0\n    mov x2,#11\n"
+        "    adrp x21,.Lcondition_bigint_expected_integer_bytes\n"
+        "    add x21,x21,:lo12:.Lcondition_bigint_expected_integer_bytes\n    mov x22,#16\n"
+        "2:\n    mov x0,x19\n    mov x1,x20\n    bl laxis_native_intern_build_symbol\n"
+        "    tbnz x0,#63,3f\n    mov x20,x0\n"
+        "    mov x0,x19\n    mov x1,x21\n    mov x2,x22\n    bl laxis_native_startup_literal_text\n"
+        "    tbnz x0,#63,3f\n    mov x1,x0\n    mov x2,x20\n    mov x0,x19\n"
+        "    bl laxis_reader_native_raise_error_value\n"
+        "3:\n    ldr x22,[sp,#32]\n    ldp x20,x21,[sp,#16]\n    ldp x19,x30,[sp],#48\n    ret\n"
+        ".size laxis_native_bigint_constructor_condition,.-laxis_native_bigint_constructor_condition\n"
+        (condition-primitive-label "bigint_integer_type" ":type-error")
+        ".pushsection .rodata,\"a\",%progbits\n"
+        ".Lcondition_bigint_invalid_decimal_bytes: .ascii \"invalid big integer\"\n"
+        ".Lcondition_bigint_expected_integer_bytes: .ascii \"expected integer\"\n.popsection\n"))
+
 (defn emit-native-condition-primitive (source)
     (list true
         (text+ (arm64-standalone-reader-unit (read source)
@@ -51,6 +78,7 @@
             (condition-primitive-label "exception" ":exception-info")
             (condition-primitive-label "error" ":error")
             (condition-primitive-mixed-numeric)
+            (condition-primitive-bigint-constructor)
             (condition-primitive-aliases
                 '((laxis_native_condition_type type) (laxis_native_condition_message message)
                   (laxis_native_condition_data data) (laxis_native_condition_cause cause)

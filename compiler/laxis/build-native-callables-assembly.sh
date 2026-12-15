@@ -323,6 +323,7 @@ LXS
               (native_box_bool 2 "laxis_native_startup_bool")
               (native_less_raw 5 "laxis_reader_native_less_raw")
               (native_mixed_numeric_condition 1 "laxis_native_mixed_numeric_condition")
+              (native_bigint_constructor_condition 2 "laxis_native_bigint_constructor_condition")
               (native_condition_make 5 "laxis_reader_native_condition_make")
               (native_condition_raise 2 "laxis_reader_native_condition_raise")
               (native_error_expected_text 1 "laxis_reader_native_error_expected_text")

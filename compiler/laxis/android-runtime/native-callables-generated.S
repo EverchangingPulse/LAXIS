@@ -33738,6 +33738,31 @@ laxis_reader_native_bigint:
     ldr x2, [sp, #0]
     bl laxis_reader_bigint_from_decimal
     add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_bigint_lletlf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_bigint_constructor_condition
+    add sp, sp, #32
+    b .Llaxis_reader_native_bigint_body_return
+.Llaxis_reader_native_bigint_lletlf:
+    sub x9, x29, #80
+    ldr x0, [x9]
     b .Llaxis_reader_native_bigint_body_return
 .Llaxis_reader_native_bigint_llef:
     sub x9, x29, #64
@@ -33829,10 +33854,29 @@ laxis_reader_native_bigint:
     add sp, sp, #32
     b .Llaxis_reader_native_bigint_body_return
 .Llaxis_reader_native_bigint_lleef:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_bigint_lleeef
     movz x0, #65484
     movk x0, #65535, lsl #16
     movk x0, #65535, lsl #32
     movk x0, #65535, lsl #48
+    b .Llaxis_reader_native_bigint_body_return
+.Llaxis_reader_native_bigint_lleeef:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_bigint_constructor_condition
+    add sp, sp, #32
     b .Llaxis_reader_native_bigint_body_return
 .Llaxis_reader_native_bigint_body_return:
     mov sp, x29
@@ -56930,6 +56974,64 @@ laxis_condition_mixed_numeric_message_name:
 .pushsection .rodata,"a",%progbits
 .Lcondition_mixed_numeric_message_bytes:
     .ascii "mixing bigint and float requires explicit conversion"
+.popsection
+.text
+.p2align 2
+.hidden laxis_native_bigint_constructor_condition
+.type laxis_native_bigint_constructor_condition,%function
+laxis_native_bigint_constructor_condition:
+    stp x19,x30,[sp,#-48]!
+    stp x20,x21,[sp,#16]
+    str x22,[sp,#32]
+    mov x19,x0
+    cbz x1,1f
+    bl laxis_condition_mixed_numeric_type_name
+    mov x20,x0
+    mov x2,#14
+    adrp x21,.Lcondition_bigint_invalid_decimal_bytes
+    add x21,x21,:lo12:.Lcondition_bigint_invalid_decimal_bytes
+    mov x22,#19
+    b 2f
+1:
+    bl laxis_condition_bigint_integer_type_name
+    mov x20,x0
+    mov x2,#11
+    adrp x21,.Lcondition_bigint_expected_integer_bytes
+    add x21,x21,:lo12:.Lcondition_bigint_expected_integer_bytes
+    mov x22,#16
+2:
+    mov x0,x19
+    mov x1,x20
+    bl laxis_native_intern_build_symbol
+    tbnz x0,#63,3f
+    mov x20,x0
+    mov x0,x19
+    mov x1,x21
+    mov x2,x22
+    bl laxis_native_startup_literal_text
+    tbnz x0,#63,3f
+    mov x1,x0
+    mov x2,x20
+    mov x0,x19
+    bl laxis_reader_native_raise_error_value
+3:
+    ldr x22,[sp,#32]
+    ldp x20,x21,[sp,#16]
+    ldp x19,x30,[sp],#48
+    ret
+.size laxis_native_bigint_constructor_condition,.-laxis_native_bigint_constructor_condition
+.hidden laxis_condition_bigint_integer_type_name
+laxis_condition_bigint_integer_type_name:
+    adrp x0, .Lcondition_bigint_integer_type_bytes
+    add x0, x0, :lo12:.Lcondition_bigint_integer_type_bytes
+    ret
+.pushsection .rodata,"a",%progbits
+.Lcondition_bigint_integer_type_bytes:
+    .ascii ":type-error"
+.popsection
+.pushsection .rodata,"a",%progbits
+.Lcondition_bigint_invalid_decimal_bytes: .ascii "invalid big integer"
+.Lcondition_bigint_expected_integer_bytes: .ascii "expected integer"
 .popsection
 .global laxis_native_condition_type
 .hidden laxis_native_condition_type

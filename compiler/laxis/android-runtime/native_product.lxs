@@ -281,11 +281,13 @@
     (let ((arena (native_arena env)))
         (let ((kind (native_kind arena value)))
             (if (= kind 10) value
-                (if (= kind 1) (bigint_from_decimal env arena value)
+                (if (= kind 1)
+                    (let ((converted (bigint_from_decimal env arena value)))
+                        (if (= converted -52) (native_bigint_constructor_condition env 1) converted))
                     (if (= kind 3)
                         (let ((buffer (native_big_buffer 8)))
                             (if (= buffer 0) -53
                                 (let ((copied (product_magnitude arena value 1 buffer 0 8 0 0)))
                                     (native_big_release buffer
                                         (native_big_box env buffer (native_big_normal_width buffer 8))))))
-                        -52))))))
+                        (if (< kind 0) -52 (native_bigint_constructor_condition env 0))))))))
