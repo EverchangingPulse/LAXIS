@@ -48,3 +48,15 @@
                     (assert-equal '(366 476) (map length candidate))
                     (assert-equal stock candidate)))))
     (list true "Parsed Project pair exactly matches the complete 366-byte image and 476-byte packet"))
+
+(defn named-parsed-copied-entry-test (unused)
+    (let ((sources (direct-test-sources direct-test-leaf direct-test-root)))
+        (let ((capture (named-receipt-test-capture sources named-receipt-manifests sources)))
+            (let ((stock (studio-project-named-compile-pair "main.lxp" capture)))
+                (set named-parsed-rereads 0)
+                (let ((actual (studio-project-compile-copied-named-pair
+                                (list "main.lxp" capture))))
+                    (assert-equal 0 named-parsed-rereads)
+                    (assert-equal '(366 476) (map length actual))
+                    (assert-equal stock actual)))))
+    (list true "Fixed named Project child entry preserves both payloads without rereading"))

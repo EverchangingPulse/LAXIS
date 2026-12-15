@@ -9,4 +9,4 @@
                 false)
             false)
         "Named Project child argument must contain root text and one capture")
-    (studio-project-named-compile-pair (car bundle) (car (cdr bundle))))
+    (studio-project-named-compile-parsed-pair (car bundle) (car (cdr bundle))))
