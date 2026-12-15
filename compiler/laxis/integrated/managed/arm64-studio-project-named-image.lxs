@@ -15,25 +15,29 @@
                         "Named Project dependency must emit an ordinary declaration")
                     (list declaration span))))))
 
-(defn studio-project-named-compile-image-by (root capture parsed?)
+(defn studio-project-named-checked-capture (root capture)
     (arm64-require (studio-project-named-receipt-covered? root capture)
         "Named Project sources lack exact freshness coverage")
     (let ((captured (arm64-aot-owned-direct-import-capture (at capture 1) (at capture 2) 1)))
         (arm64-require (if (= (length (at captured 2)) 2)
                             (= (length (at captured 4)) 1) false)
             "Named Project image needs one declaration, one load and one caller")
-        (let ((peer (arm64-aot-owned-direct-peer-captured captured))
-              (leaf (if parsed?
-                        (studio-project-named-parsed-leaf captured)
-                        (studio-project-named-leaf captured)))
-              (relation (car captured)))
-            (let ((image (arm64-aot-encode-module-set
-                            (list (list (at relation 2) (list (car leaf)))
-                                  (list (car relation)
-                                      (list (list 'load (at relation 2)) (car peer)))))))
-                (arm64-require (< (length image) 16385)
-                    "Named Project image exceeds the existing private transfer limit")
-                (list image relation (at peer 2) (at leaf 1))))))
+        captured))
 
+(defn studio-project-named-image-from-parts (captured peer leaf)
+    (let ((relation (car captured)))
+        (let ((image (arm64-aot-encode-module-set
+                        (list (list (at relation 2) (list (car leaf)))
+                              (list (car relation)
+                                  (list (list 'load (at relation 2)) (car peer)))))))
+            (arm64-require (< (length image) 16385)
+                "Named Project image exceeds the existing private transfer limit")
+            (list image relation (at peer 2) (at leaf 1)))))
+
+; Deliberately keep the source-reading leaf out of the selected native
+; child's call graph. Both routes use the same validated capture and writer.
 (defn studio-project-named-compile-image (root capture)
-    (studio-project-named-compile-image-by root capture false))
+    (let ((captured (studio-project-named-checked-capture root capture)))
+        (let ((peer (arm64-aot-owned-direct-peer-captured captured))
+              (leaf (studio-project-named-leaf captured)))
+            (studio-project-named-image-from-parts captured peer leaf))))
