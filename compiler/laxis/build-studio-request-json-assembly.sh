@@ -13,6 +13,7 @@ case ${1:-} in
     --studio-json-owner-probe) profile=json-owner-probe; shift ;;
     --studio-session-owner) profile=session-owner; shift ;;
     --joint-studio-session-owner) profile=joint-session-owner; shift ;;
+    --joint-window-preview-session-owner) profile=joint-window-preview-session-owner; shift ;;
     --joint-project-compile-only-session-owner) profile=joint-project-session-owner; shift ;;
     --studio-session-owner-probe) profile=session-owner-probe; shift ;;
     --sparse-studio-session-owner) profile=sparse-session-owner; shift ;;
@@ -24,7 +25,7 @@ if [[ ${1:-} == --retained-service-capacity ]]; then
     retained_capacity=true
     shift
 fi
-if (( $# != 2 )); then echo "Usage: $0 [--standalone-app|--standalone-launch-owner|--standalone-owner-retained|--standalone-owner-retained-test|--standalone-owner-capacity-test|--standalone-owner-services|--studio-json-owner|--studio-json-owner-probe|--studio-session-owner|--joint-studio-session-owner|--studio-session-owner-probe|--sparse-studio-session-owner|--text-view] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--standalone-app|--standalone-launch-owner|--standalone-owner-retained|--standalone-owner-retained-test|--standalone-owner-capacity-test|--standalone-owner-services|--studio-json-owner|--studio-json-owner-probe|--studio-session-owner|--joint-studio-session-owner|--joint-window-preview-session-owner|--studio-session-owner-probe|--sparse-studio-session-owner|--text-view] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -45,6 +46,23 @@ cd "$work"
     fi
     if [[ $profile == *session-owner* ]]; then
         cat -- "$managed/arm64-studio-session-owner-emitter.lxs"
+        if [[ $profile == joint-window-preview-session-owner ]]; then
+            cat -- "$managed/arm64-closed-source-units.lxs"
+            # Exact existing build-time declaration, not a second rewrite.
+            awk '
+                /^[(]defn launch-rewrite-exact / { found++; active=1 }
+                active && /^$/ { active=0 }
+                active { print }
+                END { if (found != 1) exit 2 }
+            ' "$root/build-native-workspace-seed-assembly.sh"
+            for unit in layout lifecycle selected; do
+                cat -- "$managed/arm64-studio-window-preview-$unit.lxs"; printf '\n'
+            done
+            printf '%s\n' '(defn emit-joint-window-preview-session-owner (src joint project layout support)
+                (list true (arm64-studio-session-owner-with-preview src
+                    (read joint) (read project) (read layout) (read support)
+                    (quote plain-joint-tasks))))'
+        fi
         if [[ $profile == joint-project-session-owner ]]; then
             cat -- "$managed/arm64-project-compile-only-profile.lxs"
             printf '%s\n' '(defn emit-joint-project-session-owner (src joint) (list true (arm64-studio-session-owner-with-project-compile-only src (read joint))))'
@@ -357,6 +375,28 @@ if [[ $profile == session-owner-probe ]]; then
         "($(cat "$root/tests_studio_session_owner.lxs")
 )" > generated.S
     test -s generated.S
+    sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
+    exit
+fi
+if [[ $profile == joint-window-preview-session-owner ]]; then
+    runtime="$root/android-runtime"
+    "$bootstrap" call-task "$work/compiler.lxs" emit-joint-window-preview-session-owner \
+        "($(cat "$runtime/native_timer_event_layout.lxs" "$runtime/studio_session_owner.lxs" "$runtime/studio-console-transcript-owner.lxs" "$runtime/studio-console-transcript-wire-lease.lxs")
+)" "($(cat "$runtime/studio_session_joint_run.lxs")
+)" "($(cat "$runtime/native_project_compiler_stage.lxs")
+)" "($(cat "$runtime/studio_session_preview_layout.lxs")
+)" "($(cat "$runtime/native_console_window_preview_lease.lxs" "$runtime/native_console_window_preview_lifecycle.lxs" "$runtime/studio_session_preview_attachment.lxs" "$runtime/studio_session_preview_selected.lxs")
+)" > generated.S
+    test -s generated.S
+    # Retain this PC-relative relocation even with --gc-sections. A
+    # Preview raw owner cannot silently link to the ordinary Window seed.
+    cat >> generated.S <<'ASM'
+.pushsection .rodata.laxis_window_preview_pair_v1,"aR",%progbits
+.p2align 3
+.hidden laxis_window_preview_worker_v1
+.xword laxis_window_preview_worker_v1 - .
+.popsection
+ASM
     sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
     exit
 fi

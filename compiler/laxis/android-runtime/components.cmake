@@ -210,7 +210,7 @@ endfunction()
 # Separate build-owned seed routine. Call only during authoritative startup
 # with the Android-owned workspace descriptor, never during source preview.
 function(laxis_generate_workspace_seed target)
-    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;OWNED_SERVICES;MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;SPARSE_QUEUE;SPARSE_QUEUE_AUDIT;SPARSE_QUEUE_RETIRE;SPARSE_QUEUE_SILENT;PROJECT_COMPILE_ONLY" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
+    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;OWNED_SERVICES;MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;SPARSE_QUEUE;SPARSE_QUEUE_AUDIT;SPARSE_QUEUE_RETIRE;SPARSE_QUEUE_SILENT;PROJECT_COMPILE_ONLY;WINDOW_PREVIEW_OWNER" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
     if(seed_UNPARSED_ARGUMENTS OR seed_KEYWORDS_MISSING_VALUES OR
             NOT IS_ABSOLUTE "${seed_BOOTSTRAP}" OR NOT IS_ABSOLUTE "${seed_STUDIO_SOURCE}")
         message(FATAL_ERROR "Workspace seed requires absolute build-owned BOOTSTRAP and STUDIO_SOURCE paths")
@@ -222,6 +222,11 @@ function(laxis_generate_workspace_seed target)
     if(seed_PROJECT_COMPILE_ONLY AND (NOT seed_JOINT_RUN OR seed_JOINT_CALL_TASK
             OR seed_CONSOLE_ASSETS OR seed_SPARSE_QUEUE))
         message(FATAL_ERROR "PROJECT_COMPILE_ONLY requires the regular joint owner alone")
+    endif()
+    if(seed_WINDOW_PREVIEW_OWNER AND (NOT seed_JOINT_CALL_TASK OR NOT seed_JOINT_RUN
+            OR NOT seed_FIRST_STAGE OR NOT seed_PRODUCTION OR NOT seed_OWNED_SERVICES OR NOT seed_MIXED_RETENTION
+            OR seed_CONSOLE_ASSETS OR seed_PROJECT_COMPILE_ONLY OR seed_SPARSE_QUEUE OR seed_NATIVE_ENTRY))
+        message(FATAL_ERROR "WINDOW_PREVIEW_OWNER requires the separate plain retained joint/tasks profile")
     endif()
     if(seed_JOINT_CALL_TASK AND NOT seed_JOINT_RUN)
         message(FATAL_ERROR "JOINT_CALL_TASK requires the compiled Studio joint Run owner")
@@ -497,6 +502,26 @@ function(laxis_generate_workspace_seed target)
                 list(APPEND seed_sources "${project_assembly}")
             endforeach()
         endif()
+        set(preview_seed_profile ordinary)
+        set(preview_owner_inputs "")
+        if(seed_WINDOW_PREVIEW_OWNER)
+            set(preview_seed_profile preview-owner)
+            set(studio_owner_mode --joint-window-preview-session-owner)
+            list(APPEND profile --with-window-preview-owner)
+            list(APPEND preview_owner_inputs
+                "${driver}"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_project_compiler_stage.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_session_preview_layout.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_console_window_preview_lease.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_console_window_preview_lifecycle.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_session_preview_attachment.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_session_preview_selected.lxs")
+        endif()
+        get_property(preview_profile_previous DIRECTORY PROPERTY LAXIS_STUDIO_WINDOW_PREVIEW_PROFILE)
+        if(preview_profile_previous AND NOT preview_profile_previous STREQUAL preview_seed_profile)
+            message(FATAL_ERROR "Use a separate build directory for the optional Window Preview owner profile")
+        endif()
+        set_property(DIRECTORY PROPERTY LAXIS_STUDIO_WINDOW_PREVIEW_PROFILE "${preview_seed_profile}")
         set(owner_assembly "${CMAKE_CURRENT_BINARY_DIR}/${target}-session-owner.S")
         set(owner_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-request-json-assembly.sh")
         add_custom_command(
@@ -507,7 +532,7 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_session_owner.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-console-transcript-owner.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-console-transcript-wire-lease.lxs"
-                ${joint_session_owner_input}
+                ${joint_session_owner_input} ${preview_owner_inputs}
             VERBATIM)
         list(APPEND seed_sources "${owner_assembly}")
         list(APPEND stage_policy "${seed_NATIVE_ENTRY}"

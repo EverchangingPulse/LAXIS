@@ -314,6 +314,15 @@ elif [[ ${1:-} == --first-stage ]]; then
     profile=1
     shift
 fi
+window_preview_owner=false
+if [[ ${1:-} == --with-window-preview-owner ]]; then
+    if [[ $joint_call_task != true || $assets == true || $project_compile_only == true ]]; then
+        echo "Window Preview owner requires the separate plain retained joint/tasks profile" >&2
+        exit 2
+    fi
+    window_preview_owner=true
+    shift
+fi
 native_random=false
 if [[ ${1:-} == --with-native-random ]]; then
     if [[ $mixed_retention != true || $owned_services != true || $mixed_worker_only == true ]]; then
@@ -323,7 +332,7 @@ if [[ ${1:-} == --with-native-random ]]; then
     native_random=true
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-native-random] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-window-preview-owner] [--with-native-random] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 # The stock retained Console owns Window resources. Borrowed and
 # asset-enabled session families keep their existing interpreter layout.
 window_console=false
@@ -550,6 +559,14 @@ fi
     fi
     cat "$root/android-runtime/arm64_real_power_kernel.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_worker_platform.lxs"; printf '\n'
+    if [[ $window_preview_owner == true ]]; then
+        for unit in layout lifecycle selected; do
+            cat -- "$managed/arm64-studio-window-preview-$unit.lxs"; printf '\n'
+        done
+        printf '%s\n' '(defn launch-window-preview-owner? () true)'
+    else
+        printf '%s\n' '(defn launch-window-preview-owner? () false)'
+    fi
     if [[ $window_console == true ]]; then
         cat -- "$managed/arm64-studio-console-window-emitter.lxs"; printf '\n'
         { cat "$root/android-runtime/studio_console_window_bindings.lxs"; printf '\n'
@@ -4085,6 +4102,11 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                 (window-console-primitives)))
                 (arm64-window-console-worker-platform
                     (read (text+ "(" (read-text-file "console-window-worker.lxs") "\n)")))) "")
+        (if (launch-window-preview-owner?)
+            (text+ ".pushsection .rodata.laxis_window_preview_worker_v1,\"a\",%progbits\n"
+                   ".global laxis_window_preview_worker_v1\n.hidden laxis_window_preview_worker_v1\n"
+                   ".type laxis_window_preview_worker_v1,%object\nlaxis_window_preview_worker_v1:\n"
+                   "    .byte 1\n.size laxis_window_preview_worker_v1, .-laxis_window_preview_worker_v1\n.popsection\n") "")
         (arm64-worker-platform-assembly)
         (launch-mixed-worker-platform)
         (launch-worker-typed-block
@@ -4092,14 +4114,17 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                     (read (text+ "(" (read-text-file "worker-runtime.lxs") "\n)")))))
                 (launch-mixed-worker-forms
                     (if (launch-window-console?)
-                        (window-console-worker-forms stock
-                            (read (text+ "(" (read-text-file "console-window-worker.lxs") "\n)")))
+                        (let ((active (read (text+ "(" (read-text-file "console-window-worker.lxs") "\n)"))))
+                            (if (launch-window-preview-owner?)
+                                (window-preview-selected-worker-forms stock active 'plain-joint-tasks)
+                                (window-console-worker-forms stock active)))
                         stock))) nil
             (append (launch-mixed-worker-imports) (if audit? (launch-worker-audit-imports) nil)
                     (if sparse? (launch-worker-sparse-imports (eq? audit? 3)) nil)
                     (launch-worker-service-imports)
                     (launch-worker-console-asset-imports)
                     (if (launch-window-console?) (window-console-worker-imports) nil)
+                    (if (launch-window-preview-owner?) (window-preview-selected-worker-imports) nil)
                     (launch-worker-timer-layout-imports)
                     (if sparse? nil (launch-wiki-catalogue-imports))
                     '((native_buffer_capability 0 "")
