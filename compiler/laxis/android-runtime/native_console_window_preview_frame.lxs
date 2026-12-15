@@ -1,0 +1,143 @@
+; Preview response v1, little endian: five u64 words (version, child
+; epoch, Window generation, frame u32 count, button count), then
+; [width, height, opaque ARGB...] u32s padded to 8 bytes, then draw-order
+; rows of (signed x, signed y, width, height, UTF-8 byte length) u64s
+; plus 256 label bytes (zero padding). IDs remain private to the owner.
+; 0 absent, -50 wrong/unbound owner, -52 malformed, -53 short/alias.
+(defn preview_active_window ((child :i64) (root :i64)) :i64
+    (let ((cell (console_window_root_cell child root)))
+        (if (< cell 0) cell
+            (let ((arena (circular_session_arena child)))
+                (let ((aw (circular_session_words arena)))
+                    (let ((state (cc_field arena aw cell 1)))
+                        (if (< (console_window_generation arena aw state) 0) -52
+                            (if (= state 0) 0
+                                (let ((canvas (cc_field arena aw state 2)))
+                                    (if (= canvas 0) 0
+                                        (if (if (console_window_canvas_ok arena aw canvas)
+                                                (< 0 (console_window_live_metadata arena aw state)) 0)
+                                            state -52)))))))))))
+
+(defn preview_window_input_cell ((arena :i64) (aw :i64) (state :i64)) :i64
+    (cc_field arena aw (console_window_live_metadata arena aw state) 2))
+
+(defn preview_button_value ((arena :i64) (aw :i64) (row :i64) (index :i64)) :i64
+    (cc_field arena aw (window_poll_at_tail arena aw row index) 1))
+
+(defn preview_button_integer ((arena :i64) (aw :i64) (row :i64) (index :i64)) :i64
+    (let ((value (preview_button_value arena aw row index)))
+        (if (= (cc_kind arena aw value) 3) (cc_field arena aw value 1) -9223372036854775808)))
+
+(defn preview_button_between ((value :i64) (low :i64) (high :i64)) :i64
+    (if (< value low) 0 (= (< high value) 0)))
+
+(defn preview_button_row_ok ((arena :i64) (aw :i64) (row :i64)) :i64
+    (if (= (window_poll_at_tail arena aw row 6) 0)
+        (let ((id (preview_button_value arena aw row 0))
+              (label (preview_button_value arena aw row 1)))
+            (if (if (text_value_ok arena aw id)
+                    (if (< 0 (text_value_size arena aw id)) (text_value_ok arena aw label) 0) 0)
+                (if (let ((size (text_value_size arena aw label)))
+                      (if (preview_button_between size 0 256)
+                          (preview_utf8_ok (text_value_base arena aw label) size 0) 0))
+                    (if (preview_button_between (preview_button_integer arena aw row 2) -32767 32767)
+                        (if (preview_button_between (preview_button_integer arena aw row 3) -32767 32767)
+                            (if (preview_button_between (preview_button_integer arena aw row 4) 1 4096)
+                                (preview_button_between (preview_button_integer arena aw row 5) 1 4096)
+                                0) 0) 0) 0)
+                0))
+        0))
+
+(defn preview_button_count ((arena :i64) (aw :i64) (table :i64) (count :i64)) :i64
+    (if (= table 0) count
+        ; Arena slot count also bounds a malformed cyclic table walk.
+        (if (if (< count (word_buffer_get arena 0 aw)) (= (cc_kind arena aw table) 2) 0)
+            (if (preview_button_row_ok arena aw (cc_field arena aw table 1))
+                (preview_button_count arena aw (cc_field arena aw table 2) (+ count 1)) -52)
+            -52)))
+
+(defn preview_frame_button_table ((arena :i64) (aw :i64) (state :i64)) :i64
+    (let ((input (cc_field arena aw (preview_window_input_cell arena aw state) 1)))
+        (if (= input 0) 0
+            (if (window_input_snapshot_ok arena aw input)
+                (preview_button_value arena aw input 1) -52))))
+
+(defn preview_label_copy ((ptr :i64) (length :i64) (out :i64) (index :i64)) :i64
+    (if (= index 256) 0
+        (let ((byte (if (< index length) (preview_wire_load_u8 ptr index) 0)))
+            (if (= (preview_wire_store_u8 out index byte) 0)
+                (preview_label_copy ptr length out (+ index 1)) -53))))
+
+(defn preview_button_row_write ((arena :i64) (aw :i64) (row :i64) (out :i64)) :i64
+    (let ((label (preview_button_value arena aw row 1)))
+        (let ((size (text_value_size arena aw label)))
+            (let ((a (word_buffer_set out 0 37 (preview_button_integer arena aw row 2)))
+                  (b (word_buffer_set out 1 37 (preview_button_integer arena aw row 3)))
+                  (c (word_buffer_set out 2 37 (preview_button_integer arena aw row 4)))
+                  (d (word_buffer_set out 3 37 (preview_button_integer arena aw row 5)))
+                  (e (word_buffer_set out 4 37 size)))
+                (if (if (= a 0) (if (= b 0) (if (= c 0) (if (= d 0) (= e 0) 0) 0) 0) 0)
+                    (preview_label_copy (text_value_base arena aw label) size (+ out 40) 0) -53)))))
+
+(defn preview_button_rows_write ((arena :i64) (aw :i64) (table :i64)
+                                 (out :i64) (count :i64)) :i64
+    (if (= count 0) 0
+        ; Table is newest/topmost first; Android draws oldest first.
+        (if (= (preview_button_row_write arena aw (cc_field arena aw table 1)
+                    (+ out (* (- count 1) 296))) 0)
+            (preview_button_rows_write arena aw (cc_field arena aw table 2) out (- count 1))
+            -53)))
+
+(defn preview_frame_header ((out :i64) (epoch :i64) (generation :i64)
+                            (frame_words :i64) (buttons :i64)) :i64
+    (let ((a (word_buffer_set out 0 5 1)) (b (word_buffer_set out 1 5 epoch))
+          (c (word_buffer_set out 2 5 generation)) (d (word_buffer_set out 3 5 frame_words))
+          (e (word_buffer_set out 4 5 buttons)))
+        (if (if (= a 0) (if (= b 0) (if (= c 0) (if (= d 0) (= e 0) 0) 0) 0) 0) 0 -53)))
+
+(defn preview_frame_emit ((child :i64) (root :i64) (state :i64) (epoch :i64)
+                          (out :i64) (capacity :i64)) :i64
+    (let ((arena (circular_session_arena child)))
+        (let ((aw (circular_session_words arena)))
+            (let ((canvas (cc_field arena aw state 2))
+                  (table (preview_frame_button_table arena aw state)))
+                (let ((frame_words (mobile_frame_words (canvas_width arena aw canvas)
+                                     (canvas_height arena aw canvas)))
+                      (count (preview_button_count arena aw table 0)))
+                    (if (if (< 0 frame_words) (< -1 count) 0)
+                        (let ((frame_bytes (* (word_div (+ frame_words 1) 2) 8)))
+                            (let ((needed (+ 40 (+ frame_bytes (* count 296)))))
+                                (if (if (< capacity needed) 1
+                                        (= (heap_mark_disjoint (canvas_base arena aw canvas)
+                                                (canvas_packed_width arena aw canvas) out
+                                                (word_div needed 8)) 0)) -53
+                                    (let ((frame_out (+ out 40)))
+                                        (let ((pixels (console_window_frame child root frame_out frame_words)))
+                                            (if (= pixels frame_words)
+                                                (let ((tail (if (= (* frame_words 4) frame_bytes) 0
+                                                               (mobile_frame_store_u32 frame_out frame_words 0))))
+                                                    (if (if (= tail 0)
+                                                            (= (preview_button_rows_write arena aw table
+                                                                    (+ frame_out frame_bytes) count) 0) 0)
+                                                        (if (= (preview_frame_header out epoch
+                                                                    (console_window_generation arena aw state)
+                                                                    frame_words count) 0) needed -53)
+                                                        -53))
+                                                (if (< pixels 0) pixels -52)))))))
+                        -52))))))
+
+(defn studio_preview_frame_locked ((owner :i64) (lease :i64) (out :i64)
+                                   (capacity :i64)) :i64
+    (let ((child (preview_lease_child_locked owner lease)))
+        (if (< child 1) child
+            (let ((root (word_buffer_get (worker_console_session_slot child) 0 1)))
+                (let ((state (preview_active_window child root)))
+                    (if (< state 1) state
+                        (let ((words (word_div capacity 8)))
+                            (if (if (preview_button_between capacity 40 134217728)
+                                    (if (word_buffer_valid out words)
+                                        (if (heap_mark_disjoint owner (word_div (+ (session_owner_bytes) 7) 8) out words)
+                                            (if (heap_mark_disjoint child (word_div (worker_program_span) 8) out words)
+                                                (heap_mark_disjoint lease 3 out words) 0) 0) 0) 0)
+                                (preview_frame_emit child root state (word_buffer_get lease 2 3) out (* words 8))
+                                -53))))))))

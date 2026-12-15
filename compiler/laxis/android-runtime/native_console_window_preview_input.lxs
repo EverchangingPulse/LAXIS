@@ -1,0 +1,114 @@
+; Preview input v1, little endian, exactly seven u64 words:
+; [version, epoch, generation, 1, action, signed x, signed y] for touch;
+; [version, epoch, generation, 2, down?, 0, UTF-8 length] plus key bytes.
+; The trusted transport stages the whole packet (rounded to eight bytes),
+; and passes its original unpadded byte length to this locked owner.
+; No user-selected pointer, resource handle, code, or handler string.
+(defn preview_utf8_tail ((ptr :i64) (length :i64) (index :i64)
+                         (count :i64) (low :i64) (high :i64)) :i64
+    (if (= count 0) index
+        (if (< index length)
+            (if (preview_button_between (preview_wire_load_u8 ptr index) low high)
+                (preview_utf8_tail ptr length (+ index 1) (- count 1) 128 191) -52)
+            -52)))
+
+(defn preview_utf8_next ((ptr :i64) (length :i64) (index :i64) (lead :i64)) :i64
+    (let ((next (+ index 1)))
+        (if (< lead 194)
+            (if (< lead 128) next -52)
+            (if (< lead 224) (preview_utf8_tail ptr length next 1 128 191)
+                (if (< lead 240) (preview_utf8_tail ptr length next 2
+                                      (if (= lead 224) 160 128) (if (= lead 237) 159 191))
+                    (if (< lead 245) (preview_utf8_tail ptr length next 3
+                                          (if (= lead 240) 144 128) (if (= lead 244) 143 191))
+                        -52))))))
+
+(defn preview_utf8_ok ((ptr :i64) (length :i64) (index :i64)) :i64
+    (if (= index length) 1
+        (let ((next (preview_utf8_next ptr length index (preview_wire_load_u8 ptr index))))
+            (if (< next 0) 0 (preview_utf8_ok ptr length next)))))
+
+; Unlike the guest bridge this uses the admitted current live state, not
+; a guest tag47. Both are serialized and publish the same boxed aggregate.
+(defn preview_input_commit ((child :i64) (root :i64) (state :i64)
+                            (before :i64) (next :i64)) :i64
+    (if (< next 0) next
+        (if (= state (preview_active_window child root))
+            (let ((arena (circular_session_arena child)))
+                (let ((aw (circular_session_words arena)))
+                    (let ((cell (preview_window_input_cell arena aw state)))
+                        (if (= (cc_field arena aw cell 1) before)
+                            (if (if (< 0 next) (window_input_snapshot_ok arena aw next) 0)
+                                (if (= (cr_cell_set child cell next) next) 1 -53)
+                                -52)
+                            -50))))
+            -54)))
+
+(defn preview_input_touch ((child :i64) (root :i64) (state :i64) (before :i64)
+                           (action :i64) (x :i64) (y :i64)) :i64
+    (if (if (preview_button_between action 0 3)
+            (if (preview_button_between x -2147483648 2147483647)
+                (preview_button_between y -2147483648 2147483647) 0) 0)
+        (let ((same (if (= action 1) (window_ingress_same_hit child before x y) 0)))
+            (if (< same 0) same
+                (let ((mode (mobile_touch_mode 0 action same)))
+                    (preview_input_commit child root state before
+                        (window_ingress_touch child before mode x y)))))
+        -52))
+
+(defn preview_input_key ((child :i64) (root :i64) (state :i64) (before :i64)
+                         (direction :i64) (data :i64) (size :i64)) :i64
+    (if (if (preview_button_between direction 0 1)
+            (if (preview_button_between size 1 256) (preview_utf8_ok data size 0) 0) 0)
+        (let ((key (preview_wire_box_text child data size)))
+            (if (< key 1) (if (< key 0) key -53)
+                (preview_input_commit child root state before
+                    (window_ingress_key child before (mobile_key_mode 0 size direction) key))))
+        -52))
+
+(defn preview_input_dispatch ((child :i64) (root :i64) (state :i64)
+                              (packet :i64) (size :i64)) :i64
+    (let ((arena (circular_session_arena child)))
+        (let ((aw (circular_session_words arena)))
+            (let ((before (cc_field arena aw (preview_window_input_cell arena aw state) 1)))
+                (if (window_input_snapshot_ok arena aw before)
+                    (let ((kind (word_buffer_get packet 3 7)) (arg (word_buffer_get packet 4 7))
+                          (x (word_buffer_get packet 5 7)) (tail (word_buffer_get packet 6 7)))
+                        (if (= kind 1)
+                            (if (= size 56) (preview_input_touch child root state before arg x tail) -52)
+                            (if (= kind 2)
+                                (if (if (= x 0) (= tail (- size 56)) 0)
+                                    (preview_input_key child root state before arg (+ packet 56) tail) -52)
+                                -52)))
+                    -52)))))
+
+(defn preview_input_bounds_ok ((owner :i64) (lease :i64) (child :i64)
+                               (packet :i64) (size :i64)) :i64
+    (if (preview_button_between size 56 312)
+        (let ((words (word_div (+ size 7) 8)))
+            (if (word_buffer_valid packet words)
+                (if (heap_mark_disjoint owner (word_div (+ (session_owner_bytes) 7) 8) packet words)
+                    (if (heap_mark_disjoint child (word_div (worker_program_span) 8) packet words)
+                        (heap_mark_disjoint lease 3 packet words) 0) 0) 0))
+        0))
+
+(defn studio_preview_input_locked ((owner :i64) (lease :i64) (packet :i64)
+                                   (size :i64)) :i64
+    (let ((child (preview_lease_child_locked owner lease)))
+        (if (< child 0) child
+            (if (= child 0) -54
+                (if (preview_input_bounds_ok owner lease child packet size)
+                    (if (= (word_buffer_get packet 0 7) 1)
+                        (if (= (word_buffer_get packet 1 7) (word_buffer_get lease 2 3))
+                            (let ((root (word_buffer_get (worker_console_session_slot child) 0 1)))
+                                (let ((state (preview_active_window child root)))
+                                    (if (< state 1) (if (= state 0) -54 state)
+                                        (let ((arena (circular_session_arena child)))
+                                            (let ((aw (circular_session_words arena)))
+                                                (if (= (word_buffer_get packet 2 7)
+                                                        (console_window_generation arena aw state))
+                                                    (preview_input_dispatch child root state packet size)
+                                                    -54))))))
+                            -54)
+                        -52)
+                    -52)))))

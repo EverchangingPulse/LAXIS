@@ -1,0 +1,50 @@
+; Private adapter-owned lease, under the authenticated outer owner's lock.
+; Storage [owner child epoch] is never sent over the wire. The adapter must
+; invalidate before releasing a child, including pending-retirement paths.
+; The epoch survives child replacement, even if its address is reused.
+(defn preview_lease_owner_ok ((owner :i64) (lease :i64)) :i64
+    (if (if (< 0 (session_owner_console_gate owner)) (word_buffer_valid lease 3) 0)
+        (heap_mark_disjoint owner (word_div (+ (session_owner_bytes) 7) 8) lease 3)
+        0))
+
+(defn preview_lease_init_locked ((owner :i64) (lease :i64)) :i64
+    (if (preview_lease_owner_ok owner lease)
+        (if (if (= (word_buffer_get lease 0 3) 0)
+                (if (= (word_buffer_get lease 1 3) 0)
+                    (= (word_buffer_get lease 2 3) 0) 0) 0)
+            (word_buffer_set lease 0 3 owner) -50)
+        -50))
+
+(defn preview_lease_authorized ((owner :i64) (lease :i64)) :i64
+    (if (preview_lease_owner_ok owner lease) (= (word_buffer_get lease 0 3) owner) 0))
+
+(defn preview_lease_bind_locked ((owner :i64) (lease :i64) (child :i64)) :i64
+    (if (preview_lease_authorized owner lease)
+        (if (if (< 0 child) (= (word_buffer_get (session_owner_console_gate owner) 0 1) child) 0)
+            (if (if (worker_mixed_role child) (= (word_buffer_get lease 1 3) 0) 0)
+                (if (heap_mark_disjoint child (word_div (worker_program_span) 8) lease 3)
+                    (let ((epoch (word_buffer_get lease 2 3)))
+                        (if (if (< -1 epoch) (< epoch 9223372036854775807) 0)
+                            (let ((advanced (word_buffer_set lease 2 3 (+ epoch 1))))
+                                (if (= advanced 0)
+                                    (if (= (word_buffer_set lease 1 3 child) 0) (+ epoch 1) -53)
+                                    -53))
+                            -53))
+                    -52)
+                -50)
+            -50)
+        -50))
+
+(defn preview_lease_revoke_locked ((owner :i64) (lease :i64)) :i64
+    (if (preview_lease_authorized owner lease) (word_buffer_set lease 1 3 0) -50))
+
+(defn preview_lease_child_locked ((owner :i64) (lease :i64)) :i64
+    (if (preview_lease_authorized owner lease)
+        (let ((saved (word_buffer_get lease 1 3))
+              (current (word_buffer_get (session_owner_console_gate owner) 0 1)))
+            (if (= saved 0)
+                (if (< 0 current) -50 0)
+                (if (if (= current saved) (< 0 current) 0)
+                    (if (if (< 0 (word_buffer_get lease 2 3)) (worker_mixed_role current) 0) current -50)
+                    -50)))
+        -50))
