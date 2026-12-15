@@ -39,12 +39,12 @@ if [[ ${1:-} == --png-rgb8-replay ]]; then
     exit 0
 fi
 profile=stream
-if [[ ${1:-} == --canvas-decoder || ${1:-} == --canvas-decoder-test || ${1:-} == --canvas-asset || ${1:-} == --canvas-asset-test ]]; then
+if [[ ${1:-} == --canvas-decoder || ${1:-} == --canvas-decoder-test || ${1:-} == --canvas-asset || ${1:-} == --canvas-asset-test || ${1:-} == --canvas-image-asset ]]; then
     profile=${1#--}
     shift
 fi
 if (( $# != 2 )); then
-    echo "Usage: $0 [--canvas-decoder|--canvas-decoder-test|--canvas-asset|--canvas-asset-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2
+    echo "Usage: $0 [--canvas-decoder|--canvas-decoder-test|--canvas-asset|--canvas-asset-test|--canvas-image-asset] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2
     exit 2
 fi
 bootstrap=$(realpath "$1")
@@ -64,7 +64,7 @@ cd "$work"
 if [[ $profile == stream ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/standalone-runtime/ppm-codec.lxs")
 )" > generated.S
-elif [[ $profile == canvas-asset || $profile == canvas-asset-test ]]; then
+elif [[ $profile == canvas-asset || $profile == canvas-asset-test || $profile == canvas-image-asset ]]; then
     cat >> compiler.lxs <<'LXS'
 (defn emit-canvas-asset (src)
     (list true (arm64-standalone-reader-unit (read src)
@@ -83,6 +83,15 @@ elif [[ $profile == canvas-asset || $profile == canvas-asset-test ]]; then
           (pairs_text_base 2 "laxis_reader_pairs_text_base")
           (ordered_store_slot 7 "laxis_reader_ordered_store_slot")
           (canvas_from_ppm 4 "laxis_reader_canvas_from_ppm")
+          (canvas_make 5 "laxis_reader_canvas_make")
+          (canvas_base 3 "laxis_reader_canvas_base")
+          (canvas_png_allocate 1 "malloc")
+          (canvas_png_release 1 "free")
+          (canvas_png_text_data 2 "laxis_arena_text_view")
+          (png_byte 2 "laxis_canvas_png_byte")
+          (png_store_byte 3 "laxis_canvas_png_store")
+          (deflate_byte 2 "laxis_canvas_png_byte")
+          (deflate_store_byte 3 "laxis_canvas_png_store")
           (canvas_width 3 "laxis_reader_canvas_width")
           (canvas_height 3 "laxis_reader_canvas_height")
           (canvas_pixel_write 6 "laxis_reader_canvas_pixel_write")
@@ -93,8 +102,30 @@ LXS
         printf '\n' >> asset.lxs
         cat "$root/tests_native_canvas_ppm_asset.lxs" >> asset.lxs
     fi
+    if [[ $profile == canvas-image-asset ]]; then
+        printf '\n' >> asset.lxs
+        cat -- "$root"/standalone-runtime/{png-header,png-chunks,deflate-stored,deflate-fixed,deflate-dynamic,png-rgb8-unfilter,png-rgb8-decode}.lxs \
+            "$root/android-runtime/native_canvas_png_asset.lxs" >> asset.lxs
+    fi
     "$bootstrap" call-task "$work/compiler.lxs" emit-canvas-asset "($(cat asset.lxs)
 )" > generated.S
+    if [[ $profile == canvas-image-asset ]]; then
+        cat >> generated.S <<'ASM'
+.text
+.p2align 2
+.hidden laxis_reader_canvas_load_image_asset
+.hidden laxis_reader_canvas_png_asset_read
+.hidden laxis_canvas_png_byte
+laxis_canvas_png_byte:
+    ldrb w0,[x0,x1]
+    ret
+.hidden laxis_canvas_png_store
+laxis_canvas_png_store:
+    strb w2,[x0,x1]
+    mov x0,#0
+    ret
+ASM
+    fi
 else
     cat >> compiler.lxs <<'LXS'
 (defn ppm-canvas-reader-form? (form)

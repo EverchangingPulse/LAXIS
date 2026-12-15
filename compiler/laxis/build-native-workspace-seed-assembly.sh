@@ -269,7 +269,7 @@ if [[ $assets == true ]]; then
     cp "$root/android-runtime/studio_canvas_asset_scope.lxs" console-asset-scope.lxs
     cp "$root/android-runtime/studio_console_asset_worker.lxs" console-asset-worker.lxs
     bash "$root/build-standalone-ppm-assembly.sh" --canvas-decoder "$bootstrap" "$work/console-asset-decoder.S"
-    bash "$root/build-standalone-ppm-assembly.sh" --canvas-asset "$bootstrap" "$work/console-asset-reader.S"
+    bash "$root/build-standalone-ppm-assembly.sh" --canvas-image-asset "$bootstrap" "$work/console-asset-reader.S"
 fi
 head -c 1048577 -- "$source" > studio.lxs
 size=$(wc -c < studio.lxs)
@@ -3420,7 +3420,7 @@ fi
                 (let ((result (studio-console-raw-load-asset grant path)))
                     (if (integer? result)
                         (error (cond
-                            ((= result -61) "Image path is not a PPM asset in the active project")
+                            ((= result -61) "Image path is not a PPM or PNG asset in the active project")
                             ((= result -62) "Project image asset was not found")
                             ((= result -63) "Could not read the project image asset")
                             ((= result -64) "Project image asset exceeds the byte limit")
@@ -3434,6 +3434,19 @@ fi
                             ((= result -7) "canvas dimensions must be 1..4096")
                             ((= result -8) "PPM decoding failed")
                             ((= result -9) "truncated PPM image")
+                            ((= result -101) "Truncated PNG header")
+                            ((= result -102) "Invalid PNG signature")
+                            ((= result -103) "Invalid PNG header")
+                            ((= result -104) "PNG checksum does not match")
+                            ((= result -105) "PNG dimensions must be 1..4096")
+                            ((= result -106) "Invalid PNG color format")
+                            ((= result -107) "Invalid PNG chunk order or size")
+                            ((= result -108) "Unsupported critical PNG chunk")
+                            ((= result -109) "PNG exceeds the decoder byte or chunk limit")
+                            ((= result -110) "Could not stage PNG decoding")
+                            ((= result -111) "Only opaque noninterlaced RGB8 PNG is supported")
+                            ((= result -112) "PNG compressed data or raster size is invalid")
+                            ((= result -113) "Invalid PNG scanline filter or length")
                             (else "Invalid P6 project image asset")))
                         result)))
           (defn studio-console-native-save-asset (grant canvas path)
@@ -3484,7 +3497,7 @@ fi
         ".text\n.p2align 2\n.Llinked_boxed_2099:\n"
         "    stp x29, x30, [sp, #-80]!\n    mov x29, sp\n    str x0, [sp, #16]\n"
         "    mov x9, x1\n    ldp x1, x2, [x9]\n    add x3, sp, #24\n"
-        "    bl laxis_reader_canvas_load_ppm_asset\n    cmp x0, #0\n    b.gt 1f\n"
+        "    bl laxis_reader_canvas_load_image_asset\n    cmp x0, #0\n    b.gt 1f\n"
         "    mov x1, x0\n    ldr x0, [sp, #16]\n    bl laxis_native_box_i64\n"
         "1:\n    ldp x29, x30, [sp], #80\n    ret\n"
         ".p2align 2\n.Llinked_boxed_2101:\n"
