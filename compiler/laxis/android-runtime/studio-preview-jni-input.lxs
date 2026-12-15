@@ -1,0 +1,30 @@
+; Private JNI transport for the native owner's v1 touch/key packet. The
+; owner, not Android, validates kind, epoch, generation and event contents.
+(defn sj_preview_send_input ((token :i64) (staging :i64) (size :i64)) :i64
+    (let ((gate (sj_gate)))
+        (if (= (sj_trylock gate) 0)
+            (let ((owner (sj_lookup (sj_slots) token)))
+                (let ((result (if (< 0 owner) (sj_preview_input owner staging size) -50)))
+                    (let ((unlocked (sj_unlock gate))) result)))
+            -50)))
+
+(defn sj_preview_stage_input ((jni :i64) (token :i64) (array :i64) (size :i64)) :i64
+    ; Fixed aligned staging also covers the owner's padded 64-bit loads.
+    ; Only the caller's unpadded byte length is passed to the owner.
+    (let ((staging (sj_map 0 312 3 34 -1 0)))
+        (if (< 0 staging)
+            (let ((copied (sj_get_bytes jni array size staging)))
+                (let ((status (if (= (sj_exception jni) 0)
+                                  (sj_preview_send_input token staging size) -3)))
+                    (let ((released (sj_unmap staging 312))) status)))
+            -53)))
+
+(defn sj_preview_write_input ((jni :i64) (type :i64) (token :i64) (array :i64)) :i64
+    (if (if (< 0 token) (if (= array 0) 0 (= (sj_exception jni) 0)) 0)
+        (let ((size (sj_length jni array)))
+            (if (= (sj_exception jni) 0)
+                (if (if (< 55 size) (< size 313) 0)
+                    (sj_preview_stage_input jni token array size)
+                    -52)
+                -3))
+        -3))

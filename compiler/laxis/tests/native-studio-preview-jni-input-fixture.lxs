@@ -1,0 +1,81 @@
+; Compile the transport and a controlled JNI/owner boundary to the same ABI.
+(defn preview-jni-input-test-assembly (path)
+    (let ((forms (read (text+ "(" (read-text-file path) "\n)"))))
+        (list true (arm64-standalone-reader-unit forms
+            '((sj_exception 1 "test_exception") (sj_length 2 "test_length")
+              (sj_map 6 "test_map") (sj_unmap 2 "test_unmap")
+              (sj_gate 0 "test_gate") (sj_slots 0 "test_slots")
+              (sj_trylock 1 "test_trylock") (sj_unlock 1 "test_unlock")
+              (sj_lookup 2 "test_lookup") (sj_get_bytes 4 "test_get_bytes")
+              (sj_preview_input 3 "test_owner_input"))))))
+
+(defn preview-jni-input-test-driver (unused)
+    (list true (text+
+        ".text\n"
+        ".macro check reg,want\n"
+        "    mov x9,#\\want\n    cmp \\reg,x9\n    b.ne fail\n.endm\n"
+        ".macro count offset,want\n"
+        "    ldr x8,[x20,#\\offset]\n    check x8,\\want\n.endm\n"
+        ".macro scenario number,token,array,status,mapped,copied,locked,owner,freed\n"
+        "    mov x19,#\\number\n"
+        "    stp xzr,xzr,[x20]\n    stp xzr,xzr,[x20,#16]\n    stp xzr,xzr,[x20,#32]\n"
+        "    mov x0,#42\n    mov x1,#0\n    mov x2,#\\token\n    mov x3,#\\array\n"
+        "    bl laxis_reader_sj_preview_write_input\n"
+        "    check x0,\\status\n"
+        "    count 0,\\mapped\n    count 8,\\copied\n    count 16,\\locked\n"
+        "    count 24,\\owner\n    count 32,\\freed\n    count 40,0\n"
+        ".endm\n"
+        ".global _start\n_start:\n"
+        "    adr x20,test_state\n"
+        ; nil/session/exception, lower and upper length boundaries, mmap
+        "    scenario 1,0,1,-3,0,0,0,0,0\n"
+        "    scenario 2,7,0,-3,0,0,0,0,0\n"
+        "    scenario 3,7,1,-3,0,0,0,0,0\n"
+        "    scenario 4,7,1,-52,0,0,0,0,0\n"
+        "    scenario 5,7,1,-52,0,0,0,0,0\n"
+        "    scenario 6,7,1,-53,1,0,0,0,0\n"
+        ; JNI copy exception, lock busy, revoked token, stale frame, success
+        "    scenario 7,7,1,-3,1,1,0,0,1\n"
+        "    scenario 8,7,1,-50,1,1,1,0,1\n"
+        "    scenario 9,7,1,-50,1,1,1,0,1\n"
+        "    scenario 10,7,1,-54,1,1,1,1,1\n"
+        "    scenario 11,7,1,1,1,1,1,1,1\n"
+        "    scenario 12,7,1,1,1,1,1,1,1\n"
+        "    mov x19,#0\n"
+        "fail:\n    mov x0,x19\n    mov x8,#93\n    svc #0\n"
+        ".global test_exception\ntest_exception:\n"
+        "    check x0,42\n    cmp x19,#3\n    cset x0,eq\n    cbnz x0,1f\n"
+        "    cmp x19,#7\n    b.ne 1f\n    ldr x0,[x20,#8]\n1:  ret\n"
+        ".global test_length\ntest_length:\n"
+        "    check x0,42\n    check x1,1\n"
+        "    mov x0,#56\n    cmp x19,#4\n    b.ne 1f\n    mov x0,#55\n1:  cmp x19,#5\n"
+        "    b.ne 2f\n    mov x0,#313\n2:  cmp x19,#12\n    b.ne 3f\n    mov x0,#57\n3:  ret\n"
+        ".global test_map\ntest_map:\n"
+        "    check x0,0\n    check x1,312\n    check x2,3\n    check x3,34\n    check x4,-1\n    check x5,0\n"
+        "    count 0,0\n    mov x8,#1\n    str x8,[x20]\n    cmp x19,#6\n    adr x0,test_staging\n"
+        "    b.ne 1f\n    mov x0,#-1\n1:  ret\n"
+        ".global test_unmap\ntest_unmap:\n"
+        "    adr x8,test_staging\n    cmp x0,x8\n    b.ne fail\n    check x1,312\n    count 40,0\n"
+        "    count 32,0\n    mov x8,#1\n    str x8,[x20,#32]\n    mov x0,#0\n    ret\n"
+        ".global test_get_bytes\ntest_get_bytes:\n"
+        "    check x0,42\n    check x1,1\n    cmp x19,#12\n    b.ne 1f\n    check x2,57\n    b 2f\n"
+        "1:  check x2,56\n2:  adr x8,test_staging\n    cmp x3,x8\n    b.ne fail\n    count 40,0\n"
+        "    count 8,0\n    mov x8,#1\n    str x8,[x20,#8]\n    mov w8,#97\n    strb w8,[x3]\n    ret\n"
+        ".global test_gate\ntest_gate:\n    mov x0,#20\n    ret\n"
+        ".global test_slots\ntest_slots:\n    mov x0,#21\n    ret\n"
+        ".global test_trylock\ntest_trylock:\n"
+        "    check x0,20\n    count 8,1\n    count 16,0\n    mov x8,#1\n    str x8,[x20,#16]\n"
+        "    cmp x19,#8\n    b.ne 1f\n    mov x0,#1\n    ret\n"
+        "1:  str x8,[x20,#40]\n    mov x0,#0\n    ret\n"
+        ".global test_unlock\ntest_unlock:\n"
+        "    check x0,20\n    count 40,1\n    str xzr,[x20,#40]\n    mov x0,#0\n    ret\n"
+        ".global test_lookup\ntest_lookup:\n"
+        "    check x0,21\n    check x1,7\n    count 40,1\n"
+        "    mov x0,#47\n    cmp x19,#9\n    csel x0,xzr,x0,eq\n    ret\n"
+        ".global test_owner_input\ntest_owner_input:\n"
+        "    check x0,47\n    adr x8,test_staging\n    cmp x1,x8\n    b.ne fail\n    ldrb w8,[x1]\n"
+        "    check x8,97\n    cmp x19,#12\n    b.ne 1f\n    check x2,57\n    b 2f\n"
+        "1:  check x2,56\n2:  count 40,1\n    count 24,0\n    mov x8,#1\n    str x8,[x20,#24]\n"
+        "    cmp x19,#10\n    b.ne 3f\n    mov x0,#-54\n    ret\n3:  mov x0,#1\n    ret\n"
+        ".data\n.p2align 3\ntest_state: .skip 48\ntest_staging: .skip 312\n"
+        ".section .note.GNU-stack,\"\",%progbits\n")))

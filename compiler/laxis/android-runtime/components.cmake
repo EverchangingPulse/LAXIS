@@ -843,7 +843,9 @@ function(laxis_link_studio_jni target seed_target)
     get_target_property(preview_jni "${seed_target}" LAXIS_STUDIO_PREVIEW_JNI)
     if(preview_jni)
         set(jni_profile --studio-preview-jni)
-        list(APPEND source "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-preview-jni-frame.lxs")
+        list(APPEND source
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-preview-jni-frame.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-preview-jni-input.lxs")
     endif()
     file(GLOB compiler_inputs CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-*.lxs")

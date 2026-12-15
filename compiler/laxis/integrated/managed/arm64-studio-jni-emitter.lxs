@@ -143,17 +143,24 @@
 
 ; The selected Preview owner is the only provider of this strong import.
 ; Compile with the stock JNI registry and mutex, not a second registry.
-(defn emit-studio-preview-jni (source preview)
-    (let ((forms (read preview)))
+(defn emit-studio-preview-jni (source preview input)
+    (let ((forms (read preview)) (ingress (read input)))
         (arm64-require
             (= (map (fn (form) (at form 1)) forms)
                 '(sj_preview_capture sj_preview_copy_frame sj_preview_read_frame))
             "Unexpected Android Preview frame adapter declarations")
+        (arm64-require
+            (= (map (fn (form) (at form 1)) ingress)
+                '(sj_preview_send_input sj_preview_stage_input sj_preview_write_input))
+            "Unexpected Android Preview input adapter declarations")
         (list true (text+
-            (arm64-standalone-reader-unit (append (read source) forms)
+            (arm64-standalone-reader-unit (append (read source) forms ingress)
                 (append (sj_imports)
-                    '((sj_preview_frame 3 "laxis_reader_studio_owner_preview_frame"))))
+                    '((sj_preview_frame 3 "laxis_reader_studio_owner_preview_frame")
+                      (sj_preview_input 3 "laxis_reader_studio_owner_preview_input"))))
             (sj_platform)
             ".text\n"
             (sj_export "Java_org_nativelisp_studio_StudioActivity_nativeReadWindowPreviewLinked"
-                       "laxis_reader_sj_preview_read_frame")))))
+                       "laxis_reader_sj_preview_read_frame")
+            (sj_export "Java_org_nativelisp_studio_StudioActivity_nativeWriteWindowPreviewLinked"
+                       "laxis_reader_sj_preview_write_input")))))

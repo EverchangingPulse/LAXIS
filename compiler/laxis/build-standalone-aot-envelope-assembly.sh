@@ -300,7 +300,8 @@ elif [[ $profile == standalone-app-jni ]]; then
 elif [[ $profile == studio-preview-jni ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-studio-preview-jni \
         "$(printf '(%s\n)' "$(cat "$root/android-runtime/studio-jni-transport.lxs")")" \
-        "$(printf '(%s\n)' "$(cat "$root/android-runtime/studio-preview-jni-frame.lxs")")" > generated.S
+        "$(printf '(%s\n)' "$(cat "$root/android-runtime/studio-preview-jni-frame.lxs")")" \
+        "$(printf '(%s\n)' "$(cat "$root/android-runtime/studio-preview-jni-input.lxs")")" > generated.S
 elif [[ $profile == studio-jni ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-studio-jni "$(printf '(%s\n)' "$(cat "$root/android-runtime/studio-jni-transport.lxs")")" > generated.S
 elif [[ $profile == studio-apk-cli ]]; then
