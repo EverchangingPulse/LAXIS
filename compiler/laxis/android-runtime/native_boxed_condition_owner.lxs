@@ -51,27 +51,49 @@
                     0))
             0)))
 
+(defn condition_run_child ((parent :i64) (ledger :i64) (entry :i64)
+                           (ro :i64) (ro_size :i64)) :i64
+    (let ((child (condition_run_child_allocate)))
+        (if (< 0 child)
+            (let ((published (word_buffer_set ledger 4 5 child)))
+                (if (= published 0)
+                    (let ((ready (condition_run_child_initialize child)))
+                        (if (< ready 0) ready
+                            (let ((session (condition_run_child_session child)))
+                                (let ((bound (condition_run_child_bind child session)))
+                                    (if (= bound 0)
+                                        (let ((owner (word_buffer_set session 1 25 child))
+                                              (tag (word_buffer_set session 0 25 5498704197976141147)))
+                                            (if (if (= owner 0) (= tag 0) 0)
+                                                (condition_run_child_copy parent child
+                                                  (condition_run_child_entry child entry ro ro_size))
+                                                -53))
+                                        bound)))))
+                    -53))
+            child)))
+
 (defn condition_run_sealed ((parent :i64) (out :i64) (size :i64)
-                           (ro :i64) (entry :i64) (ro_size :i64)) :i64
+                           (ro :i64) (entry :i64) (ro_size :i64) (ledger :i64)) :i64
     (if (= (condition_run_protect (+ out ro) (- size ro) 1) 0)
         (if (= (condition_run_protect out ro 5) 0)
             (let ((synchronized (condition_run_cache out (+ out ro))))
-                (condition_run_plain_child parent (+ out entry) (+ out ro) ro_size))
+                (condition_run_child parent ledger (+ out entry) (+ out ro) ro_size))
             -53)
         -53))
 
 (defn condition_run_mapped ((parent :i64) (canonical :i64) (candidate :i64)
-                           (n :i64) (size :i64) (base :i64)) :i64
+                           (n :i64) (size :i64) (base :i64) (ledger :i64)) :i64
     (let ((out (bit-and (+ base 16383) -16384)) (work (+ base (+ size 16384))))
         (let ((entry (condition_run_stage canonical candidate n out work out (word_div size 8))))
             (if (< entry 0) entry
                 ; The owner is the existing inert disposable lane only. No
                 ; import identity can select timer/event/restart owners here.
                 (condition_run_sealed parent out size (word_buffer_get work 2 6) entry
-                    (word_buffer_get canonical 3 n))))))
+                    (word_buffer_get canonical 3 n) ledger)))))
 
 ; The explicit paired context is held under both native owner gates.
-; Bytes 104..135 follow the existing source and compiler-work leases.
+; Bytes 104..143 follow source and compiler-work leases. The fifth
+; word retains the exact disposable child, including failed initialization.
 ; Phase: 0 empty, 1 reserved/active, 2 child complete and unmap pending.
 (defn condition_run_ledger ((parent :i64) (context :i64) (generation :i64)) :i64
     (if (< 0 (condition_run_borrow context parent))
@@ -79,22 +101,34 @@
         0))
 
 (defn condition_run_clear ((ledger :i64)) :i64
-    (let ((base (word_buffer_set ledger 1 4 0))
-          (extent (word_buffer_set ledger 2 4 0))
-          (generation (word_buffer_set ledger 3 4 0)))
-        (word_buffer_set ledger 0 4 0)))
+    (let ((base (word_buffer_set ledger 1 5 0))
+          (extent (word_buffer_set ledger 2 5 0))
+          (generation (word_buffer_set ledger 3 5 0)))
+        (word_buffer_set ledger 0 5 0)))
+
+(defn condition_run_retire_child ((ledger :i64)) :i64
+    (let ((child (word_buffer_get ledger 4 5)))
+        (if (= child 0) 0
+            (if (< 0 child)
+                (if (= (condition_run_child_close child) 0)
+                    (word_buffer_set ledger 4 5 0)
+                    -53)
+                -52))))
 
 (defn condition_run_retry ((parent :i64) (context :i64) (generation :i64)) :i64
     (let ((ledger (condition_run_ledger parent context generation)))
         (if (< 0 ledger)
-            (if (if (= (word_buffer_get ledger 0 4) 2)
-                    (= (word_buffer_get ledger 3 4) generation) 0)
-                (let ((base (word_buffer_get ledger 1 4))
-                      (extent (word_buffer_get ledger 2 4)))
+            (if (if (= (word_buffer_get ledger 0 5) 2)
+                    (= (word_buffer_get ledger 3 5) generation) 0)
+                (let ((base (word_buffer_get ledger 1 5))
+                      (extent (word_buffer_get ledger 2 5)))
                     (if (if (< 0 base) (< 0 extent) 0)
-                        (if (= (condition_run_unmap base extent) 0)
-                            (condition_run_clear ledger)
-                            -53)
+                        (let ((retired (condition_run_retire_child ledger)))
+                            (if (= retired 0)
+                                (if (= (condition_run_unmap base extent) 0)
+                                    (condition_run_clear ledger)
+                                    -53)
+                                retired))
                         -52))
                 -52)
             -52)))
@@ -103,21 +137,21 @@
                            (context :i64) (generation :i64)) :i64
     (let ((ledger (condition_run_ledger parent context generation)))
         (if (if (< 0 ledger)
-                (if (= (word_buffer_get ledger 0 4) 0)
+                (if (= (word_buffer_get ledger 0 5) 0)
                     (if (condition_run_page_mode) (condition_run_shape_ok canonical n) 0)
                     0)
                 0)
             (let ((size (condition_run_platform_span canonical n)))
                 (if (< 0 size)
                     (let ((extent (+ size 32768))
-                          (reserved (word_buffer_set ledger 0 4 1))
-                          (issued (word_buffer_set ledger 3 4 generation)))
+                          (reserved (word_buffer_set ledger 0 5 1))
+                          (issued (word_buffer_set ledger 3 5 generation)))
                         (let ((base (condition_run_map 0 extent 3 34 -1 0)))
                             (if (< 0 base)
-                                (let ((saved_base (word_buffer_set ledger 1 4 base))
-                                      (saved_size (word_buffer_set ledger 2 4 extent)))
-                                    (let ((result (condition_run_mapped parent canonical candidate n size base)))
-                                        (let ((pending (word_buffer_set ledger 0 4 2)))
+                                (let ((saved_base (word_buffer_set ledger 1 5 base))
+                                      (saved_size (word_buffer_set ledger 2 5 extent)))
+                                    (let ((result (condition_run_mapped parent canonical candidate n size base ledger)))
+                                        (let ((pending (word_buffer_set ledger 0 5 2)))
                                             (if (= (condition_run_retry parent context generation) 0)
                                                 result
                                                 -53))))

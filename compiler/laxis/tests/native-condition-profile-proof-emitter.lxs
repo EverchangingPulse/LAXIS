@@ -32,7 +32,13 @@
               (condition_run_required_imports 5 "laxis_reader_boxed_import_full_count")
               (condition_run_ro_targets 2 "laxis_reader_boxed_import_ro_targets")
               (condition_run_stage 7 "laxis_reader_condition_stage_boxed_full_stage")
-              (condition_run_plain_child 4 "laxis_reader_boxed_run_plain_child")
+              (condition_run_child_allocate 0 "laxis_reader_worker_program_allocate")
+              (condition_run_child_initialize 1 "laxis_reader_worker_program_initialize")
+              (condition_run_child_session 1 "laxis_reader_worker_program_session")
+              (condition_run_child_bind 2 "laxis_reader_owned_timer_bind_inert")
+              (condition_run_child_copy 3 "laxis_reader_boxed_restart_copy_result")
+              (condition_run_child_entry 4 "laxis_reader_boxed_run_entry_with_ro")
+              (condition_run_child_close 1 "laxis_reader_worker_program_close")
               (condition_run_page_size 0 "getpagesize")
               (condition_run_protect 3 "mprotect") (condition_run_cache 2 "__clear_cache")
               (condition_run_map 6 "mmap") (condition_run_unmap 2 "munmap")
@@ -159,7 +165,7 @@
                     ".Lcondition_done:\n    ldp x19,x30,[sp],#16\n    ret\n"
                     ".data\n.balign 8\n.Lcondition_arena:\n    .quad 0,16,0,512\n    .zero 1024\n"
                     ".Lcondition_env:\n    .quad .Lcondition_arena\n    .zero 18480\n"
-                    ".balign 8\n.Lcondition_context:\n    .zero 136\n"
+                    ".balign 8\n.Lcondition_context:\n    .zero 144\n"
                     ".section .note.GNU-stack,\"\",%progbits\n"))))))
 
 ; Exercise the actual Studio source reader instead of bootstrapping from read.

@@ -83,6 +83,14 @@
                                     (if (< peer 0) peer -51)))
                             (if (< count 0) count -52))))))))
 
+(defn condition_snapshot_publish ((context :i64) (result :i64) (execute :i64)) :i64
+    (if (= execute 1)
+        ; Retry is cleanup-only. It can never return the prior request's
+        ; value, even if the scoped execution itself succeeded.
+        (let ((released (condition_transient_complete context 0)))
+            (if (= released 0) result released))
+        (condition_transient_complete context result)))
+
 ; Only the two fixed native entry points below call this function. The
 ; mode is a closed literal, never a request field or caller-selected target.
 (defn condition_snapshot_finish ((context :i64) (owner :i64) (generation :i64)
@@ -94,8 +102,9 @@
             (let ((scratch (condition_snapshot_map 0 extent 3 34 -1 0)))
                 (if (< 0 scratch)
                     (if (= (condition_transient_work context scratch extent) 0)
-                        (condition_transient_complete context
-                            (condition_snapshot_pair context owner generation bytes length scratch extent execute))
+                        (condition_snapshot_publish context
+                            (condition_snapshot_pair context owner generation bytes length scratch extent execute)
+                            execute)
                         -53)
                     -53)))
         -52))

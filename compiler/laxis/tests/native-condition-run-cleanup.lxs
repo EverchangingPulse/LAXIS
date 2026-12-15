@@ -1,16 +1,16 @@
 ; Native unit. The driver supplies isolated aligned memory and deterministic
 ; Linux mapping/lock boundary doubles; no guest image is mapped or executed.
 (defn condition_cleanup_diff ((a :i64) (b :i64)) :i64 (if (= a b) 0 1))
-(defn condition_cleanup_unit ((owner :i64) (context :i64) (record :i64)) :i64
+(defn condition_cleanup_base ((owner :i64) (context :i64) (record :i64)) :i64
     (let ((ledger (+ context 104)))
         (if (condition_cleanup_diff (condition_run_owned owner record record 15 context 0) -52) 1
         (if (condition_cleanup_diff (condition_run_owned (+ owner 8) record record 15 context 1) -52) 2
         (if (condition_cleanup_diff (condition_run_owned owner record record 15 context 1) 42) 3
-        (if (condition_cleanup_diff (word_buffer_get ledger 0 4) 0) 4
+        (if (condition_cleanup_diff (word_buffer_get ledger 0 5) 0) 4
         (let ((armed (condition_cleanup_fail_once)))
             (if (condition_cleanup_diff (condition_run_owned owner record record 15 context 1) -53) 5
-            (if (condition_cleanup_diff (word_buffer_get ledger 0 4) 2) 6
-            (if (condition_cleanup_diff (word_buffer_get ledger 3 4) 1) 7
+            (if (condition_cleanup_diff (word_buffer_get ledger 0 5) 2) 6
+            (if (condition_cleanup_diff (word_buffer_get ledger 3 5) 1) 7
             (if (condition_cleanup_diff (condition_run_owned owner record record 15 context 1) -52) 8
             (if (condition_cleanup_diff (condition_run_retry (+ owner 8) context 1) -52) 9
             (if (condition_cleanup_diff (condition_run_retry owner context 2) -52) 10
@@ -23,3 +23,27 @@
                 (if (condition_cleanup_diff (condition_cleanup_children) 3) 16
                 (if (condition_cleanup_diff (condition_cleanup_unmaps) 4) 17 0))))))))))))))))))
 )))
+
+(defn condition_cleanup_child_init_failure ((owner :i64) (context :i64) (record :i64)) :i64
+    (let ((ledger (+ context 104)) (armed (condition_cleanup_child_fault 1 1)))
+        (if (condition_cleanup_diff (condition_run_owned owner record record 15 context 2) -53) 25
+        (if (condition_cleanup_diff (condition_cleanup_children) 4) 26
+        (if (condition_cleanup_diff (condition_cleanup_unmaps) 5) 27
+        (if (condition_cleanup_diff (condition_run_retry owner context 2) 0) 28
+        (if (condition_cleanup_diff (word_buffer_get ledger 4 5) 0) 29
+            0)))))))
+
+(defn condition_cleanup_child_failures ((owner :i64) (context :i64) (record :i64)) :i64
+    (let ((ledger (+ context 104)) (armed (condition_cleanup_child_fault 0 1)))
+        (if (condition_cleanup_diff (condition_run_owned owner record record 15 context 2) -53) 18
+        (if (condition_cleanup_diff (word_buffer_get ledger 0 5) 2) 19
+        (if (= (word_buffer_get ledger 4 5) 0) 20
+        (if (condition_cleanup_diff (condition_cleanup_unmaps) 4) 21
+        (if (condition_cleanup_diff (condition_run_retry owner context 2) 0) 22
+        (if (condition_cleanup_diff (condition_cleanup_children) 4) 23
+        (if (condition_cleanup_diff (condition_cleanup_unmaps) 5) 24
+            (condition_cleanup_child_init_failure owner context record))))))))))
+
+(defn condition_cleanup_unit ((owner :i64) (context :i64) (record :i64)) :i64
+    (let ((base (condition_cleanup_base owner context record)))
+        (if (= base 0) (condition_cleanup_child_failures owner context record) base)))
