@@ -336,6 +336,12 @@ cd "$work"
     (if (eq? mode "firstclass") true (candidate-joint-values? mode)))
 (defn candidate-timer-values? (mode)
     (if (eq? mode "aliases") true (candidate-joint-values? mode)))
+(defn joint-callable-references (form pairs)
+    (if (null? pairs) form
+        (let ((row (car pairs)))
+            (joint-callable-references
+                (private-candidate-replace-symbol form (car row) (at row 1))
+                (cdr pairs)))))
 (defn joint-callable-form (def mode)
     (if (candidate-joint-values? mode)
         (let ((name (at def 1)))
@@ -343,13 +349,10 @@ cd "$work"
                    (private-candidate-replace-symbol def 'bce_arity 'bcjc_event_arity))
                   ((if (eq? name 'bcfa_dispatch_code) true
                        (if (eq? name 'bcfa_call) true (eq? name 'bcfa_apply_into)))
-                   (private-candidate-replace-symbol
-                       (private-candidate-replace-symbol
-                           (private-candidate-replace-symbol
-                               (private-candidate-replace-symbol def 'bcfa_scope 'bcjc_scope)
-                               'bcfa_kind 'bcjc_kind)
-                           'bcfa_kind_arity 'bcjc_arity)
-                       'bcfa_kind_call 'bcjc_call))
+                   (joint-callable-references def
+                       '((bcfa_scope bcjc_scope) (bcfa_kind bcjc_kind)
+                             (bcfa_kind_arity bcjc_arity) (bcfa_kind_call bcjc_call)
+                             (bcfa_registry bcjc_registry) (bcfa_guest_witness bcjc_guest_witness))))
                   ((eq? name 'event_invoke)
                    (private-candidate-replace-symbol def 'bce_callback 'bcjc_event_callback))
                   (else def))) def))
@@ -391,6 +394,7 @@ cd "$work"
                 (bcg_zero 3 "laxis_reader_bcg_zero") (bcg_borrow_session 2 "laxis_reader_bcg_borrow_session")))
           (if (candidate-joint-values? service)
               '((bct_queue 1 "laxis_reader_bct_queue") (bct_locator 1 "laxis_reader_bct_locator")
+                (bct_witness 2 "laxis_reader_bct_witness")
                 (bct_alias_op 2 "laxis_reader_bct_alias_op") (bcta_arity 1 "laxis_reader_bcta_arity")
                 (bct_alias_call 4 "laxis_reader_bct_alias_call") (bcv_local_value 2 "laxis_reader_bcv_local_value")
                 (bct_cancel 2 "laxis_reader_bct_cancel") (bct_advance 2 "laxis_reader_bct_advance")

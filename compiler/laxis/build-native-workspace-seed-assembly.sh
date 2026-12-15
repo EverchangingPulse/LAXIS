@@ -1260,13 +1260,25 @@ fi
             form)))
 
 ; Only rewrite the trusted listing call in the installed native Run route.
-; The producer still authenticates the image; the header only chooses an owner.
+; The verified source lane chooses the producer; the checked native import
+; rows, not a listing header, determine which disposable services may open.
 (defn launch-joint-run-route (form)
     (if (eq? (at form 1) 'studio-native-run-form)
         (let ((updated (launch-rewrite-exact form
                           '(studio-run-owned-restart-listing listing)
-                          '(if (text-prefix? listing
-                                 "// LAXIS unlinked boxed virtual timer assembly\n// LAXIS unlinked boxed restart, timer and event assembly\n")
+                          '(if (if (text-prefix? listing
+                                       "// LAXIS unlinked boxed virtual timer assembly\n// LAXIS unlinked boxed restart, timer and event assembly\n")
+                                   true
+                                   (if timer
+                                       (if (studio-native-run-has-restart? form 0)
+                                           (if (text-prefix? listing
+                                                   "// LAXIS unlinked boxed virtual timer assembly\n// LAXIS unlinked boxed restart and timer assembly\n")
+                                               true
+                                               (text-prefix? listing
+                                                   "// LAXIS unlinked boxed virtual timer assembly\n// LAXIS unlinked boxed restart and event assembly\n"))
+                                           (text-prefix? listing
+                                               "// LAXIS unlinked boxed virtual timer assembly\n// Requires a verified disposable Studio virtual timer owner.\n"))
+                                       false))
                                (studio-run-owned-joint-listing listing)
                                (studio-run-owned-restart-listing listing)))))
             (arm64-require (not (= form updated)) "Studio native Run listing call changed")
@@ -3313,7 +3325,7 @@ fi
           arm64-class-module-checked arm64-class-module-plan arm64-class-module-listing-body arm64-class-module-owned-listing
           studio-class-module-candidate? studio-class-module-preview studio-native-run-class
           studio-scalar-run-source studio-native-run-source
-          studio-native-run-boxed? studio-native-run-form
+          studio-native-run-boxed? studio-native-run-form studio-native-test-word
           studio-selection-public-restart-form? studio-boxed-restart-profile-preview studio-boxed-restart-preview
           studio-selection-virtual-timer-form? studio-selection-service-form?
           studio-boxed-virtual-timer-preview studio-selection-native-preview)
@@ -4191,7 +4203,13 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                                    scalar)
                                scalar))
                        (launch-renderer-declarations forms '(ps-test-path ps-test-paths) "project test paths")
-                       (read (text+ "(" (read-text-file "project-test.lxs") "\n)"))
+                       (let ((tests (read (text+ "(" (read-text-file "project-test.lxs") "\n)"))))
+                           ; Preview has no compiled service selection catalogue.
+                           (if production? tests
+                               (map (fn (form)
+                                   (if (eq? (at form 1) 'studio-native-test-word)
+                                       '(defn studio-native-test-word (form) (studio-scalar-run-form form))
+                                       form)) tests)))
                        (if production? (read (text+ "(" (read-text-file "test-explorer-discovery.lxs") "\n)")) nil)
                        (if production? (read (text+ "(" (read-text-file "test-explorer-named.lxs") "\n"
                            (read-text-file "test-explorer-run.lxs") "\n"

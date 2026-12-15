@@ -1228,6 +1228,33 @@ result = [part for line in Path(sys.argv[1]).read_text().splitlines()
           for part in strings(json.loads(line))]
 assert any("\n((3) (4 13))\n" in part for part in result), result
 PYTHON
+    # Exercise the actual authenticated editor and CLI producers without
+    # synthetically adding a restart or mentioning the opposite service.
+    for service in timer event; do
+        if [[ $service == timer ]]; then
+            operation='(after-ms 1000 callback)'
+        else
+            operation="(on-event 'pulse callback)"
+        fi
+        wide_source="(let ((callback (fn (x) x)) (id 0)) (loop (< id 65) (set id $operation)) id)"
+        for variant in plain restart; do
+            source="$wide_source"
+            if [[ $variant == restart ]]; then
+                source="(restart-case (let ((id $source)) (invoke-restart 'retry id)) (retry (id) id))"
+            fi
+            stem="$service-wide-$variant"
+            printf '%s\n' "$source" > "$w/projects/cli/src/$stem.lxs"
+            task run "src/$stem.lxs" Debug > "$w/$stem-task.lxd"
+            grep -Fxq 65 "$w/$stem-task.lxd"
+            timeout 30 "$qemu" "$cli" studio-request "$w" run-mode '' "$source" \
+                run-mode '' '(+ 20 22)' > "$w/$stem-editor.lxd"
+            mapfile -t replies < "$w/$stem-editor.lxd"
+            [[ ${#replies[@]} == 2 &&
+                ${replies[0]} == '[true,'*'\n65\n'* &&
+                ${replies[1]} == '[true,'*'\n42\n'* ]]
+        done
+    done
+    echo "PASS: authenticated editor and CLI Run admit 65 timers and 65 subscriptions with or without a restart; same session recovers"
     # Closed, sealed Editor Run must present the operation-specific conditions,
     # without depending on additional literal or alias lowering.
     while IFS='|' read -r source message; do

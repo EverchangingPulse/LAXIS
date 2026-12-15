@@ -9,6 +9,49 @@
     (if (word_buffer_valid record (bcjo_words))
         (if (< 0 generation) (= (word_buffer_get record 0 (bcjo_words)) generation) 0) 0))
 
+; These are existing authenticated import identities, not a second resolver.
+; Bit 0 is timer, bit 1 event, bit 2 restart. Read the bounded canonical
+; relocation rows only after the twin-image and import checks succeeded.
+(defn bcjo_service_import ((id :i64)) :i64
+    (if (if (< 14 id) (< id 20) 0) 1
+        (if (if (= id 23) 1 (= id 26)) 1
+            (if (if (< 19 id) (< id 23) 0) 2
+                (if (= id 27) 2
+                    (if (if (< 9 id) (< id 15) 0) 4 0))))))
+(defn bcjo_service_rows ((record :i64) (n :i64) (row :i64) (mask :i64)) :i64
+    (if (= row n) mask
+        (if (< (+ row 3) n)
+            (bcjo_service_rows record n (+ row 4)
+                (if (= (word_buffer_get record row n) 1)
+                    (bit-or mask (bcjo_service_import (word_buffer_get record (+ row 2) n)))
+                    mask))
+            -52)))
+(defn bcjo_required_services ((record :i64) (n :i64)) :i64
+    (if (if (< 10 n) (if (< n 180230) (word_buffer_valid record n) 0) 0)
+        (let ((row (+ (+ 5 (word_buffer_get record 1 n)) (word_buffer_get record 3 n))))
+            (if (if (< 4 row) (= (< n row) 0) 0)
+                (bcjo_service_rows record n row 0)
+                -52))
+        -52))
+(defn bcjo_open_services ((ctl :i64) (event :i64) (generation :i64) (mask :i64)) :i64
+    (if (if (< 0 mask) (< mask 8) 0)
+        (if (bcjj_external_ok ctl event)
+            (if (if (= (bcaa_get ctl 18) 2) (= (bcaa_get ctl 19) generation) 0)
+                (if (= (bit-and mask 3) 0) -50
+                    (let ((child (bcaa_get ctl 1)))
+                        (let ((timer_status (if (= (bit-and mask 1) 1)
+                                                (bct_open ctl child generation) 0)))
+                            (if (= timer_status 0)
+                                (let ((event_status (if (= (bit-and mask 2) 2)
+                                                       (bcee_open event ctl child generation) 0)))
+                                    (if (if (= event_status 0) (< 3 mask) 0)
+                                        (bcrs_open ctl child generation)
+                                        event_status))
+                                timer_status))))
+                -52)
+            -52)
+        (if (= mask 0) -50 mask)))
+
 (defn bcjo_activated ((parent :i64) (canonical :i64) (candidate :i64) (n :i64)
                       (catalogue :i64) (words :i64) (backing :i64) (bytes :i64)) :i64
     (if (word_buffer_valid backing 2)
@@ -22,7 +65,9 @@
                         (let ((ctl (bcjo_control record)) (event (bcjo_event record)))
                             (let ((opened (bcaa_begin ctl generation canonical candidate n catalogue words)))
                                 (let ((attached (if (= opened 0)
-                                                    (bcjr_services_open ctl event generation) opened)))
+                                                    (bcjo_open_services ctl event generation
+                                                        (bcjo_required_services canonical n))
+                                                    opened)))
                                     (if (= attached 0)
                                         (bcjj_execute ctl event generation parent)
                                         (let ((cleaned (bcjj_close ctl event generation)))

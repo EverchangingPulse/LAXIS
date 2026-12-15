@@ -3,13 +3,13 @@
 (defn driver_is_zero ((r :i64) (i :i64)) :i64
     (if (= i 28) 1 (if (= (word_buffer_get r i 28) 0) (driver_is_zero r (+ i 1)) 0)))
 (defn driver_good ((a :i64) (reply :i64) (expected :i64)) :i64
-    (if (= expected 42)
+    (if (< 0 expected)
         (if (= (driver_kind a reply) 2)
             (let ((flag (driver_car a reply)) (tail (driver_cdr a reply)))
                 (if (if (= (driver_kind a flag) 4) (= (driver_payload a flag) 1) 0)
                     (let ((out (driver_car a tail)))
                         (if (if (= (driver_kind a out) 3) (= (driver_cdr a tail) 0) 0)
-                            (= (driver_payload a out) 42) 0))
+                            (= (driver_payload a out) expected) 0))
                     0))
             0)
         (if (< reply -1048576)

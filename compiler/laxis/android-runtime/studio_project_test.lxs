@@ -1,10 +1,28 @@
 ; Closed integer assertions use native words on both sides. A full preload
 ; environment containing definitions or dependencies needs a linked image.
+; Ordinary Test remains scalar. A syntactically identified closed timer
+; or event operand uses the same sealed, disposable native owner as Run.
+; The assertion must still compare two machine integers, never boxed values.
+(defn studio-native-test-word (form)
+    (let ((scalar (studio-scalar-run-form form)))
+        (if (car scalar) scalar
+            (try
+                (if (studio-selection-virtual-timer-form? form 0)
+                    (if (studio-native-run-has-restart? form 0)
+                        (list false "Native timer/event assertions do not combine restart operations.")
+                        (let ((result (studio-native-run-form form (studio-data-repr form))))
+                            (if (car result)
+                                (if (integer? (at result 1)) result
+                                    (list false "Native timer/event assertions require an integer result."))
+                                result)))
+                    scalar)
+                (catch condition failure (list false (ex-message failure)))))))
+
 (defn studio-scalar-assert-equal (datum)
     (if (if (list? datum) (if (= (length datum) 3) (eq? (car datum) 'assert-equal) false) false)
-        (let ((expected (studio-scalar-run-form (at datum 1))))
+        (let ((expected (studio-native-test-word (at datum 1))))
             (if (car expected)
-                (let ((actual (studio-scalar-run-form (at datum 2))))
+                (let ((actual (studio-native-test-word (at datum 2))))
                     (if (car actual)
                         (if (= (at expected 1) (at actual 1)) (list true "")
                             (list false (text+ "Expected " (at expected 1) ", got " (at actual 1))))
