@@ -1,0 +1,51 @@
+; Exact private composition only. Accepted declaration order:
+; class, generic, wildcard method, specific method, named redirect, policy
+; registration, and the sole named object constructor. Stock Run is unchanged.
+(defn arm64-closed-object-class-redirect-plan (forms)
+    (arm64-require (if (list? forms) (= (length forms) 7) false)
+        "Expected the sealed class, two methods, redirect and constructor")
+    (let ((class (car forms)) (generic (at forms 1)) (fallback (at forms 2))
+          (specific (at forms 3)) (policy (at forms 4)) (registration (at forms 5))
+          (constructor (at forms 6)))
+        ; Let the ordinary class compiler own class shape, slot validation,
+        ; specialized method admission and constructor lowering.
+        (let ((stock (arm64-class-module-checked (list class generic specific constructor) true)))
+            (let ((name (at generic 1)) (slots (at class 3))
+                  (compiled-specific (car (car stock))) (compiled-maker (at (car stock) 1)))
+                (arm64-require (if (arm64-class-module-form? fallback 'defmethod 4)
+                            (if (eq? (at fallback 1) name) (= (at fallback 2) '(argument)) false) false)
+                    "Expected the generic's sole wildcard fallback")
+                (arm64-require (= (at compiled-specific 2) '(native-class-module-owner argument))
+                    "Expected the sealed specific receiver")
+                (arm64-require (= registration (list 'register-dispatch-policy name 'redirect-policy))
+                    "Expected the exact named policy registration")
+                (arm64-require (if (= (at constructor 1) 'make-item)
+                            (if (= (length (at constructor 2)) (length slots))
+                                (= (at constructor 3) (cons 'new (cons (at class 1) (at constructor 2))))
+                                false) false)
+                    "Expected the sole constructor with each declared slot argument in order")
+                (let ((guard (at compiled-specific 3)))
+                    (arm64-require (if (arm64-class-module-form? guard 'if 4)
+                                (if (= (at guard 1) '(instance? argument native-class-module-owner))
+                                    (= (at guard 3) '(error "no applicable method")) false) false)
+                        "Unexpected stock method applicability guard")
+                    ; Only the authenticated dispatcher can select this unary
+                    ; descriptor, after proving nominal applicability itself.
+                    (list (list
+                        (list 'defn 'default-method '(argument)
+                            (arm64-class-module-expression (at fallback 3)
+                                nil nil nil nil nil 0))
+                        (list 'defn 'specific-method '(argument) (at guard 2))
+                        policy)
+                        (list 'defn 'native-redirect-class nil (at stock 2))
+                        compiled-maker))))))
+
+(defn arm64-closed-object-class-redirect-unit (runtime source)
+    (let ((plan (arm64-closed-object-class-redirect-plan (read source))))
+        (let ((kernel (arm64-closed-object-redirect-unit runtime (text+ (car plan)))))
+            (list true (text+ (at kernel 1)
+                (arm64-boxed-linked-entry-with-policy (at plan 1) 904 nil nil false)
+                (arm64-boxed-linked-entry-with-policy (at plan 2) 905 nil nil false)
+                ".text\n.hidden laxis_closed_redirect_construct_class,laxis_closed_redirect_construct_instance\n"
+                ".set laxis_closed_redirect_construct_class,.Llinked_boxed_904\n"
+                ".set laxis_closed_redirect_construct_instance,.Llinked_boxed_905\n")))))
