@@ -18,7 +18,7 @@
 ; scalar profile and production selector remain unchanged.
 (defn studio-project-named-compile-parsed-pair (root capture)
     (let ((captured (studio-project-named-checked-capture root capture)))
-        (let ((peer (arm64-aot-owned-direct-peer-captured captured))
+        (let ((peer (arm64-aot-owned-named-peer-captured captured))
               (leaf (studio-project-named-parsed-leaf captured)))
             (let ((image (studio-project-named-image-from-parts captured peer leaf)))
                 (list (car image) (studio-project-named-packet-from-image image))))))

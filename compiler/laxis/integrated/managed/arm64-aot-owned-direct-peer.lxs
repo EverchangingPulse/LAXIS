@@ -29,16 +29,33 @@
             (set index (+ index 1)))
         (text+ (codepoints->text (reverse prefix)) (text-slice source before (at span 1)))))
 
-(defn arm64-aot-owned-direct-peer-captured (captured)
+(defn arm64-aot-direct-peer-inputs (captured)
     (let ((relation (car captured)) (source (at captured 1)) (rows (at captured 2)))
         (let ((points (text->codepoints source)) (caller-index (at relation 1)))
             (arm64-aot-owned-ascii! points)
             (let ((span (arm64-aot-direct-peer-span rows caller-index points (length points))))
-                (let ((padded (arm64-aot-direct-peer-padded source points span))
-                      (form (at (at rows caller-index) 2))
-                      (signature (cons (at relation 4) (at relation 6))))
-                    (list (arm64-aot-emit-peer-artifact padded form (list signature))
-                          relation span))))))
+                (list (arm64-aot-direct-peer-padded source points span)
+                      (at (at rows caller-index) 2)
+                      (cons (at relation 4) (at relation 6))
+                      relation span)))))
+
+(defn arm64-aot-owned-direct-peer-captured (captured)
+    (let ((inputs (arm64-aot-direct-peer-inputs captured)))
+        (list (arm64-aot-emit-peer-artifact (car inputs) (at inputs 1) (list (at inputs 2)))
+              (at inputs 3) (at inputs 4))))
+
+; The named Project capture admits only an ordinary declaration whose body
+; is one direct peer call with numeric operands. Assistant-specific frames
+; are out of scope. Native octets go straight to the checked artifact writer.
+(defn arm64-aot-owned-named-peer-captured (captured)
+    (let ((inputs (arm64-aot-direct-peer-inputs captured)))
+        (let ((form (at inputs 1))
+              (peers (sorted-dictionary-from-pairs (list (at inputs 2)))))
+            (let ((program (arm64-compile-scoped-body-mode
+                             (cdr (cdr (cdr form))) (at form 2)
+                             (list 'aot-module-peers peers nil))))
+                (list (list 'peer-artifact (arm64-artifact (car inputs) program true))
+                      (at inputs 3) (at inputs 4))))))
 
 (defn arm64-aot-owned-direct-peer (entry sources caller-index)
     (arm64-aot-owned-direct-peer-captured

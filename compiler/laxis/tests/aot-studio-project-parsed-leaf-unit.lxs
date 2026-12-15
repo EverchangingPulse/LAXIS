@@ -81,7 +81,6 @@
             '((arm64-require 2 0 "named")
               (studio-project-named-receipt-covered? 2 1 "named")
               (arm64-aot-owned-direct-import-capture 3 2 "named")
-              (arm64-aot-owned-direct-peer-captured 1 3 "named")
               (arm64-aot-encode-module-set 1 4 "named")
               (studio-project-named-checked-capture 2 7 "named")
               (studio-project-named-image-from-parts 3 8 "named")))
@@ -90,12 +89,16 @@
         ; Each emitter must succeed with the other leaf absent, not merely
         ; emit a conditional branch that the native linker still has to resolve.
         (let ((stock (named-parsed-native-form image-path 'studio-project-named-compile-image
-                         (cons '(studio-project-named-leaf 1 5 "named") shared)))
+                         (append shared '((studio-project-named-leaf 1 5 "named")
+                                          (arm64-aot-owned-direct-peer-captured 1 3 "named")))))
               (parsed (named-parsed-native-form parsed-path 'studio-project-named-compile-parsed-pair
-                          (append shared '((studio-project-named-parsed-leaf 1 6 "named")
+                          (append shared '((arm64-aot-owned-named-peer-captured 1 10 "named")
+                                           (studio-project-named-parsed-leaf 1 6 "named")
                                            (studio-project-named-packet-from-image 1 9 "named"))))))
             (assert-equal true (text-contains? stock "    bl .Llinked_boxed_5\n"))
             (assert-equal true (text-contains? parsed "    bl .Llinked_boxed_6\n"))
+            (assert-equal true (text-contains? parsed "    bl .Llinked_boxed_10\n"))
+            (assert-equal false (text-contains? parsed "    bl .Llinked_boxed_3\n"))
             (assert-equal true (text-contains? stock "    bl .Llinked_boxed_7\n"))
             (assert-equal true (text-contains? parsed "    bl .Llinked_boxed_7\n"))
             (assert-equal true (text-contains? stock "    bl .Llinked_boxed_8\n"))
