@@ -1,0 +1,21 @@
+; Private emitter for the dependency of a validated named Project capture.
+; Compile the authoritative reader row, not a second parse of the fragment.
+; The original source bytes still belong in the artifact for verification.
+(defn studio-project-named-parsed-leaf (captured)
+    (let ((source (at captured 3)) (rows (at captured 4)))
+        (arm64-require (if (cons? rows) (null? (cdr rows)) false)
+            "Named Project parsed dependency needs exactly one declaration")
+        (let ((points (text->codepoints source)) (form (at (car rows) 2)))
+            (arm64-aot-owned-ascii! points)
+            (let ((span (arm64-aot-direct-peer-span rows 0 points (length points))))
+                (let ((fragment (arm64-aot-direct-peer-padded source points span)))
+                    (list (list 'artifact
+                                (codepoints->text
+                                    (arm64-compile-module-forms fragment (list form))))
+                          span))))))
+
+; Candidate for the separately selected named compiler owner. The current
+; compiler entry, scalar profile and production selector remain unchanged.
+(defn studio-project-named-compile-parsed-pair (root capture)
+    (let ((image (studio-project-named-compile-image-by root capture studio-project-named-parsed-leaf)))
+        (list (car image) (studio-project-named-packet-from-image image))))

@@ -1,0 +1,50 @@
+; The authoritative captured rows are the only parsed input. Verify the
+; complete tag-1 action, not merely the destination or output size.
+(defn named-parsed-leaf-result (source)
+    (let ((sources (direct-test-sources source direct-test-root)))
+        (let ((capture (arm64-aot-owned-direct-import-capture "main.lxs" sources 1)))
+            (assert-equal (studio-project-named-leaf capture)
+                (studio-project-named-parsed-leaf capture)))))
+
+(defn named-parsed-leaf-test (unused)
+    (named-parsed-leaf-result direct-test-leaf)
+    (named-parsed-leaf-result "\n  (defn dependency-leaf (renamed) renamed)\r\n")
+    (named-parsed-leaf-result "(defn dependency-leaf (x) 42)")
+    (named-parsed-leaf-result "(defn dependency-leaf (x) (+ x 1))")
+    (named-parsed-leaf-result "(defn dependency-leaf (x) (if (< x 0) (- 0 x) x))")
+    (let ((sources (direct-test-sources direct-test-leaf direct-test-root)))
+        (let ((capture (arm64-aot-owned-direct-import-capture "main.lxs" sources 1)))
+            (assert-equal "Named Project parsed dependency needs exactly one declaration"
+                (try (do (studio-project-named-parsed-leaf
+                        (append (list (car capture) (at capture 1) (at capture 2) (at capture 3)) (list nil))) nil)
+                     (catch condition failure (ex-message failure))))))
+    (list true "Five Project dependency source variants preserve the full action and span"))
+
+(def named-parsed-original-reader arm64-file-source-forms)
+(def named-parsed-rereads 0)
+
+(defn arm64-file-source-forms (source)
+    (set named-parsed-rereads (+ named-parsed-rereads 1))
+    (named-parsed-original-reader source))
+
+(defn named-parsed-no-reread-test (unused)
+    (let ((sources (direct-test-sources direct-test-leaf direct-test-root)))
+        (let ((capture (arm64-aot-owned-direct-import-capture "main.lxs" sources 1)))
+            (set named-parsed-rereads 0)
+            (let ((expected (studio-project-named-leaf capture)))
+                (assert-equal 1 named-parsed-rereads)
+                (set named-parsed-rereads 0)
+                (assert-equal expected (studio-project-named-parsed-leaf capture))
+                (assert-equal 0 named-parsed-rereads))))
+    (list true "Parsed Project dependency never re-enters the generic file reader"))
+
+(defn named-parsed-image-test (unused)
+    (let ((sources (direct-test-sources direct-test-leaf direct-test-root)))
+        (let ((capture (named-receipt-test-capture sources named-receipt-manifests sources)))
+            (let ((stock (studio-project-named-compile-pair "main.lxp" capture)))
+                (set named-parsed-rereads 0)
+                (let ((candidate (studio-project-named-compile-parsed-pair "main.lxp" capture)))
+                    (assert-equal 0 named-parsed-rereads)
+                    (assert-equal '(366 476) (map length candidate))
+                    (assert-equal stock candidate)))))
+    (list true "Parsed Project pair exactly matches the complete 366-byte image and 476-byte packet"))
