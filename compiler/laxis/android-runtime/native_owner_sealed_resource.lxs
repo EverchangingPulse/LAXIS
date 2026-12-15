@@ -1,0 +1,97 @@
+; Native, private single mapping ledger. The caller owns a synchronously
+; borrowed external 5-word cell, never passed in a user ABI or boxed arena.
+; The real owner lock protects it; no resource survives an unrecorded close.
+; Fields: owner, generation, mapping, page-rounded extent, phase.
+; Phase: 1=initializing, 2=sealed, 3=borrowed once, 4=pending close.
+(defn owner_resource_extent_ok ((extent :i64)) :i64
+    (if (< 0 extent)
+        (if (< extent 1048577) (= (bit-and extent 16383) 0) 0)
+        0))
+
+(defn owner_resource_slot_ok ((owner :i64) (slot :i64)) :i64
+    (if (if (< 0 owner) (if (< 0 slot) (if (= (bit-and slot 7) 0) (word_buffer_valid slot 5) 0) 0) 0)
+        (let ((end (+ owner (owner_resource_owner_bytes))) (slot_end (+ slot 40)))
+            (if (if (< owner end) (< slot slot_end) 0)
+                (if (< slot owner) (= (< owner slot_end) 0) (= (< slot end) 0))
+                0))
+        0))
+
+(defn owner_resource_empty ((owner :i64) (slot :i64)) :i64
+    (if (owner_resource_slot_ok owner slot)
+        (if (= (word_buffer_get slot 0 5) 0)
+            (if (= (word_buffer_get slot 1 5) 0)
+                (if (= (word_buffer_get slot 2 5) 0)
+                    (if (= (word_buffer_get slot 3 5) 0)
+                        (= (word_buffer_get slot 4 5) 0) 0) 0) 0) 0)
+        0))
+
+(defn owner_resource_active ((owner :i64) (slot :i64)) :i64
+    (if (owner_resource_slot_ok owner slot)
+        (if (= (word_buffer_get slot 0 5) owner)
+            (if (< 0 (word_buffer_get slot 1 5))
+                (let ((mapped (word_buffer_get slot 2 5)))
+                    (if (if (< 0 mapped) (= (bit-and mapped 4095) 0) 0)
+                        (if (owner_resource_extent_ok (word_buffer_get slot 3 5))
+                            (let ((phase (word_buffer_get slot 4 5)))
+                                (if (< 0 phase) (< phase 5) 0))
+                            0)
+                        0))
+                0)
+            0)
+        0))
+
+(defn owner_resource_allocate ((owner :i64) (generation :i64) (slot :i64) (extent :i64)) :i64
+    (if (if (owner_resource_current owner generation)
+            (if (owner_resource_extent_ok extent) (owner_resource_slot_ok owner slot) 0) 0)
+        (if (owner_resource_empty owner slot)
+            (let ((mapped (owner_resource_map 0 extent 3 34 -1 0)))
+                (if (< 0 mapped)
+                    (let ((a (word_buffer_set slot 0 5 owner))
+                          (b (word_buffer_set slot 1 5 generation))
+                          (c (word_buffer_set slot 2 5 mapped))
+                          (d (word_buffer_set slot 3 5 extent))
+                          (e (word_buffer_set slot 4 5 1)))
+                        mapped)
+                    -53))
+            -50)
+        -52))
+
+(defn owner_resource_seal ((owner :i64) (generation :i64) (slot :i64)) :i64
+    (if (if (owner_resource_current owner generation)
+            (if (owner_resource_active owner slot)
+                (if (= (word_buffer_get slot 1 5) generation)
+                    (= (word_buffer_get slot 4 5) 1) 0) 0) 0)
+        (if (= (owner_resource_protect (word_buffer_get slot 2 5)
+                         (word_buffer_get slot 3 5) 1) 0)
+            (word_buffer_set slot 4 5 2)
+            -53)
+        -52))
+
+(defn owner_resource_take ((owner :i64) (generation :i64) (slot :i64)) :i64
+    (if (if (owner_resource_current owner generation)
+            (if (owner_resource_active owner slot)
+                (if (= (word_buffer_get slot 1 5) generation)
+                    (= (word_buffer_get slot 4 5) 2) 0) 0) 0)
+        (if (= (word_buffer_set slot 4 5 3) 0)
+            (word_buffer_get slot 2 5)
+            -53)
+        -52))
+
+; Closing is allowed under this same owner's lock even if its generation has
+; moved on. A pending mapping is never re-exposed as readable.
+(defn owner_resource_release ((owner :i64) (slot :i64)) :i64
+    (if (owner_resource_live owner)
+        (if (owner_resource_empty owner slot) 0
+            (if (owner_resource_active owner slot)
+                (if (= (word_buffer_set slot 4 5 4) 0)
+                    (if (= (owner_resource_unmap (word_buffer_get slot 2 5)
+                                 (word_buffer_get slot 3 5)) 0)
+                        (let ((a (word_buffer_set slot 0 5 0))
+                              (b (word_buffer_set slot 1 5 0))
+                              (c (word_buffer_set slot 2 5 0))
+                              (d (word_buffer_set slot 3 5 0)))
+                            (word_buffer_set slot 4 5 0))
+                        -53)
+                    -53)
+                -52))
+        -52))

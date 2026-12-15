@@ -22,40 +22,11 @@
                     -52)))
         -52))
 
-; One private mapping: eight bytes of length, then at most 64 KiB of data.
-; The fixed, page-aligned extent accommodates supported Android page sizes.
-; Four private owner words: owner, generation, map, phase. A receipt is
-; runtime-owned scratch, not a guest capability and not a public ABI.
-; 1=building, 2=sealed, 3=borrowed once, 4=pending teardown.
+; Eight bytes of length then at most 64 KiB of source; round to pages.
 (defn condition_source_extent () :i64 81920)
 
-(defn condition_source_receipt_empty ((receipt :i64)) :i64
-    (if (word_buffer_valid receipt 4)
-        (if (= (word_buffer_get receipt 0 4) 0)
-            (if (= (word_buffer_get receipt 1 4) 0)
-                (if (= (word_buffer_get receipt 2 4) 0)
-                    (= (word_buffer_get receipt 3 4) 0) 0) 0) 0) 0))
-
-(defn condition_source_copy_release ((owner :i64) (receipt :i64)) :i64
-    (if (condition_source_live owner)
-        (if (condition_source_receipt_empty receipt) 0
-            (if (if (word_buffer_valid receipt 4)
-                    (if (= (word_buffer_get receipt 0 4) owner)
-                        (< 0 (word_buffer_get receipt 2 4)) 0) 0)
-                (let ((mapped (word_buffer_get receipt 2 4)))
-                    (if (= (word_buffer_set receipt 3 4 4) 0)
-                        (if (= (condition_source_unmap mapped (condition_source_extent)) 0)
-                            (let ((a (word_buffer_set receipt 0 4 0))
-                                  (b (word_buffer_set receipt 1 4 0))
-                                  (c (word_buffer_set receipt 2 4 0)))
-                                (word_buffer_set receipt 3 4 0))
-                            -53)
-                        -53))
-                -52))
-        -52))
-
 (defn condition_source_copy_failure ((owner :i64) (receipt :i64) (status :i64)) :i64
-    (if (= (condition_source_copy_release owner receipt) 0) status -53))
+    (if (= (owner_resource_release owner receipt) 0) status -53))
 
 (defn condition_source_copy_seal ((owner :i64) (generation :i64) (source :i64)
                                  (length :i64) (mapped :i64) (receipt :i64)) :i64
@@ -66,40 +37,20 @@
                         (if (= (condition_source_buffer owner) source)
                             (= (condition_source_checked_length owner generation source) length)
                             0) 0)
-                    (if (if (= (word_buffer_set mapped 0 1 length) 0)
-                            (= (condition_source_protect mapped (condition_source_extent) 1) 0) 0)
-                        (word_buffer_set receipt 3 4 2)
-                        (condition_source_copy_failure owner receipt -53))
+                    (let ((sealed (if (= (word_buffer_set mapped 0 1 length) 0)
+                                      (owner_resource_seal owner generation receipt) -53)))
+                        (if (= sealed 0) 0 (condition_source_copy_failure owner receipt sealed)))
                     (condition_source_copy_failure owner receipt -52))
                 (condition_source_copy_failure owner receipt -53)))))
 
 (defn condition_source_copy_start ((owner :i64) (generation :i64) (receipt :i64)) :i64
     (if (condition_source_generation_current owner generation)
-        (if (condition_source_receipt_empty receipt)
-            (let ((source (condition_source_buffer owner)))
-                (let ((length (condition_source_checked_length owner generation source)))
-                    (if (< 0 length)
-                        (let ((mapped (condition_source_map 0 (condition_source_extent) 3 34 -1 0)))
-                            (if (< 0 mapped)
-                                (let ((a (word_buffer_set receipt 0 4 owner))
-                                      (b (word_buffer_set receipt 1 4 generation))
-                                      (c (word_buffer_set receipt 2 4 mapped))
-                                      (d (word_buffer_set receipt 3 4 1)))
-                                    (condition_source_copy_seal owner generation source length mapped receipt))
-                                -53))
-                        length)))
-            -50)
-        -52))
-
-(defn condition_source_copy_take ((owner :i64) (generation :i64) (receipt :i64)) :i64
-    (if (condition_source_generation_current owner generation)
-        (if (if (word_buffer_valid receipt 4)
-                (if (= (word_buffer_get receipt 0 4) owner)
-                    (if (= (word_buffer_get receipt 1 4) generation)
-                        (= (word_buffer_get receipt 3 4) 2) 0) 0) 0)
-            (let ((mapped (word_buffer_get receipt 2 4)))
-                (if (< 0 mapped)
-                    (if (= (word_buffer_set receipt 3 4 3) 0) mapped -53)
-                    -52))
-            -52)
+        (let ((source (condition_source_buffer owner)))
+            (let ((length (condition_source_checked_length owner generation source)))
+                (if (< 0 length)
+                    (let ((mapped (owner_resource_allocate owner generation receipt (condition_source_extent))))
+                        (if (< 0 mapped)
+                            (condition_source_copy_seal owner generation source length mapped receipt)
+                            mapped))
+                    length)))
         -52))

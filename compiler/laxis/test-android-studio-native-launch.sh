@@ -61,7 +61,7 @@ if [[ ${1:-} == --production-condition-profile ]]; then
         "$integrated/boxed-condition-profile.lxs" "$integrated/managed/arm64-closed-phase.lxs" \
         "$integrated/managed/arm64-control-name-member?.lxs" "$root/tests/native-condition-profile-proof-emitter.lxs" \
         > "$work/reader-task.lxd"
-    "$bootstrap" call-task "$root/tests/aot-compact-owner.lxs" compact-owner-runner no > "$work/reader-runner.lxd"
+    "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-boxed-runner no > "$work/reader-runner.lxd"
     "$llvm/aarch64-linux-android26-clang" -static \
         -Wl,--no-undefined,--gc-sections,--strip-debug,-z,max-page-size=16384,--wrap=laxis_studio_launch_services \
         -x assembler "$work/reader-runner.lxd" "$work/reader-task.lxd" -x none "$root/standalone-proof/bionic-test-tls.S" \
@@ -76,12 +76,9 @@ if [[ ${1:-} == --production-condition-profile ]]; then
         "$runtime/studio_boxed_selection_catalogue.lxd" "$integrated/managed" \
         "$integrated/boxed-condition-profile.lxs" "$root/tests/native-condition-profile-proof-emitter.lxs" \
         > "$work/profile-compiler.lxd"
-    # Match the Studio session owner budget, without changing its runtime cap.
-    sed -e 's/bl laxis_arena_init/bl laxis_app_arena_init/' -e 's/mov x2,#8192/mov x2,#16384/' -e 's/arena: .skip 1310752/arena: .skip 1572896/' \
-        "$work/reader-runner.lxd" > "$work/profile-runner.lxd"
     "$llvm/aarch64-linux-android26-clang" -static \
         -Wl,--no-undefined,--gc-sections,--strip-debug,-z,max-page-size=16384,--wrap=laxis_studio_launch_services \
-        -x assembler "$work/profile-runner.lxd" "$work/profile-compiler.lxd" -x none "$root/standalone-proof/bionic-test-tls.S" \
+        -x assembler "$work/reader-runner.lxd" "$work/profile-compiler.lxd" -x none "$root/standalone-proof/bionic-test-tls.S" \
         -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/profile-compiler.lxc"
     if ! timeout 30 "$qemu" "$work/profile-compiler.lxc" > "$work/native-listing.lxd"; then
         head -n 10 "$work/native-listing.lxd" >&2; exit 1
@@ -103,7 +100,8 @@ if [[ ${1:-} == --production-condition-profile ]]; then
     rm -- "$work/profile-record.lxc"
     printf 'PASS: Two independent condition records match the exact bootstrap reference; malformed source leaves output untouched\n'
     "$bootstrap" call-task "$work/compiler.lxs" condition-source-fixture-emit \
-        "$runtime/native_boxed_condition_source.lxs" "$root/tests/native-condition-source-owner.lxs" \
+        "$runtime/native_boxed_condition_source.lxs" "$runtime/native_owner_sealed_resource.lxs" \
+        "$root/tests/native-condition-source-owner.lxs" \
         > "$work/source-owner.lxd"
     "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-record-runner borrowed > "$work/borrowed-runner.lxd"
     "$llvm/aarch64-linux-android26-clang" -static \
@@ -112,7 +110,7 @@ if [[ ${1:-} == --production-condition-profile ]]; then
         -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/source-owner.lxc"
     mkdir -- "$work/owner-workspace"
     timeout 10 "$qemu" "$work/source-owner.lxc" "$work/owner-workspace"
-    printf 'PASS: Locked Studio Run matches both records; rejected, abandoned and pending snapshots cleanly retire\n'
+    printf 'PASS: Locked Studio Run matches both records; ledger geometry, staged read and teardown checks pass\n'
     exit 0
 fi
 if [[ ${1:-} == --production-managed-transfer ]]; then
