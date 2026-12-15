@@ -51,3 +51,18 @@
                         captured))
                 -50)
             -52)))
+
+; Fixed native target of the closed selected dispatcher. Both gates are
+; already owned by the ingress. Begin one joint generation only after
+; the verified selected lane is chosen.
+(defn condition_selected_locked_reply ((context :i64) (owner :i64)) :i64
+    (let ((receipt (condition_selected_reply_borrow context owner)))
+        (if (< 0 receipt)
+            (if (if (owner_resource_empty owner receipt)
+                    (= (condition_selected_reply_pending context) 0) 0)
+                (let ((generation (condition_selected_reply_begin owner)))
+                    (if (< 0 generation)
+                        (condition_selected_execute_reply context owner generation)
+                        (if (< generation 0) generation -52)))
+                -50)
+            -52)))
