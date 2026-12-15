@@ -35,7 +35,9 @@
               (condition_run_plain_child 4 "laxis_reader_boxed_run_plain_child")
               (condition_run_page_size 0 "getpagesize")
               (condition_run_protect 3 "mprotect") (condition_run_cache 2 "__clear_cache")
-              (condition_run_map 6 "mmap") (condition_run_unmap 2 "munmap")))
+              (condition_run_map 6 "mmap") (condition_run_unmap 2 "munmap")
+              (condition_run_borrow 2 "laxis_condition_fixture_borrow")
+              (condition_run_current 2 "laxis_condition_fixture_current")))
         (apply text+ (map (fn (row) (text+ ".hidden laxis_reader_" (at row 1) "\n")) owner))))
 
 (defn condition-profile-ro-record (label words change delta)
@@ -72,7 +74,10 @@
     (text+ "    adrp x0,.Lcondition_env\n    add x0,x0,:lo12:.Lcondition_env\n"
         "    adrp x1," canonical "\n    add x1,x1,:lo12:" canonical "\n"
         "    adrp x2," candidate "\n    add x2,x2,:lo12:" candidate "\n"
-        "    ldr x3,=" count "\n    bl " owner "\n"))
+        "    ldr x3,=" count "\n"
+        (if (eq? owner "laxis_reader_condition_run_owned")
+            "    adrp x4,.Lcondition_context\n    add x4,x4,:lo12:.Lcondition_context\n    mov x5,#1\n" "")
+        "    bl " owner "\n"))
 
 (defn condition-profile-accepted (count failure)
     (text+ (condition-profile-call "laxis_reader_condition_run_owned"
@@ -131,6 +136,15 @@
                     (condition-profile-ro-record ".Lcondition_stock_copy" stock -1 0)
                     ".text\n.hidden laxis_condition_profile_unavailable\nlaxis_condition_profile_unavailable:\n"
                     "    mov x0,#-52\n    ret\n"
+                    ; Only the unit harness provides these exact synthetic
+                    ; borrow/current gates. No default selector imports them.
+                    ".hidden laxis_condition_fixture_borrow\nlaxis_condition_fixture_borrow:\n"
+                    "    adr x9,.Lcondition_context\n    cmp x0,x9\n    b.ne .Lcondition_gate_no\n"
+                    "    adr x9,.Lcondition_env\n    cmp x1,x9\n    csel x0,x0,xzr,eq\n    ret\n"
+                    ".hidden laxis_condition_fixture_current\nlaxis_condition_fixture_current:\n"
+                    "    adr x9,.Lcondition_env\n    cmp x0,x9\n    b.ne .Lcondition_gate_no\n"
+                    "    cmp x1,#1\n    cset x0,eq\n    ret\n"
+                    ".Lcondition_gate_no:\n    mov x0,#0\n    ret\n"
                     ".global main\n.type main,%function\nmain:\n    stp x19,x30,[sp,#-16]!\n"
                     (condition-profile-accepted n 1)
                     (condition-profile-reject private ".Lcondition_canonical" ".Lcondition_bad_arity" n 51 2)
@@ -145,6 +159,7 @@
                     ".Lcondition_done:\n    ldp x19,x30,[sp],#16\n    ret\n"
                     ".data\n.balign 8\n.Lcondition_arena:\n    .quad 0,16,0,512\n    .zero 1024\n"
                     ".Lcondition_env:\n    .quad .Lcondition_arena\n    .zero 18480\n"
+                    ".balign 8\n.Lcondition_context:\n    .zero 136\n"
                     ".section .note.GNU-stack,\"\",%progbits\n"))))))
 
 ; Exercise the actual Studio source reader instead of bootstrapping from read.
