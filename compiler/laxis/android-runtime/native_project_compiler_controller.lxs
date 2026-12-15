@@ -1,0 +1,107 @@
+; Private, opt-in Project compiler controller. Its enclosing controller
+; exclusively holds this separate mapping; neither a request nor an arena
+; value can supply its address. No stock allocation/dispatch layout changes.
+;
+; Header words: self, owner, last generation, project identity, fd+1.
+; The pinned project identity is minted by the locked Studio owner. Both
+; workspace descriptor identity and committed project must be validated by
+; project_compiler_live_request on each check (not inferred from these words).
+; Fixed bindings only: map/unmap, live request/locked owner, and stage.
+; Compile returns 1 for private compile-only success, never "Run succeeded".
+(defn project_compiler_scope ((context :i64)) :i64 (+ context 64))
+(defn project_compiler_receipt ((context :i64)) :i64 (+ context 112))
+(defn project_compiler_field ((context :i64) (field :i64)) :i64
+    (word_buffer_get context field 5))
+(defn project_compiler_save ((context :i64) (field :i64) (value :i64)) :i64
+    (word_buffer_set context field 5 value))
+
+(defn project_compiler_owns ((context :i64) (owner :i64)) :i64
+    (if (< 0 owner)
+        (if (word_buffer_valid context 21)
+            (if (= (project_compiler_field context 0) context)
+                (if (= (project_compiler_field context 1) owner)
+                    (= (project_compiler_owner_locked owner) 1) 0) 0) 0) 0))
+
+(defn project_compiler_allocate ((owner :i64)) :i64
+    (if (= (project_compiler_owner_locked owner) 1)
+        (let ((context (project_compiler_map 0 16384 3 34 -1 0)))
+            (if (< 0 context)
+                (let ((self (project_compiler_save context 0 context))
+                      (paired (project_compiler_save context 1 owner)))
+                    context)
+                -53))
+        -52))
+
+; Bind the pair transport's fixed pair_lease_live import to this leaf in
+; the Project-specific profile. Its "owner" is the private context; the
+; actual Studio owner lives independently in the validated header.
+(defn project_compiler_pair_lease ((context :i64) (scope :i64) (generation :i64)) :i64
+    (if (word_buffer_valid context 21)
+        (let ((owner (project_compiler_field context 1))
+              (fd_plus_one (project_compiler_field context 4)))
+            (if (project_compiler_owns context owner)
+                (if (= scope (project_compiler_scope context))
+                    (if (if (< 0 fd_plus_one) (< 0 generation) 0)
+                        (if (= generation (project_compiler_field context 2))
+                            (project_compiler_live_request owner (- fd_plus_one 1)
+                                (project_compiler_field context 3) generation)
+                            0)
+                        0)
+                    0)
+                0))
+        0))
+
+(defn project_compiler_discoverable ((context :i64) (owner :i64) (generation :i64)) :i64
+    (if (project_compiler_owns context owner)
+        (if (project_compiler_pair_lease context (project_compiler_scope context) generation)
+            (pair_discoverable (project_compiler_receipt context) context
+                (project_compiler_scope context) generation)
+            0)
+        0))
+
+; Retry only teardown, by original context and generation. Revocation is
+; before touching either map. Parent must keep context on any close error.
+(defn project_compiler_drain ((context :i64) (owner :i64)) :i64
+    (if (project_compiler_owns context owner)
+        (let ((revoked (project_compiler_save context 4 0))
+              (generation (project_compiler_field context 2))
+              (scope (project_compiler_scope context))
+              (receipt (project_compiler_receipt context)))
+            (let ((status (if (= (pair_empty receipt 0) 1)
+                              0 (pair_retire receipt context scope generation))))
+                (if (= status 0)
+                    (if (= (pco_blank scope 0) 1) 0 (pco_close scope generation))
+                    status)))
+        -52))
+
+(defn project_compiler_close ((context :i64) (owner :i64)) :i64
+    (let ((status (project_compiler_drain context owner)))
+        (if (= status 0)
+            (if (= (project_compiler_unmap context 16384) 0) 0 -53)
+            status)))
+
+(defn project_compiler_stage_current ((context :i64) (owner :i64) (capture :i64)
+                                       (generation :i64)) :i64
+    (let ((status (project_compiler_stage context capture generation)))
+        (if (if (= status 0) (= (project_compiler_discoverable context owner generation) 1) 0)
+            1
+            (let ((cleaned (project_compiler_drain context owner)))
+                (if (< cleaned 0) cleaned (if (< status 0) status -52))))))
+
+(defn project_compiler_request ((context :i64) (owner :i64) (fd :i64)
+                                (project :i64) (generation :i64) (capture :i64)) :i64
+    (if (project_compiler_owns context owner)
+        (if (if (< -1 fd) (< fd 2147483647) 0)
+            (if (if (< 0 project) (< (project_compiler_field context 2) generation) 0)
+                (if (= (project_compiler_live_request owner fd project generation) 1)
+                    (let ((cleaned (project_compiler_drain context owner)))
+                        (if (= cleaned 0)
+                            (let ((saved_project (project_compiler_save context 3 project))
+                                  (saved_fd (project_compiler_save context 4 (+ fd 1)))
+                                  (saved_gen (project_compiler_save context 2 generation)))
+                                (project_compiler_stage_current context owner capture generation))
+                            cleaned))
+                    -52)
+                -52)
+            -52)
+        -52))
