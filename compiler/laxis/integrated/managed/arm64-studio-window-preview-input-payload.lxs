@@ -1,0 +1,67 @@
+; Private, opt-in counterpart to the frame payload. Reuse its Window
+; validation and the selected worker's compiled input ABI.
+(defn window-preview-input-payload-forms (input dispatch)
+    (append
+        (list (window-preview-frame-pick dispatch 'mobile_touch_mode 3)
+              (window-preview-frame-pick dispatch 'mobile_key_mode 3))
+        (map (fn (row) (window-preview-frame-pick input (car row) (at row 1)))
+            '((preview_input_commit 5) (preview_input_touch 7) (preview_input_key 7)
+              (preview_input_dispatch 5) (preview_input_bounds_ok 5)
+              (studio_preview_input_locked 4)))))
+
+(defn window-preview-input-request-forms (source)
+    (let ((forms (read (text+ "(" source "\n)"))))
+        ; Validate the exact stock shared claim and lease before specializing it.
+        (window-preview-frame-only-forms forms)
+        (window-preview-frame-extract-one forms 'studio_owner_preview_input
+            '(defn studio_owner_preview_input ((owner :i64) (packet :i64) (length :i64)) :i64
+                (preview_request owner packet length 1))
+            "Window Preview input extraction: input request changed")
+        '((defn preview_input_request_locked ((owner :i64) (packet :i64) (bytes :i64)) :i64
+            (let ((lease (preview_attachment_borrow_locked owner)))
+                (if (< 0 lease)
+                    (studio_preview_input_locked owner lease packet bytes)
+                    (if (< lease 0) lease -50))))
+          (defn studio_owner_preview_input ((owner :i64) (packet :i64) (bytes :i64)) :i64
+            (if (< 0 owner)
+                (let ((lock (session_owner_lock owner)))
+                    (if (= (session_owner_claim lock) 1)
+                        (let ((status (preview_input_request_locked owner packet bytes)))
+                            (let ((released (session_owner_unlock lock))) status))
+                        -50))
+                -50)))))
+
+(defn window-preview-input-payload-imports ()
+    '((native_buffer_capability 0 "")
+      (circular_session_arena 1 "laxis_reader_circular_session_arena")
+      (circular_session_words 1 "laxis_reader_circular_session_words")
+      (cc_field 4 "laxis_reader_cc_field")
+      (console_window_generation 3 "laxis_reader_console_window_generation")
+      (window_input_snapshot_ok 3 "laxis_reader_window_input_snapshot_ok")
+      (cr_cell_set 3 "laxis_reader_cr_cell_set")
+      (worker_console_session_slot 1 "laxis_reader_worker_console_session_slot")
+      (worker_program_span 0 "laxis_reader_worker_program_span")
+      (heap_mark_disjoint 4 "laxis_reader_heap_mark_disjoint")
+      (preview_lease_child_locked 2 "laxis_reader_preview_lease_child_locked")
+      (session_owner_bytes 0 "laxis_reader_session_owner_bytes")
+      (preview_active_window 2 "laxis_reader_preview_active_window")
+      (preview_window_input_cell 3 "laxis_reader_preview_window_input_cell")
+      (preview_button_between 3 "laxis_reader_preview_button_between")
+      (preview_utf8_ok 3 "laxis_reader_preview_utf8_ok")
+      (preview_wire_box_text 3 "laxis_native_startup_literal_text")
+      (window_ingress_same_hit 4 "laxis_reader_window_ingress_same_hit")
+      (window_ingress_touch 5 "laxis_reader_window_ingress_touch")
+      (window_ingress_key 4 "laxis_reader_window_ingress_key")
+      (session_owner_lock 1 "laxis_reader_session_owner_lock")
+      (session_owner_claim 1 "laxis_owner_session_claim")
+      (session_owner_unlock 1 "laxis_owner_session_unlock")
+      (preview_attachment_borrow_locked 1 "laxis_reader_preview_attachment_borrow_locked")))
+
+(defn arm64-studio-window-preview-input-payload (input dispatch source mode)
+    (window-preview-selected-profile mode)
+    (let ((forms (append (window-preview-input-payload-forms input dispatch)
+                         (window-preview-input-request-forms source))))
+        (text+ (window-preview-selected-localize
+                    (filter (fn (form) (not (eq? (at form 1) 'studio_owner_preview_input))) forms)
+                    (arm64-standalone-reader-unit forms (window-preview-input-payload-imports)))
+               ".hidden laxis_reader_studio_owner_preview_input\n")))
