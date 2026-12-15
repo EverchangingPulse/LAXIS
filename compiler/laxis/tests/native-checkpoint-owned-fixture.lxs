@@ -1,0 +1,62 @@
+; Owner-local fixture: two distinct arenas with the same numeric descriptor.
+(defn checkpoint-owned-call (name owner count check)
+    (text+
+        "    addr x0,.Lowner_" owner "\n    add x1,sp,#16\n"
+        "    mov x2,#" count "\n    bl laxis_reader_checkpoint_session_" name "\n"
+        check "    add x19,x19,#1\n"))
+
+(defn checkpoint-owned-expect (n)
+    (text+ "    mov x9,#" n "\n    cmp x0,x9\n    b.ne .Lfail\n"))
+
+(defn checkpoint-owned-read-field (owner handle field n)
+    (text+ "    addr x0,.Larena_" owner "\n    mov x1,#260\n    mov x2,#" handle
+        "\n    mov x3,#" field "\n    bl laxis_reader_cc_field\n" (checkpoint-owned-expect n)))
+
+(defn checkpoint-owned-init (owner limit n)
+    (text+
+        "    addr x0,.Larena_" owner "\n    mov x1,#" (+ 4 (* limit 4))
+        "\n    mov x2,#" limit "\n    bl laxis_reader_cc_init\n" (checkpoint-owned-expect 0)
+        "    addr x0,.Larena_" owner "\n    mov x1,#" (+ 4 (* limit 4))
+        "\n    mov x2,#3\n    mov x3,#" n "\n    bl laxis_reader_cc_box_scalar\n"
+        (checkpoint-owned-expect 1)
+        "    str x0,[sp,#16]\n" (checkpoint-owned-call "make" owner 1 (checkpoint-owned-expect 2))))
+
+(defn native-checkpoint-owned-fixture (unused)
+    (list true (text+
+        ".text\n.macro addr reg,sym\nadrp \\reg,\\sym\nadd \\reg,\\reg,:lo12:\\sym\n.endm\n"
+        ".global _start\n_start:\n"
+        "    sub sp,sp,#32\n    mov x19,#1\n"
+        (checkpoint-owned-init "a" 64 1)
+        (checkpoint-owned-init "b" 64 0)
+        (checkpoint-owned-init "c" 2 1)
+        "    addr x0,.Larena_a\n    mov x1,#260\n    mov x2,#3\n    mov x3,#0\n    bl laxis_reader_cc_box_scalar\n"
+        (checkpoint-owned-expect 3)
+        "    mov x9,#2\n    stp x9,x0,[sp,#16]\n"
+        (checkpoint-owned-call "await" "a" 2 (checkpoint-owned-expect 4))
+        (checkpoint-owned-read-field "a" 4 1 0)
+        "    mov x9,#2\n    mov x10,#1\n    stp x9,x10,[sp,#16]\n"
+        (checkpoint-owned-call "await" "b" 2 (checkpoint-owned-expect 3))
+        (checkpoint-owned-read-field "b" 3 1 1)
+        (checkpoint-owned-call "arrive" "b" 1 (checkpoint-owned-expect -54))
+        (checkpoint-owned-call "arrive" "c" 1 (checkpoint-owned-expect -53))
+        "    addr x0,.Larena_c\n    mov x1,#12\n    mov x2,#2\n    mov x3,#1\n    bl laxis_reader_cc_field\n"
+        (checkpoint-owned-expect 1)
+        (checkpoint-owned-call "arrive" "a" 1 (checkpoint-owned-expect 5))
+        (checkpoint-owned-read-field "a" 5 1 1)
+        "    addr x0,.Larena_b\n    mov x1,#260\n    mov x2,#3\n    mov x3,#-1\n    bl laxis_reader_cc_box_scalar\n"
+        (checkpoint-owned-expect 4)
+        "    mov x9,#2\n    stp x9,x0,[sp,#16]\n"
+        (checkpoint-owned-call "await" "b" 2 (checkpoint-owned-expect -57))
+        "    str xzr,[sp,#16]\n"
+        (checkpoint-owned-call "await" "b" 2 (checkpoint-owned-expect -52))
+        (checkpoint-owned-call "await" "b" 1 (checkpoint-owned-expect -51))
+        "    mov x9,#2\n    str x9,[sp,#16]\n    str xzr,[sp,#24]\n"
+        (checkpoint-owned-call "await" "b" 2 (checkpoint-owned-expect -56))
+        "    addr x9,.Larena_a\n    mov x10,#0x100000000\n    str x10,[x9,#72]\n"
+        (checkpoint-owned-call "arrive" "a" 1 (checkpoint-owned-expect -52))
+        "    addr x9,.Larena_a\n    str xzr,[x9,#72]\n    str xzr,[x9,#88]\n"
+        (checkpoint-owned-call "arrive" "a" 1 (checkpoint-owned-expect -52))
+        "    mov x19,#0\n.Lfail:\n    mov x0,x19\n    mov x8,#93\n    svc #0\n"
+        ".data\n.p2align 3\n.Lowner_a: .quad .Larena_a\n.Lowner_b: .quad .Larena_b\n.Lowner_c: .quad .Larena_c\n"
+        ".bss\n.p2align 4\n.Larena_a: .skip 2080\n.Larena_b: .skip 2080\n.Larena_c: .skip 96\n"
+        ".section .note.GNU-stack,\"\",%progbits\n")))

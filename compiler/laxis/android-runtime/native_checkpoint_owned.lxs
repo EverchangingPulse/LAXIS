@@ -1,0 +1,71 @@
+; Private same-owner checkpoint value: [56, u32 remaining, initial, stamp].
+; No worker transfer, heap registration, public binding or foreign owner
+; dispatch is enabled here. The selected caller must pass its own trusted
+; environment and hold exclusive owner access for the entire call.
+(defn checkpoint_kind () :i64 56)
+(defn checkpoint_stamp () :i64 1128811313)
+
+(defn checkpoint_slot_ok ((arena :i64) (words :i64) (handle :i64)) :i64
+    (if (= (cc_kind arena words handle) (checkpoint_kind))
+        (let ((remaining (cc_field arena words handle 1))
+              (initial (cc_field arena words handle 2)))
+            (if (if (< remaining 0) 0 (< initial 1000001))
+                (if (= (< initial remaining) 0)
+                    (= (cc_field arena words handle 3) (checkpoint_stamp)) 0) 0)) 0))
+
+(defn checkpoint_slot_make ((arena :i64) (words :i64) (count :i64)) :i64
+    (if (= (cc_kind arena words count) 3)
+        (let ((initial (cc_field arena words count 1)) (next (+ (word_buffer_get arena 0 words) 1)))
+            (if (if (< initial 0) 0 (< initial 1000001))
+                (if (< (word_buffer_get arena 1 words) next) -53
+                    (if (= (ordered_store_slot arena words next (checkpoint_kind)
+                              initial initial (checkpoint_stamp)) 0)
+                        (if (= (word_buffer_set arena 0 words next) 0) next -53) -53))
+                -57)) -56))
+
+(defn checkpoint_slot_address ((arena :i64) (handle :i64)) :i64
+    (+ (+ arena (* handle 32)) 8))
+
+; The operation cannot exhaust space after mutating the latch: the owner
+; lock excludes another allocator between the capacity check and boxing.
+(defn checkpoint_slot_arrive ((arena :i64) (words :i64) (handle :i64)) :i64
+    (if (checkpoint_slot_ok arena words handle)
+        (if (= (cc_field arena words handle 1) 0) -54
+            (if (< (word_buffer_get arena 0 words) (word_buffer_get arena 1 words))
+                (let ((result (checkpoint_word_arrive (checkpoint_slot_address arena handle))))
+                    (if (< result 0) result (cc_box_scalar arena words 4 result))) -53)) -52))
+
+(defn checkpoint_slot_await ((arena :i64) (words :i64) (handle :i64) (timeout :i64)) :i64
+    (if (checkpoint_slot_ok arena words handle)
+        (if (= (cc_kind arena words timeout) 3)
+            (let ((ms (cc_field arena words timeout 1)))
+                (if (if (< ms 0) 0 (< ms 60001))
+                    (if (< (word_buffer_get arena 0 words) (word_buffer_get arena 1 words))
+                        (let ((result (checkpoint_word_await (checkpoint_slot_address arena handle) ms)))
+                            (if (< result 0) result (cc_box_scalar arena words 4 result))) -53)
+                    -57)) -56) -52))
+
+(defn checkpoint_session_make ((env :i64) (args :i64) (argc :i64)) :i64
+    (if (= argc 1)
+        (if (circular_arguments_ok args argc)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (checkpoint_slot_make arena words (word_buffer_get args 0 argc)) -53))) -52) -51))
+
+(defn checkpoint_session_arrive ((env :i64) (args :i64) (argc :i64)) :i64
+    (if (= argc 1)
+        (if (circular_arguments_ok args argc)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (checkpoint_slot_arrive arena words (word_buffer_get args 0 argc)) -53))) -52) -51))
+
+(defn checkpoint_session_await ((env :i64) (args :i64) (argc :i64)) :i64
+    (if (= argc 2)
+        (if (circular_arguments_ok args argc)
+            (let ((arena (circular_session_arena env)))
+                (let ((words (circular_session_words arena)))
+                    (if (cc_arena_ok arena words)
+                        (checkpoint_slot_await arena words
+                            (word_buffer_get args 0 argc) (word_buffer_get args 1 argc)) -53))) -52) -51))
