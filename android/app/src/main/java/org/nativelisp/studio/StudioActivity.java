@@ -45,6 +45,7 @@ public final class StudioActivity extends Activity {
     private static native byte[] nativeStartLinked(byte[] root,byte[] argument,byte[] buffer,long[] token);
     private static native byte[] nativeRequestLinked(long token,byte[] event,byte[] argument,byte[] buffer);
     private static native void nativeCloseLinked(long token);
+    private static native int nativeReadWindowPreviewLinked(long token, byte[] destination);
     private static native byte[] nativeReadDiagnosticsLinked(long token,byte[] path,byte[] source);
     // Owned by the existing Studio worker and closed after queued requests.
     private final long[] linkedSession={0};
@@ -72,6 +73,47 @@ public final class StudioActivity extends Activity {
     private final boolean legacyPreviewProvider = !requiresNativeStartup();
     private int[] previewFrame;
     private String[] previewButtons;
+    // These are worker-only; inactive stock JNI is detected at most once.
+    private boolean linkedPreviewEntryMissing;
+    private byte[] linkedPreviewBytes;
+
+    private static boolean containsPreview(JSONArray node) {
+        if (node == null) return false;
+        if ("preview".equals(node.optString(0))) return true;
+        JSONArray children = node.optJSONArray(6);
+        if (children != null)
+            for (int i = 0; i < children.length(); i++)
+                if (containsPreview(children.optJSONArray(i))) return true;
+        return false;
+    }
+
+    private GraphicsSurface.LinkedFrame readLinkedPreview(JSONArray model) {
+        if (model == null || linkedPreviewEntryMissing || linkedSession[0] <= 0 ||
+                !containsPreview(model.optJSONArray(1))) {
+            linkedPreviewBytes = null;
+            return null;
+        }
+        int capacity = linkedPreviewBytes == null ? 65536 : linkedPreviewBytes.length;
+        Runtime runtime = Runtime.getRuntime();
+        try {
+            while (BridgeMemoryBudget.hasRoom(runtime.maxMemory(), runtime.totalMemory(),
+                    runtime.freeMemory(), capacity)) {
+                if (linkedPreviewBytes == null || linkedPreviewBytes.length != capacity)
+                    linkedPreviewBytes = new byte[capacity];
+                int used = nativeReadWindowPreviewLinked(linkedSession[0], linkedPreviewBytes);
+                if (used > 0) return GraphicsSurface.LinkedFrame.decode(linkedPreviewBytes, used);
+                // The native adapter uses -53 for unavailable staging or too
+                // little space. Stop at its capacity ceiling or Java headroom.
+                if (used != -53 || capacity == 134217728) break;
+                capacity *= 2;
+            }
+        } catch (UnsatisfiedLinkError unavailable) {
+            linkedPreviewEntryMissing = true;
+        }
+        linkedPreviewBytes = null;
+        return null;
+    }
+
     private String previousBuffer="", program="";
     private boolean dark=true,busy=false;
     private int bg,panel,ink,muted,edge,accent,selected,toolbar,success;
@@ -2185,7 +2227,7 @@ public final class StudioActivity extends Activity {
     private int color(String role){if(role.equals("selected"))return selected;if(role.equals("editor"))return bg;if(role.equals("toolbar")||role.equals("activity-rail")||role.equals("navigation"))return toolbar;return panel;}
     private TextView text(String value,String role,int size){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(role.equals("muted")?muted:role.equals("status")?accent:ink);t.setPadding(dp(7),dp(3),dp(7),dp(3));t.setGravity(Gravity.CENTER_VERTICAL);if(role.equals("heading"))t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
     private LinearLayout.LayoutParams params(int weight,boolean horizontal){if(weight>0)return horizontal?new LinearLayout.LayoutParams(0,-1,weight):new LinearLayout.LayoutParams(-1,0,weight);return horizontal?new LinearLayout.LayoutParams(dp(-weight),-1):new LinearLayout.LayoutParams(-1,dp(-weight));}
-    private void request(String event,String arg){if(busy)return;if(gitBusy&&!chatStreamEvent(event)&&!event.equals("chat-ide-agent-reload")&&!event.equals("git-result")&&!event.equals("window-layout")&&!event.equals("window-panel-resize")){Toast.makeText(this,"Wait for Git to finish.",Toast.LENGTH_SHORT).show();return;}if(assistantBusy&&!event.startsWith("chat-")&&!event.equals("git-result")&&!event.equals("terminal-replace")&&!event.equals("terminal-result")&&!event.equals("storage-result")&&!event.equals("window-layout")&&!event.equals("window-panel-resize")&&!event.equals("memory-status")){Toast.makeText(this,"Wait for the assistant or press Stop before changing the workspace.",Toast.LENGTH_SHORT).show();return;}if(event.equals("show-terminal")||(event.equals("panel")&&arg.equals("Terminal"))||event.equals("terminal-run"))terminalExpanded=true;else if(event.equals("panel"))terminalExpanded=false;if(event.equals("terminal-run")&&!arg.trim().isEmpty()&&!terminalBusy)terminalDraft="";if(event.equals("eval")&&!arg.trim().isEmpty())consoleDraft="";if(arg.equals("$selection")){arg="";if(editor!=null&&editor.getSelectionStart()>=0&&editor.getSelectionEnd()>=0){int start=Math.min(editor.getSelectionStart(),editor.getSelectionEnd()),end=Math.max(editor.getSelectionStart(),editor.getSelectionEnd());arg=editor.getText().subSequence(start,end).toString();}}final String argument=arg, historyFile=activeFile;flushDraft();busy=true;String buffer=editor==null?previousBuffer:editor.getText().toString();if(editor!=null){saveViewport();refocusEditor=editor.hasFocus();editor.setEnabled(false);}final String source=buffer;previousBuffer=source;worker.execute(()->{try{Runtime runtime=Runtime.getRuntime();long characters=(long)program.length()+event.length()+argument.length()+source.length();if(!BridgeMemoryBudget.hasRoom(runtime.maxMemory(),runtime.totalMemory(),runtime.freeMemory(),characters))throw new IOException("Not enough Java heap for this request; close other panels and save your work before retrying");byte[] r=requestWithHistory(event,argument,source,historyFile);JSONArray reply=new JSONArray(new String(r,StandardCharsets.UTF_8));final int[] frame=legacyPreviewProvider?MainActivity.nativeFrame():null;final String[] buttons=legacyPreviewProvider?MainActivity.nativeButtons():null;runOnUiThread(()->{if(isDestroyed())return;idle();try{if(!reply.getBoolean(0)){if(event.equals("open")){pendingSymbolLocation=null;pendingDraftReview=null;}if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+reply.getString(1));return;}previewFrame=frame;previewButtons=buttons;JSONArray model=reply.getJSONArray(1);render(model,event,argument);if(event.equals("open")&&pendingSymbolLocation!=null){EditorRefactorRun.Location location=pendingSymbolLocation;pendingSymbolLocation=null;if(location.path.equals(argument))selectSymbolLocation(location);}if(event.equals("open")&&pendingDraftReview!=null){LocalHistoryStore.Draft draft=pendingDraftReview;pendingDraftReview=null;if(draft.path.equals(argument))reviewRecoveredDraft(draft);}if(event.equals("chat-ide-agent-reload"))reloadResult(event,model.optString(11,"Tool error: IDE did not return a reload result"));else if(model.length()>11)reloadResult(event,model.optString(11,""));JSONArray action=model.optJSONArray(2);if(action!=null&&action.length()>0)platformAction(action);}catch(Exception ex){((LaxisApplication)getApplication()).recordException("render event: "+event,Thread.currentThread(),ex);if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+ex);}});}catch(Exception ex){((LaxisApplication)getApplication()).recordException("worker event: "+event,Thread.currentThread(),ex);runOnUiThread(()->{idle();if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+ex);});}});}
+    private void request(String event,String arg){if(busy)return;if(gitBusy&&!chatStreamEvent(event)&&!event.equals("chat-ide-agent-reload")&&!event.equals("git-result")&&!event.equals("window-layout")&&!event.equals("window-panel-resize")){Toast.makeText(this,"Wait for Git to finish.",Toast.LENGTH_SHORT).show();return;}if(assistantBusy&&!event.startsWith("chat-")&&!event.equals("git-result")&&!event.equals("terminal-replace")&&!event.equals("terminal-result")&&!event.equals("storage-result")&&!event.equals("window-layout")&&!event.equals("window-panel-resize")&&!event.equals("memory-status")){Toast.makeText(this,"Wait for the assistant or press Stop before changing the workspace.",Toast.LENGTH_SHORT).show();return;}if(event.equals("show-terminal")||(event.equals("panel")&&arg.equals("Terminal"))||event.equals("terminal-run"))terminalExpanded=true;else if(event.equals("panel"))terminalExpanded=false;if(event.equals("terminal-run")&&!arg.trim().isEmpty()&&!terminalBusy)terminalDraft="";if(event.equals("eval")&&!arg.trim().isEmpty())consoleDraft="";if(arg.equals("$selection")){arg="";if(editor!=null&&editor.getSelectionStart()>=0&&editor.getSelectionEnd()>=0){int start=Math.min(editor.getSelectionStart(),editor.getSelectionEnd()),end=Math.max(editor.getSelectionStart(),editor.getSelectionEnd());arg=editor.getText().subSequence(start,end).toString();}}final String argument=arg, historyFile=activeFile;flushDraft();busy=true;String buffer=editor==null?previousBuffer:editor.getText().toString();if(editor!=null){saveViewport();refocusEditor=editor.hasFocus();editor.setEnabled(false);}final String source=buffer;previousBuffer=source;worker.execute(()->{try{Runtime runtime=Runtime.getRuntime();long characters=(long)program.length()+event.length()+argument.length()+source.length();if(!BridgeMemoryBudget.hasRoom(runtime.maxMemory(),runtime.totalMemory(),runtime.freeMemory(),characters))throw new IOException("Not enough Java heap for this request; close other panels and save your work before retrying");byte[] r=requestWithHistory(event,argument,source,historyFile);JSONArray reply=new JSONArray(new String(r,StandardCharsets.UTF_8));final GraphicsSurface.LinkedFrame linkedFrame=!legacyPreviewProvider&&reply.optBoolean(0)?readLinkedPreview(reply.optJSONArray(1)):null;final int[] frame=legacyPreviewProvider?MainActivity.nativeFrame():linkedFrame==null?null:linkedFrame.pixels;final String[] buttons=legacyPreviewProvider?MainActivity.nativeButtons():linkedFrame==null?null:linkedFrame.labels;runOnUiThread(()->{if(isDestroyed())return;idle();try{if(!reply.getBoolean(0)){if(event.equals("open")){pendingSymbolLocation=null;pendingDraftReview=null;}if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+reply.getString(1));return;}previewFrame=frame;previewButtons=buttons;JSONArray model=reply.getJSONArray(1);render(model,event,argument);if(event.equals("open")&&pendingSymbolLocation!=null){EditorRefactorRun.Location location=pendingSymbolLocation;pendingSymbolLocation=null;if(location.path.equals(argument))selectSymbolLocation(location);}if(event.equals("open")&&pendingDraftReview!=null){LocalHistoryStore.Draft draft=pendingDraftReview;pendingDraftReview=null;if(draft.path.equals(argument))reviewRecoveredDraft(draft);}if(event.equals("chat-ide-agent-reload"))reloadResult(event,model.optString(11,"Tool error: IDE did not return a reload result"));else if(model.length()>11)reloadResult(event,model.optString(11,""));JSONArray action=model.optJSONArray(2);if(action!=null&&action.length()>0)platformAction(action);}catch(Exception ex){((LaxisApplication)getApplication()).recordException("render event: "+event,Thread.currentThread(),ex);if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+ex);}});}catch(Exception ex){((LaxisApplication)getApplication()).recordException("worker event: "+event,Thread.currentThread(),ex);runOnUiThread(()->{idle();if(editor!=null)editor.setEnabled(true);reloadResult(event,"Tool error: "+ex);});}});}
     private boolean chatStreamEvent(String event){
         switch(event){
             case "chat-delta":case "chat-progress":case "chat-segment":case "chat-answer":case "chat-error":
@@ -2551,7 +2593,7 @@ public final class StudioActivity extends Activity {
             return row;
         }
         if(kind.equals("preview")){
-            if(!legacyPreviewProvider||previewFrame==null)return text(value,"muted",12);
+            if(previewFrame==null)return text(value,"muted",12);
             GraphicsSurface view=new GraphicsSurface(this){@Override public boolean onTouchEvent(MotionEvent e){if(!legacyPreviewProvider||!hasFrame()||busy)return false;int a=e.getActionMasked();if(a!=MotionEvent.ACTION_DOWN&&a!=MotionEvent.ACTION_UP&&a!=MotionEvent.ACTION_CANCEL)return true;int x=logicalX(e.getX()),y=logicalY(e.getY());worker.execute(()->MainActivity.nativeTouch(a,x,y,""));if(a==MotionEvent.ACTION_UP)performClick();return true;}@Override public boolean performClick(){super.performClick();return true;}};
             view.update(previewFrame,previewButtons);view.setContentDescription("Lisp program preview");return view;
         }

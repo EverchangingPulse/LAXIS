@@ -31,6 +31,55 @@ class GraphicsSurface extends View {
         invalidate();
     }
 
+    // Android display adapter for the native LAXIS frame wire. The owner
+    // determines frame contents and button order; Java just bounds and draws.
+    static final class LinkedFrame {
+        final int[] pixels;
+        final String[] labels;
+
+        private LinkedFrame(int[] pixels, String[] labels) {
+            this.pixels = pixels;
+            this.labels = labels;
+        }
+
+        static LinkedFrame decode(byte[] bytes, int used) {
+            if (used < 48 || used > bytes.length || (used & 7) != 0) return null;
+            java.nio.ByteBuffer wire = java.nio.ByteBuffer.wrap(bytes, 0, used)
+                    .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            if (wire.getLong() != 1) return null;
+            wire.getLong(); // Session epoch; reserved for input.
+            wire.getLong(); // Window generation; reserved for input.
+            long words = wire.getLong(), count = wire.getLong();
+            int width = wire.getInt(), height = wire.getInt();
+            if (width < 1 || width > 4096 || height < 1 || height > 4096 ||
+                    words != 2L + width * height || count < 0 ||
+                    count > (used - 40) / 296) return null;
+            int buttonStart = 40 + (((int) words * 4 + 7) & ~7);
+            if (buttonStart + count * 296 != used) return null;
+            int[] frame = new int[(int) words];
+            frame[0] = width;
+            frame[1] = height;
+            wire.asIntBuffer().get(frame, 2, frame.length - 2);
+            String[] labels = new String[(int) count * 5];
+            for (int i = 0; i < count; i++) {
+                int row = buttonStart + i * 296;
+                long x = wire.getLong(row), y = wire.getLong(row + 8);
+                long w = wire.getLong(row + 16), h = wire.getLong(row + 24);
+                long size = wire.getLong(row + 32);
+                if (size < 0 || size > 256 || x < -32767 || x > 32767 ||
+                        y < -32767 || y > 32767 || w < 1 || w > 4096 || h < 1 || h > 4096)
+                    return null;
+                int first = i * 5;
+                labels[first] = new String(bytes, row + 40, (int) size, java.nio.charset.StandardCharsets.UTF_8);
+                labels[first + 1] = Long.toString(x);
+                labels[first + 2] = Long.toString(y);
+                labels[first + 3] = Long.toString(w);
+                labels[first + 4] = Long.toString(h);
+            }
+            return new LinkedFrame(frame, labels);
+        }
+    }
+
     boolean hasFrame() { return bitmap != null; }
     int frameWidth() { return bitmap.getWidth(); }
     int frameHeight() { return bitmap.getHeight(); }
