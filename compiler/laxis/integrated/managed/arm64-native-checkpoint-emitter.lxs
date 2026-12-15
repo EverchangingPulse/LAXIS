@@ -1,0 +1,62 @@
+; Private ARM64 countdown for one owner-pinned, aligned u32 word. Init is
+; for fresh exclusive storage only. No handle or guest binding is admitted.
+; Operations return 0/1, -52 invalid input, -54 extra arrival, -50 OS error.
+(defn arm64-native-checkpoint-entry (name)
+    (let ((symbol (text+ "laxis_native_checkpoint_" name)))
+        (text+ ".p2align 2\n.global " symbol "\n.hidden " symbol
+            "\n.type " symbol ",%function\n" symbol ":\n"
+            "    cbz x0,.Lcheckpoint_invalid\n"
+            "    tst x0,#3\n    b.ne .Lcheckpoint_invalid\n")))
+
+(defn arm64-native-checkpoint-end (name)
+    (let ((symbol (text+ "laxis_native_checkpoint_" name)))
+        (text+ ".size " symbol ",.-" symbol "\n")))
+
+(defn arm64-native-checkpoint-unit ()
+    (text+
+        ".text\n"
+        (arm64-native-checkpoint-entry "init")
+        "    mov w9,#0x4240\n    movk w9,#0xf,lsl#16\n"
+        "    cmp x1,x9\n    b.hi .Lcheckpoint_invalid\n"
+        "    stlr w1,[x0]\n    mov x0,#0\n    ret\n"
+        (arm64-native-checkpoint-end "init")
+
+        (arm64-native-checkpoint-entry "arrive")
+        ".Lcheckpoint_decrement:\n    ldaxr w9,[x0]\n    cbz w9,.Lcheckpoint_complete\n"
+        "    sub w9,w9,#1\n    stlxr w10,w9,[x0]\n"
+        "    cbnz w10,.Lcheckpoint_decrement\n    cbnz w9,.Lcheckpoint_not_ready\n"
+        ; Only the transition to zero wakes, and it wakes all waiters.
+        "    mov x1,#129\n    mov w2,#0x7fffffff\n    mov x8,#98\n    svc #0\n"
+        "    tbnz x0,#63,.Lcheckpoint_os_error\n    mov x0,#1\n    ret\n"
+        ".Lcheckpoint_complete:\n    clrex\n    mov x0,#-54\n    ret\n"
+        (arm64-native-checkpoint-end "arrive")
+
+        (arm64-native-checkpoint-entry "await")
+        "    mov x9,#60000\n    cmp x1,x9\n    b.hi .Lcheckpoint_invalid\n"
+        "    ldar w9,[x0]\n    cbz w9,.Lcheckpoint_ready\n    cbz x1,.Lcheckpoint_not_ready\n"
+        "    stp x19,x20,[sp,#-32]!\n    mov x19,x0\n    mov x20,x1\n"
+        ; Compute one absolute CLOCK_MONOTONIC deadline for all retries.
+        "    mov x0,#1\n    add x1,sp,#16\n    mov x8,#113\n    svc #0\n"
+        "    cbnz x0,.Lcheckpoint_wait_error\n    ldp x9,x10,[sp,#16]\n"
+        "    mov x11,#1000\n    udiv x12,x20,x11\n    msub x20,x12,x11,x20\n"
+        "    add x9,x9,x12\n    mov w11,#0x4240\n    movk w11,#0xf,lsl#16\n"
+        "    madd x10,x20,x11,x10\n    mov w11,#0xca00\n    movk w11,#0x3b9a,lsl#16\n"
+        "    cmp x10,x11\n    b.lo .Lcheckpoint_deadline\n"
+        "    sub x10,x10,x11\n    add x9,x9,#1\n"
+        ".Lcheckpoint_deadline:\n    stp x9,x10,[sp,#16]\n"
+        ".Lcheckpoint_wait:\n    ldar w2,[x19]\n    cbz w2,.Lcheckpoint_observed\n"
+        "    mov x0,x19\n    mov x1,#137\n    add x3,sp,#16\n"
+        "    mov x4,#0\n    mov w5,#-1\n    mov x8,#98\n    svc #0\n"
+        "    cbz x0,.Lcheckpoint_wait\n    cmn x0,#11\n    b.eq .Lcheckpoint_wait\n"
+        "    cmn x0,#4\n    b.eq .Lcheckpoint_wait\n"
+        "    cmn x0,#110\n    b.eq .Lcheckpoint_observed\n"
+        ".Lcheckpoint_wait_error:\n    mov x0,#-50\n    b .Lcheckpoint_wait_return\n"
+        ; Retest even on timeout; terminal readiness is not consumed.
+        ".Lcheckpoint_observed:\n    ldar w9,[x19]\n    cmp w9,#0\n    cset x0,eq\n"
+        ".Lcheckpoint_wait_return:\n    ldp x19,x20,[sp],#32\n    ret\n"
+        (arm64-native-checkpoint-end "await")
+
+        ".Lcheckpoint_ready:\n    mov x0,#1\n    ret\n"
+        ".Lcheckpoint_not_ready:\n    mov x0,#0\n    ret\n"
+        ".Lcheckpoint_invalid:\n    mov x0,#-52\n    ret\n"
+        ".Lcheckpoint_os_error:\n    mov x0,#-50\n    ret\n"))
