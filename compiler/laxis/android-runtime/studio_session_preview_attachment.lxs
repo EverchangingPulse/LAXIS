@@ -1,0 +1,97 @@
+; One private sidecar in the selected Preview allocation only. Slot states:
+; 0 initial, positive admitted mapping, negative pending unmap, -1 closed.
+; Do not clear closed back to 0: a new sidecar would reuse old epochs for
+; the same authenticated outer token. All mutation requires the owner lock.
+(defn preview_attachment_span () :i64 4096)
+
+(defn preview_attachment_slot_locked ((owner :i64)) :i64
+    (if (< 0 (session_owner_console_gate owner))
+        (let ((base (studio_owner_storage_base owner)))
+            (if (< base 0) base
+                (session_preview_slot_checked owner (word_buffer_get base 2 4))))
+        -50))
+
+(defn preview_attachment_live_value ((owner :i64) (stored :i64)) :i64
+    (if (< 0 stored)
+        (if (preview_lease_authorized owner stored) stored -52)
+        -50))
+
+; Guest Console lifecycle splices do not borrow an unavailable sidecar.
+; Raw owner cleanup can continue after the sidecar has been detached.
+; Preview's own transport uses the stricter borrow operation below.
+(defn preview_attached_lease ((owner :i64)) :i64
+    (let ((slot (preview_attachment_slot_locked owner)))
+        (if (< slot 0) slot
+            (let ((stored (word_buffer_get slot 0 1)))
+                (if (< 0 stored) (preview_attachment_live_value owner stored) 0)))))
+
+(defn preview_attachment_borrow_locked ((owner :i64)) :i64
+    (let ((slot (preview_attachment_slot_locked owner)))
+        (if (< slot 0) slot
+            (let ((stored (word_buffer_get slot 0 1)))
+                (if (< stored 0) (if (= stored -1) -54 -53)
+                    (preview_attachment_live_value owner stored))))))
+
+(defn preview_attachment_drop_pending ((slot :i64) (mapping :i64)) :i64
+    (if (= (preview_attachment_unmap mapping (preview_attachment_span)) 0)
+        (word_buffer_set slot 0 1 -1)
+        -53))
+
+(defn preview_attachment_release_locked ((owner :i64)) :i64
+    (let ((slot (preview_attachment_slot_locked owner)))
+        (if (< slot 0) slot
+            (let ((stored (word_buffer_get slot 0 1)))
+                (if (= stored -1) 0
+                    (if (= stored 0) (word_buffer_set slot 0 1 -1)
+                        (if (< stored 0)
+                            (let ((mapping (- 0 stored)))
+                                (if (if (< 0 mapping) (= (bit-and mapping 4095) 0) 0)
+                                    (preview_attachment_drop_pending slot mapping) -52))
+                            (let ((revoked (preview_lease_revoke_locked owner stored)))
+                                (if (= revoked 0)
+                                    (if (= (word_buffer_set slot 0 1 (- 0 stored)) 0)
+                                        (preview_attachment_drop_pending slot stored) -53)
+                                    revoked)))))))))
+
+(defn preview_attachment_admit_current ((owner :i64) (mapping :i64)) :i64
+    (let ((child (word_buffer_get (session_owner_console_gate owner) 0 1)))
+        (if (= child 0) 0
+            (if (< child 0) -50
+                (if (worker_mixed_role child)
+                    (let ((root (word_buffer_get (worker_console_session_slot child) 0 1)))
+                        (if (< 0 (console_window_root_cell child root))
+                            (let ((epoch (preview_lease_bind_locked owner mapping child)))
+                                (if (< epoch 0) epoch 0))
+                            -52))
+                    -52)))))
+
+(defn preview_attachment_stage ((owner :i64) (slot :i64) (mapping :i64)) :i64
+    ; A checked one-word slot has already been validated and is locked.
+    ; Record ownership before init/admit; failed unmap remains retryable.
+    (if (= (word_buffer_set slot 0 1 (- 0 mapping)) 0)
+        (let ((init (preview_lease_init_locked owner mapping)))
+            (let ((admit (if (= init 0) (preview_attachment_admit_current owner mapping) init)))
+                (let ((published (if (= admit 0) (word_buffer_set slot 0 1 mapping) admit)))
+                    (if (= published 0) 0
+                        (let ((released (preview_attachment_drop_pending slot mapping)))
+                            (if (= released 0) published released))))))
+        (let ((released (preview_attachment_unmap mapping (preview_attachment_span)))) -53)))
+
+(defn preview_attachment_attach_locked ((owner :i64)) :i64
+    (let ((slot (preview_attachment_slot_locked owner)))
+        (if (< slot 0) slot
+            (let ((stored (word_buffer_get slot 0 1)))
+                (if (= stored 0)
+                    (let ((mapping (preview_attachment_map 0 (preview_attachment_span) 3 34 -1 0)))
+                        (if (< 0 mapping) (preview_attachment_stage owner slot mapping) -53))
+                    (if (< stored 0) (if (= stored -1) -54 -53) -50))))))
+
+; For initial attach outside a request, claim through the original lock ABI.
+(defn preview_attachment_attach ((owner :i64)) :i64
+    (if (< 0 owner)
+        (let ((lock (session_owner_lock owner)))
+            (if (= (session_owner_claim lock) 1)
+                (let ((result (preview_attachment_attach_locked owner)))
+                    (let ((released (session_owner_unlock lock))) result))
+                -50))
+        -50))

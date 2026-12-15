@@ -1,0 +1,116 @@
+; Native, isolated selected attachment unit. Mapped counters count sidecar
+; spans only; the raw owners and role-4 child use their regular allocators.
+(defn preview_attachment_fixture_owner ((bytes :i64)) :i64
+    (let ((owner (fixture_outer_allocate 1 bytes)))
+        (if (< 0 owner)
+            (let ((prefix (+ owner 18488)))
+                (let ((a (word_buffer_set owner 0 2311 (actual_parent_arena owner)))
+                      (b (word_buffer_set owner 14 2311 prefix))
+                      (c (word_buffer_set prefix 15 25 3))
+                      (d (word_buffer_set (session_owner_fd_slot owner) 0 1 -1))) owner))
+            0)))
+
+(defn preview_attachment_fixture_done ((owner :i64) (status :i64)) :i64
+    (if (= (fixture_outer_release owner) 0) status 50))
+
+(defn preview_attachment_fixture_inactive () :i64
+    (let ((owner (preview_attachment_fixture_owner (project_profile_extent))))
+        (if (< 0 owner)
+            (let ((result (preview_attachment_attach owner)))
+                (preview_attachment_fixture_done owner
+                    (if (if (= result -52) (= (fixture_sidecar_live_count) 0) 0) 0 1)))
+            2)))
+
+(defn preview_attachment_fixture_close_admitted ((owner :i64) (lease :i64)
+                                                   (slot :i64)) :i64
+    (let ((fault (fixture_fail_sidecar_release)))
+        (if (= (preview_attachment_release_locked owner) -53)
+          (if (if (= (word_buffer_get slot 0 1) (- 0 lease))
+                  (if (= (preview_attachment_borrow_locked owner) -53)
+                      (if (= (preview_attached_lease owner) 0)
+                          (= (preview_lease_child_locked owner lease) -50) 0) 0) 0)
+            (if (if (= (preview_attachment_attach_locked owner) -53)
+                    (= (fixture_sidecar_live_count) 1) 0)
+              (if (= (preview_attachment_release_locked owner) 0)
+                (if (if (= (word_buffer_get slot 0 1) -1)
+                        (if (= (preview_attachment_borrow_locked owner) -54)
+                            (= (preview_attachment_attach_locked owner) -54) 0) 0)
+                  (if (if (= (preview_attachment_release_locked owner) 0)
+                          (= (fixture_sidecar_live_count) 0) 0) 0 13) 12) 11) 10) 9) 8)))
+
+(defn preview_attachment_fixture_attach_live ((owner :i64) (child :i64) (slot :i64)) :i64
+    (let ((root (console_window_prepare_root child (worker_console_pair child 0 0))))
+        (if (< 0 root)
+            (let ((r (word_buffer_set (worker_console_session_slot child) 0 1 root))
+                  (c (word_buffer_set (session_owner_console_gate owner) 0 1 child)))
+                (if (= (preview_attachment_attach_locked owner) 0)
+                    (let ((lease (preview_attachment_borrow_locked owner)))
+                        (if (if (< 0 lease) (= (preview_attached_lease owner) lease) 0)
+                            (if (if (= (preview_lease_child_locked owner lease) child)
+                                    (= (word_buffer_get lease 2 3) 1) 0)
+                                (preview_attachment_fixture_close_admitted owner lease slot) 15) 16))
+                    17))
+            18)))
+
+(defn preview_attachment_fixture_admitted_locked ((owner :i64) (child :i64)) :i64
+    (let ((slot (preview_attachment_slot_locked owner)))
+        (if (if (< 0 slot) (= (word_buffer_get slot 0 1) 0) 0)
+            (if (= (preview_attachment_borrow_locked owner) -50)
+                (preview_attachment_fixture_attach_live owner child slot) 19)
+            20)))
+
+(defn preview_attachment_fixture_admitted () :i64
+    (let ((owner (preview_attachment_fixture_owner (session_preview_bytes)))
+          (child (fixture_worker_open)))
+        (if (if (< 0 owner) (< 0 child) 0)
+            (let ((lock (session_owner_lock owner)) (fault (fixture_fail_sidecar_map)))
+                (if (= (preview_attachment_attach owner) -53)
+                    (if (if (= (word_buffer_get lock 0 1) 0) (= (fixture_sidecar_live_count) 0) 0)
+                        (if (= (session_owner_claim lock) 1)
+                            (let ((status (preview_attachment_fixture_admitted_locked owner child)))
+                                (let ((clear (word_buffer_set (session_owner_console_gate owner) 0 1 0))
+                                      (unlock (session_owner_unlock lock))
+                                      (closed (fixture_worker_close child)))
+                                    (preview_attachment_fixture_done owner (if (= closed 0) status 21))))
+                            22)
+                        23)
+                    24))
+            25)))
+
+(defn preview_attachment_fixture_pending_checks ((owner :i64) (slot :i64)) :i64
+    (let ((fault (fixture_fail_sidecar_release)))
+        (if (= (preview_attachment_attach_locked owner) -53)
+          (if (if (< (word_buffer_get slot 0 1) -1)
+                  (if (= (fixture_sidecar_live_count) 1)
+                      (if (= (preview_attachment_borrow_locked owner) -53)
+                          (= (preview_attachment_attach_locked owner) -53) 0) 0) 0)
+            (if (= (preview_attachment_release_locked owner) 0)
+              (if (if (= (word_buffer_get slot 0 1) -1)
+                      (if (= (fixture_sidecar_live_count) 0)
+                          (= (preview_attachment_attach_locked owner) -54) 0) 0) 0 29)
+              28)
+            27)
+          26)))
+
+(defn preview_attachment_fixture_pending () :i64
+    (let ((owner (preview_attachment_fixture_owner (session_preview_bytes)))
+          (child (fixture_worker_open)))
+        (if (if (< 0 owner) (< 0 child) 0)
+            (let ((lock (session_owner_lock owner)))
+                (if (= (session_owner_claim lock) 1)
+                    (let ((slot (preview_attachment_slot_locked owner))
+                          (pending (word_buffer_set (session_owner_console_gate owner) 0 1 (- 0 child))))
+                        (let ((status (preview_attachment_fixture_pending_checks owner slot)))
+                            (let ((clear (word_buffer_set (session_owner_console_gate owner) 0 1 0))
+                                  (unlock (session_owner_unlock lock))
+                                  (closed (fixture_worker_close child)))
+                                (preview_attachment_fixture_done owner (if (= closed 0) status 30)))))
+                    31))
+            32)))
+
+(defn preview_attachment_fixture () :i64
+    (let ((inactive (preview_attachment_fixture_inactive)))
+        (if (= inactive 0)
+            (let ((admitted (preview_attachment_fixture_admitted)))
+                (if (= admitted 0) (preview_attachment_fixture_pending) admitted))
+            inactive)))
