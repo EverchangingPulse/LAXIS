@@ -1,0 +1,94 @@
+; Owner-only admission for ONE ordinary compact managed expression.
+; This is deliberately not the general LAXAOT2 loader. The native envelope
+; reader projects the action; opaque ownership of valid spans is retained
+; by its caller. No executable mapping, installation or pointer is returned.
+; action: (tag start end begin finish line column), as projected by reader
+; trusted: (source pointer, source bytes, aligned u64 words, word count,
+;           slots, result slot, dependencies, begin, finish, line, column)
+; The trusted descriptor comes exclusively from the compiler-owned source
+; and its fresh canonical emission, never from the serialized artifact.
+
+(defn managed_aot_le32 ((image :i64) (at :i64)) :i64
+    (+ (+ (literal_byte image at) (* 256 (literal_byte image (+ at 1))))
+       (+ (* 65536 (literal_byte image (+ at 2))) (* 16777216 (literal_byte image (+ at 3))))))
+
+(defn managed_aot_magic ((image :i64) (start :i64) (at :i64)) :i64
+    (if (= at 8) 1
+        (if (= (literal_byte image (+ start at)) (literal_byte "LAXCE1\r\n" at))
+            (managed_aot_magic image start (+ at 1)) 0)))
+
+(defn managed_aot_source_same ((image :i64) (start :i64) (source :i64)
+                                (size :i64) (at :i64)) :i64
+    (if (= at size) 1
+        (if (= (literal_byte image (+ start at)) (literal_byte source at))
+            (managed_aot_source_same image start source size (+ at 1)) 0)))
+
+; Native call shape is exactly ldr x16,[x20,#slot*8]; blr x16.
+; Slots 30 (Add) and 36 (lexical guard) describe the first scalar-only
+; profile, not valid defaults for other expressions or managed frames.
+(defn managed_aot_thunk_prefix ((word :i64)) :i64
+    (= (bit-and word #xffc003ff) #xf9400290))
+
+(defn managed_aot_words_match ((image :i64) (start :i64) (trusted :i64)
+                               (count :i64) (at :i64) (prior :i64)) :i64
+    (if (= at count)
+        (if (managed_aot_thunk_prefix prior) -52 0)
+        (let ((word (managed_aot_le32 image (+ start (* at 4)))))
+            (if (= word (word_buffer_get trusted at count))
+                (if (managed_aot_thunk_prefix prior)
+                    (if (if (= word #xd63f0200)
+                            (if (= prior #xf9407a90) 1 (= prior #xf9409290)) 0)
+                        (managed_aot_words_match image start trusted count (+ at 1) word)
+                        -52)
+                    (if (if (= (bit-and word #xfffffc1f) #xd63f0000)
+                            1 (= (bit-and word #xfc000000) #x94000000))
+                        -52
+                        (managed_aot_words_match image start trusted count (+ at 1) word)))
+                -51))))
+
+(defn managed_aot_coordinates ((action :i64) (trusted :i64) (at :i64)) :i64
+    (if (= at 4) 1
+        (if (= (word_buffer_get action (+ 3 at) 7) (word_buffer_get trusted (+ 7 at) 11))
+            (managed_aot_coordinates action trusted (+ at 1)) 0)))
+
+(defn managed_aot_payload ((image :i64) (start :i64) (end :i64)
+                           (trusted :i64) (source_size :i64) (count :i64)) :i64
+    (let ((source (word_buffer_get trusted 0 11)) (words (word_buffer_get trusted 2 11))
+          (slots (word_buffer_get trusted 4 11)) (result (word_buffer_get trusted 5 11))
+          (dependencies (word_buffer_get trusted 6 11)))
+        (if (if (if (< 0 slots) (< slots 65) 0)
+                (if (< -1 result) (if (< result slots) (= dependencies 0) 0) 0) 0)
+            (if (if (word_buffer_valid source (word_div (+ source_size 7) 8))
+                    (word_buffer_valid words count) 0)
+                (if (if (= (- end start) (+ (+ 28 source_size) (* count 4)))
+                        (managed_aot_magic image start 0) 0)
+                    (if (if (= (managed_aot_le32 image (+ start 8)) source_size)
+                            (if (= (managed_aot_le32 image (+ start 12)) count)
+                                (if (= (managed_aot_le32 image (+ start 16)) slots)
+                                    (if (= (managed_aot_le32 image (+ start 20)) result)
+                                        (= (managed_aot_le32 image (+ start 24)) dependencies) 0) 0) 0) 0)
+                        (if (managed_aot_source_same image (+ start 28) source source_size 0)
+                            (managed_aot_words_match image (+ (+ start 28) source_size) words count 0 0)
+                            -51)
+                        -51)
+                    -52)
+                -52)
+            -52)))
+
+(defn managed_aot_admit_compact_expression ((image :i64) (size :i64)
+                                            (action :i64) (trusted :i64)) :i64
+    (if (if (if (< 0 size) (< size 4194305) 0)
+            (if (word_buffer_valid image (word_div (+ size 7) 8))
+                (if (word_buffer_valid action 7) (word_buffer_valid trusted 11) 0) 0) 0)
+        (let ((start (word_buffer_get action 1 7)) (end (word_buffer_get action 2 7))
+              (source_size (word_buffer_get trusted 1 11)) (count (word_buffer_get trusted 3 11)))
+            (if (if (= (word_buffer_get action 0 7) 3)
+                    (if (if (< -1 start) (< start end) 0) (= (< size end) 0) 0) 0)
+                (if (if (if (< 0 source_size) (< source_size 65537) 0)
+                        (if (< 0 count) (< count 2049) 0) 0)
+                    (if (managed_aot_coordinates action trusted 0)
+                        (managed_aot_payload image start end trusted source_size count)
+                        -51)
+                    -52)
+                -52))
+        -52))

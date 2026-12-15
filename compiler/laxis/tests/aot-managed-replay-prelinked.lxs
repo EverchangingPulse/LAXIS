@@ -1,0 +1,409 @@
+; Generates test-only immutable text/step rows from genuine managed actions.
+; Run with the compiler, authenticated catalogue and a source-span adapter
+; whose byte spans were produced by the real Studio native reader.
+(def replay-root "(+ 1 2)\n(load \"dep.lxs\")\n(+ 5 6)\n(load \"dep.lxs\")\n(+ 20 24)")
+(def replay-child "(+ 40 2)")
+
+(defn replay-test-unit (units name)
+    (if (null? units) (error "Replay fixture: missing unit")
+        (if (eq? name (car (car units))) (car units)
+            (replay-test-unit (cdr units) name))))
+
+; This follows PreparedSet::activate's source order. Authentication has
+; already rejected cycles, but loading a unit does NOT memoize its result.
+(defn replay-test-actions (units key actions)
+    (if (null? actions) nil
+        (let ((action (car actions)))
+            (let ((steps
+                    (if (eq? (car action) 'load)
+                        (let ((target (at action 1)))
+                            (replay-test-actions units target (at (replay-test-unit units target) 1)))
+                        (list (list key (at action 1))))))
+                (append steps (replay-test-actions units key (cdr actions)))))))
+
+(defn replay-test-le32 (bytes offset)
+    (+ (+ (at bytes offset) (* 256 (at bytes (+ offset 1))))
+       (+ (* 65536 (at bytes (+ offset 2))) (* 16777216 (at bytes (+ offset 3))))))
+
+(defn replay-test-code (bytes offset count index out)
+    (if (= count index) unit
+        (do
+            (array-list-add! out (text+ "    .long " (replay-test-le32 bytes (+ offset (* index 4))) "\n"))
+            (replay-test-code bytes offset count (+ index 1) out))))
+
+(defn replay-test-emit (steps number code rows)
+    (if (null? steps) unit
+        (let ((row (car steps)))
+            (let ((key (car row)) (compact (at row 1)))
+                (let ((source (if (eq? key "main.lxs") replay-root replay-child))
+                      (label (text+ ".Lfixture_replay_" number))
+                      (payload (text->codepoints (at compact 4))))
+                    (let ((form (read (text-slice source (car compact) (at compact 1))))
+                          (source-size (replay-test-le32 payload 8))
+                          (words (replay-test-le32 payload 12)))
+                        (arm64-require (if (= (length form) 3)
+                            (if (eq? (car form) '+)
+                                (if (integer? (at form 1)) (integer? (at form 2)) false)
+                                false) false)
+                            "Unexpected fixture operand")
+                        (arm64-require (if (= (replay-test-le32 payload 16) 4)
+                            (= (replay-test-le32 payload 20) 3) false)
+                            "Unexpected fixture frame")
+                        (array-list-add! code (text+ ".p2align 2\n" label ":\n"))
+                        (replay-test-code payload (+ 28 source-size) words 0 code)
+                        (array-list-add! rows
+                            (text+ "    .quad " label "," (at form 1) "," (at form 2)
+                                   "," (+ (at form 1) (at form 2)) "\n"))
+                        (replay-test-emit (cdr steps) (+ number 1) code rows)))))))
+
+(defn replay-test-fixture (unused)
+    (arm64-require (try (do (arm64-aot-owned-admit-form (quote (set x 4))) false)
+                        (catch condition failure true)) "Fixture must refuse effects")
+    (arm64-require (try (do (arm64-aot-owned-admit-form (quote (defn imported () :i64 4))) false)
+                        (catch condition failure true)) "Fixture must refuse imported bindings")
+    (let ((sources (list (list "dep.lxs" replay-child) (list "main.lxs" replay-root)))
+          (code (array-list)) (rows (array-list)))
+        (let ((canonical (arm64-aot-owned-canonical "main.lxs" sources 1)))
+            (arm64-require (arm64-aot-owned-authenticate "main.lxs" sources 1 1 canonical) "Fixture authentication")
+            (let ((fragments (map (fn (row)
+                              (cons (car row) (arm64-aot-owned-unit-fragments (at row 1)))) sources)))
+                (let ((units (arm64-emit-module-set "main.lxs" sources fragments)))
+                    (arm64-require (arm64-aot-owned-same-octets? canonical (arm64-aot-encode-module-set units))
+                        "Fixture compiler determinism")
+                    (let ((steps (replay-test-actions units "main.lxs" (at (replay-test-unit units "main.lxs") 1))))
+                        (arm64-require (= (length steps) 5) "Repeat load was dropped")
+                        (replay-test-emit steps 0 code rows)
+                        (list true
+                            (text+ ".text\n" (apply text+ (array-list->list code))
+                                ".pushsection .data.rel.ro.local,\"aw\",%progbits\n.balign 8\n"
+                                ".global fixture_replay_steps\nfixture_replay_steps:\n"
+                                (apply text+ (array-list->list rows))
+                                ".popsection\n.section .note.GNU-stack,\"\",%progbits\n"))))))))
+
+; Test-only transport is kept in LAXIS so no new source extension is needed.
+(defn replay-test-source-bytes (label source)
+    (let ((rows (map (fn (byte) (text+ "    .byte " byte "\n")) (text->codepoints source))))
+        (text+ label ":\n" (apply text+ rows))))
+
+(defn replay-test-reader-probe (unused)
+    (list true (text+
+        (apply text+
+        '(".text\n"
+          ".global main\n"
+          ".type main,%function\n"
+          "main:\n"
+          "  stp x29,x30,[sp,#-80]!\n"
+          "  mov x29,sp\n"
+          "  stp x19,x20,[sp,#16]\n"
+          "  stp x21,x22,[sp,#32]\n"
+          "  stp x23,x24,[sp,#48]\n"
+          "  stp x25,x26,[sp,#64]\n"
+          "  adrp x19, arena\n"
+          "  add x19,x19,:lo12:arena\n"
+          "  adrp x20, env\n"
+          "  add x20,x20,:lo12:env\n"
+          "  str x19,[x20]\n"
+          "  mov x0,x19\n"
+          "  ldr x1,=arena_end-arena\n"
+          "  mov x2,#8192\n"
+          "  mov x3,#1048576\n"
+          "  mov x26,#1\n"
+          "  bl laxis_arena_init\n"
+          "  cbnz x0, fail\n"
+          "  mov x0,x20\n"
+          "  mov x1,x19\n"
+          "  adrp x2,frames\n"
+          "  add x2,x2,:lo12:frames\n"
+          "  mov x3,#16\n"
+          "  adrp x4,rows\n"
+          "  add x4,x4,:lo12:rows\n"
+          "  mov x5,#256\n"
+          "  mov x26,#2\n"
+          "  bl laxis_environment_init\n"
+          "  cbnz x0,fail\n"
+          "  mov x0,x20\n"
+          "  mov x26,#3\n"
+          "  bl laxis_environment_begin\n"
+          "  cbnz x0,fail\n"
+          "  adrp x1,root_source\n"
+          "  add x1,x1,:lo12:root_source\n"
+          "  mov x2,#root_end-root_source\n"
+          "  bl probe\n"
+          "  cbnz x0,fail\n"
+          "  adrp x1,dep_source\n"
+          "  add x1,x1,:lo12:dep_source\n"
+          "  mov x2,#dep_end-dep_source\n"
+          "  bl probe\n"
+          "  cbnz x0,fail\n"
+          "  mov w0,#0\n"
+          "  b done\n"
+          "fail:\n"
+          "  mov x2,x26\n"
+          "  mov x1,x0\n"
+          "  adrp x0,err_fmt\n"
+          "  add x0,x0,:lo12:err_fmt\n"
+          "  bl printf\n"
+          "  mov w0,#1\n"
+          "done:\n"
+          "  ldp x25,x26,[sp,#64]\n"
+          "  ldp x23,x24,[sp,#48]\n"
+          "  ldp x21,x22,[sp,#32]\n"
+          "  ldp x19,x20,[sp,#16]\n"
+          "  ldp x29,x30,[sp],#80\n"
+          "  ret\n"
+          "probe:\n"
+          "  stp x29,x30,[sp,#-16]!\n"
+          "  mov x0,x19\n"
+          "  bl laxis_arena_text\n"
+          "  tbnz x0,#63,probe_fail\n"
+          "  mov x1,x0\n"
+          "  mov x0,x20\n"
+          "  mov x26,#4\n"
+          "  bl laxis_reader_native_source_forms\n"
+          "  cmp x0,#0\n"
+          "  b.le probe_fail\n"
+          "  mov x21,x0\n"
+          "  mov x0,x19\n"
+          "  mov x1,x21\n"
+          "  bl laxis_arena_car\n"
+          "  mov x1,x0\n"
+          "  mov x0,x19\n"
+          "  bl laxis_arena_scalar_payload\n"
+          "  cmp x0,#1\n"
+          "  b.ne probe_fail\n"
+          "  mov x0,x19\n"
+          "  mov x1,x21\n"
+          "  bl laxis_arena_cdr\n"
+          "  mov x1,x0\n"
+          "  mov x0,x19\n"
+          "  bl laxis_arena_car\n"
+          "  mov x21,x0\n"
+          "  mov x25,#0\n"
+          "loop:\n"
+          "  cbz x21,probe_end\n"
+          "  mov x0,x19\n"
+          "  mov x1,x21\n"
+          "  bl laxis_arena_car\n"
+          "  mov x22,x0\n"
+          "  mov x1,x0\n"
+          "  mov x0,x19\n"
+          "  bl laxis_arena_car\n"
+          "  mov x1,x0\n"
+          "  mov x0,x19\n"
+          "  bl laxis_arena_scalar_payload\n"
+          "  mov x23,x0\n"
+          "  mov x0,x19\n"
+          "  mov x1,x22\n"
+          "  bl laxis_arena_cdr\n"
+          "  mov x1,x0\n"
+          "  mov x0,x19\n"
+          "  bl laxis_arena_car\n"
+          "  mov x1,x0\n"
+          "  mov x0,x19\n"
+          "  bl laxis_arena_scalar_payload\n"
+          "  mov x2,x0\n"
+          "  mov x1,x23\n"
+          "  adrp x0,span_fmt\n"
+          "  add x0,x0,:lo12:span_fmt\n"
+          "  bl printf\n"
+          "  add x25,x25,#1\n"
+          "  mov x0,x19\n"
+          "  mov x1,x21\n"
+          "  bl laxis_arena_cdr\n"
+          "  mov x21,x0\n"
+          "  b loop\n"
+          "probe_end:\n"
+          "  adrp x0,end_fmt\n"
+          "  add x0,x0,:lo12:end_fmt\n"
+          "  mov x1,x25\n"
+          "  bl printf\n"
+          "  mov x0,#0\n"
+          "  b probe_done\n"
+          "probe_fail:\n"
+          "  nop\n"
+          "probe_done:\n"
+          "  ldp x29,x30,[sp],#16\n"
+          "  ret\n"
+          ".section .rodata\n"))
+        (replay-test-source-bytes "root_source" replay-root)
+        "\nroot_end:\n"
+        (replay-test-source-bytes "dep_source" replay-child)
+        (apply text+
+        '("\n"
+          "dep_end:\n"
+          "span_fmt: .asciz \"(%ld %ld)\\n\"\n"
+          "err_fmt: .asciz \"status %ld stage %ld\\n\"\n"
+          "end_fmt: .asciz \"rows %ld\\n\"\n"
+          ".bss\n"
+          ".balign 16\n"
+          "env: .skip 18496\n"
+          "frames: .skip 256\n"
+          "rows: .skip 8192\n"
+          "arena: .skip 1310752\n"
+          "arena_end:\n"
+          ".section .note.GNU-stack,\"\",%progbits\n")))))
+
+(defn replay-test-execution-probe (unused)
+    (list true (apply text+
+        '(".text\n"
+          ".global main\n"
+          ".macro addr reg,label\n"
+          " adrp \\reg,\\label\n"
+          " add \\reg,\\reg,:lo12:\\label\n"
+          ".endm\n"
+          ".macro expect value,id\n"
+          " mov x26,#\\id\n"
+          " mov x9,#\\value\n"
+          " cmp x0,x9\n"
+          " b.ne fail\n"
+          ".endm\n"
+          ".macro box kind,value,reg\n"
+          " mov x0,x19\n"
+          " mov x1,#\\kind\n"
+          " ldr x2,=\\value\n"
+          " bl laxis_arena_scalar\n"
+          " mov \\reg,x0\n"
+          ".endm\n"
+          "main:\n"
+          " stp x29,x30,[sp,#-96]!\n"
+          " mov x29,sp\n"
+          " stp x19,x20,[sp,#16]\n"
+          " stp x21,x22,[sp,#32]\n"
+          " stp x23,x24,[sp,#48]\n"
+          " stp x25,x26,[sp,#64]\n"
+          " stp x27,x28,[sp,#80]\n"
+          " addr x19,arena\n"
+          " addr x20,env\n"
+          " addr x21,frame\n"
+          " mov x0,x19\n"
+          " ldr x1,=arena_end-arena\n"
+          " mov x2,#8192\n"
+          " mov x3,#1048576\n"
+          " bl laxis_arena_init\n"
+          " expect 0,1\n"
+          " mov x0,x20\n"
+          " mov x1,x19\n"
+          " addr x2,frames\n"
+          " mov x3,#16\n"
+          " addr x4,rows\n"
+          " mov x5,#256\n"
+          " bl laxis_environment_init\n"
+          " expect 0,2\n"
+          " mov x0,x20\n"
+          " bl laxis_environment_begin\n"
+          " expect 0,3\n"
+          " mov x0,x19\n"
+          " mov x1,#5\n"
+          " bl laxis_linked_primitive_new\n"
+          " mov x22,x0\n"
+          " mov x0,x20\n"
+          " addr x1,plus\n"
+          " mov x2,#1\n"
+          " bl laxis_environment_intern\n"
+          " mov x23,x0\n"
+          " mov x0,x20\n"
+          " mov x1,#0\n"
+          " mov x2,x23\n"
+          " mov x3,x22\n"
+          " bl laxis_environment_define\n"
+          " expect 0,4\n"
+          " mov x0,x20\n"
+          " mov x1,#0\n"
+          " bl laxis_environment_new_frame\n"
+          " expect 1,5\n"
+          " mov x0,x19\n"
+          " mov x1,#5\n"
+          " bl laxis_linked_primitive_new\n"
+          " mov x25,x0\n"
+          " mov x0,x20\n"
+          " mov x1,#1\n"
+          " mov x2,x23\n"
+          " mov x3,x25\n"
+          " bl laxis_environment_define\n"
+          " expect 0,6\n"
+          " mov x0,x20\n"
+          " bl laxis_environment_commit\n"
+          " expect 0,7\n"
+          " box 3,99,x24\n"
+          " str x20,[x21]\n"
+          " str x22,[x21,#16]\n"
+          "\n"
+          " str x22,[x21,#16]\n"
+          " addr x27,fixture_replay_steps\n"
+          " mov x28,#0\n"
+          "loop:\n"
+          " cmp x28,#5\n"
+          " b.eq replay_done\n"
+          " lsl x0,x28,#5\n"
+          " add x0,x27,x0\n"
+          " ldp x23,x26,[x0]\n"
+          " ldp x25,x22,[x0,#16]\n"
+          " str xzr,[x21,#8]\n"
+          " stp xzr,xzr,[x21,#24]\n"
+          " str xzr,[x21,#40]\n"
+          " str x24,[x21,#64]\n"
+          " mov x0,x19\n"
+          " mov x1,#3\n"
+          " mov x2,x26\n"
+          " bl laxis_arena_scalar\n"
+          " str x0,[x21,#48]\n"
+          " mov x0,x19\n"
+          " mov x1,#3\n"
+          " mov x2,x25\n"
+          " bl laxis_arena_scalar\n"
+          " str x0,[x21,#56]\n"
+          " mov x0,x21\n"
+          " addr x1,laxis_managed_aot_add_table\n"
+          " blr x23\n"
+          " expect 0,32\n"
+          " mov x0,x19\n"
+          " ldr x1,[x21,#64]\n"
+          " bl laxis_arena_scalar_payload\n"
+          " mov x26,#33\n"
+          " cmp x0,x22\n"
+          " b.ne fail\n"
+          " addr x1,replay_expected\n"
+          " ldr x9,[x1,x28,lsl #3]\n"
+          " cmp x0,x9\n"
+          " b.ne fail\n"
+          " mov x1,x0\n"
+          " addr x0,trace_fmt\n"
+          " bl printf\n"
+          " add x28,x28,#1\n"
+          " b loop\n"
+          "replay_done:\n"
+          " addr x0,passed\n"
+          " bl puts\n"
+          " mov w0,#0\n"
+          " b done\n"
+          "fail:\n"
+          " mov x2,x0\n"
+          " mov x1,x26\n"
+          " addr x0,failed\n"
+          " bl printf\n"
+          " mov w0,#1\n"
+          "done:\n"
+          " ldp x25,x26,[sp,#64]\n"
+          " ldp x27,x28,[sp,#80]\n"
+          " ldp x23,x24,[sp,#48]\n"
+          " ldp x21,x22,[sp,#32]\n"
+          " ldp x19,x20,[sp,#16]\n"
+          " ldp x29,x30,[sp],#96\n"
+          " ret\n"
+          ".section .rodata\n"
+          ".balign 8\n"
+          "replay_expected: .quad 3,42,11,42,44\n"
+          "plus: .ascii \"+\"\n"
+          "trace_fmt: .asciz \"%ld \"\n"
+          "passed: .asciz \"PASS prelinked two-unit managed AOT ordered replay\"\n"
+          "failed: .asciz \"FAIL check %ld status %ld\\n\"\n"
+          ".bss\n"
+          ".balign 16\n"
+          "frame: .skip 72\n"
+          ".balign 16\n"
+          "env: .skip 18496\n"
+          "frames: .skip 256\n"
+          "rows: .skip 8192\n"
+          "arena: .skip 1310752\n"
+          "arena_end:\n"
+          ".section .note.GNU-stack,\"\",%progbits\n"))))

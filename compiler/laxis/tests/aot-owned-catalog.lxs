@@ -1,0 +1,53 @@
+; Run with the real integrated compiler and encoder sources. This fixture
+; supplies the boxed native reader's row contract; it does not replace the
+; compiler, serializer, generation check, or authentication comparison.
+(def main-text "; heading\n(load \"dep.lxs\")\n\n(+ 40 2)")
+(def dep-text "(+ 1 1)")
+(defn studio-source-forms (text)
+    (cond
+        ((eq? text main-text)
+            (list true '((10 26 (load "dep.lxs")) (28 36 (+ 40 2)))))
+        ((eq? text dep-text) (list true '((0 7 (+ 1 1)))))
+        (else (list false 0))))
+(defn owned-check (ok label)
+    (if ok unit (error (text+ "owned AOT: " label))))
+(def sources (list (list "dep.lxs" dep-text) (list "main.lxs" main-text)))
+(def canonical (arm64-aot-owned-canonical "main.lxs" sources 2))
+(owned-check (= (at canonical 6) 50) "two-module compact envelope")
+(owned-check (= 2 (length (arm64-aot-owned-unit-fragments main-text))) "two reader spans")
+(def fragments (arm64-aot-owned-unit-fragments main-text))
+(owned-check (eq? (at (car fragments) 2) 2) "physical load line")
+(owned-check (eq? (at (at fragments 1) 2) 4) "physical native form line")
+(owned-check (eq? (at (at fragments 1) 4) "(+ 40 2)") "exact native form text")
+(owned-check (arm64-aot-owned-authenticate "main.lxs" sources 2 2 canonical) "canonical verifies")
+(owned-check (not (arm64-aot-owned-authenticate "main.lxs" sources 2 1 canonical)) "stale generation")
+(owned-check (not (arm64-aot-owned-authenticate "main.lxs" sources 2 2 (cons 0 (cdr canonical)))) "tampered octet")
+(owned-check (not (arm64-aot-owned-authenticate "main.lxs" sources 2 2 (append canonical '(0)))) "trailing octet")
+(owned-check (not (arm64-aot-owned-authenticate "main.lxs" sources 2 2 (cdr canonical))) "truncated octets")
+(owned-check (try (do (arm64-aot-owned-canonical "main.lxs" (cdr sources) 2) false)
+                 (catch condition failure true)) "missing loaded dependency")
+(owned-check (try (do (arm64-aot-owned-canonical "main.lxs"
+                       (cons (list "unused.lxs" dep-text) sources) 2) false)
+                 (catch condition failure true)) "unreachable captured module")
+(owned-check (try (do (arm64-aot-owned-canonical "main.lxs" (reverse sources) 2) false)
+                 (catch condition failure true)) "wrong dependency order")
+(print "PASS: owned two-module AOT compile/authenticate and negative controls")
+(owned-check (try (do (arm64-aot-owned-canonical "main.lxs"
+                       (list (list "dep.lxs" dep-text) (list "dep.lxs" dep-text)
+                             (list "main.lxs" main-text)) 2) false)
+                 (catch condition failure true)) "duplicate capture")
+(def sibling-root "(load \"left.lxs\")\n(load \"right.lxs\")")
+(owned-check (try (do (arm64-aot-owned-canonical "main.lxs"
+                       (list (list "right.lxs" dep-text) (list "left.lxs" dep-text)
+                             (list "main.lxs" sibling-root)) 2) false)
+                 (catch condition failure
+                     (eq? (ex-message failure) "Owned AOT dependency order differs")))
+    "wrong sibling order with root last")
+(owned-check (not (arm64-aot-owned-authenticate "main.lxs" sources 2 2
+                       (cons 76.0 (cdr canonical)))) "non-integer octet")
+(print "PASS: duplicate, wrong sibling order and non-integer octet controls")
+(owned-check (try (do (arm64-aot-owned-admit-form '(defn surprise () :i64 4)) false)
+                 (catch condition failure true)) "declaration refused before emission")
+(owned-check (try (do (arm64-aot-owned-admit-form '(set x 4)) false)
+                 (catch condition failure true)) "effectful initializer refused before emission")
+(print "PASS: declaration and effectful initializer admission")

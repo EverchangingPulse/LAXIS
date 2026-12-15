@@ -1,0 +1,18 @@
+; Owner-local table of link-time addresses. Unimplemented slots stay zero.
+; This table is never assembled from candidate image bytes or guest input.
+(defn arm64-managed-aot-add-frame (source)
+    (text+
+        (arm64-standalone-reader-unit source
+            '((native_buffer_capability 0 "")
+              (managed_frame_lookup 5 "laxis_environment_lookup")
+              (managed_frame_arena 1 "laxis_native_arena")
+              (managed_frame_kind 2 "laxis_arena_kind")
+              (managed_frame_add 3 "laxis_reader_native_value_add")
+              (managed_frame_add_name 0 "laxis_managed_aot_add_name")))
+        "\n.text\n.p2align 2\n.hidden laxis_managed_aot_add_name\nlaxis_managed_aot_add_name:\n"
+        "    adrp x0, .Lmanaged_aot_add_name\n    add x0,x0,:lo12:.Lmanaged_aot_add_name\n    ret\n"
+        ".pushsection .rodata\n.Lmanaged_aot_add_name:\n    .byte 43\n.popsection\n"
+        ".pushsection .data.rel.ro.local,\"aw\",%progbits\n.p2align 3\n"
+        ".global laxis_managed_aot_add_table\n.hidden laxis_managed_aot_add_table\n"
+        "laxis_managed_aot_add_table:\n    .zero 240\n    .quad laxis_reader_managed_frame_add_i64\n"
+        "    .zero 40\n    .quad laxis_reader_managed_frame_guard_add\n.popsection\n"))

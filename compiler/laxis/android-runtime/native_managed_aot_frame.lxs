@@ -1,0 +1,49 @@
+; Restricted owner frame for prelinked, compiler-authenticated (+ i64 i64).
+; The managed entry receives (frame, static table). This struct is private
+; LAXIS, not the historical C++ Frame layout; only thunk call ABI is shared.
+; Owner initializes [env, lexical scope, canonical + handle, phase, status,
+;                    value slot 0, left slot 1, right slot 2, result slot 3].
+; Canonical handle comes from setup before overlays, not from a guest.
+; phase=0 ready, 1 guarded, 2 complete, -1 first failure. Only the owner
+; creates a fresh frame, so neither callbacks nor unchanged guest bytes
+; can reset this state. No arbitrary managed dispatch is admitted.
+
+(defn managed_frame_fail ((frame :i64) (status :i64)) :i64
+    (let ((saved (word_buffer_set frame 4 9 status)))
+        (let ((failed (word_buffer_set frame 3 9 -1))) 1)))
+
+; PairThunk::TailGuard is the lexical primitive guard in this profile.
+; Its second argument is a compiler-owned site index, NOT a symbol ID.
+(defn managed_frame_guard_add ((frame :i64) (site :i64)) :i64
+    (if (word_buffer_valid frame 9)
+        (let ((env (word_buffer_get frame 0 9)) (scope (word_buffer_get frame 1 9))
+              (canonical (word_buffer_get frame 2 9)) (phase (word_buffer_get frame 3 9)))
+            (if (= phase -1) 1
+                (if (if (= phase 0) (if (= site 0) (if (< 0 canonical) (< 0 env) 0) 0) 0)
+                    (let ((active (managed_frame_lookup env scope (managed_frame_add_name) 1 0)))
+                        (if (= active canonical)
+                            (let ((guarded (word_buffer_set frame 3 9 1))) 0)
+                            (managed_frame_fail frame -40)))
+                    (managed_frame_fail frame -50))))
+        1))
+
+; PairThunk::Add is (frame, output slot, left slot, right slot) -> status.
+; The real LAXIS integer primitive wraps signed i64 exactly like the old
+; managed arithmetic; do not use the checked startup arithmetic adapter.
+(defn managed_frame_add_i64 ((frame :i64) (target :i64) (left_slot :i64) (right_slot :i64)) :i64
+    (if (word_buffer_valid frame 9)
+        (let ((phase (word_buffer_get frame 3 9)))
+            (if (= phase -1) 1
+                (if (if (= phase 1) (if (= target 3) (if (= left_slot 1) (= right_slot 2) 0) 0) 0)
+                    (let ((env (word_buffer_get frame 0 9))
+                          (left (word_buffer_get frame 6 9)) (right (word_buffer_get frame 7 9)))
+                        (let ((arena (managed_frame_arena env)))
+                            (if (if (< 0 arena) (if (= (managed_frame_kind arena left) 3)
+                                    (= (managed_frame_kind arena right) 3) 0) 0)
+                                (let ((value (managed_frame_add env left right)))
+                                    (if (< value 0) (managed_frame_fail frame value)
+                                        (let ((saved (word_buffer_set frame 8 9 value)))
+                                            (let ((done (word_buffer_set frame 3 9 2))) 0))))
+                                (managed_frame_fail frame -42))))
+                    (managed_frame_fail frame -50))))
+        1))

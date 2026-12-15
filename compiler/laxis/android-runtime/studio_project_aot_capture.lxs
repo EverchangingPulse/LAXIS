@@ -1,0 +1,52 @@
+; Private, synchronous compiler-owner handoff. The generation is minted by
+; the owning request, not by an editor or artifact. The sole source of
+; inputs is this request's validated workspace plan and exact saved reads.
+; No envelope is exposed and no executable memory or file is created here.
+; Keep off the Studio menu until an activation owner consumes it and can
+; provide an atomic generation/lease across capture and execution.
+
+(defn studio-project-aot-explicit-sources? (records)
+    (if (null? records) true
+        (if (eq? (ps-field (at (car records) 1) 'sources nil) 'auto)
+            false
+            (studio-project-aot-explicit-sources? (cdr records)))))
+
+(defn studio-project-aot-snapshot (root)
+    (let ((files (host-files)))
+        (let ((plan (ps-plan-in root files)))
+            (if (car plan)
+                ; Automatic membership has no atomic workspace lease yet.
+                (if (studio-project-aot-explicit-sources? (at plan 1))
+                    (studio-project-run-inputs root plan files)
+                    (list false "AOT authentication requires explicitly declared sources."))
+                plan))))
+
+(defn studio-project-aot-current? (root capture)
+    (if (car capture)
+        (let ((fresh (studio-project-aot-snapshot root)))
+            ; Compare the authoritative entry, dependency-ordered compile
+            ; rows and manifest/source freshness rows, not old file bytes alone.
+            (if (car fresh)
+                (studio-project-input-datum=? (cdr capture) (cdr fresh))
+                false))
+        false))
+
+(defn studio-project-aot-authenticate-captured (root capture owner-generation candidate-generation candidate)
+    (if (studio-project-aot-current? root capture)
+        (let ((entry (at capture 1)) (sources (at capture 2)))
+            (if (arm64-aot-owned-authenticate entry sources owner-generation
+                                             candidate-generation candidate)
+                (studio-project-aot-current? root capture)
+                false))
+        false))
+
+(defn studio-project-aot-authenticate-request (root owner-generation candidate-generation candidate)
+    (if (if (integer? owner-generation)
+            (if (< 0 owner-generation) (eq? owner-generation candidate-generation) false)
+            false)
+        (try
+            (studio-project-aot-authenticate-captured
+                root (studio-project-aot-snapshot root)
+                owner-generation candidate-generation candidate)
+            (catch condition failure false))
+        false))

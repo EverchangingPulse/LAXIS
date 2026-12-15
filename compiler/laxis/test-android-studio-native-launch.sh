@@ -2,6 +2,75 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
+if [[ ${1:-} == --production-managed-replay ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --production-managed-replay STUDIO_BUILD LLVM_BIN QEMU_AARCH64 LAXIS_BOOTSTRAP" >&2; exit 2; }
+    build=$(realpath -- "$2"); llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4"); bootstrap=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    managed="$root/integrated/managed"
+    fixture="$root/tests/aot-managed-replay-prelinked.lxs"
+    archives=(
+        liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a
+        liblaxis_studio_seed_joint_run.a liblaxis_android_data_activation.a
+        liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a
+        liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a
+        liblaxis_studio_seed_boxed_restart_abi_relocations.a liblaxis_android_loader_frames.a)
+    for i in "${!archives[@]}"; do
+        archives[$i]="$build/${archives[$i]}"
+        [[ -s ${archives[$i]} ]] || { echo "Missing built production archive: ${archives[$i]}" >&2; exit 1; }
+    done
+    cat "$fixture" > "$work/transport.lxs"
+    "$bootstrap" call-task "$work/transport.lxs" replay-test-reader-probe no > "$work/reader.lxd"
+    "$bootstrap" call-task "$work/transport.lxs" replay-test-execution-probe no > "$work/runner.lxd"
+    link() {
+        local out=$1
+        shift
+        "$llvm/aarch64-linux-android26-clang" -static -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384 \
+            -x assembler "$@" -x none "$root/standalone-proof/bionic-test-tls.S" \
+            -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$out"
+    }
+    link "$work/reader.lxc" "$work/reader.lxd"
+    "$qemu" "$work/reader.lxc" > "$work/native-spans.lxd"
+    mapfile -t spans < "$work/native-spans.lxd"
+    [[ ${#spans[@]} == 8 && ${spans[5]} == 'rows 5' && ${spans[7]} == 'rows 1' ]]
+    for i in 0 1 2 3 4 6; do
+        [[ ${spans[$i]} =~ ^\([0-9]+\ [0-9]+\)$ ]]
+    done
+    while IFS= read -r unit; do
+        cat -- "$root/integrated/${unit%.lxc}.lxs"
+        printf '\n'
+    done < <(sed -nE 's/^\(load "([^"]+)"\)$/\1/p' "$root/integrated/load-compiler.lxs") > "$work/compiler.lxs"
+    cat "$root/integrated/artifact-writer.lxs" "$managed/arm64-studio-scalar-tree.lxs" \
+        "$managed/arm64-aot-owned-catalog.lxs" "$fixture" >> "$work/compiler.lxs"
+    cat >> "$work/compiler.lxs" <<LAXIS
+(defn fixture-reader-row (source bounds)
+   (append bounds (list (read (text-slice source (car bounds) (at bounds 1))))))
+(defn studio-source-forms (text)
+   (cond
+       ((eq? text replay-root) (list true (map (fn (bounds) (fixture-reader-row text bounds))
+          '(${spans[0]} ${spans[1]} ${spans[2]} ${spans[3]} ${spans[4]}))))
+       ((eq? text replay-child) (list true (list (fixture-reader-row text '${spans[6]}))))
+       (else (list false 0))))
+LAXIS
+    "$bootstrap" call-task "$work/compiler.lxs" replay-test-fixture no > "$work/program.lxd"
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
+            standalone-reader-backend managed-aot-frame-emitter; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        printf '%s\n' '(defn emit (src) (list true (arm64-managed-aot-add-frame (read src))))'
+    } > "$work/frame-compiler.lxs"
+    "$bootstrap" call-task "$work/frame-compiler.lxs" emit \
+        "($(cat "$root/android-runtime/native_managed_aot_frame.lxs"))" > "$work/frame.lxd"
+    link "$work/replay.lxc" "$work/runner.lxd" "$work/frame.lxd" "$work/program.lxd"
+    trace=$(timeout 30 "$qemu" "$work/replay.lxc")
+    [[ "$trace" == '3 42 11 42 44 PASS prelinked two-unit managed AOT ordered replay' ]]
+    printf '%s\n' "$trace"
+    exit 0
+fi
+
 
 if [[ ${1:-} == --production-console-retirement ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-console-retirement LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; }
