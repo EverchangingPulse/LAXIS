@@ -1,0 +1,37 @@
+; Private stock-source splice recipe. Invoke only after selecting the
+; ordinary retained no-Assets Window owner; the current compiler driver
+; does not activate this recipe or reserve an owner attachment.
+(defn window-preview-lifecycle-count (tree needle)
+    (if (= tree needle) 1
+        (if (cons? tree)
+            (+ (window-preview-lifecycle-count (car tree) needle)
+               (window-preview-lifecycle-count (cdr tree) needle)) 0)))
+
+(defn window-preview-lifecycle-once (form needle replacement)
+    (arm64-require (= (window-preview-lifecycle-count form needle) 1)
+        (text+ "Window Preview expected one lifecycle anchor in " (at form 1)))
+    (launch-rewrite-exact form needle replacement))
+
+(defn window-preview-lifecycle-publish-form (form)
+    (arm64-require (eq? (at form 1) 'worker_console_start_reserved)
+        "Window Preview needs the provisioned child publication")
+    (window-preview-lifecycle-once form '(word_buffer_set slot 0 1 child)
+        '(preview_lifecycle_publish_locked ui (preview_attached_lease ui) slot child)))
+
+(defn window-preview-lifecycle-retire-form (form)
+    (arm64-require (eq? (at form 1) 'session_owner_console_retire)
+        "Window Preview needs the actual Console retirement")
+    (arm64-require (= (window-preview-lifecycle-count form '(session_owner_console_close console)) 1)
+        "Window Preview retirement close anchor changed")
+    (let ((body (at form 4)))
+        (window-preview-lifecycle-once form body
+            (list 'let '((revoked (preview_lifecycle_revoke_locked owner (preview_attached_lease owner))))
+                (list 'if '(= revoked 0) body 'revoked)))))
+
+(defn window-preview-lifecycle-destroy-form (form)
+    (arm64-require (eq? (at form 1) 'studio_owner_session_destroy)
+        "Window Preview needs the existing joint destructor")
+    (arm64-require (= (window-preview-lifecycle-count form '(session_owner_claim lock)) 1)
+        "Window Preview destructor must keep the original mutex claim")
+    (window-preview-lifecycle-once form '(session_joint_cleanup_current owner)
+        '(preview_lifecycle_joint_cleanup_locked owner (preview_attached_lease owner))))
