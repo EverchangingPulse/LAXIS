@@ -1,0 +1,147 @@
+; Isolated build-owned Condition compiler support. This source does not
+; register a compiler, alter stock lowering, or install a Studio selector.
+(defn arm64-condition-product-pure-names ()
+    '((studio-source-forms condition-product-source-reader "condition_memory_source" "laxis_reader_native_source_forms" 1 value)
+      (list? condition-product-list "condition_memory_list" "laxis_reader_native_pred_list" 1 value)
+      (string? condition-product-string "condition_memory_string" "laxis_reader_native_pred_string" 1 value)
+      (array-list condition-product-array-list "condition_memory_array_list" "studio_primitive_array_list" 0 boxed)
+      (array-list-add! condition-product-array-add "condition_memory_array_add" "studio_primitive_array_list_add" 2 boxed)
+      (array-list->list condition-product-array-to-list "condition_memory_array_to_list" "studio_primitive_array_list_to_list" 1 boxed)))
+
+(defn arm64-condition-product-pure-row (name rows)
+    (if (null? rows) nil
+        (if (eq? name (car (car rows))) (car rows)
+            (arm64-condition-product-pure-row name (cdr rows)))))
+
+(defn arm64-condition-product-pure-targets ()
+    (map (fn (row) (list (at row 1) (at row 4) (at row 2) nil))
+        (arm64-condition-product-pure-names)))
+
+; Build-owned fixed-arity calls only. Do not rename quoted runtime data
+; or register these aliases in the ordinary boxed callable catalogue.
+(defn arm64-condition-product-pure-form (node)
+    (cond
+        ((= node '(map car specs)) '(map (fn (spec) (car spec)) specs))
+        ((= node '(map car (car locals))) '(map (fn (spec) (car spec)) (car locals)))
+        ((cons? node)
+            (if (eq? (car node) 'quote) node
+                (let ((row (if (symbol? (car node))
+                               (arm64-condition-product-pure-row (car node)
+                                   (arm64-condition-product-pure-names)) nil)))
+                    (if (null? row)
+                        (cons (arm64-condition-product-pure-form (car node))
+                              (arm64-condition-product-pure-form (cdr node)))
+                        (do
+                            (arm64-require (arm64-phase-form? node (car row) (+ 1 (at row 4)))
+                                "Unexpected Condition compiler pure call")
+                            (cons (at row 1) (map arm64-condition-product-pure-form (cdr node))))))))
+        (else node)))
+
+(defn arm64-condition-product-reader-veneers ()
+    (apply text+ (map (fn (row)
+        (let ((arity (at row 4)))
+            (text+ ".text\n.p2align 2\n.Llinked_boxed_" (at row 2) ":\n"
+                "    cmp x2,#" arity "\n    b.ne 1f\n"
+                (if (= arity 0) "" "    cbz x1,1f\n")
+                (if (eq? (at row 5) 'value) "    ldr x1,[x1]\n" "")
+                "    b " (at row 3) "\n1:  mov x0,#-52\n    ret\n")))
+        (arm64-condition-product-pure-names))))
+
+; Only this exact launcher compiler helper needs a non-tail self edge.
+; Accumulate the same instruction fragments in evaluation order instead.
+(defn arm64-condition-product-body-form (form)
+    (if (eq? (at form 1) 'arm64-boxed-body)
+        (let ((original '(defn arm64-boxed-body (forms visible prior label end depth index params targets locals self)
+                  (if (null? forms) ""
+                      (if (null? (cdr forms))
+                          (arm64-boxed-tail-value (car forms) visible prior
+                              (text+ label "_body" index) end depth params targets locals self)
+                          (text+ (arm64-boxed-startup-value (car forms) visible prior
+                                      (text+ label "_body" index) end depth params targets locals)
+                              (arm64-boxed-body (cdr forms) visible prior label end depth (+ index 1) params targets locals self)))))))
+            (arm64-require (= form original) "Condition compiler body helper changed")
+            '(defn arm64-boxed-body (forms visible prior label end depth index params targets locals self)
+                (let ((pending forms) (next index) (output ""))
+                    (loop (if (null? pending) false (not (null? (cdr pending))))
+                        (set output (text+ output (arm64-boxed-startup-value (car pending) visible prior
+                                            (text+ label "_body" next) end depth params targets locals)))
+                        (set pending (cdr pending))
+                        (set next (+ next 1)))
+                    (if (null? pending) output
+                        (text+ output (arm64-boxed-tail-value (car pending) visible prior
+                            (text+ label "_body" next) end depth params targets locals self))))))
+        form))
+
+(defn arm64-condition-product-compiler-form (form)
+    (arm64-condition-product-pure-form (arm64-condition-product-body-form form)))
+
+; Each trusted bundled literal has a direct zero-argument target. The
+; existing bounded constructor and immutable arena cache produce the exact
+; shape and identity without authorizing quote in any guest source.
+(defn arm64-condition-product-lift-literal (node sites)
+    (if (cons? node)
+        (if (eq? (car node) 'quote)
+            (if (arm64-phase-form? node 'quote 2)
+                (let ((data (at node 1)))
+                    (if (cons? data)
+                        (let ((index (array-list-size sites)))
+                            (arm64-require (< index 64) "Condition compiler literal catalogue limit")
+                            (let ((name (read (text+ "condition-static-pair-" index)))
+                                  (label (text+ "condition_static_pair_" index)))
+                                (array-list-add! sites (list name label data))
+                                (list name)))
+                        node))
+                (error "Malformed fixed Condition compiler literal"))
+            (cons (arm64-condition-product-lift-literal (car node) sites)
+                  (arm64-condition-product-lift-literal (cdr node) sites)))
+        node))
+
+(defn arm64-condition-product-lift-literals (forms)
+    (let ((sites (array-list)))
+        (let ((out (map (fn (form) (arm64-condition-product-lift-literal form sites)) forms)))
+            (list out (array-list->list sites)))))
+
+(defn arm64-condition-product-literal-targets (sites)
+    (map (fn (site) (list (car site) 0 (at site 1) nil)) sites))
+
+(defn arm64-condition-product-literal-veneers (sites)
+    (apply text+ (map (fn (site)
+        (let ((label (text+ ".Llinked_boxed_" (at site 1))))
+            (let ((done (text+ label "_end")))
+                (text+ ".text\n.p2align 2\n" label ":\n"
+                    "    cbz x2,1f\n    mov x0,#-52\n    ret\n1:\n"
+                    "    stp x29,x30,[sp,#-32]!\n    mov x29,sp\n    str x0,[sp,#16]\n"
+                    (arm64-boxed-studio-quote (at site 2) label done)
+                    done ":\n    mov sp,x29\n    ldp x29,x30,[sp],#32\n    ret\n"))))
+        sites)))
+
+; Host-bootstrap driver only. This does not rewrite the compiler source
+; read by condition-profile-compiler-definitions: generated guest lowering
+; retains the stock depth limit and empty authorization.
+(defn arm64-condition-host-depth-original ()
+    '(if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12) 33 13))
+
+(defn arm64-condition-host-depth-count (node)
+    (if (= node (arm64-condition-host-depth-original)) 1
+        (if (cons? node)
+            (if (eq? (car node) 'quote) 0
+                (+ (arm64-condition-host-depth-count (car node))
+                   (arm64-condition-host-depth-count (cdr node))))
+            0)))
+
+(defn arm64-condition-host-depth-rewrite (node)
+    (if (= node (arm64-condition-host-depth-original)) 33
+        (if (cons? node)
+            (if (eq? (car node) 'quote) node
+                (cons (arm64-condition-host-depth-rewrite (car node))
+                      (arm64-condition-host-depth-rewrite (cdr node))))
+            node)))
+
+(defn emit-studio-condition-host-depth (backend)
+    (let ((forms (condition-profile-read backend)))
+        (list true (apply text+ (map (fn (name)
+            (let ((form (condition-profile-form name forms)))
+                (arm64-require (= (arm64-condition-host-depth-count form) 1)
+                    "Condition host emitter depth contract changed")
+                (text+ (arm64-condition-host-depth-rewrite form) "\n")))
+            '(arm64-boxed-startup-value arm64-boxed-tail-value))))))

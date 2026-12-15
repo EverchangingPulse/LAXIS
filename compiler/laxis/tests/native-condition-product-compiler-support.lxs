@@ -1,0 +1,70 @@
+; Isolated LAXIS compiler support checks; not a Studio integration.
+(defn condition_product_pure_contract (unused)
+    (let ((rows (arm64-condition-product-pure-names)))
+        (if (if (= (length rows) 6)
+                (if (null? (arm64-condition-product-pure-row 'host-read rows))
+                    (if (null? (arm64-condition-product-pure-row 'host-files rows))
+                        (null? (arm64-condition-product-pure-row 'foreign-call rows)) false) false)
+                false)
+            (list true (arm64-condition-product-reader-veneers))
+            (error "Unapproved private compiler intrinsic"))))
+
+(defn condition_product_body_test_definitions (path)
+    (let ((original (condition-profile-form 'arm64-boxed-body (condition-profile-read path))))
+        (list true (text+
+            (condition-profile-rename original '((arm64-boxed-body . condition-product-body-reference))) "\n"
+            (condition-profile-rename (arm64-condition-product-body-form original)
+                '((arm64-boxed-body . condition-product-body-iterative))) "\n"))))
+
+(defn condition_product_body_samples ()
+    (list
+        '()
+        '(42)
+        '(1 2 3)
+        '((+ 1 2) (if true 3 4) 42)
+        (range 1 33)))
+
+(defn condition_product_body_run (unused)
+    (for/list ((body (condition_product_body_samples)))
+        (if (= (condition-product-body-reference body nil nil "prefix" "finish" 0 7 nil nil (list nil 0 false) nil)
+               (condition-product-body-iterative body nil nil "prefix" "finish" 0 7 nil nil (list nil 0 false) nil))
+            true
+            (error "Iterative Condition compiler body changed emitted bytes")))
+    (list true "five exact body byte comparisons passed"))
+
+(defn condition_product_depth_refused (depth)
+    (try
+        (do (arm64-boxed-startup-value 42 nil nil "prefix" "finish"
+              depth nil nil (list nil 0 false)) false)
+        (catch condition failure
+            (= (ex-message failure) "Boxed startup expression nesting limit"))))
+
+(defn condition_product_depth_stock (backend)
+    (let ((forms (condition-profile-read backend)))
+        (if (if (condition_product_depth_refused 13)
+                (if (= (arm64-condition-host-depth-count
+                            (condition-profile-form 'arm64-boxed-tail-value forms)) 1)
+                    (= (arm64-condition-host-depth-count
+                            (condition-profile-form 'arm64-boxed-startup-value forms)) 1) false)
+                false)
+            (list true "stock/guest still refuses depth 13")
+            (error "Stock depth or source contract changed"))))
+
+(defn condition_product_depth_shadow (unused)
+    (if (if (not (condition_product_depth_refused 13))
+            (if (not (condition_product_depth_refused 32))
+                (condition_product_depth_refused 33) false)
+            false)
+        (list true "private host accepts 13 and 32, refuses 33")
+        (error "Private host depth boundary changed")))
+
+(defn condition_product_literals_contract (unused)
+    (let ((lifted (arm64-condition-product-lift-literals
+                    '((defn one () '(1 2)) (defn two () '(1 . 2)) (defn three () '(1 2))))))
+        (if (if (= (car lifted)
+                    '((defn one () (condition-static-pair-0))
+                      (defn two () (condition-static-pair-1))
+                      (defn three () (condition-static-pair-2))))
+                (= (map (fn (row) (at row 2)) (at lifted 1)) '((1 2) (1 . 2) (1 2))) false)
+            (list true (arm64-condition-product-literal-veneers (at lifted 1)))
+            (error "Static Condition literal lost identity or shape"))))
