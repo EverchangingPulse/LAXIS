@@ -1,0 +1,149 @@
+; The isolated writer needs only these real compiler declarations. This
+; object can serialize an already compiled tuple; it does not compile one.
+(defn named-project-packet-definitions (root)
+    (let ((files (array-list (sorted-dictionary))))
+        (map (fn (row) (compact-owner-definition row files root))
+            '((arm64-require "managed/arm64-require.lxs" 2)
+              (arm64-codepoint-octets "managed/arm64-codepoint-octets.lxs" 1)
+              (arm64-put-u32! "managed/arm64-put-u32!.lxs" 2)
+              (arm64-put-utf8! "managed/arm64-put-utf8!.lxs" 2)
+              (studio-project-named-packet-fit? "managed/arm64-studio-project-named-packet.lxs" 2)
+              (studio-project-named-packet-field "managed/arm64-studio-project-named-packet.lxs" 1)
+              (studio-project-named-packet-span! "managed/arm64-studio-project-named-packet.lxs" 2)
+              (studio-project-named-packet-append! "managed/arm64-studio-project-named-packet.lxs" 2)
+              (studio-project-named-packet-from-image "managed/arm64-studio-project-named-packet.lxs" 1)))))
+
+(defn emit-named-project-packet-unit (root fixture)
+    (let ((forms (append (named-project-packet-definitions root)
+                   (read (text+ "(" (read-text-file fixture) "\n)")))))
+        (let ((targets (compact-owner-targets forms)))
+            (list true (text+
+                (apply text+ (map (fn (form)
+                    (let ((target (arm64-boxed-target (at form 1) targets)))
+                        (compact-owner-native-entry form (at target 2) targets))) forms))
+                (compact-owner-native-export targets 'named-project-packet-native-case "laxis_test_project_packet")
+                (compact-owner-native-export targets 'studio-project-named-packet-from-image "laxis_private_project_packet")
+                ".hidden laxis_private_project_packet\n"
+                ".section .note.GNU-stack,\"\",%progbits\n")))))
+
+; Optional UTF-8 and byte-range case, held separately from the canonical image.
+(defn named-project-packet-native-case ()
+    (studio-project-named-packet-from-image
+        '((0 255 128 10)
+          ("main.lxs" 1 "é.lxs" 0 dependency-leaf 0 1)
+          (11 24 2 1 4)
+          (0 13 1 1 0))))
+
+; Requires the existing owned-Project source/reference fixtures.
+(defn named-project-packet-canonical-fixture (unused)
+    (let ((sources (direct-test-sources direct-test-leaf direct-test-root)))
+        (let ((capture (named-receipt-test-capture sources named-receipt-manifests sources)))
+            (let ((canonical (studio-project-named-compile-image "main.lxp" capture)))
+                (let ((octets (car canonical)))
+                    (list true (text+ "(defn named-project-packet-native-case ()\n"
+                        "    (studio-project-named-packet-from-image\n"
+                        "        (list (append '" (map (fn (i) (at octets i)) (range 0 183))
+                        " '" (map (fn (i) (at octets i)) (range 183 366)) ")\n"
+                        "               '(\"main.lxs\" 1 \"dep.lxs\" 0 dependency-leaf 0 1)\n"
+                        "               '" (at canonical 2) " '" (at canonical 3) ")))")))))))
+
+(defn named-project-packet-host-octets (unused)
+    (list true (apply text+
+        (map (fn (byte) (text+ byte "\n")) (named-project-packet-native-case)))))
+
+; Use the same boxed native runtime ABI as the compact-owner fixture.
+(defn emit-named-project-packet-runner (unused)
+    (list true (text+
+        ".text\n"
+        ".global main\n"
+        ".macro addr reg,label\n"
+        " adrp \\reg,\\label\n"
+        " add \\reg,\\reg,:lo12:\\label\n"
+        ".endm\n"
+        "main:\n"
+        " stp x29,x30,[sp,#-48]!\n"
+        " mov x29,sp\n"
+        " stp x19,x20,[sp,#16]\n"
+        " stp x21,x22,[sp,#32]\n"
+        " addr x19,arena\n"
+        " addr x20,env\n"
+        " mov x0,x19\n"
+        " ldr x1,=arena_end-arena\n"
+        " mov x2,#8192\n"
+        " mov x3,#1048576\n"
+        " bl laxis_arena_init\n"
+        " cbnz x0,fail\n"
+        " mov x0,x20\n"
+        " mov x1,x19\n"
+        " addr x2,frames\n"
+        " mov x3,#16\n"
+        " addr x4,rows\n"
+        " mov x5,#256\n"
+        " bl laxis_environment_init\n"
+        " cbnz x0,fail\n"
+        " mov x0,x20\n"
+        " bl laxis_environment_begin\n"
+        " cbnz x0,fail\n"
+        " mov x0,x20\n"
+        " bl laxis_environment_commit\n"
+        " cbnz x0,fail\n"
+        " mov x0,x20\n"
+        " addr x1,owner\n"
+        " mov x2,#0\n"
+        " mov x3,#64\n"
+        " mov x4,#0\n"
+        " mov x5,#64\n"
+        " bl laxis_reader_studio_worker_private_services\n"
+        " cbnz x0,fail\n"
+        " mov x0,x20\n"
+        " mov x1,#0\n"
+        " mov x2,#0\n"
+        " bl laxis_test_project_packet\n"
+        " mov x21,x0\n"
+        "output_loop:\n"
+        " cbz x21,done\n"
+        " tbnz x21,#63,fail_value\n"
+        " mov x0,x20\n"
+        " mov x1,x21\n"
+        " bl laxis_reader_native_read_car\n"
+        " tbnz x0,#63,fail\n"
+        " mov x1,x0\n"
+        " mov x0,x19\n"
+        " bl laxis_arena_scalar_payload\n"
+        " mov x1,x0\n"
+        " addr x0,output_fmt\n"
+        " bl printf\n"
+        " mov x0,x20\n"
+        " mov x1,x21\n"
+        " bl laxis_reader_native_read_cdr\n"
+        " mov x21,x0\n"
+        " b output_loop\n"
+        "fail_value:\n"
+        " mov x0,x21\n"
+        "fail:\n"
+        " mov x2,x0\n"
+        " mov x0,#2\n"
+        " addr x1,fail_fmt\n"
+        " bl dprintf\n"
+        " mov w0,#1\n"
+        " b return\n"
+        "done:\n"
+        " mov w0,#0\n"
+        "return:\n"
+        " ldp x21,x22,[sp,#32]\n"
+        " ldp x19,x20,[sp,#16]\n"
+        " ldp x29,x30,[sp],#48\n"
+        " ret\n"
+        ".section .rodata\n"
+        "output_fmt: .asciz \"%ld\\n\"\n"
+        "fail_fmt: .asciz \"native packet fixture status %ld\\n\"\n"
+        ".bss\n"
+        ".balign 16\n"
+        "env: .skip 18496\n"
+        "frames: .skip 256\n"
+        "rows: .skip 8192\n"
+        "arena: .skip 1572896\n"
+        "arena_end:\n"
+        "owner: .skip 200\n"
+        ".section .note.GNU-stack,\"\",%progbits\n"
+    )))
