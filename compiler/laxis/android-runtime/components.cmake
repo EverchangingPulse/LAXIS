@@ -285,7 +285,13 @@ function(laxis_generate_workspace_seed target)
             endif()
             if(seed_CONSOLE_ASSETS)
                 if(seed_JOINT_RUN)
-                    list(APPEND profile --with-console-assets)
+                    list(APPEND profile --with-owned-console-assets)
+                    list(APPEND stage_policy
+                        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/arm64_studio_owned_console_assets.lxs"
+                        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_studio_console_asset_owner.lxs"
+                        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_console_asset_lease.lxs"
+                        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_console_owned_assets.lxs"
+                        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_console_owned_asset_route.lxs")
                 else()
                     set(profile --production-console-assets)
                 endif()

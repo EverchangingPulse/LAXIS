@@ -40,7 +40,7 @@ if(LAXIS_ENABLE_STUDIO_JOINT_CALL_TASK AND NOT LAXIS_ENABLE_STUDIO_JOINT_RUN)
 endif()
 
 # Keep the scoped image provider opt-in until the combined release lane is qualified.
-option(LAXIS_ENABLE_STUDIO_CONSOLE_ASSETS "Allow project-owned PPM images in the linked Console" OFF)
+option(LAXIS_ENABLE_STUDIO_CONSOLE_ASSETS "Allow project-owned PNG/PPM reads and PPM writes in the linked Console" OFF)
 if(LAXIS_ENABLE_STUDIO_CONSOLE_ASSETS AND (LAXIS_VERIFY_STUDIO_JNI OR NOT LAXIS_ENABLE_STUDIO_JOINT_RUN))
     message(FATAL_ERROR "Studio Console assets require the normal native joint Run release core")
 endif()
