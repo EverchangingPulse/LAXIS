@@ -1,0 +1,37 @@
+; Guest conditions live in Lisp, not the Android adapter. The provider
+; contributes these bindings only after a real retained Window owner and
+; its boxed native entries have been selected by the build.
+(defn studio-window-require-serial (branch)
+    (if branch (error "window unavailable in parallel branches") unit))
+
+(defn studio-window-answer (result)
+    (if (integer? result)
+        (error (cond
+            ((= result -50) "window unavailable in this owner")
+            ((= result -51) "incorrect argument count")
+            ((= result -53) "not enough space for window state")
+            ((= result -54) "window closed")
+            ((= result -61) "expected string")
+            ((= result -62) "expected canvas")
+            (else "expected window")))
+        result))
+
+(defn studio-console-window-bindings ()
+    (list
+        (list 'window (fn (arguments branch)
+            (studio-window-require-serial branch)
+            (%li-arity arguments 2)
+            (studio-window-answer (%studio-native-window (car arguments) (at arguments 1)))))
+        (list 'window-render (fn (arguments branch)
+            (studio-window-require-serial branch)
+            (%li-arity arguments 1)
+            (studio-window-answer (%studio-native-window-render (car arguments)))))
+        (list 'window-size (fn (arguments branch)
+            (studio-window-require-serial branch)
+            (%li-arity arguments 1)
+            (studio-window-answer (%studio-native-window-size (car arguments)))))
+        (list 'window-close (fn (arguments branch)
+            (studio-window-require-serial branch)
+            (%li-arity arguments 1)
+            (studio-window-answer (%studio-native-window-close (car arguments)))
+            true))))

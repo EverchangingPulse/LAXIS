@@ -1,0 +1,69 @@
+; Native bindings for the existing mobile Window syntax. Only a
+; serialized retained Console may call these with its own boxed values.
+; API allocation/capability failures remain distinct from a closed handle.
+(defn console_window_guest_status ((op :i64) (count :i64)) :i64
+    (if (if (< -1 op) (< op 4) 0)
+        (if (= count (if (= op 0) 2 1)) 0 -51)
+        -52))
+
+(defn console_window_guest_size ((child :i64) (canvas :i64)) :i64
+    (let ((arena (circular_session_arena child)))
+        (let ((aw (circular_session_words arena)))
+            (let ((width (worker_console_integer child (canvas_width arena aw canvas))))
+                (if (< 0 width)
+                    (let ((height (worker_console_integer child (canvas_height arena aw canvas))))
+                        (if (< 0 height)
+                            (let ((last (worker_console_pair child height 0)))
+                                (if (< 0 last) (worker_console_pair child width last)
+                                    (if (< last 0) last -53)))
+                            (if (< height 0) height -53)))
+                    (if (< width 0) width -53))))))
+
+(defn console_window_guest_create ((child :i64) (root :i64) (args :i64)) :i64
+    (let ((arena (circular_session_arena child)))
+        (let ((aw (circular_session_words arena))
+              (title (word_buffer_get args 0 2))
+              (canvas (word_buffer_get args 1 2)))
+            (if (= (cc_kind arena aw title) 1)
+                (if (= (cc_kind arena aw canvas) 52)
+                    (console_window_open_resource child root title canvas)
+                    -62)
+                -61))))
+
+(defn console_window_guest_with_resource ((child :i64) (root :i64)
+                                          (resource :i64) (op :i64)) :i64
+    (if (= op 3)
+        (let ((closed (console_window_close_resource child root resource)))
+            ; Nil success needs no extra slot. The Lisp adapter returns true.
+            (if (< closed 0) closed 0))
+        (let ((canvas (console_window_resource_canvas child root resource)))
+            (if (< canvas 0) canvas
+                (if (= canvas 0) -54
+                    (if (= op 1) resource (console_window_guest_size child canvas)))))))
+
+(defn console_window_guest_call ((child :i64) (args :i64) (count :i64)
+                                 (op :i64)) :i64
+    (let ((status (console_window_guest_status op count)))
+        (if (< status 0) status
+            (if (if (worker_mixed_role child) (word_buffer_valid args count) 0)
+                (let ((root (word_buffer_get (worker_console_session_slot child) 0 1)))
+                    (if (< 0 root)
+                        (if (= op 0) (console_window_guest_create child root args)
+                            (console_window_guest_with_resource child root
+                                (word_buffer_get args 0 1) op))
+                        -50))
+                -50))))
+
+(defn console_window_guest_result ((child :i64) (args :i64) (count :i64)
+                                   (op :i64)) :i64
+    (let ((result (console_window_guest_call child args count op)))
+        (if (< result 0) (worker_console_integer child result) result)))
+
+(defn console_window_session_open ((child :i64) (args :i64) (count :i64)) :i64
+    (console_window_guest_result child args count 0))
+(defn console_window_session_render ((child :i64) (args :i64) (count :i64)) :i64
+    (console_window_guest_result child args count 1))
+(defn console_window_session_size ((child :i64) (args :i64) (count :i64)) :i64
+    (console_window_guest_result child args count 2))
+(defn console_window_session_close ((child :i64) (args :i64) (count :i64)) :i64
+    (console_window_guest_result child args count 3))
