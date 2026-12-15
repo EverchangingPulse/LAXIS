@@ -1,0 +1,66 @@
+; Just the ordinary retained Console may add these bindings. Clone the
+; build-owned opener, not Mixed Run or Debug's shared runtime definitions.
+(defn window-console-runtime-names ()
+    '(studio-window-require-serial studio-window-answer studio-console-window-bindings
+      studio-runtime-open-window-session))
+
+(defn window-console-runtime-forms (runtime additions)
+    (let ((stock (launch-scalar-definition runtime 'studio-runtime-open-session)))
+        (let ((body (launch-rewrite-exact (at stock 3)
+                        '(studio-runtime-worker-bindings owner)
+                        '(append (studio-runtime-worker-bindings owner)
+                            (studio-console-window-bindings)))))
+            (arm64-require (not (= body (at stock 3))) "Retained Window Console opener anchor changed")
+            (append additions
+                (list (list 'defn 'studio-runtime-open-window-session (at stock 2) body))))))
+
+(defn window-console-rewrite (form name from to)
+    (if (eq? (at form 1) name)
+        (let ((changed (launch-rewrite-exact form from to)))
+            (arm64-require (not (= changed form)) (text+ "Retained Window Console anchor changed: " name))
+            changed)
+        form))
+
+(defn window-console-active-forms (forms)
+    ; Android Preview remains disabled; no frame-copy entry is emitted.
+    (filter (fn (form) (not (eq? (at form 1) 'console_window_frame))) forms))
+
+(defn window-console-worker-forms (stock active)
+    (let ((adapted (map (fn (form)
+                (window-console-rewrite
+                  (window-console-rewrite
+                    (window-console-rewrite form 'worker_console_boot
+                        '(worker_console_open_session child (cc_field arena words plan 2) hot)
+                        '(worker_console_open_window_session child (cc_field arena words plan 2) hot))
+                    'worker_console_start_reserved
+                        '(worker_console_boot ui child roots memo mw)
+                        '(console_window_boot ui child roots memo mw))
+                  'worker_console_eval
+                        '(worker_console_eval_session child session copied)
+                        '(console_window_eval_original child session copied)))
+                stock)))
+        (arm64-require (not (= adapted stock)) "Retained Window requires the stock Console owner")
+        (append adapted (window-console-active-forms active))))
+
+(defn window-console-primitives ()
+    '(%studio-native-window %studio-native-window-render %studio-native-window-size %studio-native-window-close))
+
+(defn window-console-worker-imports ()
+    '((worker_console_open_window_session 3 "laxis_worker_console_open_window")
+      (cr_cell_set 3 "laxis_reader_cr_cell_set")
+      (canvas_width 3 "laxis_reader_canvas_width")
+      (canvas_height 3 "laxis_reader_canvas_height")))
+
+; Only ABI stack/argument packing. Old borrowed Console, Mixed and Debug
+; continue using their unchanged startup/import labels.
+(defn arm64-window-console-worker-platform (active)
+    (text+
+        ".text\n.p2align 2\n.hidden laxis_worker_console_open_window\nlaxis_worker_console_open_window:\n"
+        "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    stp x1, x2, [sp, #16]\n"
+        "    add x1, sp, #16\n    mov x2, #2\n    bl laxis_aot_studio_window_console_open\n"
+        "    ldp x29, x30, [sp], #32\n    ret\n"
+        ".hidden laxis_reader_heap_mark_window_resource_stamp\n"
+        ".hidden laxis_reader_heap_mark_window_resource_ok\n"
+        (apply text+ (map (fn (row)
+            (text+ ".hidden " (arm64-reader-label (at row 1)) "\n"))
+            (window-console-active-forms active)))))

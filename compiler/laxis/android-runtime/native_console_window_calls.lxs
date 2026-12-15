@@ -67,3 +67,19 @@
     (console_window_guest_result child args count 2))
 (defn console_window_session_close ((child :i64) (args :i64) (count :i64)) :i64
     (console_window_guest_result child args count 3))
+
+; The retained ledger holds the wrapped GC root. Only the original
+; interpreter evaluator sees its original session list in the wrapper cdr.
+(defn console_window_boot ((ui :i64) (child :i64) (roots :i64)
+                           (memo :i64) (words :i64)) :i64
+    (let ((session (worker_console_boot ui child roots memo words)))
+        (if (< 0 session) (console_window_prepare_root child session)
+            (if (< session 0) session -52))))
+
+(defn console_window_eval_original ((child :i64) (published :i64) (source :i64)) :i64
+    (let ((guard (console_window_root_cell child published)))
+        (if (< guard 0) guard
+            (let ((arena (circular_session_arena child)))
+                (worker_console_eval_session child
+                    (cc_field arena (circular_session_words arena) published 2)
+                    source)))))

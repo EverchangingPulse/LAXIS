@@ -282,6 +282,14 @@ function(laxis_generate_workspace_seed target)
             endif()
             if(seed_JOINT_CALL_TASK)
                 set(profile --production-joint-run-and-tasks)
+                if(NOT seed_CONSOLE_ASSETS)
+                    list(APPEND stage_policy
+                        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-studio-console-window-emitter.lxs"
+                        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_console_window_state.lxs"
+                        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_console_window_resource.lxs"
+                        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_console_window_calls.lxs"
+                        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_console_window_bindings.lxs")
+                endif()
             endif()
             if(seed_CONSOLE_ASSETS)
                 if(seed_JOINT_RUN)

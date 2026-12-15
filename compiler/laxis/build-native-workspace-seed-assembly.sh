@@ -258,6 +258,10 @@ elif [[ ${1:-} == --first-stage ]]; then
     shift
 fi
 if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+# The stock retained Console owns Window resources. Borrowed and
+# asset-enabled session families keep their existing interpreter layout.
+window_console=false
+if [[ $joint_call_task == true && $assets == false ]]; then window_console=true; fi
 bootstrap=$(realpath -- "$1")
 source=$(realpath -- "$2")
 out=$(realpath -- "$(dirname -- "$3")")/$(basename -- "$3")
@@ -471,6 +475,17 @@ fi
     cat "$managed/arm64-studio-method-bindings.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_real_power_kernel.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_worker_platform.lxs"; printf '\n'
+    if [[ $window_console == true ]]; then
+        cat -- "$managed/arm64-studio-console-window-emitter.lxs"; printf '\n'
+        cp "$root/android-runtime/studio_console_window_bindings.lxs" console-window-bindings.lxs
+        { cat "$root/android-runtime/native_console_window_state.lxs"; printf '\n'
+          cat "$root/android-runtime/native_console_window_resource.lxs"; printf '\n'
+          cat "$root/android-runtime/native_console_window_calls.lxs"; printf '\n'
+        } > console-window-worker.lxs
+        printf '%s\n' '(defn launch-window-console? () true)'
+    else
+        printf '%s\n' '(defn launch-window-console? () false)'
+    fi
     if [[ $owned_console_assets == true ]]; then
         cat -- "$root/android-runtime/arm64_studio_owned_console_assets.lxs"; printf '\n'
         printf '%s\n' '(defn launch-owned-console-assets? () true)'
@@ -3388,6 +3403,9 @@ fi
                 (let ((runtime (read (text+ "(" (read-text-file "studio-runtime-output.lxs") "\n"
                                (read-text-file "studio-runtime-worker.lxs") "\n)"))))
                     (append runtime
+                        (if (launch-window-console?)
+                            (window-console-runtime-forms runtime
+                                (read (text+ "(" (read-text-file "console-window-bindings.lxs") "\n)"))) nil)
                         (filter (fn (form) (not (eq? (at form 1) '%li-frame-access))) compact)
                         (if assets? (launch-console-compact-definitions macro-forms runtime) nil))))
             catalogue "guest runtime catalogue")))
@@ -3400,6 +3418,7 @@ fi
 
 (defn launch-runtime-assembly (studio macro-forms assets?)
     (let ((catalogue (append (read (read-text-file "studio-runtime-worker.lxd"))
+                (if (launch-window-console?) (window-console-runtime-names) nil)
                 (if assets? '(%li-console-copy-common-root %li-console-writable-cell?
                               %li-console-runtime-environment studio-runtime-open-asset-session) nil)))
           (bindings (launch-runtime-bindings macro-forms)))
@@ -3421,6 +3440,9 @@ fi
                             "laxis_aot_studio_runtime_execute" (car emitted))
                         (launch-runtime-export 'studio-runtime-open-session
                             "laxis_aot_studio_console_open" (car emitted))
+                        (if (launch-window-console?)
+                            (launch-runtime-export 'studio-runtime-open-window-session
+                                "laxis_aot_studio_window_console_open" (car emitted)) "")
                         (if assets?
                             (let ((target (arm64-boxed-target 'studio-runtime-open-asset-session (car emitted))))
                                 (arm64-require (not (null? target)) "Missing private Console opener")
@@ -3934,15 +3956,27 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
               %studio-owned-console-retire
               %studio-console-open %studio-console-eval
               %studio-debug-watch-frame %studio-debug-expand-frame)))
+        (if (launch-window-console?)
+            (text+ (apply text+ (map (fn (name)
+                (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
+                (window-console-primitives)))
+                (arm64-window-console-worker-platform
+                    (read (text+ "(" (read-text-file "console-window-worker.lxs") "\n)")))) "")
         (arm64-worker-platform-assembly)
         (launch-mixed-worker-platform)
         (launch-worker-typed-block
-            (launch-mixed-worker-forms (launch-worker-console-asset-layout
-                (read (text+ "(" (read-text-file "worker-runtime.lxs") "\n)")))) nil
+            (let ((stock (launch-worker-console-asset-layout
+                    (read (text+ "(" (read-text-file "worker-runtime.lxs") "\n)")))))
+                (launch-mixed-worker-forms
+                    (if (launch-window-console?)
+                        (window-console-worker-forms stock
+                            (read (text+ "(" (read-text-file "console-window-worker.lxs") "\n)")))
+                        stock))) nil
             (append (launch-mixed-worker-imports) (if audit? (launch-worker-audit-imports) nil)
                     (if sparse? (launch-worker-sparse-imports (eq? audit? 3)) nil)
                     (launch-worker-service-imports)
                     (launch-worker-console-asset-imports)
+                    (if (launch-window-console?) (window-console-worker-imports) nil)
                     (launch-worker-timer-layout-imports)
                     (if sparse? nil (launch-wiki-catalogue-imports))
                     '((native_buffer_capability 0 "")
