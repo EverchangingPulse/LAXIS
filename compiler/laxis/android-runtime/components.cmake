@@ -439,6 +439,8 @@ function(laxis_generate_workspace_seed target)
             DEPENDS "${owner_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_timer_event_layout.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_session_owner.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-console-transcript-owner.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-console-transcript-wire-lease.lxs"
                 ${joint_session_owner_input}
             VERBATIM)
         list(APPEND seed_sources "${owner_assembly}")
@@ -505,6 +507,10 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-request-json.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-json-text-view.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_render_scope.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-console-transcript-render.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-console-transcript-owner.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-console-transcript-wire-lease.lxs"
+                "${laxis_standalone}/studio-json-stream.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_query_input.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-init-check.lxs"
             VERBATIM)
@@ -636,6 +642,8 @@ function(laxis_generate_workspace_seed target)
         OUTPUT "${generated}"
         COMMAND "${laxis_seed_bash}" "${driver}" ${profile} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" "${generated}"
         DEPENDS "${driver}" "${policy}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/workspace_seed_scan.lxs" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/workspace_seed_publish.lxs" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../standalone-runtime/ppm-codec.lxs" ${stage_policy} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" ${seed_compiler_inputs}
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-console-transcript-policy.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-console-transcript-adapter.lxs"
         VERBATIM)
     # The production seed generator verifies its output is self-contained
     # assembly. Avoid Clang's second, seed-sized preprocessor spool.

@@ -1,0 +1,55 @@
+; Owner-private, zero-initialized memory; all calls are synchronous under the
+; Studio request lock. No descriptor field or return value is a guest value.
+; Words: owner (publication marker), exact Console child, current request
+; generation, verified child-local project handle, borrowed workspace fd+1.
+; The child environment's ambient workspace descriptor must remain zero.
+(defn console_asset_lease_words () :i64 5)
+
+(defn console_asset_lease_binding ((lease :i64) (owner :i64)
+                                 (child :i64) (generation :i64)) :i64
+    (let ((words (console_asset_lease_words)))
+        (if (word_buffer_valid lease words)
+            (if (if (< 0 owner) (if (< 0 child) (< 0 generation) 0) 0)
+                (if (= (word_buffer_get lease 0 words) owner)
+                    (if (= (word_buffer_get lease 1 words) child)
+                        (= (word_buffer_get lease 2 words) generation) 0) 0)
+                0) 0)))
+
+(defn console_asset_lease_open ((lease :i64) (owner :i64) (child :i64)
+                              (retained_console_child :i64) (generation :i64)
+                              (project :i64) (fd_plus_one :i64)) :i64
+    (let ((words (console_asset_lease_words)))
+        (if (if (< 0 owner) (if (< 0 child) (= child retained_console_child) 0) 0)
+            (if (if (< 0 generation) (if (< 0 project) (if (< 0 fd_plus_one) (< fd_plus_one 2147483649) 0) 0) 0)
+                (if (if (word_buffer_valid lease words)
+                        (= (word_buffer_get lease 0 words) 0) 0)
+                    (if (= (word_buffer_set lease 1 words child) 0)
+                        (if (= (word_buffer_set lease 2 words generation) 0)
+                            (if (= (word_buffer_set lease 3 words project) 0)
+                                (if (= (word_buffer_set lease 4 words fd_plus_one) 0)
+                                    (word_buffer_set lease 0 words owner) -53) -53) -53) -53)
+                    -52) -52) -52)))
+
+; Both calls are for the private asset walker only. Project is never supplied
+; by the guest. The caller must pass the generation captured at admission, not
+; one recovered from the lease; escaped closures must not regain access.
+(defn console_asset_lease_project ((lease :i64) (owner :i64)
+                                 (child :i64) (generation :i64)) :i64
+    (if (console_asset_lease_binding lease owner child generation)
+        (word_buffer_get lease 3 (console_asset_lease_words)) -52))
+
+(defn console_asset_lease_fd ((lease :i64) (owner :i64)
+                            (child :i64) (generation :i64)) :i64
+    (if (console_asset_lease_binding lease owner child generation)
+        (- (word_buffer_get lease 4 (console_asset_lease_words)) 1) -52))
+
+(defn console_asset_lease_zero ((lease :i64) (index :i64) (words :i64)) :i64
+    (if (= index words) 0
+        (if (= (word_buffer_set lease index words 0) 0)
+            (console_asset_lease_zero lease (+ index 1) words) -53)))
+
+(defn console_asset_lease_close ((lease :i64) (owner :i64)
+                               (child :i64) (generation :i64)) :i64
+    (if (console_asset_lease_binding lease owner child generation)
+        ; Revoke by clearing the publication marker first.
+        (console_asset_lease_zero lease 0 (console_asset_lease_words)) -52))

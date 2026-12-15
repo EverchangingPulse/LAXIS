@@ -1002,8 +1002,18 @@
 (defn %li-timer-add-time (clock delta)
   (if (> clock (- 9223372036854775807 delta)) (error "clock overflow") (+ clock delta)))
 
+; A private timer row is (due id . callback) for one-shot timers,
+; and (due id period . callback) for recurring timers. Callables are
+; closures or typed callable objects, never conses. The shorter one-shot
+; row retains the very same callback edge without boxing a period/list node.
+(defn %li-timer-row (due id period callback)
+  (cons due (cons id (if (= period 0) callback (cons period callback)))))
+
+(defn %li-timer-id (timer)
+  (car (cdr timer)))
+
 (defn %li-timer-before? (left right)
-  (if (= (car left) (car right)) (< (at left 1) (at right 1))
+  (if (= (car left) (car right)) (< (%li-timer-id left) (%li-timer-id right))
       (< (car left) (car right))))
 
 ; Insert by due time, then by ID; equal-due callbacks run in the same order
@@ -1051,14 +1061,14 @@
     (if (>= count 10000) (error "timer limit exceeded") unit)
     (if (= id 9223372036854775807) (error "timer identifier exhausted") unit)
     (let ((due (%li-timer-add-time (raw-slot state 'clock) delay)))
-      (%li-timer-enqueue state (list due id (if periodic delay 0) callback))
+      (%li-timer-enqueue state (%li-timer-row due id (if periodic delay 0) callback))
       (raw-set-slot state 'count (+ count 1))
       (raw-set-slot state 'next (+ id 1))
       id)))
 
 (defn %li-timer-remove (id queue)
   (let ((pending queue) (prefix nil))
-    (loop (if (null? pending) false (not (= (at (car pending) 1) id)))
+    (loop (if (null? pending) false (not (= (%li-timer-id (car pending)) id)))
       (set prefix (cons (car pending) prefix))
       (set pending (cdr pending)))
     (if (null? pending) false (%li-prepend prefix (cdr pending)))))
@@ -1116,16 +1126,18 @@
               (if (>= called 100000) (error "timer callback budget exceeded") unit)
               (let ((queue (raw-slot state 'queue)))
                 (let ((timer (car queue)))
-                  (let ((due (car timer)) (period (at timer 2)) (callback (at timer 3)))
-                    (let ((next (if (= period 0) nil
-                                    (list (%li-timer-add-time due period) (at timer 1) period callback))))
-                      (if wall-clock (%li-timer-wall-wait state (%li-timer-add-time wall-start (- due origin))) unit)
-                      (raw-set-slot state 'queue (cdr queue))
-                      (if (null? next)
-                          (raw-set-slot state 'count (- (raw-slot state 'count) 1))
-                          (%li-timer-enqueue state next))
-                      (raw-set-slot state 'clock due)
-                      (%li-call callback (list due) caller)))))
+                  (let ((due (car timer)) (tail (cdr (cdr timer))))
+                    (let ((period (if (cons? tail) (car tail) 0))
+                          (callback (if (cons? tail) (cdr tail) tail)))
+                      (let ((next (if (= period 0) nil
+                                      (%li-timer-row (%li-timer-add-time due period) (%li-timer-id timer) period callback))))
+                        (if wall-clock (%li-timer-wall-wait state (%li-timer-add-time wall-start (- due origin))) unit)
+                        (raw-set-slot state 'queue (cdr queue))
+                        (if (null? next)
+                            (raw-set-slot state 'count (- (raw-slot state 'count) 1))
+                            (%li-timer-enqueue state next))
+                        (raw-set-slot state 'clock due)
+                        (%li-call callback (list due) caller))))))
               (set called (+ called 1)))
             (if wall-clock (%li-timer-wall-wait state (%li-timer-add-time wall-start duration)) unit)
             (raw-set-slot state 'clock target)

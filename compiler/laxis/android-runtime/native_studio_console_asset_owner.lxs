@@ -1,0 +1,138 @@
+; Optional Console-child asset adapter. The opt-in compiler profile adds
+; 56 bytes after the existing worker-program free-range metadata; no
+; earlier fields move. Ordinary worker/Studio/Mixed entry points do not
+; create a lease. UI request lock remains held throughout.
+(defn worker_console_asset_context ((child :i64)) :i64
+    (+ (worker_program_console_ranges child) (* 8 (worker_program_console_range_words))))
+
+(defn worker_console_asset_child_current ((ui :i64) (child :i64)) :i64
+    (let ((slot (worker_console_ui_slot ui)))
+        (if (word_buffer_valid slot 1)
+            (if (= (word_buffer_get slot 0 1) child) (worker_mixed_role child) 0)
+            0)))
+
+(defn worker_console_asset_begin ((ui :i64) (child :i64) (project :i64)
+                                 (proof :i64)) :i64
+    (if (worker_console_asset_child_current ui child)
+        (let ((context (worker_console_asset_context child))
+              (fd_slot (worker_console_ui_fd_slot ui)))
+            (if (if (word_buffer_valid context 7)
+                    (if (= (word_buffer_get context 0 7) 0) (word_buffer_valid fd_slot 1) 0) 0)
+                (let ((serial (word_buffer_get context 5 7))
+                      (fd (word_buffer_get fd_slot 0 1)))
+                    (if (< fd 0) 0
+                        (if (if (< 0 proof) (< serial 9223372036854775807) 0)
+                            (let ((generation (+ serial 1)))
+                                (if (= (word_buffer_set context 5 7 generation) 0)
+                                    (let ((opened (console_asset_lease_open context ui child child
+                                                      generation project (+ fd 1))))
+                                        (if (< opened 0) opened
+                                            (if (= (word_buffer_set context 6 7 proof) 0)
+                                                generation
+                                                (let ((revoked (console_asset_lease_close context ui child generation))) -53))))
+                                    -53))
+                            -52)))
+                -52))
+        -52))
+
+(defn worker_console_asset_finish ((ui :i64) (child :i64) (generation :i64)) :i64
+    (let ((context (worker_console_asset_context child)))
+        (let ((revoked (console_asset_lease_close context ui child generation)))
+            (if (< revoked 0) revoked (word_buffer_set context 6 7 0)))))
+
+; Exact UI proof is invoked under the original Studio lock for *every*
+; file access. It re-reads or matches the current manifest snapshot and
+; returns a boxed boolean, not a path, descriptor, or child handle.
+(defn worker_console_asset_proven ((ui :i64) (context :i64)) :i64
+    (let ((proof (word_buffer_get context 6 7)) (arena (circular_session_arena ui)))
+        (if (< 0 proof)
+            (let ((reply (worker_console_get_roots ui proof)) (words (circular_session_words arena)))
+                (if (= (cc_kind arena words reply) 4)
+                    (= (cc_field arena words reply 1) 1) 0))
+            0)))
+
+; Scope continuation calls this only from the private file-service lexical
+; closure; its project must be the one selected by the trusted UI caller.
+; A stale provider is nulled by the boxed finally before the native close.
+(defn worker_console_asset_admit ((child :i64) (project :i64)) :i64
+    (if (worker_mixed_role child)
+        (let ((context (worker_console_asset_context child)))
+            (let ((ui (word_buffer_get context 0 7)) (generation (word_buffer_get context 5 7)))
+                (if (if (< 0 ui) (worker_console_asset_child_current ui child) 0)
+                    (if (= (console_asset_lease_project context ui child generation) project)
+                        (if (worker_console_asset_proven ui context) ui -65)
+                        -65)
+                    -65)))
+        -65))
+
+(defn worker_console_asset_load ((child :i64) (project :i64) (path :i64)
+                                (local :i64) (decode :i64)) :i64
+    (let ((ui (worker_console_asset_admit child project))
+          (context (worker_console_asset_context child)))
+        (if (< ui 0) ui
+            (console_owned_asset_load context ui child (word_buffer_get context 5 7)
+                                      path local decode))))
+
+(defn worker_console_asset_save ((child :i64) (project :i64) (canvas :i64)
+                                (path :i64) (local :i64)) :i64
+    (let ((ui (worker_console_asset_admit child project))
+          (context (worker_console_asset_context child)))
+        (if (< ui 0) ui
+            (console_owned_asset_save context ui child (word_buffer_get context 5 7)
+                                      canvas path local))))
+
+(defn worker_console_asset_eval_entry ((ui :i64) (child :i64) (session :i64)
+                                      (source :i64) (project :i64) (proof :i64)) :i64
+    (if (< 0 project)
+        (let ((generation (worker_console_asset_begin ui child project proof)))
+            (if (< generation 0) generation
+                (if (= generation 0)
+                    (worker_console_eval_asset_session child session source 0)
+                    (let ((reply (worker_console_eval_asset_session child session source project)))
+                        (let ((revoked (worker_console_asset_finish ui child generation)))
+                            (if (< revoked 0) revoked reply))))))
+        (worker_console_eval_asset_session child session source 0)))
+
+(defn worker_console_asset_eval ((ui :i64) (child :i64) (source :i64)
+                                (selected :i64) (proof :i64) (memo :i64) (mw :i64)) :i64
+    (let ((origin (circular_session_arena ui)) (target (circular_session_arena child))
+          (session (word_buffer_get (worker_console_session_slot child) 0 1)))
+        (let ((ow (circular_session_words origin)) (tw (circular_session_words target)))
+            (if (< 0 session)
+                (let ((copied (worker_result_copy origin ow target tw source memo mw)))
+                    (if (< copied 0) copied
+                        (let ((project (worker_result_copy origin ow target tw selected memo mw)))
+                            (if (< project 0) project
+                                (let ((result (worker_console_asset_eval_entry ui child session copied project proof)))
+                                    (let ((reply (worker_transfer_outcome target tw origin ow result memo mw)))
+                                        (if (< 0 reply)
+                                            (let ((retired (worker_console_retire_slots child target tw session memo))) reply)
+                                            reply)))))))
+                -52))))
+
+(defn worker_console_asset_with_scratch ((ui :i64) (source :i64) (provider :i64)
+                                        (selected :i64) (proof :i64)) :i64
+    (let ((words (worker_batch_memo_words)) (bytes (* 8 (worker_console_scratch_words))))
+        (let ((memo (worker_platform_map 0 bytes 3 34 -1 0)))
+            (if (< 0 memo)
+                (let ((child (worker_console_child ui provider memo words)))
+                    (let ((reply (if (< child 0) child
+                                     (worker_console_asset_eval ui child source selected proof memo words))))
+                        (if (= (worker_platform_unmap memo bytes) 0) reply -53)))
+                -53))))
+
+(defn worker_console_guest_eval_assets ((ui :i64) (args :i64) (count :i64)) :i64
+    (if (= count 4)
+        (if (word_buffer_valid args 4)
+            (let ((source (word_buffer_get args 0 4))
+                  (provider (word_buffer_get args 1 4))
+                  (selected (word_buffer_get args 2 4))
+                  (proof (word_buffer_get args 3 4))
+                  (arena (circular_session_arena ui)))
+                (let ((words (circular_session_words arena)))
+                    (if (if (cc_arena_ok arena words) (= (cc_kind arena words source) 1) 0)
+                        (if (if (= selected 0) 1 (= (cc_kind arena words selected) 1))
+                            (worker_console_asset_with_scratch ui source provider selected proof)
+                            -52) -52)))
+            -52)
+        -51))

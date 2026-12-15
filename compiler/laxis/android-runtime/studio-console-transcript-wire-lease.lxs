@@ -1,0 +1,62 @@
+; Owner-locked capability for one disposable render scope. Raw bytes never
+; enter the lease or model. The JSON consumer identity is a linked constant,
+; not admitted from request input. All owner exits must call rewind.
+(defn transcript_wire_rewind ((lease :i64) (owner :i64)) :i64
+    (if (word_buffer_valid lease 5)
+        (let ((held (word_buffer_get lease 0 5)))
+            (if (= held 0) 0
+                (if (= held owner)
+                    (let ((marker (word_buffer_set lease 2 5 0))
+                          (scope (word_buffer_set lease 1 5 0))
+                          (phase (word_buffer_set lease 3 5 0))
+                          (generation (word_buffer_set lease 4 5 0)))
+                        (word_buffer_set lease 0 5 0))
+                    -50)))
+        -52))
+
+(defn transcript_wire_admit ((lease :i64) (owner :i64) (consumer :i64) (generation :i64)) :i64
+    (if (word_buffer_valid lease 5)
+        (if (if (= (word_buffer_get lease 0 5) 0) (< 0 owner) 0)
+            (if (= consumer (transcript_wire_consumer))
+                (if (if (< 0 consumer) (< 0 generation) 0)
+                    (let ((stamp (word_buffer_set lease 4 5 generation))
+                          (armed (word_buffer_set lease 0 5 owner)))
+                        (if (= armed 0) 1 armed))
+                    0)
+                0)
+            -50)
+        -52))
+
+(defn transcript_wire_bind ((lease :i64) (owner :i64) (scope :i64) (marker :i64) (generation :i64)) :i64
+    (if (word_buffer_valid lease 5)
+        (if (if (< 0 owner) (= (word_buffer_get lease 0 5) owner) 0)
+            (if (if (= (word_buffer_get lease 4 5) generation)
+                    (if (< 0 scope) (if (< 0 marker) (= (word_buffer_get lease 3 5) 0) 0) 0) 0)
+                (let ((saved_scope (word_buffer_set lease 1 5 scope))
+                      (saved_marker (word_buffer_set lease 2 5 marker)))
+                    (word_buffer_set lease 3 5 1))
+                -52)
+            -50)
+        -52))
+
+(defn transcript_wire_matches ((lease :i64) (owner :i64) (scope :i64) (marker :i64) (generation :i64)) :i64
+    (if (word_buffer_valid lease 5)
+        (if (if (< 0 owner) (= (word_buffer_get lease 0 5) owner) 0)
+            (if (if (< 0 scope) (= (word_buffer_get lease 1 5) scope) 0)
+                (if (if (< 0 marker) (= (word_buffer_get lease 2 5) marker) 0)
+                    (if (= (word_buffer_get lease 3 5) 1) (= (word_buffer_get lease 4 5) generation) 0)
+                    0)
+                0)
+            0)
+        0))
+
+(defn transcript_wire_consume ((lease :i64) (owner :i64) (scope :i64)
+                               (marker :i64) (generation :i64) (out :i64)) :i64
+    (if (transcript_wire_matches lease owner scope marker generation)
+        (let ((state (session_owner_transcript_get owner)))
+            ; Rewind before encoding; failed output and reentry cannot reuse
+            ; the marker. The enclosing request still holds the owner lock.
+            (let ((retired (transcript_wire_rewind lease owner)))
+                (if (< retired 0) retired
+                    (if (< 0 state) (transcript_owner_json state owner out) -50))))
+        -52))

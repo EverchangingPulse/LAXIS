@@ -1,0 +1,64 @@
+(defn arm64-studio-transcript-abi ()
+".text
+.p2align 2
+.hidden laxis_transcript_guest_view
+laxis_transcript_guest_view:
+    stp x29,x30,[sp,#-32]!
+    add x2,x2,x3,lsl #3
+    str x2,[sp,#16]
+    bl laxis_arena_text_view
+    cbz x0,1f
+    ldr x2,[sp,#16]
+    stp x0,x1,[x2]
+    mov x0,#0
+    b 2f
+1:  mov x0,#-52
+2:  ldp x29,x30,[sp],#32
+    ret
+.hidden laxis_transcript_guest_record_spans
+laxis_transcript_guest_record_spans:
+    stp x29,x30,[sp,#-112]!
+    stp xzr,xzr,[sp,#16]
+    adrp x9,.Ltranscript_prefix
+    add x9,x9,:lo12:.Ltranscript_prefix
+    mov x10,#3
+    stp x9,x10,[sp,#32]
+    stp xzr,xzr,[sp,#48]
+    add x9,x9,#3
+    mov x10,#1
+    stp x9,x10,[sp,#64]
+    stp xzr,xzr,[sp,#80]
+    stp x9,x10,[sp,#96]
+    mov x5,x4
+    mov x4,x3
+    mov x3,x2
+    add x2,sp,#16
+    bl laxis_reader_transcript_guest_record_ready
+    ldp x29,x30,[sp],#112
+    ret
+.hidden laxis_transcript_guest_replace_span
+laxis_transcript_guest_replace_span:
+    stp x29,x30,[sp,#-112]!
+    add x2,sp,#16
+    bl laxis_reader_transcript_guest_replace_ready
+    ldp x29,x30,[sp],#112
+    ret
+.section .rodata
+.Ltranscript_prefix: .byte 10,62,32,10
+")
+
+(defn arm64-emit-studio-transcript-adapter (source)
+    (text+ (arm64-studio-transcript-abi)
+        (arm64-standalone-reader-unit (read source)
+            '((native_buffer_capability 0 "")
+              (session_owner_transcript_get 1 "laxis_reader_session_owner_transcript_get")
+              (session_owner_arena 1 "laxis_reader_session_owner_arena")
+              (session_owner_transcript_append_record 3 "laxis_reader_session_owner_transcript_append_record")
+              (session_owner_transcript_materialize 1 "laxis_reader_session_owner_transcript_materialize")
+              (session_owner_transcript_write 6 "laxis_reader_session_owner_transcript_write")
+              (transcript_guest_view 4 "laxis_transcript_guest_view")
+              (transcript_guest_record_spans 5 "laxis_transcript_guest_record_spans")
+              (transcript_guest_replace_span 2 "laxis_transcript_guest_replace_span")))
+        ".hidden laxis_reader_transcript_guest_record_ready\n.hidden laxis_reader_transcript_guest_replace_ready\n"
+        ".hidden laxis_reader_transcript_guest_record\n.hidden laxis_reader_transcript_guest_replace\n"
+        ".hidden laxis_reader_transcript_guest_flat\n"))

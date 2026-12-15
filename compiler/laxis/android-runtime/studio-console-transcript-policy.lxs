@@ -1,0 +1,77 @@
+; Stock-only transcript rewrite policy. Run against admitted stock forms,
+; after exact source-shape checks, not on user or interpreted source.
+(defn studio-transcript-write-counts ()
+    '((build-files 1) (build-project 1) (record-run 1) (run-mixed 1)
+      (bootstrap-compile-buffer 1) (ps-build 2) (ps-run-plan 1)
+      (ps-build-solution 1) (ps-command 2) (terminal-command 1)
+      (dispatch-ui 3)))
+
+(defn studio-transcript-output-write? (form)
+    (if (cons? form)
+        (if (= (car form) 'set)
+            (if (= (length form) 3) (= (at form 1) 'output) false)
+            false)
+        false))
+
+(defn studio-transcript-write-count (form)
+    (if (cons? form)
+        (if (= (car form) 'quote) 0
+            (+ (if (studio-transcript-output-write? form) 1 0)
+               (reduce + (map studio-transcript-write-count form) 0)))
+        0))
+
+(defn studio-transcript-generated-writes ()
+    '((terminal-command 1) (studio-asm-build-files 1) (studio-build-plan 1)
+      (ps-clean 3) (studio-scalar-run-selected 1) (ps-run-plan 1)
+      (bootstrap-compile-buffer 1) (run-mixed 1) (record-run 1)
+      (ps-command 2) (build-project 1) (dispatch-ui 3)))
+
+(defn studio-transcript-generated-reads ()
+    '((studio-scalar-run-selected 1) (record-run 1) (studio-task-action 1) (panel-text 1)))
+
+(defn studio-transcript-read-count (form)
+    (if (cons? form)
+        (if (= (car form) 'quote) 0
+            (if (studio-transcript-output-write? form)
+                (studio-transcript-read-count (at form 2))
+                (reduce + (map studio-transcript-read-count form) 0)))
+        (if (= form 'output) 1 0)))
+
+(defn studio-transcript-record-arguments (name)
+    (if (= name 'record-run) '((if reset active source) (at result 1))
+        (if (= name 'studio-scalar-run-selected) '(active (studio-native-run-display (at result 1))) nil)))
+
+(defn studio-transcript-rewrite (form name)
+    (if (cons? form)
+        (if (= (car form) 'quote) form
+            (if (studio-transcript-output-write? form)
+                (let ((record (studio-transcript-record-arguments name)))
+                    (if (null? record)
+                        (list 'studio-transcript-replace-native (studio-transcript-rewrite (at form 2) name))
+                        (let ((expected (list 'set 'output
+                                  (list 'text+ 'output "\n> " (car record) "\n" (at record 1) "\n"))))
+                            (if (= form expected)
+                                (append '(studio-transcript-record-native output) record)
+                                (error "Stock Studio transcript append changed")))))
+                (map (fn (piece) (studio-transcript-rewrite piece name)) form)))
+        (if (= form 'output)
+            (if (= name 'panel-text) '(studio-transcript-model-native output)
+                (if (= name 'studio-task-action) '(studio-transcript-flat-native output) form))
+            form)))
+
+(defn studio-transcript-check-stock (forms)
+    (let ((actual (map (fn (form) (list (at form 1) (studio-transcript-write-count form)))
+                 (filter (fn (form) (< 0 (studio-transcript-write-count form))) forms))))
+        (arm64-require (= actual (studio-transcript-write-counts))
+            "Stock Studio output writes changed; review transcript wiring")))
+
+(defn studio-transcript-lower-stock (forms)
+    (let ((writes (map (fn (form) (list (at form 1) (studio-transcript-write-count form)))
+                     (filter (fn (form) (< 0 (studio-transcript-write-count form))) forms)))
+          (reads (map (fn (form) (list (at form 1) (studio-transcript-read-count form)))
+                    (filter (fn (form) (< 0 (studio-transcript-read-count form))) forms))))
+        (arm64-require (= writes (studio-transcript-generated-writes))
+            "Generated Studio output writes changed; review transcript wiring")
+        (arm64-require (= reads (studio-transcript-generated-reads))
+            "Generated Studio output reads changed; review transcript wiring")
+        (map (fn (form) (studio-transcript-rewrite form (at form 1))) forms)))

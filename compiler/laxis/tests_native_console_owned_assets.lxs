@@ -1,0 +1,53 @@
+; Explicit native integration fixture for the private child asset path.
+; Inject the base directory fd and child handles from the host fixture,
+; never from an asset request. The script checks binary output separately.
+(defn console_owned_assets_test_calls ((lease :i64) (child :i64)
+                                      (local :i64) (decode :i64)) :i64
+    (let ((sample (fixture_slot child 1)) (sibling (fixture_slot child 2))
+          (symlink (fixture_slot child 3)) (output (fixture_slot child 4))
+          (foreign (fixture_slot child 5)) (corrupt (fixture_slot child 6))
+          (linked_parent (fixture_slot child 7)))
+        (cond
+            ((= (= (fixture_generic_read child sample) -3) 0) 4)
+            ((= (= (console_owned_asset_load lease 2 child 7 sample local decode) -52) 0) 5)
+            ((= (= (console_owned_asset_load lease 1 child 6 sample local decode) -52) 0) 6)
+            ((= (= (console_owned_asset_load lease 1 child 7 sibling local decode) -61) 0) 7)
+            ((= (= (console_owned_asset_load lease 1 child 7 symlink local decode) -63) 0) 8)
+            ((= (= (console_owned_asset_load lease 1 child 7 foreign local decode) -61) 0) 9)
+            ((= (= (console_owned_asset_load lease 1 child 7 linked_parent local decode) -63) 0) 21)
+            ((= (< (console_owned_asset_load lease 1 child 7 corrupt local decode) 0) 0) 22)
+            (else
+             (let ((canvas (console_owned_asset_load lease 1 child 7 sample local decode)))
+                 (cond
+                     ((< canvas 1) 10)
+                     ((= (= (console_owned_asset_save lease 1 child 7 sample output local) -52) 0) 11)
+                     ((= (= (console_owned_asset_save lease 1 child 7 canvas symlink local) -63) 0) 12)
+                     ((= (= (console_owned_asset_save lease 1 child 7 canvas sibling local) -61) 0) 13)
+                     ((= (= (console_owned_asset_save lease 1 child 7 canvas output local) output) 0) 14)
+                     ((= (= (fixture_generic_read child sample) -3) 0) 15)
+                     (else 0)))))))
+
+(defn console_owned_assets_test_run ((fd :i64) (child :i64) (private :i64)) :i64
+    (let ((project (fixture_slot child 0)))
+       (if (= (console_asset_lease_open private 1 child child 7 project (+ fd 1)) 0)
+           (let ((result (console_owned_assets_test_calls private child (+ private 40) (+ private 512))))
+               (let ((revoked (console_asset_lease_close private 1 child 7)))
+                   (cond
+                       ((< revoked 0) 16)
+                       ((= (= (console_owned_asset_load private 1 child 7 (fixture_slot child 1)
+                                   (+ private 40) (+ private 512)) -52) 0) 17)
+                       ((= (= (fixture_generic_read child (fixture_slot child 1)) -3) 0) 18)
+                       (else result))))
+           3)))
+
+(defn console_owned_assets_test ((directory :i64)) :i64
+    (let ((fd (fixture_open_root directory)) (child (fixture_child)))
+       (let ((result (cond
+          ((< fd 0) 1)
+          ((< child 1) 2)
+          (else (console_owned_assets_test_run fd child (fixture_prepare child))))))
+          (let ((closed (if (< fd 0) fd (fixture_close fd)))
+                (released (if (< child 1) child (fixture_close_child child))))
+             (cond ((= (= closed 0) 0) 19)
+                   ((= (= released 0) 0) 20)
+                   (else result))))))

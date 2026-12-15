@@ -268,6 +268,15 @@ cd "$work"
         (if (eq? profile "view") "" (text+
         (if (eq? profile "studio")
             (text+ ".weak laxis_aot_studio_render_view\n.weak laxis_reader_worker_transfer_outcome\n"
+                ".weak laxis_reader_session_owner_console_gate\n.weak laxis_reader_session_owner_wire_lease\n"
+                ".weak laxis_reader_session_owner_transcript_get\n.weak laxis_reader_transcript_owner_valid\n"
+                ".weak laxis_reader_transcript_wire_bind\n.weak laxis_reader_transcript_wire_rewind\n.weak laxis_reader_transcript_wire_matches\n"
+                ".text\n.hidden laxis_render_transcript_gate\nlaxis_render_transcript_gate:\n"
+                "    adrp x16,:got:laxis_reader_session_owner_console_gate\n"
+                "    ldr x16,[x16,:got_lo12:laxis_reader_session_owner_console_gate]\n"
+                "    cbz x16,1f\n    br x16\n1:  mov x0,#0\n    ret\n"
+                ".hidden laxis_render_transcript_load\nlaxis_render_transcript_load:\n    ldr x0,[x0]\n    ret\n"
+                ".hidden laxis_render_transcript_store\nlaxis_render_transcript_store:\n    str x1,[x0]\n    mov x0,#0\n    ret\n"
                 (emit-studio-source-call "laxis_studio_compile_call" "laxis_aot_studio_compile_selection" 1)
                 (emit-studio-source-call "laxis_studio_voice_call" "laxis_aot_studio_voice_preview" 1)
                 (emit-studio-source-call "laxis_studio_structure_call" "laxis_aot_studio_structural_edit" 2)
@@ -276,6 +285,20 @@ cd "$work"
                 (emit-app-reply-abi)))
         (arm64-standalone-reader-unit (read source)
         '((native_buffer_capability 0 "")
+          (render_transcript_owner_gate 1 "laxis_render_transcript_gate")
+          (session_owner_wire_lease 1 "laxis_reader_session_owner_wire_lease")
+          (session_owner_transcript_get 1 "laxis_reader_session_owner_transcript_get")
+          (transcript_owner_valid 2 "laxis_reader_transcript_owner_valid")
+          (transcript_wire_bind 5 "laxis_reader_transcript_wire_bind")
+          (transcript_wire_rewind 2 "laxis_reader_transcript_wire_rewind")
+          (transcript_wire_matches 5 "laxis_reader_transcript_wire_matches")
+          (transcript_model_box 3 "laxis_arena_text")
+          (transcript_model_load 1 "laxis_render_transcript_load")
+          (text_writer_load 1 "laxis_render_transcript_load")
+          (text_writer_store 2 "laxis_render_transcript_store")
+          (stream_put 2 "laxis_studio_wire_put")
+          (stream_append 3 "laxis_studio_wire_copy")
+          (stream_json_text_byte 2 "laxis_reader_studio_json_text_byte")
           (render_memcpy 3 "memcpy")
           (render_mmap 6 "mmap")
           (render_munmap 2 "munmap")
@@ -332,7 +355,7 @@ if [[ $profile == session-owner-probe ]]; then
 fi
 if [[ $profile == joint-session-owner ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-joint-session-owner \
-        "($(cat "$root/android-runtime/native_timer_event_layout.lxs" "$root/android-runtime/studio_session_owner.lxs")
+        "($(cat "$root/android-runtime/native_timer_event_layout.lxs" "$root/android-runtime/studio_session_owner.lxs" "$root/android-runtime/studio-console-transcript-owner.lxs" "$root/android-runtime/studio-console-transcript-wire-lease.lxs")
 )" "($(cat "$root/android-runtime/studio_session_joint_run.lxs")
 )" > generated.S
     test -s generated.S
@@ -343,7 +366,7 @@ if [[ $profile == *session-owner ]]; then
     sparse=false
     if [[ $profile == sparse-session-owner ]]; then sparse=true; fi
     "$bootstrap" call-task "$work/compiler.lxs" emit-session-owner \
-        "($(cat "$root/android-runtime/native_timer_event_layout.lxs" "$root/android-runtime/studio_session_owner.lxs")
+        "($(cat "$root/android-runtime/native_timer_event_layout.lxs" "$root/android-runtime/studio_session_owner.lxs" "$root/android-runtime/studio-console-transcript-owner.lxs" "$root/android-runtime/studio-console-transcript-wire-lease.lxs")
 )" "$sparse" > generated.S
     test -s generated.S
     sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
@@ -397,6 +420,22 @@ inputs=("$rt/studio-json-text.lxs" "$rt/studio-json-model.lxs" "$root/android-ru
 if [[ $profile == app ]]; then
     inputs+=("$root/android-runtime/standalone-app-reply.lxs" "$root/android-runtime/standalone-app-state.lxs")
 else
+    # The Studio wire primitive accepts at most 128 bytes per copy. The
+    # shared JSON escape walker may produce arbitrarily long plain runs.
+    sed '/^(defn stream_json_event/,$d; s/(stream_append /(transcript_stream_append /g' \
+        "$rt/studio-json-stream.lxs" > transcript-stream.lxs
+    printf '%s\n' '(defn transcript_stream_append ((out :i64) (text :i64) (count :i64)) :i64
+        (if (< 128 count)
+            (if (stream_append out text 128) -1
+                (transcript_stream_append out (+ text 128) (- count 128)))
+            (stream_append out text count)))' >> transcript-stream.lxs
+    printf '%s\n' '(defn transcript_json_string ((out :i64) (text :i64) (size :i64)) :i64
+        (if (stream_put out 34) -1 (stream_json_text_loop out text 0 size 0)))' >> transcript-stream.lxs
+    sed -n '/^(defn transcript_owner_json/,/^(defn transcript_owner_destroy/{/^(defn transcript_owner_destroy/!p;}' \
+        "$root/android-runtime/studio-console-transcript-owner.lxs" >> transcript-stream.lxs
+    sed -n '/^(defn transcript_wire_consume/,$p' \
+        "$root/android-runtime/studio-console-transcript-wire-lease.lxs" >> transcript-stream.lxs
+    inputs+=(transcript-stream.lxs "$root/android-runtime/studio-console-transcript-render.lxs")
     inputs+=("$root/android-runtime/studio_render_scope.lxs" "$root/android-runtime/studio_query_input.lxs" "$root/android-runtime/studio-init-check.lxs")
 fi
 view=("$root/android-runtime/studio-json-text-view.lxs")

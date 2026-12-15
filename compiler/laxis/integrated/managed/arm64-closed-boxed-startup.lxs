@@ -2237,6 +2237,29 @@
                 (null? (arm64-boxed-target 'gensym targets)) false) "Native gensym is shadowed")
             (text+ "    ldr x0, [x29, #16]\n    bl laxis_reader_native_gensym\n"
                 (arm64-boxed-branch-error end)))
+        ((if (cons? value)
+             (arm64-control-name-member? (car value)
+                 '(studio-transcript-record-native studio-transcript-replace-native
+                   studio-transcript-flat-native studio-transcript-model-native))
+             false)
+            (let ((op (car value)))
+                (let ((count (if (eq? op 'studio-transcript-record-native) 3 1))
+                      (entry (cond
+                          ((eq? op 'studio-transcript-record-native) "laxis_reader_transcript_guest_record")
+                          ((eq? op 'studio-transcript-replace-native) "laxis_reader_transcript_guest_replace")
+                          ((eq? op 'studio-transcript-flat-native) "laxis_reader_transcript_guest_flat")
+                          (true "laxis_reader_studio_render_console_text"))))
+                    (arm64-require (if (= (arm64-startup-binding-op "%studio-transcript-capability" prior) 12)
+                            (if (arm64-phase-form? value op (+ count 1))
+                                (arm64-boxed-unshadowed? op visible prior params locals) false) false)
+                        "Only admitted stock Studio output can use the native transcript owner")
+                    (let ((bytes (if (= count 3) 32 16)))
+                        (text+ "    sub sp, sp, #" bytes "\n"
+                            (arm64-boxed-call-args (cdr value) visible prior
+                                (text+ label "_studio_transcript") end (+ depth 1) 0 params targets locals)
+                            "    ldr x0, [x29, #16]\n    mov x1, sp\n    mov x2, #" count "\n"
+                            "    bl " entry "\n    add sp, sp, #" bytes "\n"
+                            (arm64-boxed-branch-error end))))))
         ((arm64-source-head? value 'studio-render-model)
             (arm64-require (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
                 (if (arm64-phase-form? value 'studio-render-model 1)

@@ -58,21 +58,25 @@
                     -111)))
         -101))
 
+(defn canvas_png_asset_decode_loaded ((arena :i64) (words :i64) (bytes :i64)
+                                       (slots :i64) (used :i64)) :i64
+    (let ((decoded (canvas_png_decode arena words
+                                      (canvas_png_text_data arena bytes)
+                                      (native_text_size arena bytes))))
+        (let ((result (if (< decoded 0) decoded
+                          (canvas_asset_reclaim_bytes arena words decoded slots used))))
+            (if (< result 0)
+                (let ((reset_slots (word_buffer_set arena 0 words slots))
+                      (reset_bytes (word_buffer_set arena 2 words used)))
+                    (if (= (+ reset_slots reset_bytes) 0) result -53))
+                result))))
+
 (defn canvas_png_asset_read ((env :i64) (path :i64) (arena :i64) (words :i64)) :i64
     ; Scope already established by canvas_load_image_asset.
     (let ((slots (word_buffer_get arena 0 words)) (used (word_buffer_get arena 2 words)))
         (let ((bytes (studio_asset_bytes env path)))
             (if (< bytes 0) bytes
-                (let ((decoded (canvas_png_decode arena words
-                                              (canvas_png_text_data arena bytes)
-                                              (native_text_size arena bytes))))
-                    (let ((result (if (< decoded 0) decoded
-                                      (canvas_asset_reclaim_bytes arena words decoded slots used))))
-                        (if (< result 0)
-                            (let ((reset_slots (word_buffer_set arena 0 words slots))
-                                  (reset_bytes (word_buffer_set arena 2 words used)))
-                                (if (= (+ reset_slots reset_bytes) 0) result -53))
-                            result)))))))
+                (canvas_png_asset_decode_loaded arena words bytes slots used)))))
 
 (defn canvas_load_image_asset ((env :i64) (project :i64) (path :i64) (scratch :i64)) :i64
     (let ((arena (native_arena env)))

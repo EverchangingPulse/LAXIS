@@ -189,6 +189,7 @@ fi
 
 profile=0
 assets=false
+owned_console_assets=false
 sparse_queue=false
 sparse_audit=false
 owned_services=false
@@ -231,7 +232,11 @@ elif [[ ${1:-} == --production-joint-run || ${1:-} == --production-joint-run-and
     joint_run=true
     if [[ $1 == --production-joint-run-and-tasks ]]; then joint_call_task=true; fi
     shift
-    if [[ ${1:-} == --with-console-assets ]]; then
+    if [[ ${1:-} == --with-owned-console-assets ]]; then
+        assets=true
+        owned_console_assets=true
+        shift
+    elif [[ ${1:-} == --with-console-assets ]]; then
         assets=true
         shift
     fi
@@ -252,7 +257,7 @@ elif [[ ${1:-} == --first-stage ]]; then
     profile=1
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets] | --production-joint-run-and-tasks [--with-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 source=$(realpath -- "$2")
 out=$(realpath -- "$(dirname -- "$3")")/$(basename -- "$3")
@@ -268,6 +273,9 @@ if [[ $assets == true ]]; then
     cp "$root/android-runtime/studio_project_switch_cache.lxs" project-switch-cache.lxs
     cp "$root/android-runtime/studio_canvas_asset_scope.lxs" console-asset-scope.lxs
     cp "$root/android-runtime/studio_console_asset_worker.lxs" console-asset-worker.lxs
+    if [[ $owned_console_assets == true ]]; then
+        cp "$root/android-runtime/studio_console_owned_asset_route.lxs" owned-asset-route.lxs
+    fi
     bash "$root/build-standalone-ppm-assembly.sh" --canvas-decoder "$bootstrap" "$work/console-asset-decoder.S"
     bash "$root/build-standalone-ppm-assembly.sh" --canvas-image-asset "$bootstrap" "$work/console-asset-reader.S"
 fi
@@ -361,6 +369,11 @@ LXS
           cat "$root/android-runtime/native_worker_batch.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_program.lxs"; printf '\n'
           cat "$root/android-runtime/native_studio_console_owner.lxs"; printf '\n'
+          if [[ $owned_console_assets == true ]]; then
+              for unit in studio_console_asset_lease studio_console_owned_assets native_studio_console_asset_owner; do
+                  cat "$root/android-runtime/$unit.lxs"; printf '\n'
+              done
+          fi
           if [[ $owned_services == false ]]; then
               cat "$root/android-runtime/native_timer_event_layout.lxs"; printf '\n'
           fi
@@ -444,9 +457,18 @@ fi
     done
     cat "$managed/arm64-studio-first-stage-emitter.lxs"; printf '\n'
     cat "$managed/arm64-studio-refactor-emitter.lxs"; printf '\n'
+    cat "$managed/arm64-studio-console-transcript-abi.lxs"; printf '\n'
+    cat "$root/android-runtime/studio-console-transcript-policy.lxs"; printf '\n'
+    if [[ $assets == true ]]; then cp "$root/android-runtime/studio-console-transcript-adapter.lxs" transcript-adapter.lxs; fi
     cat "$managed/arm64-studio-method-bindings.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_real_power_kernel.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_worker_platform.lxs"; printf '\n'
+    if [[ $owned_console_assets == true ]]; then
+        cat -- "$root/android-runtime/arm64_studio_owned_console_assets.lxs"; printf '\n'
+        printf '%s\n' '(defn launch-owned-console-assets? () true)'
+    else
+        printf '%s\n' '(defn launch-owned-console-assets? () false)'
+    fi
     if [[ $mixed_retention == true ]]; then
         cat -- "$managed/arm64-worker-reservation-abi.lxs" "$managed/arm64-worker-cleanup-pump-abi.lxs" \
             "$root/studio_mixed_worker_retention_emitter.lxs"
@@ -1181,12 +1203,16 @@ fi
                                     (arm64-boxed-linked-entry-with-state form index
                                         (cons target
                                             (append future targets
-                                                (if (eq? name 'studio-console-native-load-asset)
-                                                    '((studio-console-raw-load-asset 2 2099))
-                                                    (if (eq? name 'studio-console-native-save-asset)
-                                                        '((studio-console-raw-save-asset 3 2101))
-                                                    (if (eq? name 'studio-console-assets)
-                                                        '((studio-console-open-compact 3 2100)) nil)))))
+                                                (cond
+                                                    ((eq? name 'studio-console-native-load-asset)
+                                                        '((studio-console-raw-load-asset 2 2099)))
+                                                    ((eq? name 'studio-console-native-save-asset)
+                                                        '((studio-console-raw-save-asset 3 2101)))
+                                                    ((eq? name 'studio-console-assets)
+                                                        (if (launch-owned-console-assets?)
+                                                            '((studio-console-owned-child-eval 4 2102))
+                                                            '((studio-console-open-compact 3 2100))))
+                                                    (else nil))))
                                         bindings)
                                     (arm64-boxed-named-info form index)
                                     ".pushsection .data.rel.ro.laxis_closure,\"aw\",%progbits\n.p2align 3\n"
@@ -1955,7 +1981,7 @@ fi
                 (if (if assets? (eq? name 'switch-project) false)
                     (launch-switch-project-cache stock)
                     (let ((planned (launch-project-creation-rewrite stock)))
-                        (if (if assets? false (eq? name 'activate-project))
+                        (if (if assets? (if (launch-owned-console-assets?) (eq? name 'activate-project) false) (eq? name 'activate-project))
                             (let ((retired (launch-rewrite-exact planned '(studio-clear-project-watch name)
                                     '(do (funcall %studio-owned-console-retire)
                                          (studio-clear-project-watch name)))))
@@ -3406,7 +3432,7 @@ fi
                             (catch condition failure (list false (ex-message failure) nil))))
                       route selector)))))
 
-(defn launch-console-asset-adapters (studio)
+(defn launch-console-asset-stock-adapters (studio)
     (append
         '((defn studio-cached-asset-manifest? (selected snapshot)
             (studio-switch-cache-asset-proof? selected snapshot studio-project-switch-cache)))
@@ -3478,6 +3504,23 @@ fi
             (studio-console-eval-with-assets studio-console-asset-owner studio-console-session
                 source project studio-console-asset-project studio-console-native-load-asset
                 studio-console-native-save-asset)))))
+(defn launch-owned-console-asset-error (form)
+    (if (if (cons? form) (= (car form) 'cond) false)
+        (let ((rows (cdr form)))
+            (cons 'cond (cons '((= result -65) "Console asset project is not selected") rows)))
+        (if (cons? form) (map launch-owned-console-asset-error form) form)))
+
+(defn launch-console-asset-adapters (studio)
+    (let ((stock (launch-console-asset-stock-adapters studio)))
+        (if (launch-owned-console-assets?)
+            (append
+                (map (fn (form)
+                    (if (arm64-startup-symbol-in? (at form 1) '(studio-console-native-load-asset studio-console-native-save-asset))
+                        (launch-owned-console-asset-error form) form))
+                    (filter (fn (form) (not (eq? (at form 1) 'studio-console-assets))) stock))
+                (read (text+ "(" (read-text-file "owned-asset-route.lxs") "\n)")))
+            stock)))
+
 (defn launch-console-retire-asset-session (form)
     (if (arm64-phase-form? form 'set 3)
         (if (eq? (at form 1) 'project)
@@ -3825,6 +3868,43 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
 .Lowned_wiki_asset_bad:\n    mov x0,#-52\n    ret\n
 .size laxis_owned_wiki_asset, .-laxis_owned_wiki_asset\n")
 
+(defn launch-worker-console-asset-layout (forms)
+    (if (launch-owned-console-assets?)
+        (map (fn (form)
+            (if (eq? (at form 1) 'worker_program_span)
+                '(defn worker_program_span () :i64
+                    (+ (+ (worker_program_console_ranges 0)
+                          (* 8 (worker_program_console_range_words))) 56))
+                form))
+            forms)
+        forms))
+
+(defn launch-worker-console-asset-imports ()
+    (if (launch-owned-console-assets?)
+        '((worker_console_ui_fd_slot 1 "laxis_worker_console_ui_fd_slot")
+          (worker_console_eval_asset_session 4 "laxis_worker_console_eval_asset_owned")
+          (canvas_asset_path_kind_ok 4 "laxis_reader_canvas_asset_path_kind_ok")
+          (canvas_png_asset_decode_loaded 5 "laxis_reader_canvas_png_asset_decode_loaded")
+          (workspace_path_view 2 "laxis_arena_text_view") (workspace_path_scan 7 "laxis_reader_workspace_path_scan")
+          (workspace_path_copy 3 "memcpy") (workspace_path_zero 2 "laxis_worker_console_asset_path_zero")
+          (workspace_owner_walk_open 4 "laxis_reader_workspace_owner_walk_open")
+          (workspace_owner_read_owned 2 "laxis_reader_workspace_owner_read_owned")
+          (canvas_ppm_scratch_ok 3 "laxis_reader_canvas_ppm_scratch_ok")
+          (canvas_from_ppm 4 "laxis_reader_canvas_from_ppm")
+          (canvas_asset_clear_scratch 2 "laxis_reader_canvas_asset_clear_scratch")
+          (canvas_asset_reclaim_bytes 5 "laxis_reader_canvas_asset_reclaim_bytes")
+          (workspace_file_retry_open 4 "laxis_reader_workspace_file_retry_open")
+          (workspace_file_dot 0 "laxis_worker_console_asset_dot")
+          (workspace_file_parent_walk 4 "laxis_reader_workspace_file_parent_walk")
+          (workspace_file_maybe_replace 5 "laxis_reader_workspace_file_maybe_replace") (workspace_file_close 1 "close")
+          (canvas_width 3 "laxis_reader_canvas_width") (canvas_height 3 "laxis_reader_canvas_height")
+          (canvas_ppm_header 3 "laxis_reader_canvas_ppm_header") (ppm_encode_rgb 4 "laxis_reader_ppm_encode_rgb")
+          (canvas_base 3 "laxis_reader_canvas_base") (canvas_valid 3 "laxis_reader_canvas_valid")
+          (canvas_ppm_digit_count 1 "laxis_reader_canvas_ppm_digit_count")
+          (canvas_allocate 1 "malloc") (canvas_release_result 2 "laxis_reader_canvas_release_result")
+          (native_arena 1 "laxis_native_arena") (native_text_size 2 "laxis_native_text_size"))
+        nil))
+
 (defn launch-worker-runtime (sparse? audit?)
     (text+
         (apply text+ (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
@@ -3836,10 +3916,12 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
         (arm64-worker-platform-assembly)
         (launch-mixed-worker-platform)
         (launch-worker-typed-block
-            (launch-mixed-worker-forms (read (text+ "(" (read-text-file "worker-runtime.lxs") "\n)"))) nil
+            (launch-mixed-worker-forms (launch-worker-console-asset-layout
+                (read (text+ "(" (read-text-file "worker-runtime.lxs") "\n)")))) nil
             (append (launch-mixed-worker-imports) (if audit? (launch-worker-audit-imports) nil)
                     (if sparse? (launch-worker-sparse-imports (eq? audit? 3)) nil)
                     (launch-worker-service-imports)
+                    (launch-worker-console-asset-imports)
                     (launch-worker-timer-layout-imports)
                     (if sparse? nil (launch-wiki-catalogue-imports))
                     '((native_buffer_capability 0 "")
@@ -3937,6 +4019,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
         form))
 
 (defn launch-policy (forms production? assets? sparse? audit?)
+    (if assets? (studio-transcript-check-stock forms) unit)
     (arm64-require (launch-defaults-match? forms '(def git-history-page-edges (list "" "")))
         "Studio Git history page-edge default changed")
     (arm64-require (launch-defaults-match? forms '(def layout-mode-override (quote auto)))
@@ -4144,6 +4227,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                                ("studio-entry" 11) ("adaptive-keys" 11) ("builtins" 11) ("chat-budget-expanded" 11) ("chat-token-budget" 11) ("chat-optimization-profile" 11) ("chat-agents" 11) ("chat-agent" 11) ("profile" 11) ("expanded-folders" 11) ("adaptive-destinations" 11) ("git-target" 11) ("layout-style-default" 11))
                     (if production? '(("%studio-phase-reader-capability" 12)
                                       ("%studio-interpreter-owned-clock-capability" 12)) nil)
+                    (if assets? '(("%studio-transcript-capability" 12)) nil)
                     (launch-owned-service-bindings)
                     (launch-joint-run-bindings)
                     (launch-bindings (arm64-workspace-first-defs forms))
@@ -4152,7 +4236,8 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
       (let ((runtime (if production? (launch-runtime-assembly forms macro-forms assets?) ""))
             (entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
             (helpers (launch-helpers-with-private
-                        (if assets? (map launch-console-retire-asset-session definitions) definitions) bindings
+                        (if assets? (studio-transcript-lower-stock
+                            (map launch-console-retire-asset-session definitions)) definitions) bindings
                         (append (launch-scalar-groups)
                             '((studio-refactor-closed-body studio-refactor-closed-expression)
                               (laxon-field laxon-value laxon-collection-next laxon-collection)
@@ -4192,7 +4277,15 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
               (launch-record-apply)
               (launch-private-restart)
               (if production? (launch-worker-runtime sparse? audit?) "")
-              (if assets? (launch-console-asset-trampoline) "")
+              (if assets?
+                  (if (launch-owned-console-assets?)
+                      (text+ (arm64-studio-owned-console-assets-platform)
+                             (launch-runtime-export 'studio-console-eval-owned-assets
+                                 "laxis_aot_studio_console_eval_asset_owned" targets))
+                      (launch-console-asset-trampoline))
+                  "")
+              (if assets? (arm64-emit-studio-transcript-adapter
+                    (text+ "(" (read-text-file "transcript-adapter.lxs") "\n)")) "")
               runtime
               (launch-post-seed-assembly post-seed)
               (launch-origin-assembly forms bindings)

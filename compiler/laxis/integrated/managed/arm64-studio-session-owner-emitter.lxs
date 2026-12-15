@@ -106,6 +106,16 @@ laxis_owner_session_duplicate:
     sxtw x0,w0
     ldp x29,x30,[sp],#16
     ret
+.weak laxis_studio_json_consume
+.hidden laxis_owner_wire_consumer
+laxis_owner_wire_consumer:
+    adrp x0,:got:laxis_studio_json_consume
+    ldr x0,[x0,:got_lo12:laxis_studio_json_consume]
+    ret
+.hidden laxis_owner_transcript_load
+laxis_owner_transcript_load:
+    ldr x0,[x0]
+    ret
 .hidden laxis_owner_session_out
 laxis_owner_session_out:
     str x1,[x0]
@@ -139,7 +149,8 @@ laxis_owner_session_unlock:
     (let ((forms (filter (fn (form)
                          (let ((name (text+ (at form 1))))
                              (if (text-prefix? name "event_timer_") false
-                                 (not (text-prefix? name "timer_event_public_")))))
+                                 (if (if (= name "transcript_owner_json") true (= name "transcript_wire_consume")) false
+                                     (not (text-prefix? name "timer_event_public_"))))))
                          (read src)))
           (capacity (filter (fn (form) (eq? (at form 1) 'timer_event_public_capacity)) (read src)))
           (allocator (if sparse? "studio_sparse_owner" "studio_owner")))
@@ -168,6 +179,14 @@ laxis_owner_session_unlock:
                           (session_joint_reply 3 "laxis_reader_boxed_producer_reply"))
                         nil)
                     '((native_buffer_capability 0 "")
+                      (transcript_wire_consumer 0 "laxis_owner_wire_consumer")
+                      (text_writer_load 1 "laxis_owner_transcript_load")
+                      (text_writer_store 2 "laxis_owner_session_out")
+                      (text_writer_calloc 2 "calloc")
+                      (text_writer_copy 3 "memcpy")
+                      (text_writer_free 1 "free")
+                      (text_writer_reserve 2 "laxis_reader_text_writer_reserve")
+                      (session_owner_transcript_box 3 "laxis_reader_startup_storage_literal_text")
                       (session_owner_copy 3 "memcpy")
                       (session_owner_close 1 "close")
                       (session_owner_console_close 1 "laxis_reader_worker_program_ui_release")

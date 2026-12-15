@@ -48,7 +48,16 @@
 ; A disposable Mixed child and its transfer memo are independently owned.
 (defn session_owner_mixed_slot ((owner :i64)) :i64 (+ (session_owner_console_slot owner) 8))
 (defn session_owner_mixed_end ((owner :i64)) :i64 (+ (session_owner_mixed_slot owner) 16))
-(defn session_owner_bytes () :i64 (session_owner_mixed_end 0))
+; Kept outside the environment/arena ABI. The joint trailer follows this
+; independently owned pointer; all existing owner offsets remain unchanged.
+(defn session_owner_transcript_slot ((owner :i64)) :i64 (session_owner_mixed_end owner))
+(defn session_owner_transcript_end ((owner :i64)) :i64 (+ (session_owner_transcript_slot owner) 8))
+; Extra private words, never copied with the boxed environment. The
+; transcript slot offset does not move; the joint receipt follows the lease.
+(defn session_owner_wire_sequence ((owner :i64)) :i64 (session_owner_transcript_end owner))
+(defn session_owner_wire_lease ((owner :i64)) :i64 (+ (session_owner_wire_sequence owner) 8))
+(defn session_owner_wire_end ((owner :i64)) :i64 (+ (session_owner_wire_lease owner) 40))
+(defn session_owner_bytes () :i64 (session_owner_wire_end 0))
 
 (defn session_owner_console_gate ((owner :i64)) :i64
     (if (word_buffer_valid owner 2311)
@@ -75,18 +84,77 @@
                         -53))))))
 (defn session_owner_mixed_gate ((owner :i64)) :i64
     (if (< 0 (session_owner_console_gate owner)) (session_owner_mixed_slot owner) 0))
+(defn session_owner_transcript_get ((owner :i64)) :i64
+    (if (< 0 (session_owner_console_gate owner))
+        (word_buffer_get (session_owner_transcript_slot owner) 0 1)
+        -50))
+
+(defn session_owner_transcript_release ((owner :i64)) :i64
+    (let ((slot (session_owner_transcript_slot owner)))
+        (let ((state (word_buffer_get slot 0 1)))
+            (if (= state 0) 0
+                (let ((released (transcript_owner_destroy state owner)))
+                    (if (= released 0) (word_buffer_set slot 0 1 0) released))))))
+
+; A rejected first write does not publish an allocated ledger.
+(defn session_owner_transcript_write_fresh ((owner :i64) (replace :i64)
+         (a :i64) (na :i64) (b :i64) (nb :i64)) :i64
+    (let ((state (transcript_owner_new owner)))
+        (if (< state 0) state
+            (let ((written (transcript_owner_write state owner replace a na b nb)))
+                (if (< written 0)
+                    (let ((released (transcript_owner_destroy state owner))) written)
+                    (let ((stored (word_buffer_set (session_owner_transcript_slot owner) 0 1 state)))
+                        (if (< stored 0)
+                            (let ((released (transcript_owner_destroy state owner))) stored)
+                            0)))))))
+
+(defn session_owner_transcript_write ((owner :i64) (replace :i64)
+         (a :i64) (na :i64) (b :i64) (nb :i64)) :i64
+    (let ((state (session_owner_transcript_get owner)))
+        (if (< state 0) state
+            (if (= state 0) (session_owner_transcript_write_fresh owner replace a na b nb)
+                (transcript_owner_write state owner replace a na b nb)))))
+
+(defn session_owner_transcript_append_record ((owner :i64) (parts :i64) (count :i64)) :i64
+    (let ((state (session_owner_transcript_get owner)))
+        (if (< state 0) state
+            (if (= state 0)
+                (let ((fresh (transcript_owner_new owner)))
+                    (if (< fresh 0) fresh
+                        (let ((written (transcript_owner_append_record fresh owner parts count)))
+                            (if (< written 0)
+                                (let ((released (transcript_owner_destroy fresh owner))) written)
+                                (let ((stored (word_buffer_set (session_owner_transcript_slot owner) 0 1 fresh)))
+                                    (if (< stored 0)
+                                        (let ((released (transcript_owner_destroy fresh owner))) stored)
+                                        0))))))
+                (transcript_owner_append_record state owner parts count)))))
+
+; Values at snapshot/report boundaries are independent native arena text.
+; Never lend the owner buffer to the model API or its arbitrary consumers.
+(defn session_owner_transcript_materialize ((owner :i64)) :i64
+    (let ((state (session_owner_transcript_get owner)))
+        (if (< state 0) state
+            (if (= state 0) (session_owner_transcript_box owner 0 0)
+                (if (transcript_owner_valid state owner)
+                    (session_owner_transcript_box owner
+                        (text_writer_load state) (text_writer_load (+ state 8)))
+                    -50)))))
+
 (defn session_owner_fd ((owner :i64)) :i64 (word_buffer_get (session_owner_fd_slot owner) 0 1))
 
 (defn session_owner_release ((owner :i64)) :i64
     (let ((console (session_owner_console_retire owner)))
         (let ((mixed (if (< console 0) console (session_owner_mixed_retire (session_owner_mixed_slot owner)))))
-        (let ((tables (if (< mixed 0) mixed (session_owner_close_tables owner))))
+        (let ((transcript (if (< mixed 0) mixed (session_owner_transcript_release owner))))
+        (let ((tables (if (< transcript 0) transcript (session_owner_close_tables owner))))
         (if (< tables 0) tables
             (let ((fd (session_owner_fd owner)) (slot (session_owner_fd_slot owner)))
                 (if (= (word_buffer_set slot 0 1 -1) 0)
                     (let ((closed (if (< -1 fd) (session_owner_close fd) 0)))
                         (session_owner_free owner))
-                    -53)))))))
+                    -53))))))))
 
 (defn studio_owner_session_destroy ((owner :i64)) :i64
     (if (= owner 0) 0 (session_owner_release owner)))
@@ -145,16 +213,48 @@
                                 (session_owner_duplicate given)))))))))
 
 
+(defn session_owner_wire_begin ((owner :i64) (consume :i64)) :i64
+    (let ((canonical (transcript_wire_consumer)))
+        (if (if (< 0 canonical) (= consume canonical) 0)
+            (if (< 0 (session_owner_console_gate owner))
+                (let ((sequence (session_owner_wire_sequence owner))
+                      (lease (session_owner_wire_lease owner)))
+                    (let ((previous (word_buffer_get sequence 0 1)))
+                        (if (if (< -1 previous) (< previous 9223372036854775807) 0)
+                            (let ((generation (+ previous 1)))
+                                (let ((armed (transcript_wire_admit lease owner consume generation)))
+                                    (if (= armed 1)
+                                        (let ((saved (word_buffer_set sequence 0 1 generation)))
+                                            (if (< saved 0)
+                                                (let ((rewound (transcript_wire_rewind lease owner))) saved)
+                                                generation))
+                                        armed)))
+                            -53)))
+                -50)
+            0)))
+
+(defn session_owner_wire_finish ((owner :i64) (generation :i64) (status :i64)) :i64
+    (if (< 0 generation)
+        (let ((rewound (transcript_wire_rewind (session_owner_wire_lease owner) owner)))
+            (if (< status 0) status (if (< rewound 0) rewound status)))
+        status))
+
+(defn session_owner_request_locked ((owner :i64) (args :i64) (consume :i64)) :i64
+    (let ((generation (session_owner_wire_begin owner consume)))
+        (if (< generation 0) generation
+            (let ((value (session_owner_dispatch owner (session_owner_fd owner) args)))
+                (let ((result (if (< value 0) value
+                                  (session_owner_consume consume (session_owner_arena owner)
+                                        value (word_buffer_get args 8 9)))))
+                    (session_owner_wire_finish owner generation result))))))
+
 (defn studio_owner_session_request ((args :i64)) :i64
     (let ((owner (word_buffer_get args 0 9)) (consume (word_buffer_get args 7 9)))
         (if (if (= owner 0) 0 (if (= consume 0) 0 1))
             (let ((lock (session_owner_lock owner)))
                 (if (= (session_owner_claim lock) 1)
-                    (let ((value (session_owner_dispatch owner (session_owner_fd owner) args)))
-                        (let ((result (if (< value 0) value
-                                        (session_owner_consume consume (session_owner_arena owner)
-                                            value (word_buffer_get args 8 9)))))
-                            (let ((released (session_owner_unlock lock))) result)))
+                    (let ((result (session_owner_request_locked owner args consume)))
+                        (let ((released (session_owner_unlock lock))) result))
                     -50))
             -3)))
 

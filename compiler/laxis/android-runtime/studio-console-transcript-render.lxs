@@ -1,0 +1,83 @@
+; Private Console field values only. Keep the public model encoder unchanged.
+; Context: validated Studio owner, render scope identity, request generation.
+(defn transcript_model_tag () :i64 251)
+
+(defn transcript_model_make_marker ((arena :i64) (lease :i64) (owner :i64)
+                                    (scope :i64) (generation :i64)) :i64
+    (let ((used (word_buffer_get arena 0 4)) (slots (word_buffer_get arena 1 4)))
+        (if (if (< -1 used) (if (< slots 16385) (< (+ used 1) slots) 0) 0)
+            (let ((handle (+ used 1)) (words (+ 4 (* 4 slots))))
+                (let ((at (* 4 handle)))
+                    (let ((tag (word_buffer_set arena at words (transcript_model_tag)))
+                          (first (word_buffer_set arena (+ at 1) words 0))
+                          (second (word_buffer_set arena (+ at 2) words 0))
+                          (third (word_buffer_set arena (+ at 3) words 0)))
+                        (if (if (= tag 0) (if (= first 0) (if (= second 0) (= third 0) 0) 0) 0)
+                            (let ((bound (transcript_wire_bind lease owner scope handle generation)))
+                                (if (< bound 0) bound
+                                    (let ((published (word_buffer_set arena 0 words handle)))
+                                        (if (= published 0) handle
+                                            (let ((rewound (transcript_wire_rewind lease owner))) published)))))
+                            -53))))
+            -53)))
+
+(defn transcript_model_flat ((arena :i64) (state :i64) (owner :i64)) :i64
+    (if (transcript_owner_valid state owner)
+        (let ((copied (transcript_model_box arena (transcript_model_load state)
+                          (transcript_model_load (+ state 8)))))
+            (if (< copied 0) -53 copied))
+        -50))
+
+(defn transcript_model_text ((arena :i64) (context :i64) (fallback :i64)) :i64
+    (if (word_buffer_valid context 3)
+        (let ((owner (word_buffer_get context 0 3)) (scope (word_buffer_get context 1 3))
+              (generation (word_buffer_get context 2 3)))
+            (if (= owner 0) fallback
+                (let ((state (session_owner_transcript_get owner)))
+                    (if (< state 0) state
+                        (if (= state 0) fallback
+                            (if (< 0 generation)
+                                (let ((lease (session_owner_wire_lease owner)))
+                                    (if (if (= (word_buffer_get lease 0 5) owner)
+                                            (if (= (word_buffer_get lease 4 5) generation)
+                                                (= (word_buffer_get lease 3 5) 0) 0) 0)
+                                        (transcript_model_make_marker arena lease owner scope generation)
+                                        (transcript_model_flat arena state owner)))
+                                (transcript_model_flat arena state owner)))))))
+        -52))
+
+(defn transcript_model_emit_marker ((context :i64) (marker :i64) (out :i64)) :i64
+    (if (word_buffer_valid context 3)
+        (let ((owner (word_buffer_get context 0 3)) (scope (word_buffer_get context 1 3))
+              (generation (word_buffer_get context 2 3)))
+            (if (if (< 0 owner) (< 0 generation) 0)
+                (transcript_wire_consume (session_owner_wire_lease owner) owner scope marker generation out)
+                -52))
+        -52))
+
+; Standard scalar encoding is reused, including JSON text escaping. Only
+; private render scopes may dispatch marker values at a model field.
+(defn transcript_model_items ((arena :i64) (items :i64) (out :i64)
+                               (depth :i64) (first :i64) (context :i64)) :i64
+    (if (= items 0) (wire_put out 93)
+        (if (= (arena_kind arena items) 2)
+            (if (if first 0 (wire_put out 44)) -1
+                (if (transcript_model_value arena (arena_car arena items) out depth context) -1
+                    (transcript_model_items arena (arena_cdr arena items) out depth 0 context)))
+            -1)))
+
+(defn transcript_model_value ((arena :i64) (value :i64) (out :i64)
+                               (depth :i64) (context :i64)) :i64
+    (if (< 64 depth) -1
+        (let ((kind (arena_kind arena value)))
+            (if (= kind (transcript_model_tag)) (transcript_model_emit_marker context value out)
+                (if (= kind 2)
+                    (if (wire_put out 91) -1
+                        (transcript_model_items arena value out (+ depth 1) 1 context))
+                    (studio_json_value arena value out depth))))))
+
+(defn transcript_model_reply ((arena :i64) (model :i64) (out :i64) (context :i64)) :i64
+    (if (= (arena_kind arena model) 2)
+        (if (wire_ascii out "[true,") -1
+            (if (transcript_model_value arena model out 0 context) -1 (wire_put out 93)))
+        -1))

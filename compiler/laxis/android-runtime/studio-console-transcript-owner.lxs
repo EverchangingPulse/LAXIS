@@ -1,0 +1,105 @@
+; Owner-locked Console transcript. The first three words share the existing
+; text-writer layout. The fourth binds this buffer to its creating owner;
+; the fifth prevents access during private synchronous serialization.
+(defn transcript_owner_valid ((state :i64) (owner :i64)) :i64
+    (if (if (= state 0) 0 (< 0 owner))
+        (if (= (text_writer_load (+ state 24)) owner)
+            (= (text_writer_load (+ state 32)) 0) 0)
+        0))
+
+(defn transcript_owner_new ((owner :i64)) :i64
+    (if (< 0 owner)
+        (let ((state (text_writer_calloc 1 40)))
+            (if (= state 0) -53
+                (let ((bound (text_writer_store (+ state 24) owner))) state)))
+        -50))
+
+(defn transcript_owner_span ((state :i64) (span :i64) (size :i64)) :i64
+    (if (if (< size 0) 1 (< 1048576 size)) 0
+        (if (= size 0) 1
+            (if (< 0 span)
+                (let ((end (+ span size)) (base (text_writer_load state))
+                      (cap (text_writer_load (+ state 16))))
+                    (if (< span end)
+                        (if (= base 0) 1
+                            (if (< (- end 1) base) 1 (< (- (+ base cap) 1) span)))
+                        0))
+                0))))
+
+(defn transcript_owner_copy ((destination :i64) (source :i64) (size :i64)) :i64
+    (if (= size 0) 0
+        (let ((copied (text_writer_copy destination source size))) 0)))
+
+; The two spans must remain immutable until the call returns. Never allow a
+; self-borrow: reserve can relocate the allocation. Size is published once.
+(defn transcript_owner_write ((state :i64) (owner :i64) (replace :i64)
+                              (a :i64) (na :i64) (b :i64) (nb :i64)) :i64
+    (if (transcript_owner_valid state owner)
+        (if (if (= replace 0) 1 (= replace 1))
+            (if (if (transcript_owner_span state a na) (transcript_owner_span state b nb) 0)
+                (let ((used (if (= replace 1) 0 (text_writer_load (+ state 8)))))
+                    (let ((total (+ (+ used na) nb)))
+                        (if (< 1048576 total) -53
+                            (let ((reserved (text_writer_reserve state total)))
+                                (if (< reserved 0) reserved
+                                    (let ((destination (+ (text_writer_load state) used)))
+                                        (let ((first (transcript_owner_copy destination a na))
+                                              (second (transcript_owner_copy (+ destination na) b nb)))
+                                            (text_writer_store (+ state 8) total))))))))
+                -52)
+            -52)
+        -50))
+
+; Only the private Studio JSON adapter is linked here. No callback pointer
+; or address of the buffer is returned to the caller.
+(defn transcript_owner_json ((state :i64) (owner :i64) (out :i64)) :i64
+    (if (transcript_owner_valid state owner)
+        (let ((entered (text_writer_store (+ state 32) 1)))
+            (let ((status (transcript_json_string out (text_writer_load state)
+                              (text_writer_load (+ state 8)))))
+                (let ((left (text_writer_store (+ state 32) 0))) status)))
+        -50))
+
+(defn transcript_owner_destroy ((state :i64) (owner :i64)) :i64
+    (if (transcript_owner_valid state owner)
+        (let ((bytes (text_writer_free (text_writer_load state)))
+              (released (text_writer_free state))) 0)
+        -50))
+
+; The native append-call adapter prepares the entire record in a bounded
+; stack vector of (pointer, length) words. No write can fail after reserve.
+(defn transcript_record_measure ((state :i64) (parts :i64) (words :i64)
+                                 (at :i64) (total :i64)) :i64
+    (if (= at words) total
+        (let ((data (word_buffer_get parts at words))
+              (size (word_buffer_get parts (+ at 1) words)))
+            (if (transcript_owner_span state data size)
+                (if (< (- 1048576 total) size) -53
+                    (transcript_record_measure state parts words (+ at 2) (+ total size)))
+                -52))))
+
+(defn transcript_record_copy ((destination :i64) (parts :i64)
+                              (words :i64) (at :i64)) :i64
+    (if (= at words) 0
+        (let ((data (word_buffer_get parts at words))
+              (size (word_buffer_get parts (+ at 1) words)))
+            (let ((copied (transcript_owner_copy destination data size)))
+                (transcript_record_copy (+ destination size) parts words (+ at 2))))))
+
+(defn transcript_owner_append_record ((state :i64) (owner :i64)
+                                      (parts :i64) (count :i64)) :i64
+    (if (transcript_owner_valid state owner)
+        (if (if (< 0 count) (< count 9) 0)
+            (let ((words (* count 2)) (used (text_writer_load (+ state 8))))
+                (if (if (word_buffer_valid parts words)
+                        (transcript_owner_span state parts (* words 8)) 0)
+                    (let ((total (transcript_record_measure state parts words 0 used)))
+                        (if (< total 0) total
+                            (let ((reserved (text_writer_reserve state total)))
+                                (if (< reserved 0) reserved
+                                    (let ((copied (transcript_record_copy
+                                                   (+ (text_writer_load state) used) parts words 0)))
+                                        (text_writer_store (+ state 8) total))))))
+                    -52))
+            -52)
+        -50))

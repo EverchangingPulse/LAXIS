@@ -115,6 +115,7 @@ LXS
 .p2align 2
 .hidden laxis_reader_canvas_load_image_asset
 .hidden laxis_reader_canvas_png_asset_read
+.hidden laxis_reader_canvas_png_asset_decode_loaded
 .hidden laxis_canvas_png_byte
 laxis_canvas_png_byte:
     ldrb w0,[x0,x1]

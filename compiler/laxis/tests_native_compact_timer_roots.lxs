@@ -1,0 +1,51 @@
+; Native shape of the interpreter's two timer rows. The callback's capture
+; list must remain reachable through ordinary cons cdr edges.
+(defn compact_timer_proof_callback ((arena :i64) (words :i64) (value :i64)) :i64
+    (let ((captures (cc_cons arena words value 0)))
+        (if (< captures 0) captures
+            (let ((callback (cc_box_scalar arena words 11 1)))
+                (if (< callback 0) callback
+                    (if (= (ordered_store_slot arena words callback 11 1 captures 0) 0)
+                        callback -53))))))
+
+(defn compact_timer_proof_rows ((arena :i64) (words :i64) (once :i64)
+                               (repeat :i64) (dead :i64) (captured :i64)
+                               (repeat_capture :i64)) :i64
+    (let ((id (cc_box_scalar arena words 3 2))
+          (due (cc_box_scalar arena words 3 8))
+          (period (cc_box_scalar arena words 3 4)))
+        (let ((before (word_buffer_get arena 0 words)))
+            (let ((one_tail (cc_cons arena words id once)))
+                (let ((one_row (cc_cons arena words due one_tail)))
+                    (let ((after_one (word_buffer_get arena 0 words))
+                          (more_tail (cc_cons arena words period repeat)))
+                        (let ((more_id (cc_cons arena words id more_tail)))
+                            (let ((more_row (cc_cons arena words due more_id)))
+                                (let ((after_repeat (word_buffer_get arena 0 words))
+                                      (roots (compact_timer_proof_roots))
+                                      (marks (compact_timer_proof_marks)))
+                                    (cond
+                                        ((= (= (- after_one before) 2) 0) 3)
+                                        ((= (= (- after_repeat after_one) 3) 0) 4)
+                                        ((< (word_buffer_set roots one_row 65 1) 0) 5)
+                                        ((< (word_buffer_set roots more_row 65 1) 0) 6)
+                                        ((< (native_heap_mark_root_bitmap arena words roots (+ after_repeat 1) marks 129) 0) 7)
+                                        ((= (= (word_buffer_get marks once 129) 1) 0) 8)
+                                        ((= (= (word_buffer_get marks repeat 129) 1) 0) 9)
+                                        ((= (= (word_buffer_get marks dead 129) 0) 0) 10)
+                                        ((= (= (word_buffer_get marks captured 129) 1) 0) 11)
+                                        ((= (= (word_buffer_get marks repeat_capture 129) 1) 0) 12)
+                                        (else 0)))))))))))
+
+(defn compact_timer_proof_test () :i64
+    (let ((arena (compact_timer_proof_arena)))
+        (if (= (compact_timer_proof_init arena 2144 64 64) 0)
+            (let ((capture_a (cc_box_scalar arena 268 3 51))
+                  (capture_b (cc_box_scalar arena 268 3 52))
+                  (discarded (cc_box_scalar arena 268 3 53)))
+                (let ((once (compact_timer_proof_callback arena 268 capture_a))
+                      (repeat (compact_timer_proof_callback arena 268 capture_b))
+                      (dead (compact_timer_proof_callback arena 268 discarded)))
+                    (if (if (< 0 once) (if (< 0 repeat) (< 0 dead) 0) 0)
+                        (compact_timer_proof_rows arena 268 once repeat dead capture_a capture_b) 2)))
+            1)))

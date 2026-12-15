@@ -1,0 +1,49 @@
+(load "interpreter/laxis-interpreter.lxs")
+
+; Exercise the actual private schedule/advance/cancel operations in a
+; timer state without installing ambient workspace or clock providers.
+(defn compact-timer-test-state ()
+  (new %li-timer-state 0 1 nil nil 0 false nil nil))
+
+(let ((state (compact-timer-test-state)) (observed nil))
+  (let ((once (fn (due) (set observed (cons (list 'once due) observed))))
+        (repeat (fn (due) (set observed (cons (list 'repeat due) observed))))
+        (same (fn (due) (set observed (cons (list 'same due) observed)))))
+    (let ((one-row (%li-timer-row 4 1 0 once))
+          (repeat-row (%li-timer-row 2 2 2 repeat)))
+      (assert-equal true (eq? (cdr (cdr one-row)) once))
+      (assert-equal true (eq? (cdr (cdr (cdr repeat-row))) repeat))
+      (assert-equal 2 (car (cdr (cdr repeat-row)))))
+    (assert-equal 1 (%li-timer-schedule (list 4 once) state false))
+    (assert-equal 2 (%li-timer-schedule (list 2 repeat) state true))
+    (assert-equal 3 (%li-timer-schedule (list 2 same) state false))
+    (let ((removed (%li-timer-schedule (list 3 same) state false)))
+      (assert-equal true (%li-timer-cancel (list removed) state))
+      (assert-equal false (%li-timer-cancel (list removed) state)))
+    (assert-equal 4 (%li-timer-advance '(4) state nil false))
+    (assert-equal '((repeat 2) (same 2) (once 4) (repeat 4)) (reverse observed))
+    (assert-equal true (%li-timer-cancel '(2) state))
+    (assert-equal 0 (%li-timer-advance '(10) state nil false))
+    (assert-equal 0 (raw-slot state 'count))))
+
+(let ((state (compact-timer-test-state)))
+  (assert-equal "incorrect argument count"
+    (handler-case (%li-timer-schedule '(1) state false) (error (c) (ex-message c))))
+  (assert-equal "timer interval must be 1..3600000 milliseconds"
+    (handler-case (%li-timer-schedule (list 0 (fn (due) due)) state true)
+      (error (c) (ex-message c))))
+  (assert-equal "expected timer callback"
+    (handler-case (%li-timer-schedule '(1 (1 . 2)) state false)
+      (error (c) (ex-message c))))
+  (assert-equal 0 (raw-slot state 'count)))
+
+; Typed guest callable objects keep identity as well as native closures.
+(let ((state (compact-timer-test-state))
+      (callable (new %li-event-entry 'on)))
+  (assert-equal false (cons? callable))
+  (assert-equal 1 (%li-timer-schedule (list 3 callable) state false))
+  (let ((row (car (raw-slot state 'queue))))
+    (assert-equal true (eq? (cdr (cdr row)) callable)))
+  (assert-equal true (%li-timer-cancel '(1) state)))
+
+(print "PASS compact timer rows: identity, equal deadlines, reschedule, cancellation, argument failures")

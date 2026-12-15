@@ -1,0 +1,17 @@
+; Owner-only boxed entry compiled alongside the Studio Console adapters.
+; Its verified project authority is minted by the native UI/child lease,
+; not by a name supplied by an interpreted form.
+(defn studio-console-eval-owned-assets (session source selected)
+    (studio-console-eval-with-assets
+        (fn (owner-project worker-project body)
+            (funcall body (fn () selected)))
+        session source selected selected studio-console-native-load-asset studio-console-native-save-asset))
+
+(defn studio-console-assets (source)
+    (let ((selected (if (host-project-name? project) project nil)))
+        (studio-console-owned-child-eval source (fn () (studio-runtime-root-bundle)) selected
+            (fn ()
+                (if (null? selected) false
+                    (if (eq? project selected)
+                        (not (null? (studio-verified-asset-project selected)))
+                        false))))))

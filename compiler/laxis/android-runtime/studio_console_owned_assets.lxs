@@ -1,0 +1,119 @@
+; Native, private Console child asset route. The caller holds the Studio
+; request lock and supplies its out-of-band owner, child and generation.
+; UIs and guests never receive a raw descriptor or this lease's location.
+; Typed calls import the existing filesystem, Canvas and PPM helpers.
+
+(defn console_owned_asset_path ((child :i64) (project :i64)
+                               (path :i64) (local :i64) (format :i64)) :i64
+    (let ((arena (native_arena child)))
+        (if (if (= arena 0) 0 (canvas_asset_path_kind_ok arena project path format))
+            (let ((length (native_text_size arena path))
+                  (text (workspace_path_view arena path)))
+                (if (if (= text 0) 0 (workspace_path_scan text length 0 0 -1 -1 2))
+                    (let ((copied (workspace_path_copy local text length))
+                          (terminated (workspace_path_zero local length))) 0)
+                    -61))
+            -61)))
+
+; Same no-follow component walk and close policy as other workspace reads.
+; Closing a child fd must never close the borrowed root.
+(defn console_owned_asset_read ((child :i64) (fd :i64) (local :i64)) :i64
+    (let ((opened (workspace_owner_walk_open fd fd local (+ local 256))))
+        (if (< opened 0) opened (workspace_owner_read_owned child opened))))
+
+(defn console_owned_asset_load_value ((child :i64) (fd :i64)
+                                     (local :i64) (scratch :i64)) :i64
+    (let ((arena (native_arena child)))
+        (let ((words (circular_session_words arena)))
+            (if (canvas_ppm_scratch_ok arena words scratch)
+                (let ((slots (word_buffer_get arena 0 words))
+                      (used (word_buffer_get arena 2 words)))
+                    (let ((bytes (console_owned_asset_read child fd local)))
+                        (if (< bytes 0) bytes
+                            (let ((decoded (canvas_from_ppm arena words bytes scratch)))
+                                (let ((cleared (canvas_asset_clear_scratch scratch 0)))
+                                    (let ((canvas (if (< cleared 0) cleared
+                                                      (if (< decoded 0) decoded
+                                                          (canvas_asset_reclaim_bytes arena words decoded slots used)))))
+                                        (if (< canvas 0)
+                                            (let ((reset_slots (word_buffer_set arena 0 words slots))
+                                                  (reset_bytes (word_buffer_set arena 2 words used)))
+                                                (if (= (+ reset_slots reset_bytes) 0) canvas -53))
+                                            canvas)))))))
+                -52))))
+
+(defn console_owned_asset_load_png ((child :i64) (fd :i64)
+                                   (local :i64) (scratch :i64)) :i64
+    (let ((arena (native_arena child)))
+        (let ((words (circular_session_words arena)))
+            (if (canvas_ppm_scratch_ok arena words scratch)
+                (let ((slots (word_buffer_get arena 0 words))
+                      (used (word_buffer_get arena 2 words)))
+                    (let ((bytes (console_owned_asset_read child fd local)))
+                        (if (< bytes 0) bytes
+                            (canvas_png_asset_decode_loaded arena words bytes slots used))))
+                -52))))
+
+; local is a trusted separate 472-byte stack span, not a guest buffer.
+; scratch is the existing validated six-word PPM transaction span.
+(defn console_owned_asset_load ((lease :i64) (owner :i64) (child :i64)
+                               (generation :i64) (path :i64) (local :i64)
+                               (scratch :i64)) :i64
+    (let ((project (console_asset_lease_project lease owner child generation))
+          (fd (console_asset_lease_fd lease owner child generation)))
+        (if (if (< 0 project) (if (< fd 0) 0 (word_buffer_valid local 59)) 0)
+            (let ((format (if (canvas_asset_path_kind_ok (native_arena child) project path 2) 2 1)))
+                (let ((valid (console_owned_asset_path child project path local format)))
+                    (if (< valid 0) valid
+                        (if (= format 2) (console_owned_asset_load_png child fd local scratch)
+                            (console_owned_asset_load_value child fd local scratch)))))
+            -52)))
+
+(defn console_owned_asset_write ((fd :i64) (local :i64)
+                                (data :i64) (size :i64)) :i64
+    ; Duplicate the borrowed fd with the same O_DIRECTORY|O_NOFOLLOW flags
+    ; as workspace_file_parent; parent_walk closes only the duplicate.
+    (let ((root (workspace_file_retry_open fd (workspace_file_dot) 573440 0)))
+        (if (< root 0) -63
+            (let ((parent (workspace_file_parent_walk root local (+ local 464) 1)))
+                (if (< parent 0) parent
+                    (let ((status (workspace_file_maybe_replace parent
+                                    (word_buffer_get local 58 59) local data size)))
+                        (let ((closed (workspace_file_close parent))) status)))))))
+
+(defn console_owned_asset_encode ((fd :i64) (local :i64) (arena :i64)
+                                 (words :i64) (canvas :i64) (output :i64)
+                                 (length :i64)) :i64
+    (let ((width (canvas_width arena words canvas)) (height (canvas_height arena words canvas)))
+        (let ((header (canvas_ppm_header output width height)))
+            (if (< header 0) header
+                (let ((encoded (ppm_encode_rgb (canvas_base arena words canvas)
+                                   (+ output header) 0 (* width height))))
+                    (if (< encoded 0) encoded
+                        (console_owned_asset_write fd local output length)))))))
+
+(defn console_owned_asset_save_value ((child :i64) (fd :i64) (local :i64)
+                                     (canvas :i64) (path :i64)) :i64
+    (let ((arena (native_arena child)))
+        (let ((words (circular_session_words arena)))
+            (if (if (cc_arena_ok arena words) (canvas_valid arena words canvas) 0)
+                (let ((width (canvas_width arena words canvas)) (height (canvas_height arena words canvas)))
+                    (let ((length (+ (* (* width height) 3)
+                                     (+ 9 (+ (canvas_ppm_digit_count width)
+                                             (canvas_ppm_digit_count height))))))
+                        (if (< 50331667 length) -64
+                            (let ((output (canvas_allocate length)))
+                                (if (= output 0) -53
+                                    (let ((status (console_owned_asset_encode fd local arena words canvas output length)))
+                                        (canvas_release_result output (if (< status 0) status path))))))))
+                -52))))
+
+(defn console_owned_asset_save ((lease :i64) (owner :i64) (child :i64)
+                               (generation :i64) (canvas :i64) (path :i64)
+                               (local :i64)) :i64
+    (let ((project (console_asset_lease_project lease owner child generation))
+          (fd (console_asset_lease_fd lease owner child generation)))
+        (if (if (< 0 project) (if (< fd 0) 0 (word_buffer_valid local 59)) 0)
+            (let ((valid (console_owned_asset_path child project path local 1)))
+                (if (< valid 0) valid (console_owned_asset_save_value child fd local canvas path)))
+            -52)))
