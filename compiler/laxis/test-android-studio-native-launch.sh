@@ -2,6 +2,58 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
+if [[ ${1:-} == --production-managed-compact ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --production-managed-compact STUDIO_BUILD LLVM_BIN QEMU_AARCH64 LAXIS_BOOTSTRAP" >&2; exit 2; }
+    build=$(realpath -- "$2"); llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4"); bootstrap=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    managed="$root/integrated/managed"
+    fixture="$root/tests/aot-compact-owner.lxs"
+    catalogue="$root/tests/aot-compact-owner-catalogue.lxd"
+    (
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
+            standalone-reader-backend closed-source-units closed-library-set closed-callbacks closed-startup \
+            closed-boxed-startup boxed-compiler-source-pack; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$root/tests/aot-quoted-spine.lxs" "$fixture"
+    ) > "$work/compact-bootstrap.lxs"
+    "$bootstrap" call-task "$work/compact-bootstrap.lxs" quote-spine-test no
+    "$bootstrap" call-task "$work/compact-bootstrap.lxs" compact-owner-emit \
+        "$catalogue" "$root/integrated" "$fixture" > "$work/compact-compiler.lxd"
+    "$bootstrap" call-task "$fixture" compact-owner-runner no > "$work/compact-runner.lxd"
+    while IFS= read -r unit; do
+        cat -- "$root/integrated/${unit%.lxc}.lxs"
+        printf '\n'
+    done < <(sed -nE 's/^\(load "([^"]+)"\)$/\1/p' "$root/integrated/load-compiler.lxs") > "$work/host-compiler.lxs"
+    cat -- "$root/integrated/artifact-writer.lxs" "$fixture" >> "$work/host-compiler.lxs"
+    "$bootstrap" call-task "$work/host-compiler.lxs" compact-owner-host-reference '(+ 40 2)' \
+        | sed '/^$/d' > "$work/host-reference.lxd"
+    archives=(
+        liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a
+        liblaxis_studio_seed_joint_run.a liblaxis_android_data_activation.a
+        liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a
+        liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a
+        liblaxis_studio_seed_boxed_restart_abi_relocations.a liblaxis_android_loader_frames.a)
+    for i in "${!archives[@]}"; do
+        archives[$i]="$build/${archives[$i]}"
+        [[ -s ${archives[$i]} ]] || { echo "Missing built production archive: ${archives[$i]}" >&2; exit 1; }
+    done
+    "$llvm/aarch64-linux-android26-clang" -static \
+        -Wl,--no-undefined,--wrap=laxis_studio_launch_services,--gc-sections,-z,max-page-size=16384 \
+        -x assembler "$work/compact-runner.lxd" "$work/compact-compiler.lxd" \
+        -x none "$root/standalone-proof/bionic-test-tls.S" \
+        -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/compact-compiler.lxc"
+    timeout 30 "$qemu" "$work/compact-compiler.lxc" > "$work/native-result.lxd"
+    [[ $(wc -l < "$work/native-result.lxd") == 120 ]]
+    cmp "$work/host-reference.lxd" "$work/native-result.lxd"
+    echo 'PASS exact 120 native LAXCE1 octets match original host compiler'
+    timeout 30 "$qemu" "$work/compact-compiler.lxc" builtins
+    timeout 30 "$qemu" "$work/compact-compiler.lxc" width 256
+    exit 0
+fi
 if [[ ${1:-} == --production-managed-replay ]]; then
     (( $# == 5 )) || { echo "Usage: $0 --production-managed-replay STUDIO_BUILD LLVM_BIN QEMU_AARCH64 LAXIS_BOOTSTRAP" >&2; exit 2; }
     build=$(realpath -- "$2"); llvm=$(realpath -- "$3")

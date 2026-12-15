@@ -1,0 +1,307 @@
+; This fixture compiles source and exports bytes. It never executes those bytes.
+(defn compact-owner-fixture ()
+    (let ((source "(+ 40 2)"))
+        (let ((parsed (studio-source-forms source)))
+            (arm64-require (car parsed) "Expected actual Studio source forms")
+            (let ((form (at (car (at parsed 1)) 2)))
+                (arm64-artifact source (arm64-compile-scoped-entry form) false)))))
+
+(defn compact-owner-host-reference (source)
+    (list true (apply text+ (map (fn (byte) (text+ byte "\n")) (arm64-compile-file-port source)))))
+
+(defn compact-owner-find-definition (forms wanted)
+    (let ((found (filter (fn (form)
+                    (if (arm64-source-head? form 'defn) (eq? (at form 1) wanted) false)) forms)))
+        (arm64-require (= (length found) 1) "Compiler fixture needs exactly one declared function")
+        (car found)))
+
+(defn compact-owner-definition (row files root)
+    (let ((key (at row 1)))
+        (if (not (sorted-dictionary-contains? (array-list-ref files 0) key))
+            (do
+                (arm64-require (if (text-prefix? key "managed/") true (eq? key "artifact-writer.lxs"))
+                    "Compiler fixture source not in integrated compiler tree")
+                (arm64-require (if (text-contains? key "..") false
+                    (not (text-contains? key "\\"))) "Compiler fixture source escapes tree")
+                (array-list-set! files 0 (sorted-dictionary-set (array-list-ref files 0) key
+                    (read (text+ "(" (read-text-file (text+ root "/" key)) "\n)")))))
+            unit)
+        (let ((form (compact-owner-find-definition
+                    (sorted-dictionary-get (array-list-ref files 0) key) (car row))))
+            (arm64-require (= (length (at form 2)) (at row 2)) "Compiler fixture declaration arity changed")
+            form)))
+
+(defn compact-owner-targets (defs)
+    (let ((n 0) (out nil) (pending defs))
+        (loop (cons? pending)
+            (let ((form (car pending)))
+                (set out (cons (list (at form 1) (length (at form 2)) n "aot-compact-owner.lxs") out)))
+            (set n (+ n 1))
+            (set pending (cdr pending)))
+        (reverse out)))
+
+(defn compact-owner-native-entry (form index targets)
+    (text+ (arm64-boxed-linked-entry-with-state form index targets '(("%studio-workspace-capability" 12)))
+        ".pushsection .data.rel.ro.laxis_closure,\"aw\",%progbits\n.p2align 3\n"
+        ".Lstudiocall_" index ":\n"
+        "    .quad " (length (at form 2)) ", 0, .Llinked_boxed_" index "\n.popsection\n"))
+
+(defn compact-owner-builtin-count (names)
+    (let ((pending names) (count 0))
+        (loop (cons? pending)
+            (if (arm64-closed-builtin? (car pending) 1)
+                (set count (+ count 1)) unit)
+            (set pending (cdr pending)))
+        count))
+
+(defn compact-owner-find-members (form query)
+    (if (cons? form)
+        (cond
+            ((arm64-source-head? form 'quote) nil)
+            ((if (arm64-phase-form? form 'arm64-control-name-member? 3)
+                (if (eq? (at form 1) query)
+                    (if (arm64-phase-form? (at form 2) 'quote 2)
+                        (< 256 (length (at (at form 2) 1))) false) false) false)
+                (at (at form 2) 1))
+            (else
+                (let ((left (compact-owner-find-members (car form) query)))
+                    (if (null? left) (compact-owner-find-members (cdr form) query) left))))
+        nil))
+
+(defn compact-owner-membership-chunks (test)
+    (if (arm64-source-head? test 'if)
+        (cons (at test 1) (compact-owner-membership-chunks (at test 3)))
+        (list test)))
+
+(defn compact-owner-verify-partition (names query)
+    (let ((rewrite (arm64-boxed-compiler-partition-membership
+                       (list 'arm64-control-name-member? query (list 'quote names)) query)))
+        (let ((bindings (at rewrite 1)) (remaining names))
+            (arm64-require (if (eq? (car rewrite) 'let)
+                (if (= (length bindings) 1) (eq? (at (car bindings) 1) query) false) false)
+                "Membership query must have exactly one initializer")
+            (let ((groups (compact-owner-membership-chunks (at rewrite 2))))
+                (loop (cons? groups)
+                    (let ((group (car groups)))
+                        (arm64-require (eq? (at group 1) (car (car bindings))) "Membership query was not reused")
+                        (let ((items (at (at group 2) 1)))
+                            (arm64-require (< (length items) 129) "Membership group exceeds 128")
+                            (loop (cons? items)
+                                (arm64-require (eq? (car items) (car remaining)) "Membership order or value changed")
+                                (set items (cdr items))
+                                (set remaining (cdr remaining)))))
+                    (set groups (cdr groups))))
+            (arm64-require (null? remaining) "Membership partition dropped a suffix"))))
+
+(defn compact-owner-builtin-shape (defs)
+    (let ((names (compact-owner-find-members
+                    (compact-owner-find-definition defs 'arm64-closed-builtin?) 'name))
+          (legacy (compact-owner-find-members
+                    (compact-owner-find-definition defs 'arm64-scoped-dispatch-7-legacy) 'op)))
+        (arm64-require (= (length names) 276) "Checked builtin fixture table changed")
+        (arm64-require (= (length legacy) 349) "Checked legacy fixture table changed")
+        (compact-owner-verify-partition names 'name)
+        (compact-owner-verify-partition legacy 'op)
+        (let ((chunks (list (launch-boxed-selection-prefix names 128)
+                           (launch-boxed-selection-prefix (launch-boxed-selection-suffix names 128) 128)
+                           (launch-boxed-selection-suffix names 256))))
+            (list 'defn 'compact-owner-builtin-shapes nil
+                (list 'if '(if (arm64-closed-builtin? 'owner-not-a-builtin 1) false
+                            (if (arm64-closed-builtin? 'text+ 32)
+                                (not (arm64-closed-builtin? 'text+ 33)) false))
+                    (list '+
+                        (list '+ (list 'compact-owner-builtin-count (list 'quote (car chunks)))
+                            (list 'compact-owner-builtin-count (list 'quote (at chunks 1))))
+                        (list 'compact-owner-builtin-count (list 'quote (at chunks 2))))
+                    -1)))))
+
+(defn compact-owner-exact-definitions (catalogue-path root fixture-path)
+    (let ((catalogue (read (read-text-file catalogue-path))) (files (array-list (sorted-dictionary))))
+        (let ((defs (map (fn (row) (compact-owner-definition row files root)) catalogue))
+              (fixture (read (text+ "(" (read-text-file fixture-path) "\n)"))))
+            (append defs (list (compact-owner-find-definition fixture 'compact-owner-builtin-count)
+                              (compact-owner-builtin-shape defs)
+                              (list 'defn 'compact-owner-width-check nil
+                                  (list 'length (list 'quote (quote-spine-fixture 256 nil))))
+                              (compact-owner-find-definition fixture 'compact-owner-fixture))))))
+
+(defn compact-owner-native-export (targets name symbol)
+    (let ((row (arm64-boxed-target name targets)))
+        (arm64-require (not (null? row)) "Missing fixture entry")
+        (text+ ".global " symbol "\n.set " symbol ",.Llinked_boxed_" (at row 2) "\n")))
+
+(defn compact-owner-emit (catalogue-path root fixture-path)
+    (let ((defs (compact-owner-exact-definitions catalogue-path root fixture-path)))
+        (let ((wide (filter (fn (row) (< 8 (at row 1))) (compact-owner-targets defs))))
+            (let ((compiled (map (fn (form) (launch-boxed-selection-pack-definition form wide)) defs)))
+                (let ((targets (compact-owner-targets compiled)) (out (array-list)) (index 0))
+                    (let ((pending compiled))
+                        (loop (cons? pending)
+                            (array-list-add! out (compact-owner-native-entry (car pending) index targets))
+                            (set pending (cdr pending))
+                            (set index (+ index 1))))
+                    (list true (text+ (apply text+ (array-list->list out))
+                        (compact-owner-native-export targets 'compact-owner-fixture "laxis_test_owner_compact")
+                        (compact-owner-native-export targets 'compact-owner-builtin-shapes "laxis_test_owner_builtin")
+                        (compact-owner-native-export targets 'compact-owner-width-check "laxis_test_owner_width")
+                        ".section .note.GNU-stack,\"\",%progbits\n")))))))
+
+(defn compact-owner-runner (unused)
+    (list true (text+
+        ".text\n"
+        ".global main\n"
+        ".macro addr reg,label\n"
+        " adrp \\reg,\\label\n"
+        " add \\reg,\\reg,:lo12:\\label\n"
+        ".endm\n"
+        ".macro expect value,id\n"
+        " mov x26,#\\id\n"
+        " mov x9,#\\value\n"
+        " cmp x0,x9\n"
+        " b.ne fail\n"
+        ".endm\n"
+        "main:\n"
+        " stp x29,x30,[sp,#-96]!\n"
+        " mov x29,sp\n"
+        " stp x19,x20,[sp,#16]\n"
+        " stp x21,x22,[sp,#32]\n"
+        " stp x23,x24,[sp,#48]\n"
+        " stp x25,x26,[sp,#64]\n"
+        " stp x27,x28,[sp,#80]\n"
+        " mov x22,x0\n"
+        " addr x19,arena\n"
+        " addr x20,env\n"
+        " mov x0,x19\n"
+        " ldr x1,=arena_end-arena\n"
+        " mov x2,#8192\n"
+        " mov x3,#1048576\n"
+        " bl laxis_arena_init\n"
+        " expect 0,1\n"
+        " mov x0,x20\n"
+        " mov x1,x19\n"
+        " addr x2,frames\n"
+        " mov x3,#16\n"
+        " addr x4,rows\n"
+        " mov x5,#256\n"
+        " bl laxis_environment_init\n"
+        " expect 0,2\n"
+        " mov x0,x20\n"
+        " bl laxis_environment_begin\n"
+        " expect 0,3\n"
+        " mov x0,x20\n"
+        " bl laxis_environment_commit\n"
+        " expect 0,31\n"
+        " mov x0,x20\n"
+        " addr x1,planner_owner_prefix\n"
+        " mov x2,#0\n"
+        " mov x3,#64\n"
+        " mov x4,#0\n"
+        " mov x5,#64\n"
+        " bl laxis_reader_studio_worker_private_services\n"
+        " expect 0,32\n"
+        " mov x0,x20\n"
+        " mov x1,#0\n"
+        " mov x2,#0\n"
+        " cmp x22,#2\n"
+        " b.eq check_builtin\n"
+        " b.gt check_width\n"
+        " bl laxis_test_owner_compact\n"
+        " mov x26,#4\n"
+        " cmp x0,#0\n"
+        " b.lt fail\n"
+        " mov x21,x0\n"
+        "output_loop:\n"
+        " cbz x21,output_done\n"
+        " mov x0,x20\n"
+        " mov x1,x21\n"
+        " bl laxis_reader_native_read_car\n"
+        " mov x26,#5\n"
+        " cmp x0,#0\n"
+        " b.lt fail\n"
+        " mov x1,x0\n"
+        " mov x0,x19\n"
+        " bl laxis_arena_scalar_payload\n"
+        " mov x1,x0\n"
+        " addr x0,output_fmt\n"
+        " bl printf\n"
+        " mov x0,x20\n"
+        " mov x1,x21\n"
+        " bl laxis_reader_native_read_cdr\n"
+        " mov x26,#6\n"
+        " cmp x0,#0\n"
+        " b.lt fail\n"
+        " mov x21,x0\n"
+        " b output_loop\n"
+        "output_done:\n"
+        " ldr x2,[x19]\n"
+        " ldr x3,[x19,#16]\n"
+        " mov x0,#2\n"
+        " addr x1,usage_fmt\n"
+        " bl dprintf\n"
+        " mov w0,#0\n"
+        " b done\n"
+        "check_builtin:\n"
+        " bl laxis_test_owner_builtin\n"
+        " cmp x0,#0\n"
+        " mov x26,#7\n"
+        " b.lt fail\n"
+        " mov x1,x0\n"
+        " mov x0,x19\n"
+        " bl laxis_arena_scalar_payload\n"
+        " expect 276,8\n"
+        " addr x0,builtin_pass\n"
+        " bl puts\n"
+        " mov w0,#0\n"
+        " b done\n"
+        "check_width:\n"
+        " bl laxis_test_owner_width\n"
+        " cmp x0,#0\n"
+        " mov x26,#9\n"
+        " b.lt fail\n"
+        " mov x1,x0\n"
+        " mov x0,x19\n"
+        " bl laxis_arena_scalar_payload\n"
+        " expect 256,10\n"
+        " addr x0,width_pass\n"
+        " bl puts\n"
+        " mov w0,#0\n"
+        " b done\n"
+        "fail:\n"
+        " mov x2,x0\n"
+        " mov x1,x26\n"
+        " addr x0,failed\n"
+        " bl printf\n"
+        " mov w0,#1\n"
+        "done:\n"
+        " ldp x25,x26,[sp,#64]\n"
+        " ldp x27,x28,[sp,#80]\n"
+        " ldp x23,x24,[sp,#48]\n"
+        " ldp x21,x22,[sp,#32]\n"
+        " ldp x19,x20,[sp,#16]\n"
+        " ldp x29,x30,[sp],#96\n"
+        " ret\n"
+        ".section .rodata\n"
+        ".balign 8\n"
+        "passed: .asciz \"PASS native ordinary AOT planner reads and orders two modules\"\n"
+        "failed: .asciz \"FAIL check %ld status %ld\\n\"\n"
+        ".bss\n"
+        ".balign 16\n"
+        ".balign 16\n"
+        "env: .skip 18496\n"
+        "frames: .skip 256\n"
+        "rows: .skip 8192\n"
+        "arena: .skip 1310752\n"
+        "arena_end:\n"
+        ".section .note.GNU-stack,\"\",%progbits\n"
+        ".text\n"
+        "\n"
+        ".bss\n"
+        ".balign 16\n"
+        "planner_owner_prefix: .skip 200\n"
+        "\n"
+        ".section .rodata\n"
+        "output_fmt: .asciz \"%ld\\n\"\n"
+        "builtin_pass: .asciz \"PASS 276 native builtins and arity controls\"\n"
+        "width_pass: .asciz \"PASS native 256-item quoted list\"\n"
+        "usage_fmt: .asciz \"boxed slots high-water %ld text bytes %ld\\n\"\n"
+    )))
