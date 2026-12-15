@@ -1,0 +1,44 @@
+; Focused checked compiler-native conversion for computed source padding.
+(defn named-project-codepoints-fixture-forms ()
+    '((defn named-project-codepoints-convert (points) (codepoints->text points))
+      (defn named-project-codepoints-case ()
+          (list
+              (if (eq? (named-project-codepoints-convert
+                           (reverse (list 128578 233 10 65))) "A\né🙂") 1 0)
+              (if (eq? (named-project-codepoints-convert nil) "") 1 0)
+              (if (eq? (codepoints->text (list 65 10 233 128578)) "A\né🙂") 1 0)
+              (if (eq? (arm64-aot-direct-peer-padded
+                           "ab\ncd(parent)" (list 97 98 10 99 100) '(5 13 2 3 5))
+                       "  \n  (parent)") 1 0)))
+      (defn named-project-codepoints-invalid-case ()
+          (list (if (eq? (named-project-codepoints-convert (reverse (list 55296))) "") 1 0)))))
+
+(defn named-project-codepoints-emit (root mode)
+    (let ((forms (cons (compact-owner-definition
+                        '(arm64-aot-direct-peer-padded "managed/arm64-aot-owned-direct-peer.lxs" 3)
+                        (array-list (sorted-dictionary)) root)
+                     (named-project-codepoints-fixture-forms))))
+        (let ((targets (compact-owner-targets forms)))
+            (list true (text+
+                (apply text+ (map (fn (form)
+                    (let ((target (arm64-boxed-target (at form 1) targets)))
+                        (compact-owner-native-entry form (at target 2) targets))) forms))
+                (compact-owner-native-export targets
+                    (if (eq? mode "invalid") 'named-project-codepoints-invalid-case
+                        'named-project-codepoints-case)
+                    "laxis_test_project_packet")
+                ".section .note.GNU-stack,\"\",%progbits\n")))))
+
+(defn named-project-codepoints-guards (unused)
+    (let ((fold (arm64-boxed-linked-entry '(defn plain () (codepoints->text (list 65))) 0 nil))
+          (no-owner (try
+                        (do (arm64-boxed-linked-entry '(defn plain (points) (codepoints->text points)) 0 nil) nil)
+                        (catch condition failure (ex-message failure))))
+          (shadowed (try
+                        (do (compact-owner-native-entry
+                                '(defn shadowed (points) (codepoints->text points)) 0 '((codepoints->text 1 1 "test"))) nil)
+                        (catch condition failure (ex-message failure)))))
+        (assert-equal false (text-contains? fold "laxis_reader_text_session_from_points"))
+        (assert-equal "Native codepoints->text currently requires a bounded literal list" no-owner)
+        (assert-equal true (text-contains? shadowed "codepoints->text or list is shadowed"))
+        (list true "Literal folding, owner admission and shadowing remain separate")))
