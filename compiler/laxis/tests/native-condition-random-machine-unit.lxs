@@ -1,0 +1,36 @@
+(defn random-machine-observe (f args)
+    (try (list 'ok (apply f args))
+         (catch condition failure (list 'rejected (ex-message failure)))))
+
+(defn random-machine-check (value depth prior params targets expected)
+    (let ((args (list value nil prior "unit_random" "unit_exit" depth params targets (list nil 0 false))))
+        (let ((stock (random-machine-observe arm64-boxed-startup-value args))
+              (machine (random-machine-observe arm64-random-machine-proof args)))
+            (arm64-require (= stock machine) (text+ "Random machine output differs: " value))
+            (if (eq? expected 'any) unit
+                (arm64-require (= expected
+                    (if (eq? (car stock) 'ok) 'ok (at stock 1)))
+                    (text+ "Unexpected random diagnostic for: " value))))))
+
+(defn random-machine-unit (unused)
+    (let ((cap '(("%studio-random-capability" 12)))
+          (managed '(("%studio-random-capability" 12) ("%studio-workspace-capability" 12)))
+          (nest "Boxed startup expression nesting limit"))
+        (random-machine-check '(random 7) 0 cap nil nil 'ok)
+        (random-machine-check '(random (random 7)) 0 cap nil nil 'ok)
+        (random-machine-check '(random (random (random 7))) 0 cap nil nil 'ok)
+        (random-machine-check '(random value) 0 cap '(value) nil 'ok)
+        (random-machine-check '(random 7) 0 nil nil nil
+            "No native lowering or linked entry for random")
+        (random-machine-check '(random) 0 cap nil nil "Wrong native random arity")
+        (random-machine-check '(random 7 8) 0 cap nil nil "Wrong native random arity")
+        (random-machine-check '(random missing) 0 cap nil nil
+            "Boxed initializer needs an earlier binding: missing")
+        (random-machine-check '(random 7) 11 cap nil nil 'ok)
+        (random-machine-check '(random 7) 12 cap nil nil nest)
+        (random-machine-check '(random 7) 31 managed nil nil 'ok)
+        (random-machine-check '(random 7) 32 managed nil nil nest)
+        (random-machine-check '(random 7) 0 nil '(random) nil 'ok)
+        (random-machine-check '(random 7) 0 cap nil
+            '((random 1 "custom" nil)) 'any)
+        (list true "Fourteen exact nested-random emitter comparisons pass")))

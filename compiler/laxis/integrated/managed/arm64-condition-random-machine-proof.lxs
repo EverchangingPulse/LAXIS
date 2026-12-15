@@ -1,0 +1,25 @@
+; Private host proof for the non-tail random bound expression.
+(defn arm64-random-machine-proof (form visible prior label end depth params targets locals)
+    (let ((pending 0) (value form) (site label) (level depth))
+        (loop (if (arm64-source-head? value 'random)
+                  (if (= (arm64-startup-binding-op "%studio-random-capability" prior) 12)
+                      (arm64-boxed-unshadowed? 'random visible prior params locals) false) false)
+            (arm64-boxed-public-restart-protect value prior)
+            (arm64-require
+                (= (arm64-startup-binding-op "%studio-random-capability" prior) 12)
+                "Native random requires the retained Studio owner")
+            (arm64-require (< level (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12) 33 13)) "Boxed startup expression nesting limit")
+            (arm64-require (arm64-phase-form? value 'random 2) "Wrong native random arity")
+            (arm64-require (arm64-boxed-unshadowed? 'random visible prior params locals)
+                "Native random is shadowed")
+            (set pending (+ pending 1))
+            (set value (at value 1))
+            (set site (text+ site "_random_bound"))
+            (set level (+ level 1)))
+        (let ((fragment (arm64-boxed-startup-value value visible prior site end level params targets locals)))
+            (loop (< 0 pending)
+                (set pending (- pending 1))
+                (set fragment (text+ fragment
+                    "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_native_studio_random_value\n"
+                    (arm64-boxed-branch-error end))))
+            fragment)))
