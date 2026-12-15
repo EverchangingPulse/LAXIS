@@ -1,14 +1,17 @@
 ; The writer and reader close over this run's output only. The interpreter
 ; receives the writer explicitly; no other run or compiler phase can drain it.
 (defn studio-runtime-output ()
-    (let ((output ""))
-        (list (fn (value)
-                (let ((printed (%native-test-repr value)))
-                    (if (> (+ (+ (text-length output) (text-length printed)) 1) 262144)
-                        (error "Console output limit exceeded")
-                        (do (set output (text+ output printed "\n")) value))))
-              (fn () output)
-              (fn () (set output "") unit))))
+    ; The retained session owns one empty value. A reset must not keep a
+    ; freshly boxed literal alive above every previous request's scratch.
+    (let ((empty ""))
+        (let ((output empty))
+            (list (fn (value)
+                    (let ((printed (%native-test-repr value)))
+                        (if (> (+ (+ (text-length output) (text-length printed)) 1) 262144)
+                            (error "Console output limit exceeded")
+                            (do (set output (text+ output printed "\n")) value))))
+                  (fn () output)
+                  (fn () (set output empty) unit)))))
 
 ; Read only the next form after the preceding form has run. The same
 ; guest frame controls lexical reader lookup and evaluation.
