@@ -1,0 +1,33 @@
+; Owner-private, one copied argument for the future named Project compiler.
+; The original four-field copied capture and the scalar entry are unchanged.
+; Failures remain in the controller's existing pco teardown scope.
+(defn project_named_child_bundle ((context :i64) (scope :i64) (generation :i64)
+                                   (arena :i64) (words :i64)) :i64
+    (let ((child (pco_slot scope 4)) (capture (pco_slot scope 5))
+          (root (project_compiler_field context 3)))
+        (if (if (cc_arena_ok child (word_div (pco_bytes) 8))
+                (if (pco_disjoint arena (* words 8) child (pco_bytes))
+                    (if (pco_disjoint context 16384 child (pco_bytes))
+                        (= (cc_kind child (word_div (pco_bytes) 8) capture) 2) 0) 0) 0)
+            (let ((copied (pco_copy_text arena words child root 1)))
+                (if (< copied 0) copied
+                    (let ((tail (pco_pair child capture 0)))
+                        (if (< tail 0) tail
+                            (let ((bundle (pco_pair child copied tail)))
+                                (if (< bundle 0) bundle
+                                    (if (= (project_compiler_pair_lease context scope generation) 1)
+                                        bundle -52)))))))
+            -52)))
+
+(defn project_named_child_argument ((context :i64) (owner :i64) (generation :i64)) :i64
+    (if (project_compiler_owns context owner)
+        (let ((scope (project_compiler_scope context)))
+            (if (if (= (project_compiler_pair_lease context scope generation) 1)
+                    (if (= (pco_slot scope 0) 2) (= (pco_slot scope 1) generation) 0) 0)
+                (let ((arena (circular_session_arena owner)))
+                    (let ((words (circular_session_words arena)))
+                        (if (if (cc_arena_ok arena words)
+                                (if (= (pco_slot scope 2) arena) (= (pco_slot scope 3) words) 0) 0)
+                            (project_named_child_bundle context scope generation arena words) -52)))
+                -52))
+        -52))

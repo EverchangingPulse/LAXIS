@@ -1,0 +1,69 @@
+; Native unit: genuine boxed arenas/controller/text copy. Test doubles are
+; limited to the caller's lock and independent live request probe.
+(defn named-child-test-call (owner gen check)
+    (text+
+        "    addr x0,.Lctx\n    addr x1," owner "\n    mov x2,#" gen "\n"
+        "    bl laxis_reader_project_named_child_argument\n" check
+        "    add x19,x19,#1\n"))
+
+(defn native-project-named-child-root-fixture (unused)
+    (list true (text+
+        ".text\n.macro addr reg,sym\nadrp \\reg,\\sym\nadd \\reg,\\reg,:lo12:\\sym\n.endm\n"
+        ".global main\nmain:\n"
+        "    stp x19,x30,[sp,#-64]!\n    stp x20,x21,[sp,#16]\n    stp x22,x23,[sp,#32]\n"
+        "    mov x19,#1\n    addr x20,.Lparent\n    addr x21,.Lchild\n    addr x22,.Lctx\n"
+        "    mov x0,x20\n    mov x1,#2592\n    mov x2,#16\n    mov x3,#2048\n"
+        "    bl laxis_arena_init\n    cbnz x0,.Lfail\n"
+        "    mov x19,#20\n    mov x0,x21\n    ldr x1,=1572896\n    mov x2,#16384\n    mov x3,#1048576\n"
+        "    bl laxis_app_arena_init\n    cbnz x0,.Lfail\n"
+        "    mov x19,#21\n    mov x0,x20\n    addr x1,.Lreal_root\n    mov x2,#8\n    bl laxis_arena_text\n"
+        "    cmp x0,#1\n    b.ne .Lfail\n    mov x23,x0\n    str x0,[x22,#24]\n"
+        "    mov x19,#22\n    mov x0,x21\n    addr x1,.Ldecoy\n    mov x2,#9\n    bl laxis_arena_text\n"
+        "    cmp x0,#1\n    b.ne .Lfail\n"
+        "    mov x19,#23\n    mov x0,x21\n    mov x1,#1\n    mov x2,#0\n    bl laxis_arena_cons\n"
+        "    cmp x0,#2\n    b.ne .Lfail\n    str x0,[x22,#104]\n    add x19,x19,#1\n"
+        (named-child-test-call ".Lforeign" 7 "    cmn x0,#52\n    b.ne .Lfail\n")
+        (named-child-test-call ".Lowner" 8 "    cmn x0,#52\n    b.ne .Lfail\n")
+        "    addr x9,.Llock\n    str xzr,[x9]\n"
+        (named-child-test-call ".Lowner" 7 "    cmn x0,#52\n    b.ne .Lfail\n")
+        "    addr x9,.Llock\n    mov x10,#1\n    str x10,[x9]\n"
+        "    str x10,[x22,#64]\n"
+        (named-child-test-call ".Lowner" 7 "    cmn x0,#52\n    b.ne .Lfail\n")
+        "    mov x10,#2\n    str x10,[x22,#64]\n    str x21,[x22,#80]\n"
+        (named-child-test-call ".Lowner" 7 "    cmn x0,#52\n    b.ne .Lfail\n")
+        "    str x20,[x22,#80]\n    str xzr,[x22,#24]\n"
+        (named-child-test-call ".Lowner" 7 "    cmn x0,#52\n    b.ne .Lfail\n")
+        "    str x23,[x22,#24]\n    ldr x9,[x21]\n    cmp x9,#2\n    b.ne .Lfail\n"
+        "    ldr x9,=16384\n    str x9,[x21]\n"
+        (named-child-test-call ".Lowner" 7 "    cmn x0,#53\n    b.ne .Lfail\n")
+        "    ldr x9,[x21]\n    cmp x9,#16384\n    b.ne .Lfail\n    mov x9,#2\n    str x9,[x21]\n"
+        (named-child-test-call ".Lowner" 7 "    cmp x0,#5\n    b.ne .Lfail\n")
+        "    mov x0,x21\n    mov x1,#5\n    bl laxis_arena_car\n    cmp x0,#3\n    b.ne .Lfail\n"
+        "    mov x0,x21\n    mov x1,#3\n    bl laxis_arena_text_view\n"
+        "    addr x9,.Lreal_root\n    ldr x9,[x9]\n    ldr x10,[x0]\n    cmp x9,x10\n    b.ne .Lfail\n"
+        "    mov x0,x21\n    mov x1,#5\n    bl laxis_arena_cdr\n    cmp x0,#4\n    b.ne .Lfail\n"
+        "    mov x0,x21\n    mov x1,#4\n    bl laxis_arena_car\n    cmp x0,#2\n    b.ne .Lfail\n"
+        "    mov x0,x21\n    mov x1,#4\n    bl laxis_arena_cdr\n    cbnz x0,.Lfail\n"
+        "    ldr x9,[x22,#104]\n    cmp x9,#2\n    b.ne .Lfail\n"
+        "    cmp x23,#1\n    b.ne .Lfail\n    ldr x9,[x20]\n    cmp x9,#1\n    b.ne .Lfail\n"
+        "    addr x9,.Llive_budget\n    mov x10,#1\n    str x10,[x9]\n"
+        (named-child-test-call ".Lowner" 7 "    cmn x0,#52\n    b.ne .Lfail\n")
+        "    ldr x9,[x22,#64]\n    cmp x9,#2\n    b.ne .Lfail\n"
+        "    ldr x9,[x22,#96]\n    cmp x9,x21\n    b.ne .Lfail\n"
+        "    ldr x9,[x22,#104]\n    cmp x9,#2\n    b.ne .Lfail\n"
+        "    mov x19,#0\n.Lfail:\n    mov x0,x19\n"
+        "    ldp x22,x23,[sp,#32]\n    ldp x20,x21,[sp,#16]\n    ldp x19,x30,[sp],#64\n    ret\n"
+        ".global laxis_test_child_owner_locked\nlaxis_test_child_owner_locked:\n"
+        "    addr x9,.Lowner\n    cmp x0,x9\n    b.ne .Ldeny\n"
+        "    addr x9,.Llock\n    ldr x0,[x9]\n    ret\n"
+        ".global laxis_test_child_live_request\nlaxis_test_child_live_request:\n"
+        "    addr x9,.Lowner\n    cmp x0,x9\n    b.ne .Ldeny\n"
+        "    cmp x1,#31\n    b.ne .Ldeny\n    cmp x2,#1\n    b.ne .Ldeny\n"
+        "    cmp x3,#7\n    b.ne .Ldeny\n    addr x9,.Llive_budget\n    ldr x10,[x9]\n    tbnz x10,#63,.Llive_ok\n    cbz x10,.Ldeny\n    sub x10,x10,#1\n    str x10,[x9]\n.Llive_ok:\n    mov x0,#1\n    ret\n.Ldeny:\n    mov x0,#0\n    ret\n"
+        ".data\n.p2align 3\n.Lreal_root: .ascii \"main.lxp\"\n.Ldecoy: .ascii \"wrong.lxp\"\n.p2align 3\n"
+        ".Llock: .quad 1\n.Llive_budget: .quad -1\n.Lowner: .quad .Lparent\n.Lforeign: .quad .Lchild\n"
+        ".Lctx: .quad .Lctx,.Lowner,7,0,32\n    .skip 24\n"
+        "    .quad 2,7,.Lparent,324,.Lchild,0\n    .skip 16216\n"
+        ".bss\n.p2align 4\n.Lparent: .skip 2592\n.Lchild: .skip 1572896\n"
+        ".section .tbss,\"awT\",%nobits\n.p2align 6\n.skip 1\n"
+        ".section .note.GNU-stack,\"\",%progbits\n")))
