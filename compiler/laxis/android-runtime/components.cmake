@@ -767,6 +767,9 @@ function(laxis_generate_workspace_seed target)
             COMPILE_OPTIONS "-x;assembler;-Qunused-arguments")
     endif()
     add_library("${target}" STATIC "${generated}" ${seed_sources})
+    if(seed_WINDOW_PREVIEW_OWNER)
+        set_property(TARGET "${target}" PROPERTY LAXIS_STUDIO_PREVIEW_JNI TRUE)
+    endif()
     if(seed_SPARSE_QUEUE_AUDIT)
         target_link_options("${target}" INTERFACE
             "LINKER:--wrap=laxis_studio_owner_request_json" "LINKER:--wrap=laxis_studio_owner_start_json")
@@ -836,12 +839,18 @@ function(laxis_link_studio_jni target seed_target)
     find_program(laxis_jni_bash bash REQUIRED)
     set(driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-standalone-aot-envelope-assembly.sh")
     set(source "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-jni-transport.lxs")
+    set(jni_profile --studio-jni)
+    get_target_property(preview_jni "${seed_target}" LAXIS_STUDIO_PREVIEW_JNI)
+    if(preview_jni)
+        set(jni_profile --studio-preview-jni)
+        list(APPEND source "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-preview-jni-frame.lxs")
+    endif()
     file(GLOB compiler_inputs CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-*.lxs")
     set(generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-studio-jni.S")
     add_custom_command(
         OUTPUT "${generated}"
-        COMMAND "${laxis_jni_bash}" "${driver}" --studio-jni "${bootstrap}" "${generated}"
+        COMMAND "${laxis_jni_bash}" "${driver}" "${jni_profile}" "${bootstrap}" "${generated}"
         DEPENDS "${driver}" "${bootstrap}" "${source}" ${compiler_inputs}
         VERBATIM)
     target_sources("${target}" PRIVATE "${generated}")
