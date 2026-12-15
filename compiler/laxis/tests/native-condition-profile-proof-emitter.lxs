@@ -1,41 +1,4 @@
-; Bootstrap-only verification adapter. Qualify exact build-owned compiler
-; and typed stage helpers; never rebind their stock definitions.
-(defn condition-profile-find-name (name rows)
-    (if (null? rows) nil
-        (if (eq? name (car (car rows))) (car rows)
-            (condition-profile-find-name name (cdr rows)))))
-
-(defn condition-profile-rename (node renames)
-    (if (cons? node)
-        (cons (condition-profile-rename (car node) renames)
-              (condition-profile-rename (cdr node) renames))
-        (let ((row (if (symbol? node) (condition-profile-find-name node renames) nil)))
-            (if (null? row) node (cdr row)))))
-
-(defn condition-profile-form (name forms)
-    (if (null? forms) (error "Missing condition profile bootstrap helper")
-        (let ((form (car forms)))
-            (if (if (cons? form) (if (eq? (car form) 'defn) (eq? (at form 1) name) false) false)
-                form (condition-profile-form name (cdr forms))))))
-
-(defn emit-condition-profile-build-helpers (plan abi)
-    (let ((renames '((arm64-restart-link-imports . arm64-condition-profile-imports)
-                     (arm64-restart-link-plan . arm64-condition-profile-link)
-                     (arm64-restart-finalize-layout . arm64-condition-profile-finalize)
-                     (arm64-restart-abi-import-table-named . arm64-condition-profile-table)))
-          (forms (append (read (text+ "(" (read-text-file plan) "\n)"))
-                         (read (text+ "(" (read-text-file abi) "\n)")))))
-        (list true (apply text+ (map (fn (name)
-            (text+ (condition-profile-rename (condition-profile-form name forms) renames) "\n"))
-            '(arm64-restart-link-plan arm64-restart-finalize-layout arm64-restart-abi-import-table-named))))))
-
-(defn condition-profile-record (form)
-    (let ((listing (arm64-condition-profile-listing form)))
-        (let ((state (arm64-restart-collect-layout listing)))
-            (arm64-restart-flat-image-record
-                (arm64-restart-canonical-image-with-layout listing
-                    (arm64-condition-profile-finalize (at state 0) (at state 1) (at state 2) (at state 3)))))))
-
+; Bootstrap-only verification adapter for the private condition profile.
 (defn condition-profile-stage-import (row)
     (let ((name (car row)) (arity (at row 1)))
         (cond
@@ -146,7 +109,7 @@
         (arm64-require (if (= (length original) 42) (= (length other) 42) false) "Manifest width changed")
         (arm64-require (eq? (car (at original 37)) "laxis_reader_native_numeric_equal") "Stock table changed")
         (arm64-require (eq? (car (at original 38)) "laxis_reader_native_less") "Stock table changed")
-        (let ((canonical (condition-profile-record form)) (candidate (condition-profile-record form))
+        (let ((canonical (arm64-condition-profile-record form)) (candidate (arm64-condition-profile-record form))
               (stock (arm64-restart-stage-record
                     (text+ (arm64-boxed-linked-entry-with-state
                                 '(defn studio-selection-entry nil (< 41 42)) 1 nil nil)
@@ -183,3 +146,275 @@
                     ".data\n.balign 8\n.Lcondition_arena:\n    .quad 0,16,0,512\n    .zero 1024\n"
                     ".Lcondition_env:\n    .quad .Lcondition_arena\n    .zero 18480\n"
                     ".section .note.GNU-stack,\"\",%progbits\n"))))))
+
+; Exercise the actual Studio source reader instead of bootstrapping from read.
+; Return only decisions, not handles or executable data.
+(defn condition-profile-reader-decision (source)
+    (let ((parsed (studio-source-forms source)))
+        (if (car parsed)
+            (let ((rows (at parsed 1)))
+                (if (= (length rows) 1)
+                    (if (arm64-condition-profile-source? (at (car rows) 2)) 1 0)
+                    0))
+            0)))
+
+(defn condition-profile-reader-cases ()
+    (list
+        (condition-profile-reader-decision "(try (error \"plain\") (catch :warning skipped 0) (catch :error c 42))")
+        (condition-profile-reader-decision "'(try (error \"plain\") (catch error c 42))")
+        (condition-profile-reader-decision "(try (error \"plain\") (catch error c 42)) 0")
+        (condition-profile-reader-decision "(try (error \"plain\") (catch :warning c 42))")
+        (condition-profile-reader-decision "(try (error \"plain\") (catch error c (clock-ms)))")
+        (condition-profile-reader-decision "(try (error \"plain\") (catch error c 42)")
+        (condition-profile-reader-decision " ; comment\r\n(try (error \"è\") (catch error c 42))")))
+
+(defn emit-condition-profile-reader-proof (profile phase member fixture)
+    (let ((forms (append (condition-profile-read profile) (condition-profile-read phase)
+                    (condition-profile-read member) (condition-profile-read fixture))))
+        (let ((definitions (map (fn (name) (condition-profile-form name forms))
+                 '(arm64-phase-form? arm64-phase-i64? arm64-control-name-member?
+                   arm64-condition-profile-catch? arm64-condition-profile-catches?
+                   arm64-condition-profile-source? condition-profile-reader-decision
+                   condition-profile-reader-cases))))
+            (let ((targets (arm64-restart-abi-targets definitions 8900)))
+                (list true
+                    (text+ (apply text+ (map (fn (def)
+                        (arm64-boxed-linked-entry-with-state def
+                            (at (arm64-boxed-target (at def 1) targets) 2)
+                            targets '(("%studio-workspace-capability" 12)))) definitions))
+                        (arm64-restart-abi-alias "laxis_test_owner_compact"
+                            (arm64-restart-abi-boxed-target targets 'condition-profile-reader-cases))
+                        ; The shared diagnostic runner's alternate fixture modes
+                        ; are not selected here. Fail closed if used by mistake.
+                        ".global laxis_test_owner_builtin\n.global laxis_test_owner_width\n"
+                        "laxis_test_owner_builtin:\nlaxis_test_owner_width:\n    mov x0,#-52\n    ret\n"))))))
+
+; The compiler receives a form selected from the actual reader. Invalid
+; sources produce no listing; no caller can provide assembly.
+(defn condition-profile-compile-source (source)
+    (let ((parsed (studio-source-forms source)))
+        (if (car parsed)
+            (let ((rows (at parsed 1)))
+                (if (= (length rows) 1)
+                    (let ((form (at (car rows) 2)))
+                        (if (arm64-condition-profile-source? form)
+                            (arm64-condition-profile-listing form) nil))
+                    nil))
+            nil)))
+
+(defn condition-profile-compile-case ()
+    (let ((bad (condition-profile-compile-source "(try (error \"plain\") (catch error c 42)")))
+        (if (null? bad)
+            (text->codepoints (condition-profile-compile-source
+                "(try (error \"plain\") (catch :warning skipped 0) (catch :error c 42))"))
+            '(-1))))
+
+(defn condition-profile-reference (unused)
+    (list true (apply text+ (map (fn (byte) (text+ byte "\n"))
+        (text->codepoints (arm64-condition-profile-listing
+            '(try (error "plain") (catch :warning skipped 0) (catch :error c 42))))))))
+
+(defn condition-profile-dependency-names (node pool todo)
+    (if (cons? node)
+        (if (eq? (car node) 'quote) todo
+            (condition-profile-dependency-names (cdr node) pool
+                (condition-profile-dependency-names (car node) pool todo)))
+        (if (if (symbol? node) (sorted-dictionary-contains? pool node) false)
+            (if (arm64-control-name-member? node todo) todo (cons node todo))
+            todo)))
+
+(defn condition-profile-definition-closure (todo pool out)
+    (if (null? todo) (reverse out)
+        (let ((name (car todo)))
+            (if (sorted-dictionary-contains? pool name)
+                (let ((def (sorted-dictionary-get pool name))
+                      (left (sorted-dictionary-remove pool name)))
+                    (condition-profile-definition-closure
+                        (condition-profile-dependency-names (cdr (cdr def)) left (cdr todo))
+                        left (cons def out)))
+                (condition-profile-definition-closure (cdr todo) pool out)))))
+
+(defn condition-profile-lexical-map (node)
+    ; Scope this borrowed helper directly rather than registering a new
+    ; Studio-wide callable table entry for its single map callback.
+    (if (cons? node)
+        (if (eq? (car node) 'quote) node
+            (if (arm64-phase-form? node 'map 3)
+                (if (eq? (at node 1) 'arm64-boxed-parameter-annotation)
+                    '(map (fn (spec) (arm64-boxed-parameter-annotation spec)) raw)
+                    (cons (condition-profile-lexical-map (car node))
+                          (condition-profile-lexical-map (cdr node))))
+                (cons (condition-profile-lexical-map (car node))
+                      (condition-profile-lexical-map (cdr node)))))
+        node))
+
+(defn condition-profile-native-definitions (catalogue managed profile fixture)
+    (let ((forms (append (condition-profile-read profile) (condition-profile-read fixture)))
+          (pool (sorted-dictionary)))
+        (for/list ((source-unit '("bits" "lane" "standalone-reader-backend" "closed-source-units" "closed-startup"
+                           "closed-boxed-startup" "closed-phase" "require" "control-name-member?"
+                           "control-syntax-name?" "control-global-name?" "independent-ir-program" "standalone-i64-decisions" "standalone-workspace")))
+            (set forms (append forms (condition-profile-read (text+ managed "/arm64-" source-unit ".lxs")))))
+        (for/list ((name (read (read-text-file catalogue)))) (condition-profile-form name forms))
+        (for/list ((def forms))
+            (if (if (cons? def) (eq? (car def) 'defn) false)
+                (set pool (sorted-dictionary-set pool (at def 1)
+                    (if (eq? (at def 1) 'arm64-boxed-linked-entry-with-policy)
+                        (condition-profile-lexical-map def) def))) false))
+        (set pool (sorted-dictionary-set pool 'arm64-boxed-circular-primitive
+             '(defn arm64-boxed-circular-primitive (name) nil)))
+        (condition-profile-definition-closure '(condition-profile-compile-case) pool nil)))
+
+(defn emit-condition-profile-compiler-proof (catalogue managed profile fixture)
+    (let ((defs (condition-profile-native-definitions catalogue managed profile fixture)))
+        (let ((wide (filter (fn (r) (< 8 (at r 1))) (arm64-restart-abi-targets defs 9000))))
+            (let ((packed (map (fn (def) (launch-boxed-selection-pack-definition def wide)) defs)))
+                (let ((targets (arm64-restart-abi-targets packed 9000)))
+                    (list true
+                        (text+ (apply text+ (map (fn (def)
+                            (let ((name (at def 1)))
+                                (try
+                                    (arm64-boxed-linked-entry-with-state def
+                                        (at (arm64-boxed-target name targets) 2)
+                                        targets '(("%studio-workspace-capability" 12)))
+                                    (catch condition failure
+                                        (error (text+ name ": " (ex-message failure))))))) packed))
+                            (arm64-restart-abi-alias "laxis_test_owner_compact"
+                                (arm64-restart-abi-boxed-target targets 'condition-profile-compile-case))
+                            (arm64-restart-abi-alias "laxis_condition_fixture_source"
+                                (arm64-restart-abi-boxed-target targets 'condition-profile-compile-source))
+                            ".global laxis_test_owner_builtin\n.global laxis_test_owner_width\n"
+                            "laxis_test_owner_builtin:\nlaxis_test_owner_width:\n    mov x0,#-52\n    ret\n")))))))
+
+(defn emit-condition-profile-record-proof (plan build qualified producer profile managed)
+    (let ((rows (append (condition-profile-read plan) (condition-profile-read build)
+                    (condition-profile-read qualified) (condition-profile-read profile)
+                    (condition-profile-read (text+ managed "/arm64-require.lxs"))
+                    (condition-profile-read (text+ managed "/arm64-control-name-member?.lxs"))))
+          (pool (sorted-dictionary)))
+        (for/list ((def rows))
+            (if (if (cons? def) (eq? (car def) 'defn) false)
+                (set pool (sorted-dictionary-set pool (at def 1) def)) false))
+        (let ((defs (condition-profile-definition-closure '(arm64-condition-profile-finalize-collected) pool nil)))
+            (let ((targets (arm64-restart-abi-targets defs 9300)))
+                (list true
+                    (text+ (apply text+ (map (fn (def)
+                        (let ((name (at def 1)))
+                            (try
+                                (arm64-boxed-linked-entry-with-state def
+                                    (at (arm64-boxed-target name targets) 2)
+                                    targets '(("%studio-workspace-capability" 12)))
+                                (catch condition failure
+                                    (error (text+ name ": " (ex-message failure))))))) defs))
+                        (arm64-restart-abi-alias "laxis_condition_producer_finalize"
+                            (arm64-restart-abi-boxed-target targets 'arm64-condition-profile-finalize-collected))
+                        "\n.hidden laxis_reader_condition_producer_record\n"
+                        ".hidden laxis_reader_condition_producer_in_metadata\n"
+                        (arm64-standalone-reader-unit (condition-profile-read producer)
+                            '((native_buffer_capability 0 "")
+                              (condition_producer_open 0 "laxis_reader_boxed_run_metadata_open")
+                              (condition_producer_close 2 "laxis_reader_boxed_producer_close")
+                              (condition_producer_scan 6 "laxis_reader_boxed_producer_scan_into")
+                              (condition_producer_finalize 3 "laxis_condition_producer_finalize")
+                              (condition_producer_encode 7 "laxis_reader_boxed_producer_compile_text")))))))))
+
+(defn emit-condition-profile-record-runner (mode)
+    (let ((record (arm64-condition-profile-record
+                   '(try (error "plain") (catch :warning skipped 0) (catch :error c 42))))
+          (listing (arm64-condition-profile-listing
+                   '(try (error "plain") (catch :warning skipped 0) (catch :error c 42)))))
+        (list true
+            (text+ ".text\n"
+                ".macro addr reg,label\n  adrp \\reg,\\label\n  add \\reg,\\reg,:lo12:\\label\n.endm\n"
+                (if (eq? mode "borrowed")
+                    (text+ ".global laxis_condition_fixture_dual_records\n"
+                           ".hidden laxis_condition_fixture_dual_records\n"
+                           "laxis_condition_fixture_dual_records:\n")
+                    ".global main\nmain:\n")
+                "    stp x19,x30,[sp,#-32]!\n"
+                (if (eq? mode "borrowed")
+                    "    stp x0,x1,[sp,#16]\n"
+                    "    addr x0,.Lrecord_source\n    ldr x1,=.Lrecord_source_end-.Lrecord_source\n    stp x0,x1,[sp,#16]\n")
+                "    ldr x19,=" (length record) "\n"
+                "    ldp x0,x1,[sp,#16]\n"
+                "    addr x2,.Lrecord_actual\n    bl .Lrecord_compile_owned\n"
+                "    cmp x0,x19\n    b.ne .Lrecord_fail\n"
+                "    ldp x0,x1,[sp,#16]\n"
+                "    addr x2,.Lrecord_peer\n    bl .Lrecord_compile_owned\n"
+                "    cmp x0,x19\n    b.ne .Lrecord_fail\n"
+                "    addr x0,.Lrecord_actual\n    addr x1,.Lrecord_expected\n"
+                "    lsl x2,x19,#3\n    bl memcmp\n    cbnz x0,.Lrecord_fail\n"
+                "    addr x0,.Lrecord_peer\n    addr x1,.Lrecord_expected\n"
+                "    lsl x2,x19,#3\n    bl memcmp\n    cbnz x0,.Lrecord_fail\n"
+                "    addr x0,.Lrecord_bad\n    ldr x1,=.Lrecord_bad_end-.Lrecord_bad\n"
+                "    addr x2,.Lrecord_peer\n    addr x9,.Lrecord_pass\n    mov x10,#2\n    str x10,[x9]\n    bl .Lrecord_compile_owned\n"
+                "    cmn x0,#52\n    b.ne .Lrecord_fail\n"
+                "    addr x0,.Lrecord_peer\n    addr x1,.Lrecord_expected\n"
+                "    lsl x2,x19,#3\n    bl memcmp\n    cbnz x0,.Lrecord_fail\n"
+                "    mov w0,#0\n    b .Lrecord_done\n"
+                ".Lrecord_fail:\n    mov x1,x0\n    addr x9,.Lrecord_step\n    ldr x2,[x9]\n    addr x9,.Lrecord_pass\n    ldr x3,[x9]\n    addr x0,.Lrecord_error\n"
+                "    bl printf\n    mov w0,#1\n"
+                ".Lrecord_done:\n    ldp x19,x30,[sp],#32\n    ret\n"
+                ".Lrecord_compile_owned:\n"
+                "    stp x19,x20,[sp,#-64]!\n    stp x21,x22,[sp,#16]\n"
+                "    stp x23,x24,[sp,#32]\n    str x30,[sp,#48]\n"
+                "    mov x19,x0\n    mov x20,x1\n    mov x21,x2\n"
+                "    addr x22,.Lrecord_arena\n    addr x23,.Lrecord_env\n"
+                "    addr x0,.Lrecord_services\n    mov x1,#0\n    mov x2,#200\n    bl memset\n"
+                "    addr x0,.Lrecord_memo\n    mov x1,#0\n    ldr x2,=131080\n    bl memset\n"
+                "    addr x0,.Lrecord_scratch\n    mov x1,#0\n    mov x2,#96\n    bl memset\n"
+                "    mov x0,x22\n    ldr x1,=1572896\n    mov x2,#16384\n    mov x3,#1048576\n"
+                "    bl laxis_app_arena_init\n    cbnz x0,.Lrecord_child_done\n"
+                "    mov x0,x23\n    mov x1,x22\n    addr x2,.Lrecord_frames\n"
+                "    mov x3,#16\n    addr x4,.Lrecord_rows\n    mov x5,#256\n"
+                "    bl laxis_environment_init\n    cbnz x0,.Lrecord_child_done\n"
+                "    mov x0,x23\n    bl laxis_environment_begin\n    cbnz x0,.Lrecord_child_done\n"
+                "    mov x0,x23\n    bl laxis_environment_commit\n    cbnz x0,.Lrecord_child_done\n"
+                "    mov x0,x23\n    addr x1,.Lrecord_services\n    mov x2,#0\n"
+                "    mov x3,#64\n    mov x4,#0\n    mov x5,#64\n"
+                "    bl laxis_reader_studio_worker_private_services\n    cbnz x0,.Lrecord_child_done\n"
+                "    mov x0,x23\n    mov x1,x19\n    mov x2,x20\n"
+                "    addr x9,.Lrecord_step\n    mov x10,#1\n    str x10,[x9]\n    bl laxis_native_startup_literal_text\n    cmp x0,#0\n    b.lt .Lrecord_child_done\n"
+                "    addr x1,.Lrecord_args\n    str x0,[x1]\n    mov x0,x23\n    mov x2,#1\n"
+                "    addr x9,.Lrecord_step\n    mov x10,#2\n    str x10,[x9]\n    bl laxis_condition_fixture_source\n    cmp x0,#0\n    b.lt .Lrecord_child_done\n"
+                "    cbz x0,.Lrecord_bad_source\n    mov x24,x0\n"
+                "    mov x0,x22\n    bl laxis_reader_circular_session_words\n    mov x19,x0\n"
+                "    mov x0,x22\n    mov x1,x19\n    mov x2,x24\n"
+                "    addr x9,.Lrecord_step\n    mov x10,#3\n    str x10,[x9]\n    bl laxis_reader_text_value_ok\n    cbz x0,.Lrecord_bad_source\n"
+                "    mov x0,x22\n    mov x1,x19\n    mov x2,x24\n"
+                "    addr x9,.Lrecord_step\n    mov x10,#4\n    str x10,[x9]\n    bl laxis_reader_text_value_size\n    cmp x0,#0\n    b.le .Lrecord_bad_source\n"
+                "    mov x20,x0\n    mov x0,x22\n    mov x1,x19\n    mov x2,x24\n"
+                "    addr x9,.Lrecord_step\n    mov x10,#5\n    str x10,[x9]\n    bl laxis_reader_text_value_base\n    cmp x0,#0\n    b.le .Lrecord_bad_source\n"
+                "    mov x24,x0\n    ldr x1,=.Lrecord_listing_end-.Lrecord_listing\n"
+                "    cmp x20,x1\n    csel x0,x20,xzr,ne\n    b.ne .Lrecord_child_done\n"
+                "    addr x1,.Lrecord_listing\n    mov x2,x20\n    mov x0,x24\n"
+                "    bl memcmp\n    cbnz x0,.Lrecord_child_done\n"
+                "    addr x0,.Lrecord_listing_copy\n    mov x1,x24\n    mov x2,x20\n    bl memcpy\n"
+                "    addr x0,.Lrecord_listing_copy\n    mov x1,#65536\n    mov x2,#1\n"
+                "    bl mprotect\n    cbnz x0,.Lrecord_child_done\n    addr x0,.Lrecord_listing_copy\n"
+                "    mov x1,x20\n    addr x2,.Lrecord_scratch\n    addr x3,.Lrecord_memo\n    mov x4,x21\n"
+                "    addr x9,.Lrecord_step\n    mov x10,#6\n    str x10,[x9]\n    bl laxis_reader_condition_producer_record\n    mov x24,x0\n"
+                "    addr x0,.Lrecord_listing_copy\n    mov x1,#65536\n    mov x2,#3\n"
+                "    bl mprotect\n    cbnz x0,.Lrecord_child_done\n"
+                "    addr x0,.Lrecord_listing_copy\n    mov x1,#0\n    mov x2,#65536\n    bl memset\n"
+                "    mov x0,x24\n    b .Lrecord_child_done\n"
+                ".Lrecord_bad_source:\n    mov x0,#-52\n"
+                ".Lrecord_child_done:\n    ldp x21,x22,[sp,#16]\n    ldp x23,x24,[sp,#32]\n"
+                "    ldr x30,[sp,#48]\n    ldp x19,x20,[sp],#64\n    ret\n"
+                ".section .rodata\n.Lrecord_error: .asciz \"Condition record mismatch: %ld (stage %ld pass %ld)\\n\"\n"
+                ".Lrecord_source: .ascii \"(try (error \\\"plain\\\") (catch :warning skipped 0) (catch :error c 42))\"\n"
+                ".Lrecord_source_end:\n"
+                ".Lrecord_bad: .ascii \"(try (error \\\"plain\\\") (catch error c 42)\"\n"
+                ".Lrecord_bad_end:\n"
+                ".Lrecord_listing:\n"
+                (apply text+ (map (fn (byte) (text+ "    .byte " byte "\n")) (text->codepoints listing)))
+                ".Lrecord_listing_end:\n"
+                (condition-profile-ro-record ".Lrecord_expected" record -1 0)
+                ".bss\n.balign 16\n.Lrecord_scratch: .skip 96\n"
+                ".balign 16\n.Lrecord_memo: .skip 131080\n"
+                ".balign 16\n.Lrecord_actual: .skip 1441832\n"
+                ".balign 16\n.Lrecord_peer: .skip 1441832\n"
+                ".balign 16\n.Lrecord_arena: .skip 1572896\n"
+                ".balign 16\n.Lrecord_env: .skip 18496\n.Lrecord_frames: .skip 256\n.Lrecord_rows: .skip 8192\n"
+                ".Lrecord_services: .skip 200\n.Lrecord_args: .skip 8\n.Lrecord_step: .skip 8\n.Lrecord_pass: .skip 8\n.balign 16384\n.Lrecord_listing_copy: .skip 65536\n"
+                ".section .note.GNU-stack,\"\",%progbits\n"))))

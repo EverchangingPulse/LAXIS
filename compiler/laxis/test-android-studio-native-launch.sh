@@ -21,7 +21,8 @@ if [[ ${1:-} == --production-condition-profile ]]; then
             cat -- "$integrated/managed/arm64-$unit.lxs"; printf '\n'
         done
         cat -- "$integrated/boxed-restart-link-plan.lxs" "$integrated/boxed-restart-text-words.lxs" \
-            "$integrated/boxed-condition-profile.lxs" "$root/tests/native-condition-profile-proof-emitter.lxs"
+            "$integrated/boxed-condition-profile.lxs" "$integrated/boxed-condition-profile-build.lxs" \
+            "$root/tests/native-condition-profile-proof-emitter.lxs"
     } > "$work/compiler.lxs"
     "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-build-helpers \
         "$integrated/boxed-restart-link-plan.lxs" "$integrated/managed/arm64-boxed-restart-abi-emitter.lxs" \
@@ -54,7 +55,64 @@ if [[ ${1:-} == --production-condition-profile ]]; then
         }
     done
     timeout 10 "$qemu" "$work/proof.lxc"
+    rm -- "$work/proof.lxc"
     printf 'PASS: isolated condition profile, nine ARM64 cases; no resolver substitutions\n'
+    "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-reader-proof \
+        "$integrated/boxed-condition-profile.lxs" "$integrated/managed/arm64-closed-phase.lxs" \
+        "$integrated/managed/arm64-control-name-member?.lxs" "$root/tests/native-condition-profile-proof-emitter.lxs" \
+        > "$work/reader-task.lxd"
+    "$bootstrap" call-task "$root/tests/aot-compact-owner.lxs" compact-owner-runner no > "$work/reader-runner.lxd"
+    "$llvm/aarch64-linux-android26-clang" -static \
+        -Wl,--no-undefined,--gc-sections,--strip-debug,-z,max-page-size=16384,--wrap=laxis_studio_launch_services \
+        -x assembler "$work/reader-runner.lxd" "$work/reader-task.lxd" -x none "$root/standalone-proof/bionic-test-tls.S" \
+        -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/reader.lxc"
+    report=$(timeout 10 "$qemu" "$work/reader.lxc")
+    rm -- "$work/reader.lxc"
+    [[ $report == $'1\n0\n0\n0\n0\n0\n1' ]]
+    printf 'PASS: Studio native reader condition admission and five refusals\n'
+    cat -- "$integrated/managed/arm64-boxed-compiler-source-pack.lxs" \
+        "$root/tests/native-condition-source-owner.lxs" >> "$work/compiler.lxs"
+    "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-compiler-proof \
+        "$runtime/studio_boxed_selection_catalogue.lxd" "$integrated/managed" \
+        "$integrated/boxed-condition-profile.lxs" "$root/tests/native-condition-profile-proof-emitter.lxs" \
+        > "$work/profile-compiler.lxd"
+    # Match the Studio session owner budget, without changing its runtime cap.
+    sed -e 's/bl laxis_arena_init/bl laxis_app_arena_init/' -e 's/mov x2,#8192/mov x2,#16384/' -e 's/arena: .skip 1310752/arena: .skip 1572896/' \
+        "$work/reader-runner.lxd" > "$work/profile-runner.lxd"
+    "$llvm/aarch64-linux-android26-clang" -static \
+        -Wl,--no-undefined,--gc-sections,--strip-debug,-z,max-page-size=16384,--wrap=laxis_studio_launch_services \
+        -x assembler "$work/profile-runner.lxd" "$work/profile-compiler.lxd" -x none "$root/standalone-proof/bionic-test-tls.S" \
+        -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/profile-compiler.lxc"
+    if ! timeout 30 "$qemu" "$work/profile-compiler.lxc" > "$work/native-listing.lxd"; then
+        head -n 10 "$work/native-listing.lxd" >&2; exit 1
+    fi
+    rm -- "$work/profile-compiler.lxc"
+    "$bootstrap" call-task "$work/compiler.lxs" condition-profile-reference no | sed '/^$/d' > "$work/reference-listing.lxd"
+    cmp -- "$work/reference-listing.lxd" "$work/native-listing.lxd"
+    printf 'PASS: Native condition compiler listing matches exact bootstrap reference\n'
+    "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-record-proof \
+        "$integrated/boxed-restart-link-plan.lxs" "$integrated/boxed-condition-profile-build.lxs" \
+        "$work/qualified.lxs" "$runtime/native_boxed_condition_producer.lxs" \
+        "$integrated/boxed-condition-profile.lxs" "$integrated/managed" > "$work/profile-record.lxd"
+    "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-record-runner no > "$work/record-runner.lxd"
+    "$llvm/aarch64-linux-android26-clang" -static \
+        -Wl,--no-undefined,--gc-sections,--strip-debug,-z,max-page-size=16384,--wrap=laxis_studio_launch_services \
+        -x assembler "$work/record-runner.lxd" "$work/profile-record.lxd" "$work/profile-compiler.lxd" -x none "$root/standalone-proof/bionic-test-tls.S" \
+        -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/profile-record.lxc"
+    timeout 10 "$qemu" "$work/profile-record.lxc"
+    rm -- "$work/profile-record.lxc"
+    printf 'PASS: Two independent condition records match the exact bootstrap reference; malformed source leaves output untouched\n'
+    "$bootstrap" call-task "$work/compiler.lxs" condition-source-fixture-emit \
+        "$runtime/native_boxed_condition_source.lxs" "$root/tests/native-condition-source-owner.lxs" \
+        > "$work/source-owner.lxd"
+    "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-record-runner borrowed > "$work/borrowed-runner.lxd"
+    "$llvm/aarch64-linux-android26-clang" -static \
+        -Wl,--no-undefined,--gc-sections,--strip-debug,-z,max-page-size=16384,--wrap=laxis_studio_dispatch,--wrap=laxis_studio_launch_services \
+        -x assembler "$work/source-owner.lxd" "$work/borrowed-runner.lxd" "$work/profile-record.lxd" "$work/profile-compiler.lxd" -x none "$root/standalone-proof/bionic-test-tls.S" \
+        -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/source-owner.lxc"
+    mkdir -- "$work/owner-workspace"
+    timeout 10 "$qemu" "$work/source-owner.lxc" "$work/owner-workspace"
+    printf 'PASS: Locked Studio Run matches both records; rejected, abandoned and pending snapshots cleanly retire\n'
     exit 0
 fi
 if [[ ${1:-} == --production-managed-transfer ]]; then

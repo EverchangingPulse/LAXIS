@@ -1,0 +1,189 @@
+; Exercise the actual Run request and generation. The wrapper runs stock
+; dispatch, then inspects its committed buffer before the caller unlocks.
+; Only the private condition compilation is invoked: no condition activation.
+(defn condition_source_fixture_guards ((owner :i64) (generation :i64) (expected :i64)) :i64
+    (let ((source (condition_source_buffer owner)) (nontext (fixture_integer owner 42))
+          (arena (condition_source_arena owner)))
+        (let ((before (word_buffer_get arena 0 4)))
+            (if (= (condition_source_checked_length owner generation source) expected)
+                (if (= (condition_source_checked_length owner (- generation 1) source) -52)
+                    (if (= (condition_source_checked_length owner (+ generation 1) source) -52)
+                        (if (= (condition_source_checked_length owner generation 0) -52)
+                            (if (= (condition_source_checked_length owner generation 16385) -52)
+                                (if (= (condition_source_checked_length owner generation nontext) -52)
+                                    (= (word_buffer_get arena 0 4) before) 0)
+                                0)
+                            0)
+                        0)
+                    0)
+                0))))
+
+(defn condition_source_fixture_abandon ((owner :i64) (generation :i64) (receipt :i64)) :i64
+    (if (= (condition_source_copy_start owner generation receipt) 0)
+        (if (= (condition_source_copy_take owner (+ generation 1) receipt) -52)
+            (if (= (condition_source_copy_release owner receipt) 0)
+                (condition_source_receipt_empty receipt)
+                0)
+            0)
+        0))
+
+(defn condition_source_fixture_hold ((owner :i64) (generation :i64) (receipt :i64)) :i64
+    ; A sealing failure and unmap failure leave the same allocation pending.
+    (let ((fail (fixture_faults 2)))
+        (if (= (condition_source_copy_start owner generation receipt) -53)
+            (if (= (word_buffer_get receipt 3 4) 4)
+                (if (= (condition_source_copy_take owner generation receipt) -52)
+                    (= (condition_source_copy_start owner generation receipt) -50)
+                    0)
+                0)
+            0)))
+
+(defn condition_source_fixture_compile ((owner :i64) (generation :i64) (receipt :i64)) :i64
+    ; Normal close failure is also pending, even after the consumer returns.
+    (if (= (condition_source_copy_start owner generation receipt) 0)
+        (let ((snapshot (condition_source_copy_take owner generation receipt)))
+            (if (< snapshot 0) snapshot
+                (if (= (condition_source_copy_take owner generation receipt) -52)
+                    (let ((compiled (fixture_dual_records (+ snapshot 8) (word_buffer_get snapshot 0 1)))
+                          (arm (fixture_faults 1)))
+                        (if (= (condition_source_copy_release owner receipt) -53)
+                            (if (= (word_buffer_get receipt 3 4) 4)
+                                (if (= (condition_source_copy_take owner generation receipt) -52)
+                                    (if (= (condition_source_copy_release owner receipt) 0) compiled -87)
+                                    -88)
+                                -89)
+                            -90))
+                    -91)))
+        -92))
+
+(defn condition_source_fixture_dispatch ((owner :i64) (fd :i64) (a :i64)
+    (b :i64) (c :i64) (d :i64) (e :i64) (f :i64)) :i64
+    (let ((receipt (fixture_receipt)))
+        (if (= (condition_source_copy_release owner receipt) 0)
+            (let ((reply (fixture_dispatch owner fd a b c d e f)))
+                (if (< reply 0) reply
+                    (let ((generation (fixture_begin owner)))
+                        (if (< 0 generation)
+                            (if (if (= (condition_source_copy_start owner (- generation 1) receipt) -52)
+                                    (condition_source_fixture_guards owner generation f) 0)
+                                (if (condition_source_fixture_abandon owner generation receipt)
+                                    (if (= generation 1)
+                                        (if (condition_source_fixture_hold owner generation receipt) reply -93)
+                                        (if (= (condition_source_fixture_compile owner generation receipt) 0) reply -83))
+                                    -94)
+                                -82)
+                            -84))))
+            -95)))
+
+(defn condition_source_fixture_request ((owner :i64) (page :i64)) :i64
+    (let ((request (+ page 64)) (receipt (fixture_receipt)))
+        (let ((a (word_buffer_set request 0 9 owner))
+              (b (word_buffer_set request 1 9 (fixture_event)))
+              (c (word_buffer_set request 2 9 8))
+              (d (word_buffer_set request 5 9 (fixture_input)))
+              (e (word_buffer_set request 6 9 (fixture_input_size)))
+              (f (word_buffer_set request 7 9 (fixture_consumer_ptr))))
+            (let ((result (fixture_request request)))
+                (if (= result 0)
+                    (let ((generation (word_buffer_get (condition_source_generation_slot owner) 0 1)))
+                        (if (if (= generation 1)
+                                (if (= (word_buffer_get receipt 3 4) 4)
+                                    (if (= (condition_source_copy_take owner generation receipt) -52)
+                                        (= (condition_source_copy_release owner receipt) -52) 0) 0)
+                                0)
+                            (let ((second (fixture_request request)))
+                                (if (= second 0)
+                                    (if (condition_source_receipt_empty receipt) 0 13)
+                                    second))
+                            12))
+                    result)))))
+
+(defn condition_source_fixture_workspace ((page :i64) (path :i64)) :i64
+    (let ((fd (fixture_open path 16384 0)))
+        (if (< 2147483647 fd) 3
+            (let ((base (word_buffer_set page 0 3 (+ page 4096)))
+                  (bound (word_buffer_set page 1 3 1048576)))
+                (let ((initial (fixture_start fd 0 0 0 0 page (+ page 24) 0))
+                      (closed (fixture_close fd)))
+                    (if (< initial 0) 4
+                        (let ((owner (word_buffer_get page 3 4)))
+                            (let ((status (condition_source_fixture_request owner page)))
+                                (let ((done (fixture_destroy owner))) status)))))))))
+
+(defn condition_source_fixture_main ((argc :i64) (argv :i64)) :i64
+    (if (= argc 2)
+        (let ((page (fixture_map 0 1052672 3 34 -1 0)))
+            (if (< 0 page)
+                (let ((status (condition_source_fixture_workspace page (word_buffer_get argv 1 2))))
+                    (let ((closed (fixture_unmap page 1052672))) status))
+                2))
+        1))
+
+(defn condition-source-fixture-emit (checker fixture)
+    (list true
+        (text+ (arm64-standalone-reader-unit
+            (append (read (text+ "(" (read-text-file checker) "\n)"))
+                    (filter (fn (form) (not (eq? (at form 1) 'condition-source-fixture-emit)))
+                        (read (text+ "(" (read-text-file fixture) "\n)"))))
+            '((native_buffer_capability 0 "")
+              (condition_source_live 1 "laxis_reader_session_joint_live")
+              (condition_source_generation_slot 1 "laxis_reader_session_joint_generation")
+              (condition_source_arena 1 "laxis_reader_session_owner_arena")
+              (condition_source_words 1 "laxis_reader_circular_session_words")
+              (condition_source_text_ok 3 "laxis_reader_text_value_ok")
+              (condition_source_text_size 3 "laxis_reader_text_value_size")
+              (condition_source_text_base 3 "laxis_reader_text_value_base")
+              (condition_source_buffer 1 ".Lcondition_source_fixture_buffer")
+              (condition_source_map 6 "mmap") (condition_source_unmap 2 ".Lcondition_source_fixture_unmap")
+              (condition_source_copy 3 "memcpy") (condition_source_protect 3 ".Lcondition_source_fixture_protect")
+              (fixture_faults 1 ".Lcondition_source_fixture_faults")
+              (fixture_receipt 0 ".Lcondition_source_fixture_receipt_ptr")
+              (fixture_integer 2 "laxis_native_box_literal_i64")
+              (fixture_begin 1 "laxis_reader_session_joint_begin")
+              (fixture_dispatch 8 "__real_laxis_studio_dispatch")
+              (fixture_request 1 "laxis_reader_studio_owner_session_request")
+              (fixture_dual_records 2 "laxis_condition_fixture_dual_records")
+              (fixture_event 0 ".Lcondition_source_fixture_event")
+              (fixture_input 0 ".Lcondition_source_fixture_input")
+              (fixture_input_size 0 ".Lcondition_source_fixture_input_size")
+              (fixture_consumer_ptr 0 ".Lcondition_source_fixture_consumer_ptr")
+              (fixture_open 3 "open") (fixture_close 1 "close")
+              (fixture_map 6 "mmap") (fixture_unmap 2 "munmap")
+              (fixture_start 8 "laxis_studio_owner_start_json") (fixture_destroy 1 "laxis_studio_owner_destroy")))
+            ".hidden laxis_reader_condition_source_checked_length\n"
+            ".hidden laxis_reader_condition_source_generation_current\n"
+            ".global main\n.set main,laxis_reader_condition_source_fixture_main\n"
+            ".global __wrap_laxis_studio_dispatch\n.set __wrap_laxis_studio_dispatch,laxis_reader_condition_source_fixture_dispatch\n"
+            ".text\n.Lcondition_source_fixture_consumer_ptr:\n"
+            "    adr x0,.Lcondition_source_fixture_consumer\n    ret\n"
+            ".Lcondition_source_fixture_consumer:\n    mov x0,#0\n    ret\n"
+            ".Lcondition_source_fixture_buffer:\n"
+            "    adr x1,.Lcondition_source_fixture_key\n    mov x2,#6\n"
+            "    b laxis_native_committed_read\n"
+            ".Lcondition_source_fixture_event:\n"
+            "    adr x0,.Lcondition_source_fixture_run\n    ret\n"
+            ".Lcondition_source_fixture_input:\n"
+            "    adr x0,.Lcondition_source_fixture_program\n    ret\n"
+            ".Lcondition_source_fixture_input_size:\n"
+            "    ldr x0,=.Lcondition_source_fixture_program_end-.Lcondition_source_fixture_program\n    ret\n"
+            ".Lcondition_source_fixture_key:\n    .ascii \"buffer\"\n"
+            ".Lcondition_source_fixture_run:\n    .ascii \"run-mode\"\n"
+            ".Lcondition_source_fixture_program:\n"
+            "    .ascii \"(try (error \\\"plain\\\") (catch :warning skipped 0) (catch :error c 42))\"\n"
+            ".Lcondition_source_fixture_program_end:\n"
+            ".hidden laxis_reader_condition_source_copy_start\n"
+            ".hidden laxis_reader_condition_source_copy_take\n"
+            ".hidden laxis_reader_condition_source_copy_failure\n"
+            ".text\n.p2align 2\n.Lcondition_source_fixture_receipt_ptr:\n"
+            "    adrp x0,.Lcondition_source_fixture_receipt\n    add x0,x0,:lo12:.Lcondition_source_fixture_receipt\n    ret\n"
+            ".Lcondition_source_fixture_faults:\n"
+            "    adrp x9,.Lcondition_source_fixture_fault_flag\n    add x9,x9,:lo12:.Lcondition_source_fixture_fault_flag\n    str x0,[x9]\n    ret\n"
+            ".Lcondition_source_fixture_unmap:\n"
+            "    adrp x9,.Lcondition_source_fixture_fault_flag\n    add x9,x9,:lo12:.Lcondition_source_fixture_fault_flag\n    ldr x10,[x9]\n    cmp x10,#1\n"
+            "    b.eq 1f\n    b munmap\n1:  str xzr,[x9]\n    mov x0,#-1\n    ret\n"
+            ".Lcondition_source_fixture_protect:\n"
+            "    adrp x9,.Lcondition_source_fixture_fault_flag\n    add x9,x9,:lo12:.Lcondition_source_fixture_fault_flag\n    ldr x10,[x9]\n    cmp x10,#2\n"
+            "    b.eq 1f\n    b mprotect\n1:  mov x10,#1\n    str x10,[x9]\n    mov x0,#-1\n    ret\n"
+            ".bss\n.balign 8\n.Lcondition_source_fixture_receipt: .skip 32\n"
+            ".Lcondition_source_fixture_fault_flag: .skip 8\n"
+            ".hidden laxis_reader_condition_source_copy_release\n")))

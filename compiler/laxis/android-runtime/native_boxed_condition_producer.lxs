@@ -1,0 +1,21 @@
+; Compiler-owned listing only. The caller retains the immutable bytes until
+; both stock text scans return; it does not supply or choose a record.
+; The condition import plan is the only substituted compiler phase.
+(defn condition_producer_in_metadata
+    ((owner :i64) (address :i64) (length :i64) (scratch :i64) (memo :i64) (out :i64)) :i64
+    (let ((args (+ scratch 64)))
+        (let ((scanned (condition_producer_scan owner address length args memo 0)))
+            (if (< scanned 0) scanned
+                (if (= (word_buffer_set args 0 4 scanned) 0)
+                    (let ((metadata (condition_producer_finalize owner args 1)))
+                        (if (< metadata 0) metadata
+                            (condition_producer_encode owner metadata address length scratch memo out)))
+                    -53)))))
+
+(defn condition_producer_record
+    ((address :i64) (length :i64) (scratch :i64) (memo :i64) (out :i64)) :i64
+    (let ((owner (condition_producer_open)))
+        (if (< 0 owner)
+            (condition_producer_close owner
+                (condition_producer_in_metadata owner address length scratch memo out))
+            -53)))

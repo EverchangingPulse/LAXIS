@@ -1,0 +1,43 @@
+; Build-owned qualification of the checked compiler's link-plan and table.
+; Reuse exact definitions in an isolated namespace, not stock rebinding.
+(defn condition-profile-find-name (name rows)
+    (if (null? rows) nil
+        (if (eq? name (car (car rows))) (car rows)
+            (condition-profile-find-name name (cdr rows)))))
+
+(defn condition-profile-rename (node renames)
+    (if (cons? node)
+        (cons (condition-profile-rename (car node) renames)
+              (condition-profile-rename (cdr node) renames))
+        (let ((row (if (symbol? node) (condition-profile-find-name node renames) nil)))
+            (if (null? row) node (cdr row)))))
+
+(defn condition-profile-form (name forms)
+    (if (null? forms) (error "Missing condition profile bootstrap helper")
+        (let ((form (car forms)))
+            (if (if (cons? form) (if (eq? (car form) 'defn) (eq? (at form 1) name) false) false)
+                form (condition-profile-form name (cdr forms))))))
+
+(defn emit-condition-profile-build-helpers (plan abi)
+    (let ((renames '((arm64-restart-link-imports . arm64-condition-profile-imports)
+                     (arm64-restart-link-plan . arm64-condition-profile-link)
+                     (arm64-restart-finalize-layout . arm64-condition-profile-finalize)
+                     (arm64-restart-abi-import-table-named . arm64-condition-profile-table)))
+          (forms (append (read (text+ "(" (read-text-file plan) "\n)"))
+                         (read (text+ "(" (read-text-file abi) "\n)")))))
+        (list true (apply text+ (map (fn (name)
+            (text+ (condition-profile-rename (condition-profile-form name forms) renames) "\n"))
+            '(arm64-restart-link-plan arm64-restart-finalize-layout arm64-restart-abi-import-table-named))))))
+
+(defn arm64-condition-profile-record (form)
+    (let ((listing (arm64-condition-profile-listing form)))
+        (let ((state (arm64-restart-collect-layout listing)))
+            (arm64-restart-flat-image-record
+                (arm64-restart-canonical-image-with-layout listing
+                    (arm64-condition-profile-finalize (at state 0) (at state 1) (at state 2) (at state 3)))))))
+
+
+; Native compiler task: the stock scanner returns a rejected/validated typed
+; layout, and this entry changes only resolution in the private manifest.
+(defn arm64-condition-profile-finalize-collected (state)
+    (arm64-condition-profile-finalize (at state 0) (at state 1) (at state 2) (at state 3)))
