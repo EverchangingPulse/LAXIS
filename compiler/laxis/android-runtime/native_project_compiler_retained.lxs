@@ -1,0 +1,68 @@
+; Opt-in glue for a locked Studio request. These are private fixed calls,
+; not process-wide handles. The selecting profile supplies the named slot
+; in its exact allocation and the committed Project authority probe.
+; stat is the current native caller's private fstat scratch, never guest data.
+(defn project_retained_workspace_live ((owner :i64) (fd :i64) (stat :i64)) :i64
+    (if (= (session_joint_live owner) 1)
+        (if (if (< -1 fd) (< fd 2147483647) 0)
+            (if (= fd (session_owner_fd owner))
+                (if (= (+ fd 1) (launch_request_fd owner))
+                    (launch_request_identity owner fd stat)
+                    0)
+                0)
+            0)
+        0))
+
+(defn project_retained_request_live ((owner :i64) (fd :i64) (project :i64)
+                                    (generation :i64) (stat :i64)) :i64
+    (if (= (project_retained_workspace_live owner fd stat) 1)
+        (if (if (< 0 project) (< 0 generation) 0)
+            (= (project_retained_committed_scope owner project generation) 1)
+            0)
+        0))
+
+; A stage lease checks the current committed project and independent
+; request generation, not merely the scalar tuple in the compiler sidecar.
+; This does not authenticate source artifacts and cannot activate them.
+(defn project_retained_context ((owner :i64) (fd :i64) (project :i64)
+                               (generation :i64) (stat :i64)) :i64
+    (if (= (project_retained_request_live owner fd project generation stat) 1)
+        (let ((slot (project_retained_named_slot owner)))
+            (if (word_buffer_valid slot 1)
+                (let ((context (word_buffer_get slot 0 1)))
+                    (if (= context 0)
+                        (let ((new_context (project_compiler_allocate owner)))
+                            (if (< 0 new_context)
+                                (let ((saved (word_buffer_set slot 0 1 new_context))) new_context)
+                                new_context))
+                        (if (project_compiler_owns context owner) context -52)))
+                -52))
+        -52))
+
+; The raw request invokes this before handing its reply to the existing
+; consume callback. On failure it must not forward the earlier response.
+; Failed cleanup leaves the exact sidecar private in its named owner slot.
+(defn project_retained_before_reply ((owner :i64) (status :i64)) :i64
+    (if (= (session_joint_live owner) 1)
+        (let ((slot (project_retained_named_slot owner)))
+            (if (word_buffer_valid slot 1)
+                (let ((context (word_buffer_get slot 0 1)))
+                    (if (= context 0)
+                        status
+                        (let ((cleaned (project_compiler_drain context owner)))
+                            (if (= cleaned 0) status cleaned))))
+                -52))
+        -52))
+
+; Called exclusively while the original Studio owner lock is held, before
+; parent destruction. Clear only after child teardown/unmap really succeeded.
+(defn project_retained_before_destroy ((owner :i64)) :i64
+    (if (= (session_joint_live owner) 1)
+        (let ((slot (project_retained_named_slot owner)))
+            (if (word_buffer_valid slot 1)
+                (let ((context (word_buffer_get slot 0 1)))
+                    (if (= context 0) 0
+                        (let ((closed (project_compiler_close context owner)))
+                            (if (= closed 0) (word_buffer_set slot 0 1 0) closed))))
+                -52))
+        -52))

@@ -1,0 +1,111 @@
+; Native thin fixture: actual owner root layout and lock, actual fstat/open,
+; retained controller and map teardown. The committed-project probe and
+; compiler body are deterministic test leaves; this is not a Studio seed.
+(defn fixture_state () :i64 (static_word_buffer 5))
+(defn fixture_stat () :i64 (static_word_buffer 24))
+(defn fixture_field ((index :i64)) :i64 (word_buffer_get (fixture_state) index 5))
+(defn fixture_save ((index :i64) (value :i64)) :i64
+    (word_buffer_set (fixture_state) index 5 value))
+
+(defn project_compiler_owner_locked ((owner :i64)) :i64 (session_joint_live owner))
+(defn project_retained_named_slot ((owner :i64)) :i64 (+ owner (session_owner_bytes)))
+(defn project_retained_committed_scope ((owner :i64) (project :i64) (generation :i64)) :i64
+    (if (= owner (fixture_field 0))
+        (if (= project (fixture_field 1)) (= generation (fixture_field 2)) 0)
+        0))
+
+(defn project_compiler_live_request ((owner :i64) (fd :i64) (project :i64) (generation :i64)) :i64
+    (project_retained_request_live owner fd project generation (fixture_stat)))
+
+(defn pair_lease_live ((context :i64) (scope :i64) (generation :i64)) :i64
+    (project_compiler_pair_lease context scope generation))
+
+(defn pair_unmap ((base :i64) (count :i64)) :i64
+    (if (= (fixture_field 4) 1) -53 (fixture_unmap base count)))
+
+(defn project_compiler_stage ((context :i64) (capture :i64) (generation :i64)) :i64
+    (let ((recorded (fixture_save 3 (+ (fixture_field 3) 1)))
+          (image (fixture_map 0 32768 3 34 -1 0))
+          (receipt (project_compiler_receipt context)))
+        (if (< 0 image)
+            (let ((owner (word_buffer_set receipt 1 7 context))
+                  (epoch (word_buffer_set receipt 2 7 generation))
+                  (scope (word_buffer_set receipt 3 7 (project_compiler_scope context)))
+                  (mapping (word_buffer_set receipt 4 7 image))
+                  (first (word_buffer_set receipt 5 7 1))
+                  (second (word_buffer_set receipt 6 7 1)))
+                (word_buffer_set receipt 0 7 2))
+            -53)))
+
+(defn fixture_root ((owner :i64) (fd :i64) (stat :i64)) :i64
+    (let ((prefix (+ owner (session_owner_environment_bytes))))
+        (let ((head (word_buffer_set owner 14 2311 prefix))
+              (arena (word_buffer_set owner 0 2311 (session_owner_arena owner)))
+              (frames (word_buffer_set owner 1 2311 (session_owner_frames owner)))
+              (rows (word_buffer_set owner 2 2311 (session_owner_rows owner)))
+              (role (word_buffer_set prefix 15 25 3))
+              (self (word_buffer_set prefix 2 25 owner))
+              (dev (word_buffer_set owner 16 2311 (word_buffer_get stat 0 24)))
+              (ino (word_buffer_set owner 17 2311 (word_buffer_get stat 1 24)))
+              (saved (word_buffer_set (session_owner_fd_slot owner) 0 1 fd))
+              (registered (fixture_save 0 owner))
+              (project (fixture_save 1 70))
+              (generation (fixture_save 2 12)))
+            0)))
+
+(defn fixture_retire ((owner :i64) (context :i64)) :i64
+    (let ((injected (fixture_save 4 1))
+          (returned (word_buffer_set owner 15 2311 0)))
+        (if (= (project_retained_before_reply owner 42) -53)
+            (if (= (project_compiler_discoverable context owner 12) 0)
+                (if (= (project_retained_before_destroy owner) -53)
+                    (if (= (word_buffer_get (project_retained_named_slot owner) 0 1) context)
+                        (let ((recovered (fixture_save 4 0)))
+                            (if (= (project_retained_before_reply owner 42) 42)
+                                (if (= (project_retained_before_destroy owner) 0)
+                                    (if (= (word_buffer_get (project_retained_named_slot owner) 0 1) 0)
+                                        (if (= (fixture_field 3) 1) 0 79) 78) 77) 76))
+                        75) 74) 73) 72)))
+
+(defn fixture_admitted ((owner :i64) (fd :i64) (other :i64)) :i64
+    (let ((active (word_buffer_set owner 15 2311 (+ fd 1))))
+        (if (= (project_retained_context owner other 70 12 (fixture_stat)) -52)
+            (if (= (project_retained_context owner fd 71 12 (fixture_stat)) -52)
+                (if (= (project_retained_context owner fd 70 11 (fixture_stat)) -52)
+                    (let ((context (project_retained_context owner fd 70 12 (fixture_stat))))
+                        (if (< 0 context)
+                            (if (= (project_compiler_request context owner fd 70 12 23) 1)
+                                (if (= (project_compiler_discoverable context owner 12) 1)
+                                    (let ((switched (fixture_save 1 71)))
+                                        (if (= (project_compiler_discoverable context owner 12) 0)
+                                            (fixture_retire owner context) 69))
+                                    68)
+                                67)
+                            66))
+                    65)
+                64)
+            63)))
+
+(defn fixture_run ((owner :i64) (fd :i64) (other :i64)) :i64
+    (let ((prepared (fixture_root owner fd (fixture_stat)))
+          (lock (session_owner_lock owner)))
+        (if (= (project_retained_context owner fd 70 12 (fixture_stat)) -52)
+            (if (= (fixture_claim lock) 1)
+                (let ((status (if (= (project_retained_context owner fd 70 12 (fixture_stat)) -52)
+                                  (fixture_admitted owner fd other) 70)))
+                    (let ((unlocked (fixture_unlock lock))) status))
+                62)
+            61)))
+
+(defn project_test_main () :i64
+    (let ((fd (fixture_open (fixture_path) 0 0))
+          (other (fixture_open (fixture_path) 0 0))
+          (owner (fixture_map 0 (+ (session_owner_bytes) 8) 3 34 -1 0)))
+        (if (if (< 0 owner) (if (< -1 fd) (< -1 other) 0) 0)
+            (if (= (launch_request_fstat fd (fixture_stat)) 0)
+                (let ((status (fixture_run owner fd other)))
+                    (let ((gone (fixture_unmap owner (+ (session_owner_bytes) 8)))
+                          (first (fixture_close fd)) (second (fixture_close other)))
+                        status))
+                59)
+            58)))
