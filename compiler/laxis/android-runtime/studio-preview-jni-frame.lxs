@@ -1,0 +1,34 @@
+; Private Android frame-copy adapter. This is not a guest operation. Only
+; the live JNI token crosses the Java boundary; native owners stay private.
+; Status: positive bytes copied, zero when no frame exists, or negative.
+(defn sj_preview_capture ((token :i64) (staging :i64) (capacity :i64)) :i64
+    (let ((gate (sj_gate)))
+        (if (= (sj_trylock gate) 0)
+            (let ((owner (sj_lookup (sj_slots) token)))
+                (let ((result (if (< 0 owner) (sj_preview_frame owner staging capacity) -50)))
+                    (let ((unlocked (sj_unlock gate))) result)))
+            -50)))
+
+(defn sj_preview_copy_frame ((jni :i64) (array :i64) (staging :i64)
+                             (capacity :i64) (size :i64)) :i64
+    (if (< 0 size)
+        (if (if (< 39 size) (if (< capacity size) 0 (= (* (word_div size 8) 8) size)) 0)
+            (let ((copied (sj_set_bytes jni array size staging)))
+                (if (= (sj_exception jni) 0) size -3))
+            -52)
+        size))
+
+(defn sj_preview_read_frame ((jni :i64) (type :i64) (token :i64) (array :i64)) :i64
+    (if (if (< 0 token) (if (= array 0) 0 (= (sj_exception jni) 0)) 0)
+        (let ((capacity (sj_length jni array)))
+            (if (= (sj_exception jni) 0)
+                (if (if (< 39 capacity) (< capacity 134217729) 0)
+                    (let ((staging (sj_map 0 capacity 3 34 -1 0)))
+                        (if (< 0 staging)
+                            (let ((size (sj_preview_capture token staging capacity)))
+                                (let ((status (sj_preview_copy_frame jni array staging capacity size)))
+                                    (let ((released (sj_unmap staging capacity))) status)))
+                            -53))
+                    -53)
+                -3))
+        -3))
