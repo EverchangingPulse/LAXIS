@@ -1,0 +1,42 @@
+; Non-executing compiler-owned tag 6 action and separate physical facts.
+; No fragments, coordinates, peer signatures or candidate bytes come from the
+; caller. The scoped import and emission share one authoritative reader pass.
+; This does not admit a named action into the scalar packet or verifier.
+(defn arm64-aot-direct-peer-span (rows ordinal points size)
+    (let ((cursor (list points 0 1 1 0)) (index 0) (remaining rows) (result nil))
+        (loop (not (< ordinal index))
+            (let ((row (car remaining)))
+                (let ((start (car row)) (end (at row 1)) (previous-end (at cursor 4)))
+                    (arm64-require (if (< start previous-end) false
+                        (if (< start end) (not (< size end)) false))
+                        "Invalid direct AOT source span")
+                    (set cursor (arm64-aot-owned-advance-location cursor start end))
+                    (if (= index ordinal)
+                        (set result (list start end (at cursor 2) (at cursor 3) previous-end))
+                        nil)))
+            (set remaining (cdr remaining))
+            (set index (+ index 1)))
+        result))
+
+; Legacy readers measure from previous form END, not the next expression's
+; START. Before previous end preserve only LF (including LF in CRLF); from
+; previous end through this form preserve every byte, including leading trivia.
+(defn arm64-aot-direct-peer-padded (source points span)
+    (let ((index 0) (prefix nil) (before (at span 4)))
+        (loop (< index before)
+            (set prefix (cons (if (= (car points) 10) 10 32) prefix))
+            (set points (cdr points))
+            (set index (+ index 1)))
+        (text+ (codepoints->text (reverse prefix)) (text-slice source before (at span 1)))))
+
+(defn arm64-aot-owned-direct-peer (entry sources caller-index)
+    (let ((captured (arm64-aot-owned-direct-import-capture entry sources caller-index)))
+        (let ((relation (car captured)) (source (at captured 1)) (rows (at captured 2)))
+            (let ((points (text->codepoints source)))
+                (arm64-aot-owned-ascii! points)
+                (let ((span (arm64-aot-direct-peer-span rows caller-index points (length points))))
+                    (let ((padded (arm64-aot-direct-peer-padded source points span))
+                          (form (at (at rows caller-index) 2))
+                          (signature (cons (at relation 4) (at relation 6))))
+                        (list (arm64-aot-emit-peer-artifact padded form (list signature))
+                              relation span)))))))

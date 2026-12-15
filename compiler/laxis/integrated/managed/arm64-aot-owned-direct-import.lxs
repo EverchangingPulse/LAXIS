@@ -139,7 +139,7 @@
                         (list entry caller-index dependency load-index
                             (car export) (at export 1) (at export 2))))))))
 
-(defn arm64-aot-owned-direct-import (entry sources caller-index)
+(defn arm64-aot-owned-direct-import-capture (entry sources caller-index)
     (let ((keys (arm64-aot-owned-input-keys sources)))
         (arm64-require (if (= (length keys) 2) (eq? (at keys 1) entry) false)
             "Direct AOT scope needs one dependency followed by its caller")
@@ -148,4 +148,8 @@
                 (arm64-require (if (= (length plan) 2)
                     (if (eq? (car (car plan)) dependency) (eq? (car (at plan 1)) entry) false) false)
                     "Direct AOT scope must be the exact reachable source order")
-                (arm64-aot-direct-relation entry dependency captures caller-index)))))
+                (list (arm64-aot-direct-relation entry dependency captures caller-index)
+                    (at (at plan 1) 1) (arm64-aot-direct-reader-rows captures entry))))))
+
+(defn arm64-aot-owned-direct-import (entry sources caller-index)
+    (car (arm64-aot-owned-direct-import-capture entry sources caller-index)))
