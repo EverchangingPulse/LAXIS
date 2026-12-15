@@ -412,11 +412,12 @@
         (if (= (word_buffer_get marks at words) 1) at
             (heap_console_last_mark marks words (- at 1)))))
 
-; Read-only cut point for a future slot-only, nonmoving retirement pass.
-; Capture checks the entire workspace before exposing the split to marking.
-; A successful plan never changes the arena, including its text frontier.
-(defn native_heap_console_slot_cut ((env :i64) (aw :i64) (session :i64)
-                                   (scratch :i64) (sw :i64)) :i64
+; Snapshot layout is [roots | marks | work queue]. The returned length
+; is the exact number of words before the mark bitmap (including nil).
+; Consumers must not infer the split from a possibly changed arena header.
+; This computes reachability only; it does not reserve or publish slots.
+(defn native_heap_console_marked_words ((env :i64) (aw :i64) (session :i64)
+                                       (scratch :i64) (sw :i64)) :i64
     (let ((roots (native_heap_capture_console_roots env aw session scratch sw)))
         (if (< roots 0) roots
             (let ((arena (word_buffer_get env 0 2311)) (used (- roots 1))
@@ -425,5 +426,11 @@
                     (let ((symbols (heap_console_pin_symbols arena aw scratch roots 1)))
                         (if (< symbols 0) symbols
                             (let ((live (native_heap_mark_root_bitmap arena aw scratch roots marks mw)))
-                                (if (< live 0) live
-                                    (heap_console_last_mark marks mw used))))))))))
+                                (if (< live 0) live roots)))))))))
+
+; Read-only cut point for slot-only, nonmoving retirement.
+(defn native_heap_console_slot_cut ((env :i64) (aw :i64) (session :i64)
+                                   (scratch :i64) (sw :i64)) :i64
+    (let ((roots (native_heap_console_marked_words env aw session scratch sw)))
+        (if (< roots 0) roots
+            (heap_console_last_mark (+ scratch (* roots 8)) (- sw roots) (- roots 1)))))

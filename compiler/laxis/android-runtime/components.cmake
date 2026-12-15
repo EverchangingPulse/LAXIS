@@ -649,6 +649,10 @@ function(laxis_generate_workspace_seed target)
         endforeach()
     endif()
     if(seed_PRODUCTION)
+        target_link_options("${target}" INTERFACE
+            "LINKER:--wrap=laxis_native_startup_pair"
+            "LINKER:--wrap=laxis_native_cell_new"
+            "LINKER:--wrap=laxis_native_box_i64")
         set(services_profile)
         if(seed_OWNED_SERVICES)
             set(services_profile OWNED_SERVICES)

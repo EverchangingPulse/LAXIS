@@ -11,8 +11,14 @@
 ; allocation ledger belongs beyond that entire legacy reservation.
 (defn worker_program_service_ledger ((env :i64)) :i64
     (+ (worker_program_session env) (worker_services_bytes)))
+; Extra private storage belongs to the same mapping and is released on close.
+; With N slots, at most N/2 isolated free runs require N words.
+(defn worker_program_console_ranges ((env :i64)) :i64
+    (+ (worker_program_service_ledger env) 24))
+(defn worker_program_console_range_words () :i64
+    (+ (worker_program_slots) 1))
 (defn worker_program_span () :i64
-    (+ (worker_program_service_ledger 0) 24))
+    (+ (worker_program_console_ranges 0) (* 8 (worker_program_console_range_words))))
 
 (defn worker_program_bare_open () :i64
     (let ((env (worker_platform_map 0 (worker_program_span) 3 34 -1 0)))

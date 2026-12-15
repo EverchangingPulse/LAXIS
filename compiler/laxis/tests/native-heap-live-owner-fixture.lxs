@@ -105,18 +105,30 @@
                 23)
             20)))
 
+; Adjacent dead/live slots distinguish an exact bitmap split from an
+; off-by-one read of the final root word as mark 0.
+(defn fixture_console_marked_split ((env :i64) (out :i64)) :i64
+    (let ((words (native_heap_console_marked_words env 36 5 out 26)))
+        (if (= words 9)
+            (let ((marks (+ out (* words 8))))
+                (if (= (word_buffer_get marks 0 17) 0)
+                    (if (= (word_buffer_get marks 6 17) 0)
+                        (if (= (word_buffer_get marks 7 17) 1)
+                            (= (word_buffer_get marks 8 17) 0) 0) 0) 0)) 0)))
+
 (defn fixture_console_cut ((env :i64) (arena :i64) (out :i64)) :i64
     (let ((used (word_buffer_set arena 0 36 8))
           (dead (word_buffer_set arena 24 36 3))
           (unbound (word_buffer_set arena 28 36 7))
           (scratch (word_buffer_set arena 32 36 3)))
-        (let ((cut (native_heap_console_slot_cut env 36 5 out 26))
+        (let ((split (fixture_console_marked_split env out))
+              (cut (native_heap_console_slot_cut env 36 5 out 26))
               (short (native_heap_console_slot_cut env 36 5 out 25))
               (alias (native_heap_console_slot_cut env 36 5 arena 36)))
             (let ((unchanged (if (= (word_buffer_get arena 0 36) 8)
                                 (= (word_buffer_get arena 32 36) 3) 0))
                   (restore (word_buffer_set arena 0 36 5)))
-                (if (if (= cut 7) (if (= short -53) (= alias -53) 0) 0)
+                (if (if split (if (= cut 7) (if (= short -53) (= alias -53) 0) 0) 0)
                     unchanged 0)))))
 
 (defn fixture_console_census ((env :i64) (prefix :i64) (arena :i64)
