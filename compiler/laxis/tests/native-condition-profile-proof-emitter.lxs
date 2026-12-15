@@ -1,54 +1,4 @@
 ; Bootstrap-only verification adapter for the private condition profile.
-(defn condition-profile-stage-import (row)
-    (let ((name (car row)) (arity (at row 1)))
-        (cond
-            ((eq? name 'boxed_full_verify_veneers)
-                (list name arity "laxis_reader_condition_stage_boxed_import_veneer_valid"))
-            ((eq? name 'boxed_full_import_arity)
-                (list name arity "laxis_condition_profile_arity"))
-            ((eq? name 'boxed_full_import_address)
-                (list name arity "laxis_condition_profile_address"))
-            (else row))))
-
-(defn condition-profile-stage (image imports)
-    (let ((forms (append image
-            (list (condition-profile-form 'boxed_import_address_ok imports)
-                  (condition-profile-form 'boxed_import_veneer_valid imports)))))
-        (let ((renames (map (fn (form)
-            (let ((name (at form 1))) (cons name (read (text+ "condition_stage_" name))))) forms)))
-            (text+
-                (arm64-standalone-reader-unit
-                    (map (fn (row) (condition-profile-rename row renames)) forms)
-                    (append (map condition-profile-stage-import (arm64-restart-abi-image-stage-imports))
-                        '((boxed_import_linked_address 1 "laxis_condition_profile_address")
-                          (boxed_import_veneer_word 2 "laxis_reader_boxed_import_veneer_word"))))
-                (apply text+ (map (fn (row) (text+ ".hidden laxis_reader_" (cdr row) "\n")) renames))))))
-
-(defn condition-profile-owner (owner)
-    (text+ (arm64-standalone-reader-unit owner
-            '((native_buffer_capability 0 "")
-              (condition_run_between 3 "laxis_reader_boxed_import_between")
-              (condition_run_layout_ok 3 "laxis_reader_boxed_import_layout_ok")
-              (condition_run_required_imports 5 "laxis_reader_boxed_import_full_count")
-              (condition_run_ro_targets 2 "laxis_reader_boxed_import_ro_targets")
-              (condition_run_stage 7 "laxis_reader_condition_stage_boxed_full_stage")
-              (condition_run_child_allocate 0 "laxis_reader_worker_program_allocate")
-              (condition_run_child_initialize 1 "laxis_reader_worker_program_initialize")
-              (condition_run_child_session 1 "laxis_reader_worker_program_session")
-              (condition_run_child_bind 2 "laxis_reader_owned_timer_bind_inert")
-              (condition_run_result_arena 1 "laxis_reader_circular_session_arena")
-              (condition_run_result_words 1 "laxis_reader_circular_session_words")
-              (condition_run_memo_words 0 "laxis_reader_worker_batch_memo_words")
-              (condition_run_transfer 7 "laxis_reader_worker_transfer_outcome")
-              (condition_run_child_entry 4 "laxis_reader_boxed_run_entry_with_ro")
-              (condition_run_child_close 1 "laxis_reader_worker_program_close")
-              (condition_run_page_size 0 "getpagesize")
-              (condition_run_protect 3 "mprotect") (condition_run_cache 2 "__clear_cache")
-              (condition_run_map 6 "mmap") (condition_run_unmap 2 "munmap")
-              (condition_run_borrow 2 "laxis_condition_fixture_borrow")
-              (condition_run_current 2 "laxis_condition_fixture_current")))
-        (apply text+ (map (fn (row) (text+ ".hidden laxis_reader_" (at row 1) "\n")) owner))))
-
 (defn condition-profile-ro-record (label words change delta)
     (let ((i 0))
         (text+ ".pushsection .rodata\n.balign 8\n" label ":\n"
@@ -108,8 +58,6 @@
         "    mov x1,x0\n    adrp x0,.Lcondition_arena\n    add x0,x0,:lo12:.Lcondition_arena\n"
         "    bl laxis_arena_scalar_payload\n    cmp x0,#1\n    b.ne .Lcondition_fail\n"))
 
-(defn condition-profile-read (file) (read (text+ "(" (read-text-file file) "\n)")))
-
 (defn emit-condition-profile-proof (stage imports owner)
     (for/list ((form '((quote (try (error "x") (catch error c 42)))
                          (try (signal (condition :warning "x")) (catch error c 42))
@@ -133,8 +81,10 @@
                   (private "laxis_reader_condition_run_owned") (default "laxis_reader_boxed_run_owned_image"))
                 (list true (text+
                     (arm64-condition-profile-table false "laxis_condition_profile_address" "laxis_condition_profile_arity")
-                    (condition-profile-stage (condition-profile-read stage) (condition-profile-read imports))
-                    (condition-profile-owner (condition-profile-read owner))
+                    (condition-profile-stage (condition-profile-read stage) (condition-profile-read imports)
+                        "laxis_condition_profile_address" "laxis_condition_profile_arity")
+                    (condition-profile-owner (condition-profile-read owner)
+                        "laxis_condition_fixture_borrow" "laxis_condition_fixture_current")
                     (condition-profile-ro-record ".Lcondition_canonical" canonical -1 0)
                     (condition-profile-ro-record ".Lcondition_candidate" candidate -1 0)
                     (condition-profile-ro-record ".Lcondition_bad_arity" candidate (car rows) 1)

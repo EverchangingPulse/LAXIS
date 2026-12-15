@@ -1,0 +1,108 @@
+; The checked loader uses the private Condition manifest for the entire
+; lifetime of a staged image. Stock resolver names are never interposed.
+(defn emit-studio-condition-activation-object (stage imports owner)
+    (let ((address "laxis_condition_product_import_address")
+          (arity "laxis_condition_product_import_arity"))
+        (list true (text+
+            (arm64-condition-profile-table false address arity)
+            (condition-profile-stage (condition-profile-read stage)
+                (condition-profile-read imports) address arity)
+            (condition-profile-owner (condition-profile-read owner)
+                "laxis_reader_condition_outer_borrow_receipt"
+                "laxis_reader_condition_controller_current")
+            ".text
+.hidden laxis_condition_profile_unavailable
+laxis_condition_profile_unavailable:
+"
+            "    mov x0,#-52
+    ret
+"
+            ".section .note.GNU-stack,\"\",%progbits\n"))))
+
+; The native runtime is separately linked from the compiler and resolver.
+; All operational targets are fixed here, never supplied by a request.
+(defn arm64-studio-condition-runtime-forms (runtime)
+    (apply append (map (fn (name) (condition-profile-read (text+ runtime "/" name)))
+        '("native_boxed_condition_outer_owner.lxs" "native_owner_sealed_resource.lxs"
+          "native_boxed_condition_controller_lock.lxs" "native_boxed_condition_transients.lxs"
+          "native_boxed_condition_source.lxs" "native_boxed_condition_snapshot.lxs"
+          "native_boxed_condition_selected_reply.lxs"))))
+
+(defn arm64-studio-condition-runtime-imports ()
+    '((native_buffer_capability 0 "")
+      (condition_outer_map 6 "mmap") (condition_outer_unmap 2 "munmap")
+      (condition_outer_claim 1 "laxis_worker_reservation_claim")
+      (condition_outer_unlock 1 "laxis_worker_reservation_unlock")
+      (condition_outer_owner_root 1 "laxis_reader_session_joint_root_p")
+      (condition_outer_owner_live 1 "laxis_reader_session_joint_live")
+      (condition_outer_owner_cleanup 2 "laxis_reader_condition_controller_cleanup_locked")
+      (condition_outer_owner_retry 2 "laxis_reader_condition_controller_retry_locked")
+      (condition_outer_image_current 2 "laxis_reader_condition_controller_current")
+      (condition_outer_leave_current 2 "laxis_reader_condition_controller_leave_current")
+      (condition_outer_image_child_close 1 "laxis_reader_worker_program_close")
+      (condition_outer_owner_destroy 1 ".Lcondition_product_unavailable")
+      (condition_controller_claim 1 "laxis_worker_reservation_claim")
+      (condition_controller_unlock 1 "laxis_worker_reservation_unlock")
+      (condition_controller_owner_root 1 "laxis_reader_session_joint_root_p")
+      (condition_controller_owner_live 1 "laxis_reader_session_joint_live")
+      (condition_controller_owner_lock 1 "laxis_reader_session_owner_lock")
+      (condition_controller_generation_slot 1 "laxis_reader_session_joint_generation")
+      (condition_transient_compiler_close 2 "laxis_reader_boxed_producer_close")
+      (condition_transient_metadata_close_raw 2 "laxis_reader_boxed_producer_close")
+      (condition_transient_protect 3 "mprotect") (condition_transient_erase 3 "memset")
+      (condition_transient_unmap 2 "munmap")
+      (owner_resource_current 2 "laxis_reader_condition_controller_current")
+      (owner_resource_live 1 "laxis_reader_session_joint_live")
+      (owner_resource_owner_bytes 0 "laxis_reader_session_owner_bytes")
+      (owner_resource_map 6 "mmap") (owner_resource_unmap 2 "munmap")
+      (owner_resource_protect 3 "mprotect")
+      (condition_source_live 1 "laxis_reader_session_joint_live")
+      (condition_source_generation_slot 1 "laxis_reader_session_joint_generation")
+      (condition_source_arena 1 "laxis_reader_session_owner_arena")
+      (condition_source_words 1 "laxis_reader_circular_session_words")
+      (condition_source_text_ok 3 "laxis_reader_text_value_ok")
+      (condition_source_text_size 3 "laxis_reader_text_value_size")
+      (condition_source_text_base 3 "laxis_reader_text_value_base")
+      (condition_source_buffer 1 ".Lcondition_product_committed_buffer")
+      (condition_source_copy 3 "memcpy")
+      (condition_snapshot_generation 2 "laxis_reader_condition_controller_current")
+      (condition_snapshot_receipt 2 "laxis_reader_condition_outer_borrow_receipt")
+      (condition_snapshot_text 3 "laxis_native_startup_literal_text")
+      (condition_snapshot_emit 3 "laxis_aot_condition_compile_source")
+      (condition_snapshot_arena 1 "laxis_reader_circular_session_arena")
+      (condition_snapshot_words 1 "laxis_reader_circular_session_words")
+      (condition_snapshot_text_ok 3 "laxis_reader_text_value_ok")
+      (condition_snapshot_text_size 3 "laxis_reader_text_value_size")
+      (condition_snapshot_text_base 3 "laxis_reader_text_value_base")
+      (condition_snapshot_record 6 "laxis_reader_condition_producer_in_metadata")
+      (condition_snapshot_allocate_compiler 0 "laxis_reader_worker_program_allocate")
+      (condition_snapshot_allocate_metadata 0 "laxis_reader_worker_program_allocate")
+      (condition_snapshot_initialize 1 "laxis_reader_worker_program_initialize")
+      (condition_snapshot_session 1 "laxis_reader_worker_program_session")
+      (condition_snapshot_bind 2 "laxis_reader_owned_timer_bind_inert")
+      (condition_snapshot_check_pair 3 ".Lcondition_product_unavailable")
+      (condition_snapshot_execute 6 "laxis_reader_condition_run_owned")
+      (condition_snapshot_memo_words 0 "laxis_reader_worker_batch_memo_words")
+      (condition_snapshot_record_words 0 "laxis_reader_boxed_producer_record_words")
+      (condition_snapshot_map 6 "mmap") (condition_snapshot_seal 3 "mprotect")
+      (condition_selected_reply_borrow 2 "laxis_reader_condition_outer_borrow_receipt")
+      (condition_selected_reply_current 2 "laxis_reader_condition_controller_current")
+      (condition_selected_reply_pending 1 "laxis_reader_condition_outer_work_pending")
+      (condition_selected_reply_begin 1 "laxis_reader_session_joint_begin")
+      (condition_selected_execute_snapshot 5 "laxis_reader_condition_execute_snapshot")
+      (condition_selected_reply_pair 3 "laxis_reader_boxed_producer_reply")
+      (condition_selected_reply_box 2 "laxis_native_box_literal_i64")
+      (condition_selected_reply_arena 1 "laxis_reader_session_owner_arena")
+      (condition_selected_reply_words 1 "laxis_reader_circular_session_words")
+      (cc_arena_ok 2 "laxis_reader_cc_arena_ok") (cc_kind 3 "laxis_reader_cc_kind")))
+
+(defn emit-studio-condition-runtime-object (runtime)
+    (let ((forms (arm64-studio-condition-runtime-forms runtime)))
+        (list true (text+
+            (arm64-standalone-reader-unit forms (arm64-studio-condition-runtime-imports))
+            (apply text+ (map (fn (form) (text+ ".hidden laxis_reader_" (at form 1) "\n")) forms))
+            ".text\n.Lcondition_product_committed_buffer:\n"
+            "    adr x1,.Lcondition_product_buffer_key\n    mov x2,#6\n    b laxis_native_committed_read\n"
+            ".Lcondition_product_unavailable:\n    mov x0,#-52\n    ret\n"
+            ".pushsection .rodata\n.Lcondition_product_buffer_key: .ascii \"buffer\"\n.popsection\n"
+            ".section .note.GNU-stack,\"\",%progbits\n"))))

@@ -1,0 +1,24 @@
+; Unit-only private resolver and fixed native object binding checks.
+(defn condition_product_resolver_contract (unused)
+    (let ((stock (arm64-restart-link-imports)) (scoped (arm64-condition-profile-imports)))
+        (if (if (= (length scoped) 42)
+                (if (= (at stock 37) '("laxis_reader_native_numeric_equal" 3 37))
+                    (= (at stock 38) '("laxis_reader_native_less" 3 38)) false) false)
+            (list true (arm64-condition-profile-table false
+                "laxis_condition_product_import_address" "laxis_condition_product_import_arity"))
+            (error "Stock resolver identities changed"))))
+
+(defn condition_product_runtime_contract (unused)
+    (let ((bindings (arm64-studio-condition-runtime-imports)))
+        (if (if (condition_product_contains '(condition_snapshot_emit 3 "laxis_aot_condition_compile_source") bindings)
+                (if (condition_product_contains '(condition_snapshot_record 6 "laxis_reader_condition_producer_in_metadata") bindings)
+                    (if (condition_product_contains '(condition_snapshot_execute 6 "laxis_reader_condition_run_owned") bindings)
+                        (if (condition_product_contains '(condition_outer_owner_destroy 1 ".Lcondition_product_unavailable") bindings)
+                            (condition_product_contains '(condition_selected_reply_begin 1 "laxis_reader_session_joint_begin") bindings)
+                            false) false) false) false)
+            (list true "fixed product runtime links checked")
+            (error "Unscoped Condition product runtime link"))))
+
+(defn condition_product_contains (row rows)
+    (if (null? rows) false
+        (if (= row (car rows)) true (condition_product_contains row (cdr rows)))))

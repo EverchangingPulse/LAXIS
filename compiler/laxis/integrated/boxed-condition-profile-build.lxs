@@ -41,3 +41,56 @@
 ; layout, and this entry changes only resolution in the private manifest.
 (defn arm64-condition-profile-finalize-collected (state)
     (arm64-condition-profile-finalize (at state 0) (at state 1) (at state 2) (at state 3)))
+
+(defn condition-profile-read (file) (read (text+ "(" (read-text-file file) "\n)")))
+
+(defn condition-profile-stage-import (row address_entry arity_entry)
+    (let ((name (car row)) (arity (at row 1)))
+        (cond
+            ((eq? name 'boxed_full_verify_veneers)
+                (list name arity "laxis_reader_condition_stage_boxed_import_veneer_valid"))
+            ((eq? name 'boxed_full_import_arity)
+                (list name arity arity_entry))
+            ((eq? name 'boxed_full_import_address)
+                (list name arity address_entry))
+            (else row))))
+
+(defn condition-profile-stage (image imports address_entry arity_entry)
+    (let ((forms (append image
+            (list (condition-profile-form 'boxed_import_address_ok imports)
+                  (condition-profile-form 'boxed_import_veneer_valid imports)))))
+        (let ((renames (map (fn (form)
+            (let ((name (at form 1))) (cons name (read (text+ "condition_stage_" name))))) forms)))
+            (text+
+                (arm64-standalone-reader-unit
+                    (map (fn (row) (condition-profile-rename row renames)) forms)
+                    (append (map (fn (row) (condition-profile-stage-import row address_entry arity_entry))
+                                (arm64-restart-abi-image-stage-imports))
+                        (list (list 'boxed_import_linked_address 1 address_entry)
+                              '(boxed_import_veneer_word 2 "laxis_reader_boxed_import_veneer_word"))))
+                (apply text+ (map (fn (row) (text+ ".hidden laxis_reader_" (cdr row) "\n")) renames))))))
+
+(defn condition-profile-owner (owner borrow_entry current_entry)
+    (text+ (arm64-standalone-reader-unit owner
+            (append (list (list 'condition_run_borrow 2 borrow_entry)
+                          (list 'condition_run_current 2 current_entry))
+            '((native_buffer_capability 0 "")
+              (condition_run_between 3 "laxis_reader_boxed_import_between")
+              (condition_run_layout_ok 3 "laxis_reader_boxed_import_layout_ok")
+              (condition_run_required_imports 5 "laxis_reader_boxed_import_full_count")
+              (condition_run_ro_targets 2 "laxis_reader_boxed_import_ro_targets")
+              (condition_run_stage 7 "laxis_reader_condition_stage_boxed_full_stage")
+              (condition_run_child_allocate 0 "laxis_reader_worker_program_allocate")
+              (condition_run_child_initialize 1 "laxis_reader_worker_program_initialize")
+              (condition_run_child_session 1 "laxis_reader_worker_program_session")
+              (condition_run_child_bind 2 "laxis_reader_owned_timer_bind_inert")
+              (condition_run_result_arena 1 "laxis_reader_circular_session_arena")
+              (condition_run_result_words 1 "laxis_reader_circular_session_words")
+              (condition_run_memo_words 0 "laxis_reader_worker_batch_memo_words")
+              (condition_run_transfer 7 "laxis_reader_worker_transfer_outcome")
+              (condition_run_child_entry 4 "laxis_reader_boxed_run_entry_with_ro")
+              (condition_run_child_close 1 "laxis_reader_worker_program_close")
+              (condition_run_page_size 0 "getpagesize")
+              (condition_run_protect 3 "mprotect") (condition_run_cache 2 "__clear_cache")
+              (condition_run_map 6 "mmap") (condition_run_unmap 2 "munmap"))))
+        (apply text+ (map (fn (row) (text+ ".hidden laxis_reader_" (at row 1) "\n")) owner))))
