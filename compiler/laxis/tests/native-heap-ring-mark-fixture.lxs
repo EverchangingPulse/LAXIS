@@ -1,0 +1,76 @@
+; Exercised with the actual boxed pointer-ring constructors and marker.
+; Negative marks invalidate disposable scratch but must not mutate the arena.
+(defn mark_ring_with_root ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
+                          (roots :i64) (root :i64)) :i64
+    (let ((written (word_buffer_set roots 0 2 root)))
+        (if (= written 0) (native_heap_mark arena aw roots 1 scratch sw) -53)))
+
+(defn mark_ring_invalid ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
+                         (roots :i64) (outer :i64) (at :i64) (value :i64)) :i64
+    (let ((saved (word_buffer_get arena at aw)))
+        (let ((injected (word_buffer_set arena at aw value)))
+            (if (= injected 0)
+                (let ((result (mark_ring_with_root arena aw scratch sw roots outer)))
+                    (let ((unchanged (= (word_buffer_get arena at aw) value)))
+                        (let ((restored (word_buffer_set arena at aw saved)))
+                            (if (if (= restored 0) unchanged 0) (= result -52) 0)))) 0))))
+
+(defn mark_ring_alias_rejected ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
+                               (roots :i64) (outer :i64)) :i64
+    (let ((public (word_buffer_set roots 0 2 outer))
+          (private (word_buffer_set roots 1 2 (+ outer 1))))
+        (if (if (= public 0) (= private 0) 0)
+            (= (native_heap_mark arena aw roots 2 scratch sw) -52) 0)))
+
+(defn mark_ring_live_flags ((scratch :i64) (sw :i64) (payload :i64)
+                            (source :i64) (inner :i64) (outer :i64)) :i64
+    (if (= (word_buffer_get scratch source sw) 0)
+        (if (= (word_buffer_get scratch payload sw) 1)
+            (if (= (word_buffer_get scratch inner sw) 1)
+                (if (= (word_buffer_get scratch (+ inner 1) sw) 1)
+                    (if (= (word_buffer_get scratch outer sw) 1)
+                        (if (= (word_buffer_get scratch (+ outer 1) sw) 1)
+                            (= (word_buffer_get scratch (+ outer 2) sw) 1) 0) 0) 0) 0) 0) 0))
+
+(defn mark_ring_negatives ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
+                           (roots :i64) (outer :i64)) :i64
+    (let ((base (* outer 4)) (head (+ arena (* (+ outer 1) 32))))
+        (if (= (mark_ring_with_root arena aw scratch sw roots (+ outer 1)) -52)
+            (if (mark_ring_alias_rejected arena aw scratch sw roots outer)
+                (if (mark_ring_invalid arena aw scratch sw roots outer (+ base 1) (+ head 1))
+                    (if (mark_ring_invalid arena aw scratch sw roots outer (+ base 2) 65536)
+                        (if (mark_ring_invalid arena aw scratch sw roots outer (+ base 3) 1)
+                            (if (mark_ring_invalid arena aw scratch sw roots outer (+ base 7) (- outer 1))
+                                (if (mark_ring_invalid arena aw scratch sw roots outer (+ base 6) head)
+                                    (if (mark_ring_invalid arena aw scratch sw roots outer (+ base 10) (+ head 32))
+                                        (if (mark_ring_invalid arena aw scratch sw roots outer (+ base 5) (+ outer 1))
+                                            (if (mark_ring_invalid arena aw scratch sw roots outer (+ base 9) (+ outer 1))
+                                                0 14) 13) 12) 11) 10) 9) 8) 7) 6) 5)))
+
+(defn mark_ring_positive ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
+                          (roots :i64) (payload :i64) (source :i64) (outer :i64)) :i64
+    (let ((inner (cc_field arena aw (+ outer 2) 1)) (empty (+ source 1)))
+        (if (= (mark_ring_with_root arena aw scratch sw roots empty) 1)
+            (if (= (mark_ring_with_root arena aw scratch sw roots inner) 3)
+                (if (= (mark_ring_with_root arena aw scratch sw roots outer) 6)
+                    (if (mark_ring_live_flags scratch sw payload source inner outer)
+                        (if (= (mark_ring_with_root arena aw scratch sw roots 0) 0)
+                            (let ((bad (mark_ring_negatives arena aw scratch sw roots outer)))
+                                    (if (= bad 0)
+                                        (if (= (mark_ring_with_root arena aw scratch sw roots outer) 6) 0 16)
+                                        bad)) 15) 4) 3) 2) 1)))
+
+(defn mark_ring_fixture () :i64
+    (let ((arena (static_word_buffer 260)) (scratch (static_word_buffer 129))
+          (roots (static_word_buffer 2)))
+        (if (= (cc_init arena 260 64) 0)
+            (let ((payload (cc_box_word arena 260 42)))
+                (let ((source (cc_cons arena 260 payload 0)))
+                    (let ((empty (cc_list_to_circular arena 260 0)))
+                        (let ((inner (cc_list_to_circular arena 260 source)))
+                            (let ((tail (cc_cons arena 260 inner 0)))
+                                (let ((args (cc_cons arena 260 payload tail)))
+                                    (let ((outer (cc_list_to_circular arena 260 args)))
+                                        (if (< 0 outer)
+                                            (mark_ring_positive arena 260 scratch 129 roots payload source outer)
+                                            17)))))))) 17)))

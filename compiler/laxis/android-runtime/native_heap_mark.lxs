@@ -88,19 +88,50 @@
                         (heap_mark_enqueue scratch sw used next (cc_field arena aw at 1)) (+ at 1) last)
                     -53) -52))))
 
+; A pointer ring owns its contiguous tag-27 backing slots. Validate the
+; constructor's exact geometry before reading any node, then follow payload
+; handles, not raw cdr pointers. State 2 prevents a guest root or value from
+; authenticating a private node and becomes a live storage mark on success.
+(defn heap_mark_ring_nodes ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
+                             (owner :i64) (slot :i64) (last :i64) (next :i64)) :i64
+    (if (< next 0) next
+        (if (< last slot) next
+            (let ((cdr_slot (if (= slot last) (+ owner 1) (+ slot 1))))
+                (if (if (= (word_buffer_get scratch slot sw) 0)
+                        (if (= (cc_kind arena aw slot) 27)
+                            (if (= (cc_field arena aw slot 3) owner)
+                                (= (cc_field arena aw slot 2) (+ arena (* cdr_slot 32))) 0) 0) 0)
+                    (if (= (word_buffer_set scratch slot sw 2) 0)
+                        (heap_mark_ring_nodes arena aw scratch sw owner (+ slot 1) last
+                            (heap_mark_enqueue scratch sw (word_buffer_get arena 0 aw) next
+                                (cc_field arena aw slot 1))) -53)
+                    -52)))))
+
+(defn heap_mark_ring_edges ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
+                             (used :i64) (next :i64) (owner :i64)) :i64
+    (let ((head (cc_field arena aw owner 1)) (count (cc_field arena aw owner 2)))
+        (if (= (cc_field arena aw owner 3) 0)
+            (if (if (< count 0) 0 (= (< (- used owner) count) 0))
+                (if (= count 0)
+                    (if (= head 0) next -52)
+                    (if (= head (+ arena (* (+ owner 1) 32)))
+                        (heap_mark_ring_nodes arena aw scratch sw owner (+ owner 1) (+ owner count) next)
+                        -52)) -52) -52)))
+
 (defn heap_mark_record_edges ((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
                                (used :i64) (next :i64) (handle :i64) (kind :i64)) :i64
     (let ((first (cc_field arena aw handle 1)))
-        (if (= kind 16)
-            (if (heap_mark_class_ok arena aw handle)
-                (heap_mark_enqueue scratch sw used
-                    (heap_mark_enqueue scratch sw used (heap_mark_enqueue scratch sw used next first)
-                        (cc_field arena aw handle 2)) (cc_field arena aw handle 3)) -52)
-            (if (= kind 17)
-                (if (heap_mark_instance_ok arena aw handle first)
-                    (heap_mark_instance_fields arena aw scratch sw used (heap_mark_enqueue scratch sw used next first)
-                        (+ handle 1) (+ handle (cc_field arena aw handle 2))) -52)
-                -52))))
+        (if (= kind 26) (heap_mark_ring_edges arena aw scratch sw used next handle)
+            (if (= kind 16)
+                (if (heap_mark_class_ok arena aw handle)
+                    (heap_mark_enqueue scratch sw used
+                        (heap_mark_enqueue scratch sw used (heap_mark_enqueue scratch sw used next first)
+                            (cc_field arena aw handle 2)) (cc_field arena aw handle 3)) -52)
+                (if (= kind 17)
+                    (if (heap_mark_instance_ok arena aw handle first)
+                        (heap_mark_instance_fields arena aw scratch sw used (heap_mark_enqueue scratch sw used next first)
+                            (+ handle 1) (+ handle (cc_field arena aw handle 2))) -52)
+                    -52)))))
 
 ; Published kind 25 has no backing-owner cookie. At a trusted, quiescent
 ; owner boundary exclude overlap with live published slab descriptors and
