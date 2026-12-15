@@ -1,0 +1,63 @@
+; Frame-only raw payload for the explicitly selected Preview owner.
+; Serialize into private staging. A negative result is never published.
+(defn window-preview-frame-pick (forms name arity)
+    (let ((rows (window-preview-layout-find forms name)))
+        (arm64-require (if (= (length rows) 1) (= (length (at (car rows) 2)) arity) false)
+            (text+ "Window Preview expected only one frame dependency: " name))
+        (car rows)))
+
+(defn window-preview-frame-payload-forms (state core frame input)
+    (arm64-require (= (map (fn (row) (at row 1)) core)
+        '(mobile_frame_dimension_ok mobile_frame_words mobile_frame_source_ok mobile_frame_disjoint
+          mobile_frame_opaque mobile_frame_copy_words mobile_frame_export))
+        "Window Preview frame support changed")
+    (arm64-require (= (map (fn (row) (at row 1)) frame)
+        '(preview_active_window preview_window_input_cell preview_button_value preview_button_integer
+          preview_button_between preview_button_row_ok preview_button_count preview_frame_button_table
+          preview_label_copy preview_button_row_write preview_button_rows_write preview_frame_header
+          preview_frame_emit studio_preview_frame_locked))
+        "Window Preview frame payload changed")
+    (append (list (window-preview-frame-pick state 'console_window_frame 4)
+                  (window-preview-frame-pick input 'preview_utf8_tail 6)
+                  (window-preview-frame-pick input 'preview_utf8_next 4)
+                  (window-preview-frame-pick input 'preview_utf8_ok 3))
+            (append core frame)))
+
+(defn window-preview-frame-payload-imports ()
+    '((native_buffer_capability 0 "")
+      (circular_session_arena 1 "laxis_reader_circular_session_arena")
+      (circular_session_words 1 "laxis_reader_circular_session_words")
+      (cc_kind 3 "laxis_reader_cc_kind")
+      (cc_field 4 "laxis_reader_cc_field")
+      (console_window_root_cell 2 "laxis_reader_console_window_root_cell")
+      (console_window_generation 3 "laxis_reader_console_window_generation")
+      (console_window_canvas_ok 3 "laxis_reader_console_window_canvas_ok")
+      (console_window_live_metadata 3 "laxis_reader_console_window_live_metadata")
+      (window_poll_at_tail 4 "laxis_reader_window_poll_at_tail")
+      (window_input_snapshot_ok 3 "laxis_reader_window_input_snapshot_ok")
+      (text_value_ok 3 "laxis_reader_text_value_ok")
+      (text_value_size 3 "laxis_reader_text_value_size")
+      (text_value_base 3 "laxis_reader_text_value_base")
+      (canvas_width 3 "laxis_reader_canvas_width")
+      (canvas_height 3 "laxis_reader_canvas_height")
+      (canvas_base 3 "laxis_reader_canvas_base")
+      (canvas_packed_width 3 "laxis_reader_canvas_packed_width")
+      (worker_program_span 0 "laxis_reader_worker_program_span")
+      (worker_console_session_slot 1 "laxis_reader_worker_console_session_slot")
+      (heap_mark_disjoint 4 "laxis_reader_heap_mark_disjoint")
+      (preview_lease_child_locked 2 "laxis_reader_preview_lease_child_locked")
+      (session_owner_bytes 0 "laxis_reader_session_owner_bytes")
+      (preview_wire_load_u8 2 ".Lwindow_preview_frame_load_u8")
+      (preview_wire_store_u8 3 ".Lwindow_preview_frame_store_u8")
+      (mobile_frame_store_u32 3 ".Lwindow_preview_frame_store_u32")))
+
+(defn arm64-studio-window-preview-frame-payload (state core frame input requests mode)
+    (window-preview-selected-profile mode)
+    (let ((forms (window-preview-frame-payload-forms state core frame input)))
+        (text+
+            (window-preview-selected-localize forms
+                (arm64-standalone-reader-unit forms (window-preview-frame-payload-imports)))
+            ".text\n.Lwindow_preview_frame_load_u8:\n    ldrb w0,[x0,x1]\n    ret\n"
+            ".Lwindow_preview_frame_store_u8:\n    strb w2,[x0,x1]\n    mov x0,#0\n    ret\n"
+            ".Lwindow_preview_frame_store_u32:\n    str w2,[x0,x1,lsl#2]\n    mov x0,#0\n    ret\n"
+            (arm64-studio-window-preview-frame-request requests mode))))

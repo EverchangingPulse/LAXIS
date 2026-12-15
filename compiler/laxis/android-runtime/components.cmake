@@ -515,7 +515,14 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_console_window_preview_lease.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_console_window_preview_lifecycle.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_session_preview_attachment.lxs"
-                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_session_preview_selected.lxs")
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_session_preview_selected.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_session_preview_requests.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_console_window_state.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_console_window_preview_frame.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_console_window_preview_input.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../standalone-runtime/mobile-window-frame.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-studio-window-preview-frame-request.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-studio-window-preview-frame-payload.lxs")
         endif()
         get_property(preview_profile_previous DIRECTORY PROPERTY LAXIS_STUDIO_WINDOW_PREVIEW_PROFILE)
         if(preview_profile_previous AND NOT preview_profile_previous STREQUAL preview_seed_profile)

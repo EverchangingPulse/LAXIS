@@ -55,13 +55,17 @@ cd "$work"
                 active { print }
                 END { if (found != 1) exit 2 }
             ' "$root/build-native-workspace-seed-assembly.sh"
-            for unit in layout lifecycle selected; do
+            for unit in layout lifecycle selected frame-request frame-payload; do
                 cat -- "$managed/arm64-studio-window-preview-$unit.lxs"; printf '\n'
             done
-            printf '%s\n' '(defn emit-joint-window-preview-session-owner (src joint project layout support)
-                (list true (arm64-studio-session-owner-with-preview src
-                    (read joint) (read project) (read layout) (read support)
-                    (quote plain-joint-tasks))))'
+            printf '%s\n' '(defn emit-joint-window-preview-session-owner
+                (src joint project layout support state frame-core frame-code utf8 requests)
+                (list true (text+
+                    (arm64-studio-session-owner-with-preview src
+                        (read joint) (read project) (read layout) (read support) (quote plain-joint-tasks))
+                    (arm64-studio-window-preview-frame-payload
+                        (read state) (read frame-core) (read frame-code) (read utf8) requests
+                        (quote plain-joint-tasks)))))'
         fi
         if [[ $profile == joint-project-session-owner ]]; then
             cat -- "$managed/arm64-project-compile-only-profile.lxs"
@@ -386,7 +390,11 @@ if [[ $profile == joint-window-preview-session-owner ]]; then
 )" "($(cat "$runtime/native_project_compiler_stage.lxs")
 )" "($(cat "$runtime/studio_session_preview_layout.lxs")
 )" "($(cat "$runtime/native_console_window_preview_lease.lxs" "$runtime/native_console_window_preview_lifecycle.lxs" "$runtime/studio_session_preview_attachment.lxs" "$runtime/studio_session_preview_selected.lxs")
-)" > generated.S
+)" "($(cat "$runtime/native_console_window_state.lxs")
+)" "($(cat "$rt/mobile-window-frame.lxs")
+)" "($(cat "$runtime/native_console_window_preview_frame.lxs")
+)" "($(cat "$runtime/native_console_window_preview_input.lxs")
+)" "$(cat "$runtime/studio_session_preview_requests.lxs")" > generated.S
     test -s generated.S
     # Retain this PC-relative relocation even with --gc-sections. A
     # Preview raw owner cannot silently link to the ordinary Window seed.
