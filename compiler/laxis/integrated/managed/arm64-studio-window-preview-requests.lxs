@@ -1,0 +1,31 @@
+; Explicit selected raw-owner companion. Append to the same assembly
+; unit as the real owner lock, attachment and binary wire implementations.
+; No guest primitive or inactive/profile-independent export is added.
+(defn window-preview-request-entries ()
+    '(studio_owner_preview_frame studio_owner_preview_input))
+
+(defn arm64-studio-window-preview-requests (source mode)
+    (window-preview-selected-profile mode)
+    (let ((forms (read (text+ "(" source "\n)"))) (exports (window-preview-request-entries)))
+        (let ((internal (filter (fn (row)
+                         (not (arm64-control-name-member? (at row 1) exports))) forms)))
+            (arm64-require (= (length forms) 4) "Window Preview expected four typed request definitions")
+            (map (fn (name)
+                (let ((rows (window-preview-layout-find forms name)))
+                    (arm64-require (= (length rows) 1) "Window Preview request entry missing or duplicated")
+                    (arm64-require (= (length (at (car rows) 2)) 3)
+                        "Window Preview request entry is not arity three")))
+                exports)
+            (arm64-require (= (map (fn (row) (at row 1)) internal) '(preview_request_locked preview_request))
+                "Unexpected internal Window Preview request declarations")
+            (text+
+                (window-preview-selected-localize internal
+                    (arm64-standalone-reader-unit forms
+                        '((session_owner_lock 1 "laxis_reader_session_owner_lock")
+                          (session_owner_claim 1 "laxis_owner_session_claim")
+                          (session_owner_unlock 1 "laxis_owner_session_unlock")
+                          (preview_attachment_borrow_locked 1 "laxis_reader_preview_attachment_borrow_locked")
+                          (studio_preview_frame_locked 4 "laxis_reader_studio_preview_frame_locked")
+                          (studio_preview_input_locked 4 "laxis_reader_studio_preview_input_locked"))))
+                (apply text+ (map (fn (name)
+                    (text+ ".hidden " (arm64-reader-label name) "\n")) exports))))))
