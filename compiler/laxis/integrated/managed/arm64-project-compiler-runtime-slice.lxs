@@ -1,0 +1,54 @@
+; Unit-only selector for the existing runtime behind the bounded Project compiler.
+; Read canonical build-owned declarations, emit only the transitive call graph of
+; the eight providers missing from the separated runtime objects. Never link
+; this alongside its stock Studio provider or substitute mocked build leaves.
+(defn project-runtime-root-functions ()
+    '(stack_trace_enter stack_trace_leave function_meta_attach circular_session_function
+      ordered_session_dictionary_make ordered_session_dictionary_get
+      ordered_session_dictionary_contains ordered_session_dictionary_set))
+
+(defn project-runtime-scan-calls (form index found)
+    (if (cons? form)
+        (let ((head (car form)))
+            (if (eq? head 'quote) found
+                (let ((recorded (if (if (symbol? head) (sorted-dictionary-contains? index head) false)
+                                    (sorted-dictionary-set found head true) found)))
+                    (project-runtime-scan-calls (cdr form) index
+                        (if (cons? head) (project-runtime-scan-calls head index recorded) recorded)))))
+        found))
+
+(defn project-runtime-select (pending index selected)
+    (if (null? pending) selected
+        (let ((name (car pending)))
+            (if (sorted-dictionary-contains? selected name)
+                (project-runtime-select (cdr pending) index selected)
+                (let ((form (sorted-dictionary-get index name)))
+                    (arm64-require (not (null? form)) "Missing canonical Project runtime declaration")
+                    (let ((calls (project-runtime-scan-calls (cdr (cdr (cdr form))) index
+                                     (sorted-dictionary))))
+                        (project-runtime-select (append (sorted-dictionary-keys calls) (cdr pending))
+                            index (sorted-dictionary-set selected name true))))))))
+
+(defn project-runtime-index (forms)
+    (let ((index (sorted-dictionary)))
+        (do
+            (map (fn (form)
+                (arm64-require (arm64-source-head? form 'defn) "Invalid Project runtime source declaration")
+                (let ((name (at form 1)))
+                    (arm64-require (not (sorted-dictionary-contains? index name))
+                        "Duplicate canonical Project runtime declaration")
+                    (set index (sorted-dictionary-set index name form))))
+                forms)
+            index)))
+
+(defn emit-project-compiler-runtime-slice (source)
+    (let ((forms (read source)))
+        (let ((selected (project-runtime-select (project-runtime-root-functions)
+                            (project-runtime-index forms) (sorted-dictionary))))
+            (let ((reachable (filter (fn (form) (sorted-dictionary-contains? selected (at form 1))) forms)))
+                (list true (text+
+                    (arm64-standalone-reader-unit reachable '((native_buffer_capability 0 "")))
+                    (apply text+ (map (fn (name)
+                        (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
+                        '(sorted-dictionary sorted-dictionary-get sorted-dictionary-contains? sorted-dictionary-set)))
+                    ".section .note.GNU-stack,\"\",%progbits\n"))))))
