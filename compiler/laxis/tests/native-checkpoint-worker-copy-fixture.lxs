@@ -1,0 +1,51 @@
+; Actual snapshot and result entry points; no new transfer permission.
+(defn checkpoint-transfer-field (arena handle index expected)
+    (text+
+        "    addr x0," arena "\n    mov x1,#68\n    mov x2," handle "\n    mov x3,#" index "\n"
+        "    bl laxis_reader_cc_field\n    mov x9,#" expected "\n    cmp x0,x9\n    b.ne .Lfail\n"))
+
+(defn checkpoint-transfer-control (arena other mode)
+    (text+
+        "    addr x0," arena "\n    mov x1,#68\n    addr x2," other "\n    mov x3,#68\n"
+        "    mov x4,#1\n    addr x5,.Lmemo\n    mov x6,#17\n    bl laxis_reader_worker_" mode "_copy\n"
+        "    mov x21,x0\n    cmp x21,#4\n    b.ne .Lfail\n"
+        (checkpoint-transfer-field other "x21" 1 1)
+        "    add x19,x19,#1\n"))
+
+(defn checkpoint-transfer-refusal (arena other mode value)
+    (text+
+        "    addr x0," arena "\n    mov x1,#68\n    addr x2," other "\n    mov x3,#68\n"
+        "    mov x4,#" value "\n    addr x5,.Lmemo\n    mov x6,#17\n    bl laxis_reader_worker_" mode "_copy\n"
+        "    cmn x0,#52\n    b.ne .Lfail\n"
+        "    addr x9," other "\n    ldr x10,[x9]\n    cmp x10,#3\n    b.ne .Lfail\n"
+        "    ldr x10,[x9,#16]\n    cbnz x10,.Lfail\n"
+        (checkpoint-transfer-field arena "#2" 1 1)
+        "    add x19,x19,#1\n"))
+
+(defn native-checkpoint-worker-copy-fixture (unused)
+    (list true (text+
+        ".text\n.macro addr reg,sym\nadrp \\reg,\\sym\nadd \\reg,\\reg,:lo12:\\sym\n.endm\n"
+        ".global main\nmain:\n    stp x19,x30,[sp,#-32]!\n    stp x20,x21,[sp,#16]\n"
+        "    mov x19,#1\n    addr x20,.Lparent\n    bl .Linitialize\n"
+        "    addr x20,.Lchild\n    bl .Linitialize\n"
+        (checkpoint-transfer-refusal ".Lparent" ".Lchild" "snapshot" 2)
+        (checkpoint-transfer-refusal ".Lparent" ".Lchild" "snapshot" 3)
+        (checkpoint-transfer-refusal ".Lchild" ".Lparent" "result" 2)
+        (checkpoint-transfer-refusal ".Lchild" ".Lparent" "result" 3)
+        (checkpoint-transfer-control ".Lparent" ".Lchild" "snapshot")
+        (checkpoint-transfer-control ".Lchild" ".Lparent" "result")
+        "    mov x19,#0\n.Lfail:\n    mov x0,x19\n    ldp x20,x21,[sp,#16]\n    ldp x19,x30,[sp],#32\n    ret\n"
+        ".Linitialize:\n    str x30,[sp,#-16]!\n"
+        "    mov x0,x20\n    mov x1,#68\n    mov x2,#16\n"
+        "    bl laxis_reader_cc_init\n    cbnz x0,.Lfail\n"
+        "    mov x0,x20\n    mov x1,#68\n    mov x2,#3\n    mov x3,#1\n"
+        "    bl laxis_reader_cc_box_scalar\n    cmp x0,#1\n    b.ne .Lfail\n"
+        "    mov x0,x20\n    mov x1,#68\n    mov x2,#1\n"
+        "    bl laxis_reader_checkpoint_slot_make\n    cmp x0,#2\n    b.ne .Lfail\n"
+        "    mov x0,x20\n    mov x1,#68\n    mov x2,#1\n    mov x3,#2\n"
+        "    bl laxis_reader_cc_cons\n    cmp x0,#3\n    b.ne .Lfail\n"
+        "    ldr x30,[sp],#16\n    ret\n"
+        ".data\n.p2align 3\n.Lanchor: .quad 0\n"
+        ".bss\n.p2align 4\n.Lparent: .skip 544\n.Lchild: .skip 544\n.Lmemo: .skip 136\n"
+        ".section .tbss,\"awT\",%nobits\n.p2align 6\n.skip 1\n"
+        ".section .note.GNU-stack,\"\",%progbits\n")))
