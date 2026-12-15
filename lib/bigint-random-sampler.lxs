@@ -1,0 +1,40 @@
+; Private, deterministic kernel. The source supplies unsigned uniform 64-bit
+; words as exact integers, least significant word first. Nil ends the source;
+; source conditions propagate unchanged. Nothing here owns or opens a stream.
+(defn %bigint-random-extent (highest word-range)
+    (let ((top highest) (word-count 1) (top-range 2n))
+        (loop (not (< top word-range))
+            (set top (/ top word-range))
+            (set word-count (+ word-count 1)))
+        (loop (not (> top-range top))
+            (set top-range (* top-range 2)))
+        (list word-count top-range)))
+
+(defn %bigint-random-next-word (source word-range)
+    (let ((word (source)))
+        (cond
+            ((nil? word) (throw (condition ':word-source-exhausted "BigInt random word source exhausted")))
+            ((if (if (integer? word) true (bigint? word)) (if (not (< word 0)) (< word word-range) false) false) word)
+            (else (throw (condition ':type-error "BigInt random word source must supply an unsigned 64-bit integer"))))))
+
+(defn %bigint-random-draw (source word-count top-range word-range)
+    (let ((low-words (- word-count 1)) (place 1n) (draw 0n))
+        (loop (> low-words 0)
+            (set draw (+ draw (* place (%bigint-random-next-word source word-range))))
+            (set place (* place word-range))
+            (set low-words (- low-words 1)))
+        ; Restrict the high *word*, not the whole sample by the requested bound.
+        (+ draw (* place (% (%bigint-random-next-word source word-range) top-range)))))
+
+(defn %bigint-random-below-with (limit source)
+    (if (not (if (bigint? limit) (> limit 0) false))
+        (throw (condition ':type-error "random requires a positive integer or finite positive float limit"))
+        (if (not (function? source))
+            (throw (condition ':type-error "BigInt random word source must be a function"))
+            (if (= limit 1)
+                0n
+                (let ((word-range 18446744073709551616n))
+                    (let ((extent (%bigint-random-extent (- limit 1) word-range)) (draw limit))
+                        (loop (not (< draw limit))
+                            (set draw (%bigint-random-draw source (car extent) (car (cdr extent)) word-range)))
+                        draw))))))
