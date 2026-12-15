@@ -859,7 +859,8 @@
                             (arm64-boxed-big-bytes upper bytes))))))))
 
 (defn arm64-boxed-big (value label end)
-    (arm64-require (< (text-length (text+ value)) 4097) "Boxed bigint literal limit")
+    ; Match the reader's signed decimal prefix, excluding the printed n.
+    (arm64-require (< (- (text-length (text+ value)) 1) 4097) "Boxed bigint literal limit")
     (arm64-boxed-bytes-call (arm64-boxed-big-bytes value nil)
         (text+ label "_bigint") "laxis_native_box_bigint" end))
 
