@@ -119,6 +119,25 @@
                                                 (let ((closed (workspace_file_close parent)))
                                                     (if (< status 0) status yes))))))))))))))
 
+; Binary payloads are deliberately separate from text values: P6 PPM may
+; contain NUL and non-UTF-8 bytes. The pointer is an internal LAXIS-owned
+; buffer, never a guest-supplied foreign address. Keep this bound distinct
+; from the one-megabyte text writer; it covers the maximum supported 4096²
+; RGB canvas plus its PPM header (50,331,667 bytes).
+(defn workspace_file_write_bytes_kind ((env :i64) (name :i64) (data :i64)
+                                      (size :i64) (lane :i64) (scratch :i64)) :i64
+    (let ((valid (workspace_file_path env name scratch lane)))
+        (if (< valid 0) valid
+            (if (if (= data 0) 1 (if (< size 0) 1 (< 50331667 size))) -64
+                (let ((yes (workspace_file_bool env 1)))
+                    (if (< yes 0) yes
+                        (let ((parent (workspace_file_parent env scratch 1)))
+                            (if (< parent 0) parent
+                                (let ((status (workspace_file_maybe_replace parent
+                                              (workspace_file_word scratch 58) scratch data size)))
+                                    (let ((closed (workspace_file_close parent)))
+                                        (if (< status 0) status yes)))))))))))
+
 (defn workspace_file_create_open ((parent :i64) (leaf :i64) (yes :i64) (no :i64)) :i64
     (let ((fd (workspace_file_retry_open parent leaf 557249 384)))
         (let ((result (if (< fd 0) (if (= (workspace_file_errno) 17) no -63)

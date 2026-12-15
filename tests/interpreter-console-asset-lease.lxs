@@ -10,6 +10,12 @@
 
 (def queued-provider nil)
 (def called 0)
+(def saved 0)
+(def queued-saver nil)
+(defn checked-test-save (project image path)
+  (if (= path (text+ "projects/" project "/assets/sample.ppm"))
+      (do (set saved (+ saved 1)) (list path (pixel image 0 0)))
+      (error "Out-of-project image path")))
 (defn checked-test-load (project path)
   (if (= path (text+ "projects/" project "/assets/sample.ppm"))
       (do (set called (+ called 1))
@@ -28,17 +34,19 @@
   (let ((frame (car session)))
     (cond
       ((= source "abort-fixture")
-       (do (set queued-provider (at (raw-slot (%li-phase-space frame) 'files) 1))
+       (do (set queued-saver (at (raw-slot (%li-phase-space frame) 'files) 2))
+           (set queued-provider (at (raw-slot (%li-phase-space frame) 'files) 1))
            (error "Forced Console abort")))
       ((= source "capture-fixture")
-       (do (set queued-provider (at (raw-slot (%li-phase-space frame) 'files) 1))
+       (do (set queued-saver (at (raw-slot (%li-phase-space frame) 'files) 2))
+           (set queued-provider (at (raw-slot (%li-phase-space frame) 'files) 1))
            (laxis-interpreter-read-eval
              "(do (def stored-reader load-image) (pixel (load-image \"projects/Home/assets/sample.ppm\") 0 0))"
              frame)))
       (else (laxis-interpreter-read-eval source frame)))))
 
 (defn run-console-assets (source owner worker)
-  (studio-console-eval-with-assets gate console-session source owner worker checked-test-load))
+  (studio-console-eval-with-assets gate console-session source owner worker checked-test-load checked-test-save))
 
 (assert-equal 42 (run-console-assets "capture-fixture" "Home" "Home"))
 (assert-equal prior-services (raw-slot (%li-phase-space console-frame) 'files))
@@ -70,3 +78,19 @@
   (laxis-interpreter-read-eval "(car (save-image (canvas 1 1 3) \"ok\"))" console-frame))
 (assert-equal 2 called)
 (print "PASS: scoped Console image leases restore prior services and cannot escape")
+
+(assert-equal '("projects/Home/assets/sample.ppm" 3)
+  (run-console-assets "(save-image (canvas 1 1 3) \"projects/Home/assets/sample.ppm\")" "Home" "Home"))
+(assert-equal "Out-of-project image path"
+  (run-console-assets "(handler-case (save-image (canvas 1 1 3) \"projects/Home/assets/sample.ppm\") (error (c) (ex-message c)))" "Beta" "Beta"))
+(assert-equal "Console asset project is not selected"
+  (run-console-assets "(handler-case (save-image (canvas 1 1 3) \"projects/Home/assets/sample.ppm\") (error (c) (ex-message c)))" "Beta" "Home"))
+(assert-equal "file I/O unavailable in parallel branches"
+  (run-console-assets "(handler-case (parallel (save-image (canvas 1 1 3) \"projects/Home/assets/sample.ppm\")) (error (c) (ex-message c)))" "Home" "Home"))
+(assert-equal "Console asset write is not available"
+  (handler-case (funcall queued-saver (canvas 1 1 3) "projects/Home/assets/sample.ppm")
+    (error (c) (ex-message c))))
+(assert-equal '("projects/Beta/assets/sample.ppm" 9)
+  (run-console-assets "(save-image (canvas 1 1 9) \"projects/Beta/assets/sample.ppm\")" "Beta" "Beta"))
+(assert-equal 2 saved)
+(print "PASS: scoped Console saves reject siblings, stale project, revoked lease and parallel requests")

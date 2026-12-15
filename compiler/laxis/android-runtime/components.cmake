@@ -627,7 +627,7 @@ function(laxis_generate_workspace_seed target)
     add_custom_command(
         OUTPUT "${generated}"
         COMMAND "${laxis_seed_bash}" "${driver}" ${profile} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" "${generated}"
-        DEPENDS "${driver}" "${policy}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/workspace_seed_scan.lxs" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/workspace_seed_publish.lxs" ${stage_policy} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" ${seed_compiler_inputs}
+        DEPENDS "${driver}" "${policy}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/workspace_seed_scan.lxs" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/workspace_seed_publish.lxs" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../standalone-runtime/ppm-codec.lxs" ${stage_policy} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" ${seed_compiler_inputs}
         VERBATIM)
     # The production seed generator verifies its output is self-contained
     # assembly. Avoid Clang's second, seed-sized preprocessor spool.

@@ -302,6 +302,7 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/studio_lazy_sequences.lxs" lazy-sequences.lxs
     cp "$root/android-runtime/native_shared_lazy_array.lxs" shared-lazy-array.lxs
     cp "$root/android-runtime/native_canvas.lxs" canvas.lxs
+    cp "$root/standalone-runtime/ppm-codec.lxs" ppm-codec.lxs
     cp "$root/android-runtime/studio_canvas_conditions.lxs" canvas-conditions.lxs
     cp "$root/android-runtime/native_scalar_math.lxs" scalar-math.lxs
     cp "$root/android-runtime/native_sequence_primitives.lxs" sequence-primitives.lxs
@@ -631,7 +632,7 @@ fi
         ".p2align 2\n.hidden laxis_math_real_sqrt\nlaxis_math_real_sqrt:\n"
         "    fmov d0, x0\n    fsqrt d0, d0\n    fmov x0, d0\n    ret\n"))
 
-(defn launch-circular-cons ()
+(defn launch-circular-cons (assets?)
     (text+
         (arm64-standalone-reader-unit
             (read (text+ "(" (read-text-file "circular-cons.lxs") "\n)"))
@@ -862,9 +863,26 @@ fi
               ))
         (launch-trace-label "software" "software")
         (arm64-standalone-reader-unit
-            (read (text+ "(" (read-text-file "canvas.lxs") "\n"
-                         (read-text-file "canvas-conditions.lxs") "\n)"))
+            (append
+             (filter (fn (form) (if (arm64-source-head? form 'defn)
+                 (eq? (at form 1) 'ppm_encode_rgb) false))
+                 (read (text+ "(" (read-text-file "ppm-codec.lxs") "\n)")))
+             (filter (fn (form)
+                         (if assets? true
+                             (not (member? (at form 1) '(canvas_ppm_digit_count canvas_ppm_put
+                               canvas_ppm_decimal canvas_ppm_header canvas_release_result
+                               canvas_encode_and_write canvas_save_ppm_asset)))))
+                (read (text+ "(" (read-text-file "canvas.lxs") "\n"
+                         (read-text-file "canvas-conditions.lxs") "\n)"))))
             '((native_buffer_capability 0 "")
+              (canvas_allocate 1 "malloc")
+              (canvas_release 1 "free")
+              (canvas_asset_path_ok 3 "laxis_reader_canvas_asset_path_ok")
+              (canvas_workspace_write_bytes 4 "laxis_native_studio_workspace_write_asset_bytes")
+              (native_text_size 2 "laxis_native_text_size")
+              (native_text_byte 3 "laxis_native_text_byte")
+              (ppm_byte 2 "laxis_canvas_raw_byte")
+              (ppm_store_byte 3 "laxis_canvas_store_byte")
               (canvas_error_type 1 "laxis_canvas_error_type")
               (canvas_error_text 1 "laxis_canvas_error_text")
               (canvas_raise 3 "laxis_reader_native_raise_error_value")
@@ -882,6 +900,10 @@ fi
               (introspect_intern 4 "laxis_reader_introspect_intern")
               (canvas_software_address 0 "laxis_stack_trace_software_address")
               ))
+        (text+ ".text\n.p2align 2\n.hidden laxis_canvas_raw_byte\nlaxis_canvas_raw_byte:\n"
+               "    ldrb w0,[x0,x1]\n    ret\n"
+               ".p2align 2\n.hidden laxis_canvas_store_byte\nlaxis_canvas_store_byte:\n"
+               "    strb w2,[x0,x1]\n    mov x0,#0\n    ret\n")
         (launch-real-power-kernel)
         (launch-scalar-math-kernel)
         (arm64-standalone-reader-unit
@@ -1157,8 +1179,10 @@ fi
                                             (append future targets
                                                 (if (eq? name 'studio-console-native-load-asset)
                                                     '((studio-console-raw-load-asset 2 2099))
+                                                    (if (eq? name 'studio-console-native-save-asset)
+                                                        '((studio-console-raw-save-asset 3 2101))
                                                     (if (eq? name 'studio-console-assets)
-                                                        '((studio-console-open-compact 3 2100)) nil))))
+                                                        '((studio-console-open-compact 3 2100)) nil)))))
                                         bindings)
                                     (arm64-boxed-named-info form index)
                                     ".pushsection .data.rel.ro.laxis_closure,\"aw\",%progbits\n.p2align 3\n"
@@ -3403,6 +3427,16 @@ fi
                             ((= result -53) "Not enough space to load the project image asset")
                             (else "Invalid P6 project image asset")))
                         result)))
+          (defn studio-console-native-save-asset (grant canvas path)
+                (let ((result (studio-console-raw-save-asset grant canvas path)))
+                    (if (integer? result)
+                        (error (cond
+                            ((= result -61) "Image path is not a PPM asset in the active project")
+                            ((= result -63) "Could not write the project image asset")
+                            ((= result -64) "Project image asset exceeds the byte limit")
+                            ((= result -53) "Not enough space to save the project image asset")
+                            (else "Invalid Canvas image")))
+                        result)))
           (defn studio-console-assets (source)
             (if (null? studio-console-session)
                 (do
@@ -3416,7 +3450,8 @@ fi
                     (set studio-console-asset-project project))
                 unit)
             (studio-console-eval-with-assets studio-console-asset-owner studio-console-session
-                source project studio-console-asset-project studio-console-native-load-asset)))))
+                source project studio-console-asset-project studio-console-native-load-asset
+                studio-console-native-save-asset)))))
 (defn launch-console-retire-asset-session (form)
     (if (arm64-phase-form? form 'set 3)
         (if (eq? (at form 1) 'project)
@@ -3442,7 +3477,13 @@ fi
         "    mov x9, x1\n    ldp x1, x2, [x9]\n    add x3, sp, #24\n"
         "    bl laxis_reader_canvas_load_ppm_asset\n    cmp x0, #0\n    b.gt 1f\n"
         "    mov x1, x0\n    ldr x0, [sp, #16]\n    bl laxis_native_box_i64\n"
-        "1:\n    ldp x29, x30, [sp], #80\n    ret\n"))
+        "1:\n    ldp x29, x30, [sp], #80\n    ret\n"
+        ".p2align 2\n.Llinked_boxed_2101:\n"
+        "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    str x0, [sp, #16]\n"
+        "    mov x9, x1\n    ldp x1, x2, [x9]\n    ldr x3, [x9, #16]\n"
+        "    bl laxis_reader_canvas_save_ppm_asset\n    cmp x0, #0\n    b.gt 2f\n"
+        "    mov x1, x0\n    ldr x0, [sp, #16]\n    bl laxis_native_box_i64\n"
+        "2:\n    ldp x29, x30, [sp], #32\n    ret\n"))
 
 (defn launch-console-route (studio assets?)
     (let ((stock (launch-scalar-definition studio 'record-run)))
@@ -4176,7 +4217,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
             (arm64-workspace-seed forms)
             (seed-scan-policy) (seed-publish-policy)
             (if (< 0 (read profile)) (text+ (arm64-workspace-first-state forms) (arm64-workspace-companion-assembly forms) (stage-policy)) "")
-            (if (< 1 (read profile)) (text+ (launch-circular-cons) (launch-policy forms (= (read profile) 3) (eq? (read asset-mode) true) (eq? (read sparse-queue-mode) true) (read sparse-audit-mode))) "")))))
+            (if (< 1 (read profile)) (text+ (launch-circular-cons (eq? (read asset-mode) true)) (launch-policy forms (= (read profile) 3) (eq? (read asset-mode) true) (eq? (read sparse-queue-mode) true) (read sparse-audit-mode))) "")))))
 
 LXS
 } > compiler.lxs

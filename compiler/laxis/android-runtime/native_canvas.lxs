@@ -397,6 +397,75 @@
             -52)
         -51))
 
+; P6 is the native, byte-preserving image format. The existing compiled
+; ppm_encode_rgb routine owns pixel channel ordering; these small LAXIS
+; helpers only construct its ASCII header and route the result through the
+; workspace's bounded binary writer.
+(defn canvas_ppm_digit_count ((value :i64)) :i64
+    (if (< value 10) 1 (+ 1 (canvas_ppm_digit_count (word_div value 10)))))
+
+(defn canvas_ppm_put ((output :i64) (at :i64) (byte :i64)) :i64
+    (if (= (ppm_store_byte output at byte) 0) (+ at 1) -8))
+
+(defn canvas_ppm_decimal ((output :i64) (at :i64) (value :i64)) :i64
+    (let ((tens (word_div value 10)))
+        (if (= tens 0) (canvas_ppm_put output at (+ 48 value))
+            (let ((prefix (canvas_ppm_decimal output at tens)))
+                (if (< prefix 0) prefix
+                    (canvas_ppm_put output prefix (+ 48 (- value (* tens 10)))))))))
+
+(defn canvas_ppm_header ((output :i64) (width :i64) (height :i64)) :i64
+    (let ((p (canvas_ppm_put output 0 80)))
+        (if (< p 0) p
+            (let ((six (canvas_ppm_put output p 54)))
+                (if (< six 0) six
+                    (let ((lf (canvas_ppm_put output six 10)))
+                        (if (< lf 0) lf
+                            (let ((w (canvas_ppm_decimal output lf width)))
+                                (if (< w 0) w
+                                    (let ((space (canvas_ppm_put output w 32)))
+                                        (if (< space 0) space
+                                            (let ((h (canvas_ppm_decimal output space height)))
+                                                (if (< h 0) h
+                                                    (let ((line (canvas_ppm_put output h 10)))
+                                                        (if (< line 0) line
+                                                            (let ((two (canvas_ppm_put output line 50)))
+                                                                (if (< two 0) two
+                                                                    (let ((five (canvas_ppm_put output two 53)))
+                                                                        (if (< five 0) five
+                                                                            (let ((five2 (canvas_ppm_put output five 53)))
+                                                                                (if (< five2 0) five2
+                                                                                    (canvas_ppm_put output five2 10))))))))))))))))))))))
+
+(defn canvas_release_result ((buffer :i64) (result :i64)) :i64
+    (let ((released (canvas_release buffer))) result))
+
+(defn canvas_encode_and_write ((env :i64) (arena :i64) (words :i64) (canvas :i64) (path :i64)
+                               (output :i64) (length :i64)) :i64
+    (let ((width (canvas_width arena words canvas)) (height (canvas_height arena words canvas)))
+      (let ((header (canvas_ppm_header output width height)))
+        (if (< header 0) header
+            (let ((result (ppm_encode_rgb (canvas_base arena words canvas) (+ output header) 0 (* width height))))
+                (if (< result 0) result
+                    (let ((written (canvas_workspace_write_bytes env path output length)))
+                        (if (< written 0) written path))))))))
+
+(defn canvas_save_ppm_asset ((env :i64) (project :i64) (canvas :i64) (path :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (if (canvas_asset_path_ok arena project path)
+            (let ((words (circular_session_words arena)))
+                (if (if (cc_arena_ok arena words) (canvas_valid arena words canvas) 0)
+                    (let ((width (canvas_width arena words canvas)) (height (canvas_height arena words canvas)))
+                        (let ((length (+ (* (* width height) 3)
+                                         (+ 9 (+ (canvas_ppm_digit_count width) (canvas_ppm_digit_count height))))))
+                            (if (< 50331667 length) -64
+                                (let ((output (canvas_allocate length)))
+                                    (if (= output 0) -53
+                                        (canvas_release_result output
+                                            (canvas_encode_and_write env arena words canvas path output length)))))))
+                    -52))
+            -61)))
+
 (defn canvas_session_anchor ((env :i64) (args :i64) (count :i64)) :i64
     (if (= count 4)
         (if (circular_arguments_ok args count)
