@@ -1,0 +1,18 @@
+; Named compile-only child stage, not registered by the scalar selector.
+; The named compiler is a fixed private linker entry, never a guest callback.
+; The argument bundle and result both live in the copied arena. Close its
+; temporary environment before inspecting or sealing the result; retain the
+; exact existing child and pco ledgers for retry if close fails.
+(defn project_named_stage_child ((context :i64) (owner :i64) (generation :i64)) :i64
+    (let ((argument (project_named_child_argument context owner generation)))
+        (if (< argument 0) argument
+            (let ((scope (project_compiler_scope context))
+                  (ledger (project_stage_child context)))
+                (let ((env (project_child_open ledger context generation (pco_slot scope 4) argument)))
+                    (if (< env 0) env
+                        (let ((result (project_stage_compile_named env (project_child_args env) 1)))
+                            (let ((closed (project_child_close ledger context generation)))
+                                (if (< closed 0) closed
+                                    (if (< result 0) result
+                                        (pair_seal_and_release (project_compiler_receipt context)
+                                            context scope generation result)))))))))))

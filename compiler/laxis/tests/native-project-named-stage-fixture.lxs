@@ -1,0 +1,74 @@
+; Native ordering fixture with real child environment lifetime and mmap.
+; The fixed compiler/transport boundaries are deterministic spies, not an
+; invocation of generated code or a claim that the Studio selector is wired.
+; fields: copied result, callback result, fail unmap, callback count,
+; seal count, event ledger, native result seen.
+(defn named_stage_test_flags () :i64 (static_word_buffer 7))
+(defn named_stage_test_context () :i64 (static_word_buffer 2048))
+(defn named_stage_test_get ((key :i64)) :i64 (word_buffer_get (named_stage_test_flags) key 7))
+(defn named_stage_test_put ((key :i64) (value :i64)) :i64
+    (word_buffer_set (named_stage_test_flags) key 7 value))
+(defn project_named_child_argument ((context :i64) (owner :i64) (generation :i64)) :i64
+    (named_stage_test_get 0))
+(defn project_compiler_scope ((context :i64)) :i64 (+ context 64))
+(defn project_compiler_receipt ((context :i64)) :i64 (+ context 112))
+(defn project_stage_child ((context :i64)) :i64 (+ context 192))
+(defn pco_slot ((scope :i64) (index :i64)) :i64 (word_buffer_get scope index 6))
+(defn project_child_private_services ((env :i64) (table :i64) (a :i64) (b :i64) (c :i64) (d :i64)) :i64
+    (if (= table (+ env 26944)) 0 -52))
+
+(defn project_child_unmap ((memory :i64) (size :i64)) :i64
+    (let ((event (named_stage_test_put 5 (+ (* (named_stage_test_get 5) 10) 2))))
+        (if (= (named_stage_test_get 2) 1) -53 (named_stage_test_unmap memory size))))
+
+(defn project_stage_compile_named ((env :i64) (args :i64) (argc :i64)) :i64
+    (if (if (= argc 1) (if (= args (project_child_args env))
+                            (= (word_buffer_get args 0 1) 23) 0) 0)
+        (let ((arena (word_buffer_get env 0 1))
+              (seen (named_stage_test_put 3 (+ (named_stage_test_get 3) 1)))
+              (event (named_stage_test_put 5 (+ (* (named_stage_test_get 5) 10) 1))))
+            (if (= arena (pco_slot (project_compiler_scope (named_stage_test_context)) 4))
+                (named_stage_test_get 1) -52)) -52))
+
+(defn pair_seal_and_release ((receipt :i64) (owner :i64) (scope :i64)
+                             (generation :i64) (value :i64)) :i64
+    (if (if (= (project_child_empty (project_stage_child owner) 0) 1)
+            (if (= generation 7)
+                (if (= scope (project_compiler_scope owner)) (= receipt (project_compiler_receipt owner)) 0) 0) 0)
+        (let ((seen (named_stage_test_put 4 (+ (named_stage_test_get 4) 1)))
+              (event (named_stage_test_put 5 (+ (* (named_stage_test_get 5) 10) 3))))
+            (named_stage_test_put 6 value))
+        -52))
+
+(defn named_stage_test_cases ((context :i64)) :i64
+    (let ((rejected (project_named_stage_child context 11 7)))
+        (if (if (= rejected -52) (= (named_stage_test_get 5) 0) 0)
+            (let ((bundle (named_stage_test_put 0 23)) (callback (named_stage_test_put 1 -54)))
+                (if (if (= (project_named_stage_child context 11 7) -54)
+                        (= (named_stage_test_get 5) 12) 0)
+                    (let ((reset (named_stage_test_put 5 0)) (fail (named_stage_test_put 2 1))
+                          (positive (named_stage_test_put 1 77)))
+                        (if (if (= (project_named_stage_child context 11 7) -53)
+                                (if (= (named_stage_test_get 4) 0) (= (named_stage_test_get 5) 12) 0) 0)
+                            (let ((child (project_stage_child context)))
+                                (if (if (= (project_child_get child 0) 1)
+                                        (if (= (project_child_live child context 7) 0)
+                                            (= (project_child_close child context 8) -52) 0) 0)
+                                    (let ((allow (named_stage_test_put 2 0)))
+                                        (if (if (= (project_child_close child context 7) 0)
+                                                (= (named_stage_test_get 3) 2) 0)
+                                            (let ((reset (named_stage_test_put 5 0)))
+                                                (if (if (= (project_named_stage_child context 11 7) 0)
+                                                        (if (= (named_stage_test_get 5) 123)
+                                                            (if (= (named_stage_test_get 4) 1)
+                                                                (= (named_stage_test_get 6) 77) 0) 0) 0)
+                                                    0 6)) 5)) 4)) 3)) 2)) 1)))
+
+(defn named_stage_test_main () :i64
+    (let ((arena (project_child_map 0 4096 3 34 -1 0)))
+        (if (< 0 arena)
+            (let ((context (named_stage_test_context))
+                  (saved (word_buffer_set (project_compiler_scope (named_stage_test_context)) 4 6 arena))
+                  (missing (named_stage_test_put 0 -52)))
+                (let ((result (named_stage_test_cases context)))
+                    (let ((freed (named_stage_test_unmap arena 4096))) result))) 8)))
