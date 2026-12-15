@@ -1,0 +1,28 @@
+; Native copy-memo fault unit. The driver validates exact malloc span,
+; transferred value and owner, and records each release in order.
+(defn condition_memo_test_diff ((a :i64) (b :i64)) :i64 (if (= a b) 0 1))
+
+(defn condition_memo_test_retry ((owner :i64) (context :i64) (record :i64)) :i64
+    (let ((ledger (+ context 104)))
+        (if (condition_memo_test_diff (condition_run_owned owner record record 15 context 1) -53) 1
+        (if (condition_memo_test_diff (word_buffer_get ledger 0 7) 2) 2
+        (if (condition_memo_test_diff (word_buffer_get ledger 5 7) (memo_fixture_address)) 3
+        (if (condition_memo_test_diff (word_buffer_get ledger 6 7) 131080) 4
+        (if (condition_memo_test_diff (memo_fixture_transfers) 1) 5
+        (if (condition_memo_test_diff (memo_fixture_children_closed) 0) 6
+        (if (condition_memo_test_diff (memo_fixture_images_closed) 0) 7
+        (if (condition_memo_test_diff (condition_run_retry (+ owner 8) context 1) -52) 8
+        (if (condition_memo_test_diff (condition_run_retry owner context 2) -52) 9
+        (if (condition_memo_test_diff (condition_run_owned owner record record 15 context 1) -52) 10
+        (if (condition_memo_test_diff (memo_fixture_memo_close_calls) 1) 11
+        (if (condition_memo_test_diff (condition_run_retry owner context 1) 0) 12
+        (if (condition_memo_test_diff (memo_fixture_transfers) 1) 13
+        (if (condition_memo_test_diff (memo_fixture_memo_close_calls) 2) 14
+        (if (condition_memo_test_diff (memo_fixture_children_closed) 1) 15
+        (if (condition_memo_test_diff (memo_fixture_images_closed) 1) 16
+        (if (condition_memo_test_diff (condition_run_retry owner context 1) -52) 17
+        (if (condition_memo_test_diff (word_buffer_get ledger 5 7) 0) 18
+        (let ((next (condition_cleanup_next)))
+            (if (condition_memo_test_diff (condition_run_owned owner record record 15 context 2) 42) 19
+            (if (condition_memo_test_diff (memo_fixture_transfers) 2) 20
+            (if (condition_memo_test_diff (memo_fixture_memo_close_calls) 3) 21 0))))))))))))))))))))))))

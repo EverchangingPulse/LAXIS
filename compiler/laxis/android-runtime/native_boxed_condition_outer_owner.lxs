@@ -8,7 +8,7 @@
 ; A failing close leaves the pointer live for retry; a successful close
 ; invalidates it and the controller clears it before continuing.
 ; The private 16 KiB extent holds the source lease at byte 32 and
-; the five-word activation mapping at byte 104, after compiler transients.
+; the seven-word activation ledger at byte 104, after compiler transients.
 ; Phase: 1=unattached, 2=active, 3=retiring stock owner, 4=only outer map.
 (defn condition_outer_extent () :i64 16384)
 (defn condition_outer_lock ((context :i64)) :i64 (+ context 24))
@@ -16,7 +16,7 @@
 
 (defn condition_outer_valid ((context :i64)) :i64
     (if (if (< 0 context) (if (= (bit-and context 4095) 0)
-            (word_buffer_valid context 18) 0) 0)
+            (word_buffer_valid context 20) 0) 0)
         (if (= (word_buffer_get context 0 9) context)
             (let ((phase (word_buffer_get context 2 9)))
                 (if (< 0 phase) (< phase 5) 0))
@@ -49,15 +49,13 @@
 
 ; Read only under the paired outer lock. Malformed nonempty receipts
 ; also block re-entry; they are never treated as free storage.
+(defn condition_outer_image_pending_at ((context :i64) (i :i64)) :i64
+    (if (= i 20) 0
+        (if (= (word_buffer_get context i 20) 0)
+            (condition_outer_image_pending_at context (+ i 1)) 1)))
+
 (defn condition_outer_image_pending ((context :i64)) :i64
-    (if (= (word_buffer_get context 13 18) 0)
-        (if (= (word_buffer_get context 14 18) 0)
-            (if (= (word_buffer_get context 15 18) 0)
-                (if (= (word_buffer_get context 16 18) 0)
-                    (= (= (word_buffer_get context 17 18) 0) 0) 1)
-                1)
-            1)
-        1))
+    (condition_outer_image_pending_at context 13))
 
 (defn condition_outer_source_pending ((context :i64)) :i64
     (if (owner_resource_empty (word_buffer_get context 1 9)
@@ -99,8 +97,8 @@
 
 (defn condition_outer_leave_pending_ok ((context :i64) (generation :i64)) :i64
     (if (if (condition_outer_image_pending context)
-            (if (= (word_buffer_get context 13 18) 2)
-                (= (word_buffer_get context 16 18) generation) 0) 1)
+            (if (= (word_buffer_get context 13 20) 2)
+                (= (word_buffer_get context 16 20) generation) 0) 1)
         (if (condition_outer_source_pending context)
             (let ((receipt (condition_outer_receipt context)))
                 (if (= (word_buffer_get receipt 4 5) 4)
@@ -155,12 +153,23 @@
                 -50))
         -52))
 
+(defn condition_outer_retire_memo ((context :i64)) :i64
+    (let ((memo (word_buffer_get context 18 20)) (extent (word_buffer_get context 19 20)))
+        (if (= memo 0)
+            (if (= extent 0) 0 -52)
+            (if (if (< 0 memo) (= extent 131080) 0)
+                (if (= (condition_outer_unmap memo extent) 0)
+                    (let ((cleared (word_buffer_set context 18 20 0)))
+                        (word_buffer_set context 19 20 0))
+                    -53)
+                -52))))
+
 (defn condition_outer_retire_child ((context :i64)) :i64
-    (let ((child (word_buffer_get context 17 18)))
+    (let ((child (word_buffer_get context 17 20)))
         (if (= child 0) 0
             (if (< 0 child)
                 (if (= (condition_outer_image_child_close child) 0)
-                    (word_buffer_set context 17 18 0)
+                    (word_buffer_set context 17 20 0)
                     -53)
                 -52))))
 
@@ -169,21 +178,24 @@
 (defn condition_outer_retry_image ((context :i64) (owner :i64)) :i64
     (if (condition_outer_pending_scope context owner)
         (if (condition_outer_image_pending context)
-            (if (= (word_buffer_get context 13 18) 2)
-                (let ((base (word_buffer_get context 14 18))
-                      (extent (word_buffer_get context 15 18))
-                      (generation (word_buffer_get context 16 18)))
+            (if (= (word_buffer_get context 13 20) 2)
+                (let ((base (word_buffer_get context 14 20))
+                      (extent (word_buffer_get context 15 20))
+                      (generation (word_buffer_get context 16 20)))
                     (if (if (condition_outer_image_current owner generation)
                             (if (< 0 base) (< 0 extent) 0) 0)
-                        (let ((retired (condition_outer_retire_child context)))
-                            (if (= retired 0)
-                                (if (= (condition_outer_unmap base extent) 0)
-                                    (let ((closed_base (word_buffer_set context 14 18 0))
-                                          (closed_extent (word_buffer_set context 15 18 0))
-                                          (closed_generation (word_buffer_set context 16 18 0)))
-                                        (word_buffer_set context 13 18 0))
-                                    -53)
-                                retired))
+                        (let ((memo (condition_outer_retire_memo context)))
+                            (if (= memo 0)
+                                (let ((retired (condition_outer_retire_child context)))
+                                    (if (= retired 0)
+                                        (if (= (condition_outer_unmap base extent) 0)
+                                            (let ((closed_base (word_buffer_set context 14 20 0))
+                                                  (closed_extent (word_buffer_set context 15 20 0))
+                                                  (closed_generation (word_buffer_set context 16 20 0)))
+                                                (word_buffer_set context 13 20 0))
+                                            -53)
+                                        retired))
+                                memo))
                         -52))
                 -52)
             0)

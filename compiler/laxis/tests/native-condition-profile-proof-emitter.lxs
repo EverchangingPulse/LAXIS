@@ -36,7 +36,10 @@
               (condition_run_child_initialize 1 "laxis_reader_worker_program_initialize")
               (condition_run_child_session 1 "laxis_reader_worker_program_session")
               (condition_run_child_bind 2 "laxis_reader_owned_timer_bind_inert")
-              (condition_run_child_copy 3 "laxis_reader_boxed_restart_copy_result")
+              (condition_run_result_arena 1 "laxis_reader_circular_session_arena")
+              (condition_run_result_words 1 "laxis_reader_circular_session_words")
+              (condition_run_memo_words 0 "laxis_reader_worker_batch_memo_words")
+              (condition_run_transfer 7 "laxis_reader_worker_transfer_outcome")
               (condition_run_child_entry 4 "laxis_reader_boxed_run_entry_with_ro")
               (condition_run_child_close 1 "laxis_reader_worker_program_close")
               (condition_run_page_size 0 "getpagesize")
@@ -165,7 +168,7 @@
                     ".Lcondition_done:\n    ldp x19,x30,[sp],#16\n    ret\n"
                     ".data\n.balign 8\n.Lcondition_arena:\n    .quad 0,16,0,512\n    .zero 1024\n"
                     ".Lcondition_env:\n    .quad .Lcondition_arena\n    .zero 18480\n"
-                    ".balign 8\n.Lcondition_context:\n    .zero 144\n"
+                    ".balign 8\n.Lcondition_context:\n    .zero 160\n"
                     ".section .note.GNU-stack,\"\",%progbits\n"))))))
 
 ; Exercise the actual Studio source reader instead of bootstrapping from read.

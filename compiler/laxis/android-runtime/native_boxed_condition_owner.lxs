@@ -51,11 +51,31 @@
                     0))
             0)))
 
+; Immutable result transfer for this scope only. Reserve the exact
+; memo receipt before allocation and keep it through lexical teardown.
+(defn condition_run_copy ((parent :i64) (child :i64) (ledger :i64) (result :i64)) :i64
+    (let ((src (condition_run_result_arena child)) (dst (condition_run_result_arena parent))
+          (words (condition_run_memo_words)))
+        (if (if (< 0 src) (if (< 0 dst) (= words 16385) 0) 0)
+            (let ((bytes (* words 8)))
+                (let ((reserved (word_buffer_set ledger 6 7 bytes)))
+                    (if (= reserved 0)
+                        (let ((memo (condition_run_map 0 bytes 3 34 -1 0)))
+                            (if (< 0 memo)
+                                (let ((published (word_buffer_set ledger 5 7 memo)))
+                                    (if (= published 0)
+                                        (condition_run_transfer src (condition_run_result_words src)
+                                            dst (condition_run_result_words dst) result memo words)
+                                        -53))
+                                (let ((cleared (word_buffer_set ledger 6 7 0))) -53)))
+                        -53)))
+            -52)))
+
 (defn condition_run_child ((parent :i64) (ledger :i64) (entry :i64)
                            (ro :i64) (ro_size :i64)) :i64
     (let ((child (condition_run_child_allocate)))
         (if (< 0 child)
-            (let ((published (word_buffer_set ledger 4 5 child)))
+            (let ((published (word_buffer_set ledger 4 7 child)))
                 (if (= published 0)
                     (let ((ready (condition_run_child_initialize child)))
                         (if (< ready 0) ready
@@ -65,7 +85,7 @@
                                         (let ((owner (word_buffer_set session 1 25 child))
                                               (tag (word_buffer_set session 0 25 5498704197976141147)))
                                             (if (if (= owner 0) (= tag 0) 0)
-                                                (condition_run_child_copy parent child
+                                                (condition_run_copy parent child ledger
                                                   (condition_run_child_entry child entry ro ro_size))
                                                 -53))
                                         bound)))))
@@ -92,8 +112,8 @@
                     (word_buffer_get canonical 3 n) ledger)))))
 
 ; The explicit paired context is held under both native owner gates.
-; Bytes 104..143 follow source and compiler-work leases. The fifth
-; word retains the exact disposable child, including failed initialization.
+; Bytes 104..159 follow source and compiler-work leases. They retain the
+; disposable child and exact immutable-result memo until their own close.
 ; Phase: 0 empty, 1 reserved/active, 2 child complete and unmap pending.
 (defn condition_run_ledger ((parent :i64) (context :i64) (generation :i64)) :i64
     (if (< 0 (condition_run_borrow context parent))
@@ -101,57 +121,76 @@
         0))
 
 (defn condition_run_clear ((ledger :i64)) :i64
-    (let ((base (word_buffer_set ledger 1 5 0))
-          (extent (word_buffer_set ledger 2 5 0))
-          (generation (word_buffer_set ledger 3 5 0)))
-        (word_buffer_set ledger 0 5 0)))
+    (let ((base (word_buffer_set ledger 1 7 0))
+          (extent (word_buffer_set ledger 2 7 0))
+          (generation (word_buffer_set ledger 3 7 0)))
+        (word_buffer_set ledger 0 7 0)))
+
+(defn condition_run_retire_memo ((ledger :i64)) :i64
+    (let ((memo (word_buffer_get ledger 5 7)) (extent (word_buffer_get ledger 6 7)))
+        (if (= memo 0)
+            (if (= extent 0) 0 -52)
+            (if (if (< 0 memo) (= extent 131080) 0)
+                (if (= (condition_run_unmap memo extent) 0)
+                    (let ((cleared (word_buffer_set ledger 5 7 0)))
+                        (word_buffer_set ledger 6 7 0))
+                    -53)
+                -52))))
 
 (defn condition_run_retire_child ((ledger :i64)) :i64
-    (let ((child (word_buffer_get ledger 4 5)))
+    (let ((child (word_buffer_get ledger 4 7)))
         (if (= child 0) 0
             (if (< 0 child)
                 (if (= (condition_run_child_close child) 0)
-                    (word_buffer_set ledger 4 5 0)
+                    (word_buffer_set ledger 4 7 0)
                     -53)
                 -52))))
 
 (defn condition_run_retry ((parent :i64) (context :i64) (generation :i64)) :i64
     (let ((ledger (condition_run_ledger parent context generation)))
         (if (< 0 ledger)
-            (if (if (= (word_buffer_get ledger 0 5) 2)
-                    (= (word_buffer_get ledger 3 5) generation) 0)
-                (let ((base (word_buffer_get ledger 1 5))
-                      (extent (word_buffer_get ledger 2 5)))
+            (if (if (= (word_buffer_get ledger 0 7) 2)
+                    (= (word_buffer_get ledger 3 7) generation) 0)
+                (let ((base (word_buffer_get ledger 1 7))
+                      (extent (word_buffer_get ledger 2 7)))
                     (if (if (< 0 base) (< 0 extent) 0)
-                        (let ((retired (condition_run_retire_child ledger)))
-                            (if (= retired 0)
-                                (if (= (condition_run_unmap base extent) 0)
-                                    (condition_run_clear ledger)
-                                    -53)
-                                retired))
+                        (let ((memo (condition_run_retire_memo ledger)))
+                            (if (= memo 0)
+                                (let ((retired (condition_run_retire_child ledger)))
+                                    (if (= retired 0)
+                                        (if (= (condition_run_unmap base extent) 0)
+                                            (condition_run_clear ledger)
+                                            -53)
+                                        retired))
+                                memo))
                         -52))
                 -52)
             -52)))
+
+(defn condition_run_ledger_empty ((ledger :i64) (i :i64)) :i64
+    (if (= i 7) 1
+        (if (= (word_buffer_get ledger i 7) 0)
+            (condition_run_ledger_empty ledger (+ i 1)) 0)))
 
 (defn condition_run_owned ((parent :i64) (canonical :i64) (candidate :i64) (n :i64)
                            (context :i64) (generation :i64)) :i64
     (let ((ledger (condition_run_ledger parent context generation)))
         (if (if (< 0 ledger)
-                (if (= (word_buffer_get ledger 0 5) 0)
+                (if (condition_run_ledger_empty ledger 0)
                     (if (condition_run_page_mode) (condition_run_shape_ok canonical n) 0)
                     0)
                 0)
             (let ((size (condition_run_platform_span canonical n)))
                 (if (< 0 size)
                     (let ((extent (+ size 32768))
-                          (reserved (word_buffer_set ledger 0 5 1))
-                          (issued (word_buffer_set ledger 3 5 generation)))
+                          (reserved (word_buffer_set ledger 0 7 1))
+                          (issued (word_buffer_set ledger 3 7 generation)))
                         (let ((base (condition_run_map 0 extent 3 34 -1 0)))
                             (if (< 0 base)
-                                (let ((saved_base (word_buffer_set ledger 1 5 base))
-                                      (saved_size (word_buffer_set ledger 2 5 extent)))
+                                (let ((saved_base (word_buffer_set ledger 1 7 base))
+                                      (saved_size (word_buffer_set ledger 2 7 extent)))
                                     (let ((result (condition_run_mapped parent canonical candidate n size base ledger)))
-                                        (let ((pending (word_buffer_set ledger 0 5 2)))
+                                        (let ((pending (word_buffer_set ledger 0 7 2)))
                                             (if (= (condition_run_retry parent context generation) 0)
                                                 result
                                                 -53))))
