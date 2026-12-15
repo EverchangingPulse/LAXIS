@@ -1,0 +1,67 @@
+; Private immutable Window button table in hit order (topmost first).
+; The caller publishes only a successful table; nil means invalid input.
+; Lifetime and allocation are bounded by the owning boxed arena, not the
+; separate 256-event FIFO. Prepending a new ID allocates no copied prefix.
+
+(defn window-button-integer-between? (value low high)
+    (if (integer? value)
+        (if (< value low) false (not (< high value)))
+        false))
+
+(defn window-button-text? (id label)
+    (if (string? id)
+        (if (< 0 (text-length id))
+            (if (string? label) (not (< 256 (text-length label))) false)
+            false)
+        false))
+
+(defn window-button-geometry? (x y width height)
+    (if (window-button-integer-between? x -32767 32767)
+        (if (window-button-integer-between? y -32767 32767)
+            (if (window-button-integer-between? width 1 4096)
+                (window-button-integer-between? height 1 4096) false)
+            false)
+        false))
+
+(defn window-buttons-restore (prefix tail)
+    (if (null? prefix) tail
+        (window-buttons-restore (cdr prefix) (cons (car prefix) tail))))
+
+(defn window-buttons-has-id? (table id)
+    (if (null? table) false
+        (if (= id (car (car table))) true
+            (window-buttons-has-id? (cdr table) id))))
+
+(defn window-buttons-replace (row remaining prefix)
+    ; Only reached for a known matching ID. Retain the untouched suffix.
+    (if (= (car row) (car (car remaining)))
+        (window-buttons-restore prefix (cons row (cdr remaining)))
+        (window-buttons-replace row (cdr remaining) (cons (car remaining) prefix))))
+
+(defn window-buttons-put (table id label x y width height)
+    (if (if (window-button-text? id label)
+            (window-button-geometry? x y width height) false)
+        (let ((row (list id label x y width height)))
+            (if (window-buttons-has-id? table id)
+                (window-buttons-replace row table nil)
+                (cons row table)))
+        nil))
+
+(defn window-button-contains? (button x y)
+    (let ((left (at button 2)) (top (at button 3)))
+        (if (< x left) false
+            (if (< y top) false
+                (if (< x (+ left (at button 4)))
+                    (< y (+ top (at button 5))) false)))))
+
+(defn window-buttons-top-hit (table x y)
+    (if (null? table) nil
+        (let ((button (car table)))
+            (if (window-button-contains? button x y) (car button)
+                (window-buttons-top-hit (cdr table) x y)))))
+
+(defn window-buttons-hit (table x y)
+    (if (if (window-button-integer-between? x -2147483648 2147483647)
+            (window-button-integer-between? y -2147483648 2147483647) false)
+        (window-buttons-top-hit table x y)
+        nil))

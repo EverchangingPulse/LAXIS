@@ -1,0 +1,50 @@
+(defn window-buttons-check (label expected actual)
+    (if (= expected actual) unit (error (text+ "Window buttons: " label))))
+
+(defn window-buttons-fixture ()
+    (let ((a (window-buttons-put nil "under" "Bottom" 0 0 4 4)))
+        (let ((b (window-buttons-put a "over" "Top" 1 1 3 3)))
+            (window-buttons-check "later overlapping button wins" "over" (window-buttons-hit b 1 1))
+            (let ((c (window-buttons-put b (text+ "un" "der") "New bottom" -1 -1 5 5)))
+                (window-buttons-check "update exact ID without moving position" "over" (window-buttons-hit c 1 1))
+                (window-buttons-check "left/top inclusive" "under" (window-buttons-hit c -1 -1))
+                (window-buttons-check "right exclusive" nil (window-buttons-hit c 4 3))
+                (window-buttons-check "bottom exclusive" nil (window-buttons-hit c 3 4))
+                (window-buttons-check "old immutable snapshot" "Bottom" (at (car (cdr b)) 1))
+                (window-buttons-check "case sensitive IDs" "Under"
+                    (window-buttons-hit (window-buttons-put c "Under" "" 0 0 1 1) 0 0))
+                (window-buttons-check "exact coordinate/dimension maximum" "edge"
+                    (window-buttons-hit (window-buttons-put nil "edge" "" 32767 -32767 4096 1) 36862 -32767))
+                (window-buttons-check "invalid fields reject"
+                    (list nil nil nil nil nil nil nil nil)
+                    (list (window-buttons-put c "" "" 0 0 1 1)
+                          (window-buttons-put c "id" 1 0 0 1 1)
+                          (window-buttons-put c "id" "" -32768 0 1 1)
+                          (window-buttons-put c "id" "" 0 32768 1 1)
+                          (window-buttons-put c "id" "" -9223372036854775808 0 1 1)
+                          (window-buttons-put c "id" "" 0 0 0 1)
+                          (window-buttons-put c "id" "" 0 0 1 4097)
+                          (window-buttons-put c "id" "" "0" 0 1 1)))
+                (let ((label (window-buttons-chars "é" 128 "")))
+                    (window-buttons-check "256 UTF-8 bytes accepted" "unicode"
+                        (window-buttons-hit (window-buttons-put nil "unicode" label 0 0 1 1) 0 0))
+                    (window-buttons-check "257 UTF-8 bytes refused" nil
+                        (window-buttons-put c "unicode" (text+ label "a") 0 0 1 1)))
+                (window-buttons-check "refusal leaves prior hit unchanged" "over" (window-buttons-hit c 1 1))
+                (let ((full (window-buttons-fill nil "first" 0)))
+                    (window-buttons-check "257th registration remains available" "extra"
+                        (window-buttons-hit (window-buttons-put full "extra" "" 0 0 1 1) 0 0))
+                    (window-buttons-check "older snapshot remains readable" (window-buttons-chars "x" 255 "first") (window-buttons-hit full 0 0))
+                    (window-buttons-check "large table updates existing row" (window-buttons-chars "x" 255 "first")
+                        (window-buttons-hit (window-buttons-put full "first" "new" 0 0 2 2) 0 0)))
+                (print "PASS: Window button registration, stable z-order, byte limits and refusal")))))
+
+(defn window-buttons-chars (char remaining result)
+    (if (= remaining 0) result
+        (window-buttons-chars char (- remaining 1) (text+ result char))))
+
+(defn window-buttons-fill (table id index)
+    (if (= index 256) table
+        (window-buttons-fill (window-buttons-put table id "" 0 0 1 1) (text+ id "x") (+ index 1))))
+
+(window-buttons-fixture)
