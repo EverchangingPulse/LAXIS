@@ -1,0 +1,41 @@
+; Exact independent ordinary tag-vector reference from the existing emitters.
+(defn named-pair-expect-refusal (capture diagnostic)
+    (assert-equal diagnostic
+        (try (do (studio-project-named-compile-image "main.lxp" capture) nil)
+             (catch condition failure (ex-message failure)))))
+
+(defn named-pair-boundaries (sources)
+    (let ((extra-declaration (text+ direct-test-leaf "\n(defn sibling (x) x)"))
+          (extra-root (text+ direct-test-root "\n(defn spare (x) x)")))
+        (let ((many-dep (direct-test-sources extra-declaration direct-test-root))
+              (many-root (direct-test-sources direct-test-leaf extra-root)))
+            (named-pair-expect-refusal
+                (named-receipt-test-capture many-dep named-receipt-manifests many-dep)
+                "Named Project image needs one declaration, one load and one caller")
+            (named-pair-expect-refusal
+                (named-receipt-test-capture many-root named-receipt-manifests many-root)
+                "Named Project image needs one declaration, one load and one caller")
+            (named-pair-expect-refusal
+                (named-receipt-test-capture sources named-receipt-manifests (reverse sources))
+                "Named Project sources lack exact freshness coverage"))))
+
+(defn named-pair-test (unused)
+    (let ((sources (direct-test-sources direct-test-leaf direct-test-root)))
+        (let ((capture (named-receipt-test-capture sources named-receipt-manifests sources))
+              (declaration (arm64-aot-form-action direct-test-leaf (read direct-test-leaf)
+                             (array-list (sorted-dictionary))))
+              (peer (arm64-aot-emit-peer-artifact
+                    (text+ "                \n" (text-slice direct-test-root 17 (text-length direct-test-root)))
+                    (read "(defn local-import (x) (dependency-leaf x))")
+                    (list (cons 'dependency-leaf 1)))))
+            (let ((image (arm64-aot-encode-module-set
+                            (list (list "dep.lxs" (list declaration))
+                                  (list "main.lxs" (list '(load "dep.lxs") peer))))))
+                (assert-equal 366 (length image))
+                (named-pair-boundaries sources)
+                (let ((actual (studio-project-named-compile-image "main.lxp" capture)))
+                    (assert-equal image (car actual))
+                    (assert-equal '("main.lxs" 1 "dep.lxs" 0 dependency-leaf 0 1) (at actual 1))
+                    (assert-equal (list 17 (text-length direct-test-root) 2 1 16) (at actual 2))
+                    (assert-equal (list 0 (text-length direct-test-leaf) 1 1 0) (at actual 3))
+                    (list true "Exact complete named Project image round-trips all 366 emitted bytes"))))))
