@@ -1254,7 +1254,7 @@ endfunction()
 # The build driver must choose real, ordered .lxs launcher sources explicitly;
 # no fixture or legacy implementation is selected as a default.
 function(laxis_add_android_release_targets)
-    cmake_parse_arguments(PARSE_ARGV 0 release "MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS" "BOOTSTRAP;STUDIO_SOURCE" "APP_SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 0 release "MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;WINDOW_PREVIEW_OWNER" "BOOTSTRAP;STUDIO_SOURCE" "APP_SOURCES")
     if(release_UNPARSED_ARGUMENTS OR
             NOT IS_ABSOLUTE "${release_BOOTSTRAP}" OR NOT EXISTS "${release_BOOTSTRAP}" OR
             IS_DIRECTORY "${release_BOOTSTRAP}" OR IS_SYMLINK "${release_BOOTSTRAP}")
@@ -1287,6 +1287,9 @@ function(laxis_add_android_release_targets)
             message(FATAL_ERROR "Release Console assets require the native Studio joint Run owner")
         endif()
         list(APPEND seed_profile CONSOLE_ASSETS)
+    endif()
+    if(release_WINDOW_PREVIEW_OWNER)
+        list(APPEND seed_profile WINDOW_PREVIEW_OWNER)
     endif()
     laxis_generate_workspace_seed(laxis_studio_seed ${seed_profile}
         BOOTSTRAP "${release_BOOTSTRAP}" STUDIO_SOURCE "${release_STUDIO_SOURCE}")

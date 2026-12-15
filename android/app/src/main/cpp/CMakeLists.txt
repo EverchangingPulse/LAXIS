@@ -71,6 +71,10 @@ else()
     endif()
     if(LAXIS_ENABLE_STUDIO_CONSOLE_ASSETS)
         list(APPEND laxis_release_profile CONSOLE_ASSETS)
+    elseif(LAXIS_ENABLE_STUDIO_JOINT_CALL_TASK)
+        # Standard retained Studio release: ship the LAXIS Preview worker,
+        # its matching session owner and JNI transport as one profile.
+        list(APPEND laxis_release_profile WINDOW_PREVIEW_OWNER)
     endif()
     laxis_add_android_release_targets(${laxis_release_profile}
         BOOTSTRAP "${LAXIS_STUDIO_BOOTSTRAP}"
