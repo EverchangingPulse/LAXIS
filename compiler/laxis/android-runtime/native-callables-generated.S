@@ -2480,30 +2480,82 @@ laxis_reader_native_numeric_equal:
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_arena_kind
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
     sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_arena_kind
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #10
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_numeric_equal_llqf
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #9
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_native_numeric_equal_llqj
+.Llaxis_reader_native_numeric_equal_llqf:
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #9
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_numeric_equal_llqef
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #10
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_native_numeric_equal_llqej
+.Llaxis_reader_native_numeric_equal_llqef:
+    movz x0, #0
+.Llaxis_reader_native_numeric_equal_llqej:
+.Llaxis_reader_native_numeric_equal_llqj:
+    cbz x0, .Llaxis_reader_native_numeric_equal_llf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_native_mixed_numeric_condition
+    add sp, sp, #16
+    b .Llaxis_reader_native_numeric_equal_body_return
+.Llaxis_reader_native_numeric_equal_llf:
     sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    ldr x0, [sp, #16]
-    ldr x1, [sp, #0]
-    bl laxis_arena_kind
-    add sp, sp, #32
-    str x0, [sp, #-16]!
-    sub x9, x29, #64
-    ldr x0, [x9]
-    str x0, [sp, #-16]!
     sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    ldr x0, [sp, #16]
-    ldr x1, [sp, #0]
-    bl laxis_arena_kind
-    add sp, sp, #32
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
     str x0, [sp, #-16]!
     ldr x0, [sp, #64]
     ldr x1, [sp, #48]
@@ -2513,22 +2565,22 @@ laxis_reader_native_numeric_equal:
     bl laxis_reader_native_numeric_equal_raw
     add sp, sp, #80
     str x0, [sp, #-16]!
-    sub x9, x29, #80
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_native_numeric_equal_llf
-    sub x9, x29, #80
+    cbz x0, .Llaxis_reader_native_numeric_equal_llelf
+    sub x9, x29, #112
     ldr x0, [x9]
     b .Llaxis_reader_native_numeric_equal_body_return
-.Llaxis_reader_native_numeric_equal_llf:
+.Llaxis_reader_native_numeric_equal_llelf:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #80
+    sub x9, x29, #112
     ldr x0, [x9]
     str x0, [sp, #-16]!
     ldr x0, [sp, #16]
@@ -56588,6 +56640,54 @@ laxis_condition_error_name:
 .pushsection .rodata,"a",%progbits
 .Lcondition_error_bytes:
     .ascii ":error"
+.popsection
+.text
+.p2align 2
+.hidden laxis_native_mixed_numeric_condition
+.type laxis_native_mixed_numeric_condition,%function
+laxis_native_mixed_numeric_condition:
+    stp x19,x30,[sp,#-32]!
+    str x20,[sp,#16]
+    mov x19,x0
+    bl laxis_condition_mixed_numeric_type_name
+    mov x1,x0
+    mov x0,x19
+    mov x2,#14
+    bl laxis_native_intern_build_symbol
+    tbnz x0,#63,1f
+    mov x20,x0
+    bl laxis_condition_mixed_numeric_message_name
+    mov x1,x0
+    mov x0,x19
+    mov x2,#52
+    bl laxis_native_startup_literal_text
+    tbnz x0,#63,1f
+    mov x1,x0
+    mov x2,x20
+    mov x0,x19
+    bl laxis_reader_native_raise_error_value
+1:
+    ldr x20,[sp,#16]
+    ldp x19,x30,[sp],#32
+    ret
+.size laxis_native_mixed_numeric_condition,.-laxis_native_mixed_numeric_condition
+.hidden laxis_condition_mixed_numeric_type_name
+laxis_condition_mixed_numeric_type_name:
+    adrp x0, .Lcondition_mixed_numeric_type_bytes
+    add x0, x0, :lo12:.Lcondition_mixed_numeric_type_bytes
+    ret
+.pushsection .rodata,"a",%progbits
+.Lcondition_mixed_numeric_type_bytes:
+    .ascii ":runtime-error"
+.popsection
+.hidden laxis_condition_mixed_numeric_message_name
+laxis_condition_mixed_numeric_message_name:
+    adrp x0, .Lcondition_mixed_numeric_message_bytes
+    add x0, x0, :lo12:.Lcondition_mixed_numeric_message_bytes
+    ret
+.pushsection .rodata,"a",%progbits
+.Lcondition_mixed_numeric_message_bytes:
+    .ascii "mixing bigint and float requires explicit conversion"
 .popsection
 .global laxis_native_condition_type
 .hidden laxis_native_condition_type

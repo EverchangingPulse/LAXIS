@@ -162,8 +162,11 @@
 
 (defn native_numeric_equal ((env :i64) (left :i64) (right :i64)) :i64
     (let ((arena (native_arena env)))
-        (let ((equal (native_numeric_equal_raw arena left right (native_kind arena left) (native_kind arena right))))
-            (if (< equal 0) equal (native_box_bool env equal)))))
+        (let ((lk (native_kind arena left)) (rk (native_kind arena right)))
+            (if (if (= lk 10) (= rk 9) (if (= lk 9) (= rk 10) 0))
+                (native_mixed_numeric_condition env)
+                (let ((equal (native_numeric_equal_raw arena left right lk rk)))
+                    (if (< equal 0) equal (native_box_bool env equal)))))))
 
 ; Walk to nil even after the requested element is found. LAXIS at checks
 ; proper-list shape before the index's type and bounds.
