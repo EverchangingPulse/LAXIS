@@ -218,7 +218,16 @@ LXS
               (native_handlers_previous 1 "laxis_native_handlers_previous")
               (native_handlers_current 1 "laxis_native_handlers_current")
               (native_handlers_bindings 1 "laxis_native_handlers_bindings")
-              (native_handlers_publish 2 "laxis_native_handlers_publish")))
+              (native_handlers_publish 2 "laxis_native_handlers_publish")
+              (native_condition_make 5 "laxis_reader_native_condition_make")
+              (native_condition_raise 2 "laxis_reader_native_condition_raise")
+              (signal_runtime_error_type 1 ".Lsignal_runtime_error_type")
+              (signal_expected_condition_text 1 ".Lsignal_expected_condition_text")))
+        ".text\n"
+        (bounded-queue-literal ".Lsignal_runtime_error_type" ":runtime-error"
+            "laxis_native_intern_build_symbol")
+        (bounded-queue-literal ".Lsignal_expected_condition_text" "expected condition"
+            "laxis_native_startup_literal_text")
         (arm64-standalone-reader-unit (read syntax)
             '((native_arena 1 "laxis_native_arena")
               (native_kind 2 "laxis_arena_kind")

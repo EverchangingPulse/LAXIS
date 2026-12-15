@@ -23752,6 +23752,101 @@ laxis_reader_notify_handler_groups:
     ret
 .size laxis_reader_notify_handler_groups, .-laxis_reader_notify_handler_groups
 .p2align 2
+.global laxis_reader_native_signal_expected_condition
+.type laxis_reader_native_signal_expected_condition,%function
+laxis_reader_native_signal_expected_condition:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+.Llaxis_reader_native_signal_expected_condition_body:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl .Lsignal_runtime_error_type
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_signal_expected_condition_lf
+    sub x9, x29, #32
+    ldr x0, [x9]
+    b .Llaxis_reader_native_signal_expected_condition_body_return
+.Llaxis_reader_native_signal_expected_condition_lf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl .Lsignal_expected_condition_text
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_signal_expected_condition_lelf
+    sub x9, x29, #48
+    ldr x0, [x9]
+    b .Llaxis_reader_native_signal_expected_condition_body_return
+.Llaxis_reader_native_signal_expected_condition_lelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_reader_native_condition_make
+    add sp, sp, #80
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_signal_expected_condition_lelelf
+    sub x9, x29, #64
+    ldr x0, [x9]
+    b .Llaxis_reader_native_signal_expected_condition_body_return
+.Llaxis_reader_native_signal_expected_condition_lelelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_native_condition_raise
+    add sp, sp, #32
+    b .Llaxis_reader_native_signal_expected_condition_body_return
+.Llaxis_reader_native_signal_expected_condition_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_native_signal_expected_condition, .-laxis_reader_native_signal_expected_condition
+.p2align 2
 .global laxis_reader_native_signal
 .type laxis_reader_native_signal,%function
 laxis_reader_native_signal:
@@ -23822,10 +23917,12 @@ laxis_reader_native_signal:
     add sp, sp, #64
     b .Llaxis_reader_native_signal_body_return
 .Llaxis_reader_native_signal_lf:
-    movz x0, #65484
-    movk x0, #65535, lsl #16
-    movk x0, #65535, lsl #32
-    movk x0, #65535, lsl #48
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_native_signal_expected_condition
+    add sp, sp, #16
     b .Llaxis_reader_native_signal_body_return
 .Llaxis_reader_native_signal_body_return:
     mov sp, x29
@@ -23833,6 +23930,55 @@ laxis_reader_native_signal:
     ret
 .size laxis_reader_native_signal, .-laxis_reader_native_signal
 .section .note.GNU-stack,"",%progbits
+.text
+.Lsignal_runtime_error_type:
+    adrp x1, .Lsignal_runtime_error_type_bytes
+    add x1, x1, :lo12:.Lsignal_runtime_error_type_bytes
+    mov x2, #14
+    b laxis_native_intern_build_symbol
+.pushsection .rodata
+.Lsignal_runtime_error_type_bytes:
+.byte 58
+.byte 114
+.byte 117
+.byte 110
+.byte 116
+.byte 105
+.byte 109
+.byte 101
+.byte 45
+.byte 101
+.byte 114
+.byte 114
+.byte 111
+.byte 114
+.popsection
+.Lsignal_expected_condition_text:
+    adrp x1, .Lsignal_expected_condition_text_bytes
+    add x1, x1, :lo12:.Lsignal_expected_condition_text_bytes
+    mov x2, #18
+    b laxis_native_startup_literal_text
+.pushsection .rodata
+.Lsignal_expected_condition_text_bytes:
+.byte 101
+.byte 120
+.byte 112
+.byte 101
+.byte 99
+.byte 116
+.byte 101
+.byte 100
+.byte 32
+.byte 99
+.byte 111
+.byte 110
+.byte 100
+.byte 105
+.byte 116
+.byte 105
+.byte 111
+.byte 110
+.popsection
 .text
 .p2align 2
 .global laxis_reader_syntax_canonical_symbol

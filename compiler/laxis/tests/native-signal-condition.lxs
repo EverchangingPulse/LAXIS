@@ -1,0 +1,20 @@
+; The same forms run in the reference evaluator and as Console requests to
+; the linked ARM64 Studio CLI. Output is alternating quoted source/expected.
+(defn native-signal-condition-cases ()
+    '(("(try (signal \"not a condition\") (catch :runtime-error e (list (condition-type e) (ex-message e))))"
+       "(:runtime-error \"expected condition\")")
+      ("(try (signal nil) (catch :runtime-error e (list (condition-type e) (ex-message e))))"
+       "(:runtime-error \"expected condition\")")
+      ("(let ((n 0)) (list (handler-bind ((warning (fn (e) (set n 42)))) (signal (condition ':warning \"ok\"))) n))"
+       "(() 42)")
+      ("(let ((seen nil)) (do (handler-bind ((warning (fn (e) (set seen (cons (ex-message e) seen))))) (handler-bind ((warning (fn (e) (signal (condition ':warning \"nested\"))))) (signal (condition ':warning \"original\")))) seen))"
+       "(\"original\" \"nested\")")
+      ("(handler-bind ((:runtime-error (fn (e) (invoke-restart 'use-value 42)))) (restart-case (signal nil) (use-value (value) value)))"
+       "42")
+      ("(handler-case (try (error \"protected\") (finally (error \"cleanup\"))) (error (c) (list (ex-message c) (ex-message (ex-cause c)))))"
+       "(\"cleanup\" \"protected\")")
+      ("42" "42")))
+
+(for/list ((row (native-signal-condition-cases)))
+    (print (car row))
+    (print (at row 1)))

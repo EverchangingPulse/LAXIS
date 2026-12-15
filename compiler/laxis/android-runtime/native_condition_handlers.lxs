@@ -23,9 +23,18 @@
                         (if (< result 0) result
                             (notify_handler_groups env arena outer value))))))))
 
+(defn native_signal_expected_condition ((env :i64)) :i64
+    (let ((type (signal_runtime_error_type env)))
+        (if (< type 0) type
+            (let ((message (signal_expected_condition_text env)))
+                (if (< message 0) message
+                    (let ((condition (native_condition_make env type message 0 0)))
+                        (if (< condition 0) condition
+                            (native_condition_raise env condition))))))))
+
 (defn native_signal ((env :i64) (value :i64)) :i64
     (let ((arena (native_arena env)))
         (if (= (native_kind arena value) 13)
             (let ((traced (native_condition_capture_trace env arena value)))
                 (notify_handler_groups env arena (native_handlers_current env) value))
-            -52)))
+            (native_signal_expected_condition env))))
