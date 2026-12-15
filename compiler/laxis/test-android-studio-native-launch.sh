@@ -44,6 +44,56 @@ PYTHON
     exit 0
 fi
 
+if [[ ${1:-} == --production-console-timer-ranges ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-console-timer-ranges LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; }
+    python3 - "$(realpath -- "$3")" "$(realpath -- "$2")" <<'PYTHON'
+import json
+import subprocess
+import sys
+import tempfile
+
+qemu, cli = sys.argv[1:]
+batch, rounds = 24, 6
+setup = """(do (def seen 0) (def next-delay 1) (def last-due 0)
+(def timer-cb (fn (due) (do
+  (if (= due (+ last-due 1)) (set last-due due) (error "timer deadline out of order"))
+  (set seen (+ seen 1))))) seen)"""
+fill = f"""(let ((n 0) (last-id 0)) (do
+(loop (< n {batch}) (do (set last-id (after-ms next-delay timer-cb))
+(set next-delay (+ next-delay 1)) (set n (+ n 1)))) last-id))"""
+deliver = f"(list (advance-time-ms {batch}) seen last-due)"
+final = "(list (clock-ms) seen last-due)"
+requests = [setup] + [fill] * rounds + [deliver] * rounds + [final]
+
+def consoles(model):
+    if isinstance(model, list):
+        if len(model) > 3 and model[0] == "console" and isinstance(model[3], str):
+            yield model[3]
+        else:
+            for child in model:
+                yield from consoles(child)
+
+with tempfile.TemporaryDirectory() as work:
+    args = [qemu, cli, "studio-request", work, "panel", "Console", ""]
+    for source in requests:
+        args += ["eval", source, ""]
+    run = subprocess.run(args, text=True, capture_output=True, timeout=160)
+    assert run.returncode == 0, (run.returncode, run.stderr.strip())
+    outputs = [json.loads(row) for row in run.stdout.splitlines()][1:]
+    assert len(outputs) == len(requests), (len(outputs), len(requests))
+    expected = (["0"] + [str(batch * i) for i in range(1, rounds + 1)]
+                + [f"({batch} {batch * i} {batch * i})" for i in range(1, rounds + 1)]
+                + [f"({batch * rounds} {batch * rounds} {batch * rounds})"])
+    for step, (model, want) in enumerate(zip(outputs, expected), start=1):
+        output = list(consoles(model))
+        value = output[-1].strip().splitlines()[-1] if output and output[-1].strip() else ""
+        assert value == want, (step, want, value)
+
+print(f"PASS: Studio Console fired {batch * rounds} retained timers in deadline order")
+PYTHON
+    exit 0
+fi
+
 if [[ ${1:-} == --production-extract-method ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-extract-method LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; }
     python3 - "$(realpath -- "$3")" "$(realpath -- "$2")" <<'PYTHON'
