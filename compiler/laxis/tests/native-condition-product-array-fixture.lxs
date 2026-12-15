@@ -1,0 +1,53 @@
+; Native unit: link with the actual LAXIS callable/runtime archives.
+(defn condition-array-unit-call (name argc argv check)
+    (text+
+        "    mov x0,x19\n" (if argv "    add x1,sp,#48\n" "    mov x1,#0\n")
+        "    mov x2,#" argc "\n    bl .Llinked_boxed_condition_memory_array_" name "\n"
+        check "    add x20,x20,#1\n"))
+
+(defn condition-array-unit-fail-calls (rows args)
+    (apply text+ (map (fn (row)
+        (condition-array-unit-call (car row) (at row 1) args
+            "    cmn x0,#52\n    b.ne .Larray_unit_done\n")) rows)))
+
+(defn condition-array-unit-payload (expected)
+    (text+
+        "    tbnz x0,#63,.Larray_unit_done\n    mov x1,x0\n"
+        "    base x0,.LA\n    bl laxis_arena_scalar_payload\n"
+        "    cmp x0,#" expected "\n    b.ne .Larray_unit_done\n"))
+
+(defn condition-product-array-fixture ()
+    (text+
+        ".text\n.macro base reg,sym\n"
+        "adrp \\reg,\\sym\nadd \\reg,\\reg,:lo12:\\sym\n.endm\n"
+        ".global main\nmain:\n"
+        "    stp x19,x30,[sp,#-96]!\n"
+        "    stp x20,x21,[sp,#16]\n    stp x22,x23,[sp,#32]\n"
+        "    mov x20,#1\n    base x0,.LA\n    ldr x1,=1310752\n    mov x2,#8192\n"
+        "    mov x3,#1048576\n    bl laxis_arena_init\n    cbnz x0,.Larray_unit_done\n"
+        "    base x19,.LE\n    mov x0,x19\n    base x1,.LA\n    base x2,.LF\n"
+        "    mov x3,#16\n    base x4,.LR\n    mov x5,#256\n"
+        "    bl laxis_environment_init\n    cbnz x0,.Larray_unit_done\n    add x20,x20,#1\n"
+        "    base x0,.LA\n    mov x1,#3\n    mov x2,#0\n    bl laxis_arena_scalar\n"
+        "    cmp x0,#0\n    b.le .Larray_unit_done\n    mov x21,x0\n    str x0,[sp,#56]\n"
+        "    base x0,.LA\n    mov x1,#3\n    mov x2,#42\n    bl laxis_arena_scalar\n"
+        "    cmp x0,#0\n    b.le .Larray_unit_done\n    mov x22,x0\n    str x0,[sp,#64]\n"
+        (condition-array-unit-call "list" 0 false
+            "    cmp x0,#0\n    b.le .Larray_unit_done\n    mov x23,x0\n    str x0,[sp,#48]\n")
+        (condition-array-unit-call "size" 1 true (condition-array-unit-payload 0))
+        (condition-array-unit-fail-calls '(("ref" 2)) true)
+        (condition-array-unit-call "add" 2 true "    tbnz x0,#63,.Larray_unit_done\n")
+        (condition-array-unit-call "set" 3 true "    tbnz x0,#63,.Larray_unit_done\n")
+        (condition-array-unit-call "ref" 2 true "    cmp x0,x22\n    b.ne .Larray_unit_done\n")
+        (condition-array-unit-call "size" 1 true (condition-array-unit-payload 1))
+        (condition-array-unit-fail-calls '(("size" 2) ("ref" 1) ("set" 2)) true)
+        (condition-array-unit-fail-calls '(("size" 1) ("ref" 2) ("set" 3)) false)
+        "    str x21,[sp,#48]\n"
+        (condition-array-unit-fail-calls '(("size" 1) ("ref" 2) ("set" 3)) true)
+        "    str x23,[sp,#48]\n"
+        (condition-array-unit-call "ref" 2 true "    cmp x0,x22\n    b.ne .Larray_unit_done\n")
+        "    mov x20,#0\n.Larray_unit_done:\n    mov x0,x20\n"
+        "    ldp x22,x23,[sp,#32]\n    ldp x20,x21,[sp,#16]\n    ldp x19,x30,[sp],#96\n    ret\n"
+        ".ltorg\n.bss\n.p2align 4\n.LA: .skip 1310752\n.LE: .skip 65536\n.LF: .skip 256\n.LR: .skip 4096\n"
+        ".section .tbss,\"awT\",%nobits\n.p2align 6\n.skip 1\n"
+        ".section .note.GNU-stack,\"\",%progbits\n"))

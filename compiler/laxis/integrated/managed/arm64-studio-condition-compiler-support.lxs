@@ -6,7 +6,10 @@
       (string? condition-product-string "condition_memory_string" "laxis_reader_native_pred_string" 1 value)
       (array-list condition-product-array-list "condition_memory_array_list" "studio_primitive_array_list" 0 boxed)
       (array-list-add! condition-product-array-add "condition_memory_array_add" "studio_primitive_array_list_add" 2 boxed)
-      (array-list->list condition-product-array-to-list "condition_memory_array_to_list" "studio_primitive_array_list_to_list" 1 boxed)))
+      (array-list->list condition-product-array-to-list "condition_memory_array_to_list" "studio_primitive_array_list_to_list" 1 boxed)
+      (array-list-size condition-product-array-size "condition_memory_array_size" "studio_primitive_array_list_size" 1 boxed)
+      (array-list-ref condition-product-array-ref "condition_memory_array_ref" "studio_primitive_array_list_ref" 2 boxed)
+      (array-list-set! condition-product-array-set "condition_memory_array_set" "studio_primitive_array_list_set" 3 boxed)))
 
 (defn arm64-condition-product-pure-row (name rows)
     (if (null? rows) nil
