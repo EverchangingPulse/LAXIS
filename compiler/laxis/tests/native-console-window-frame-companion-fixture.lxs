@@ -1,0 +1,64 @@
+; Test linkage without an input import or fallback. The lock body comes
+; from the actual raw owner; only the narrow frame/attachment boundary is
+; replaced by controlled values in this focused ABI test.
+(defn window-preview-frame-companion-probe (source)
+    (let ((text (read-text-file source)))
+        (list true (arm64-studio-window-preview-frame-request text 'plain-joint-tasks))))
+
+(defn preview-frame-test-change (text from to)
+    (let ((at (text-find text from)))
+        (assert-equal true (< -1 at))
+        (text+ (text-slice text 0 at) to
+            (text-slice text (+ at (text-length from)) (text-length text)))))
+
+(defn window-preview-frame-companion-assertions (source)
+    (let ((text (read-text-file source)))
+        (let ((compiled (arm64-studio-window-preview-frame-request text 'plain-joint-tasks)))
+            (assert-equal true (< -1 (text-find compiled ".hidden laxis_reader_studio_owner_preview_frame")))
+            (assert-equal -1 (text-find compiled "studio_owner_preview_input"))
+            (assert-equal -1 (text-find compiled "studio_preview_input_locked"))
+            (assert-equal "Window Preview requires the separate plain retained joint/tasks profile"
+                (try (do (arm64-studio-window-preview-frame-request text 'ordinary) nil)
+                     (catch condition failure (ex-message failure))))
+            (assert-equal "Window Preview frame extraction: shared request changed"
+                (try (do (arm64-studio-window-preview-frame-request
+                    (preview-frame-test-change text "(released (session_owner_unlock lock))) status"
+                                       "(released (session_owner_unlock lock))) 0")
+                    'plain-joint-tasks) nil)
+                    (catch condition failure (ex-message failure))))
+            (list true "Frame-only export, no input reference, and exact-owner anchors verified"))))
+
+(defn window-preview-frame-owner-fixture (unused)
+    (list true (text+
+        ".text\n.macro addr reg,sym\nadrp \\reg,\\sym\nadd \\reg,\\reg,:lo12:\\sym\n.endm\n"
+        ".global _start\n_start:\n"
+        "    addr x20,.Lowner\n    addr x21,.Lbuffer\n    mov x19,#1\n"
+        "    mov x0,#0\n    mov x1,x21\n    mov x2,#40\n    bl laxis_reader_studio_owner_preview_frame\n"
+        "    cmn x0,#50\n    b.ne .Lfail\n"
+        "    mov w9,#1\n    str w9,[x20]\n    add x19,x19,#1\n"
+        "    mov x0,x20\n    mov x1,x21\n    mov x2,#40\n    bl laxis_reader_studio_owner_preview_frame\n"
+        "    cmn x0,#50\n    b.ne .Lfail\n    ldr w9,[x20]\n    cmp w9,#1\n    b.ne .Lfail\n"
+        "    str wzr,[x20]\n    add x19,x19,#1\n"
+        "    mov x0,x20\n    mov x1,x21\n    mov x2,#40\n    bl laxis_reader_studio_owner_preview_frame\n"
+        "    cmn x0,#50\n    b.ne .Lfail\n    ldar w9,[x20]\n    cbnz w9,.Lfail\n"
+        "    mov w9,#1\n    str w9,[x20,#4]\n    add x19,x19,#1\n"
+        "    mov x0,x20\n    mov x1,x21\n    mov x2,#8\n    bl laxis_reader_studio_owner_preview_frame\n"
+        "    cmn x0,#53\n    b.ne .Lfail\n    ldar w9,[x20]\n    cbnz w9,.Lfail\n"
+        "    add x19,x19,#1\n    mov x0,x20\n    mov x1,x21\n    mov x2,#40\n"
+        "    bl laxis_reader_studio_owner_preview_frame\n    cmp x0,#40\n    b.ne .Lfail\n"
+        "    ldar w9,[x20]\n    cbnz w9,.Lfail\n    ldr x9,[x21]\n    cmp x9,#42\n    b.ne .Lfail\n"
+        "    mov x19,#0\n.Lfail:\n    mov x0,x19\n    mov x8,#93\n    svc #0\n"
+        ".global laxis_reader_session_owner_lock\nlaxis_reader_session_owner_lock:\n    ret\n"
+        ".global laxis_reader_preview_attachment_borrow_locked\nlaxis_reader_preview_attachment_borrow_locked:\n"
+        "    ldar w9,[x0]\n    cmp w9,#1\n    b.ne .Ltest_wrong_owner\n"
+        "    ldr w9,[x0,#4]\n    cbz w9,.Lempty\n    add x0,x0,#8\n    ret\n"
+        ".Lempty:\n    mov x0,#0\n    ret\n"
+        ".global laxis_reader_studio_preview_frame_locked\nlaxis_reader_studio_preview_frame_locked:\n"
+        "    addr x9,.Lowner\n    cmp x0,x9\n    b.ne .Ltest_wrong_owner\n"
+        "    add x9,x9,#8\n    cmp x1,x9\n    b.ne .Ltest_wrong_owner\n"
+        "    ldar w9,[x0]\n    cmp w9,#1\n    b.ne .Ltest_wrong_owner\n"
+        "    cmp x3,#40\n    b.ne .Lshort\n"
+        "    mov x9,#42\n    str x9,[x2]\n    mov x0,x3\n    ret\n"
+        ".Lshort:\n    mov x0,#-53\n    ret\n.Ltest_wrong_owner:\n    mov x0,#-52\n    ret\n"
+        ".data\n.p2align 3\n.Lowner: .word 0,0\n    .quad 0,0,0\n.Lbuffer: .skip 40\n"
+        ".section .note.GNU-stack,\"\",%progbits\n")))
