@@ -39,3 +39,23 @@
                     (try (do (studio-project-named-compile-packet "other.lxp" capture) nil)
                          (catch condition failure (ex-message failure))))
                 (list true "Exact named packet fields, bytes and 16 KiB boundary validated")))))
+
+; Check native emission with the fixed packet arities and explicit linked
+; targets. Canonical field bytes and bounds are covered by named-packet-test.
+(defn named-packet-native-field-test (path)
+    (let ((forms (read (text+ "(" (read-text-file path) "\n)")))
+          (targets
+            '((arm64-require 2 0 "named")
+              (studio-project-named-packet-field 1 1 "named")
+              (studio-project-named-packet-fit? 2 2 "named")
+              (studio-project-named-packet-span! 2 3 "named")
+              (studio-project-named-packet-append! 2 4 "named")
+              (arm64-put-utf8! 2 5 "named")
+              (arm64-put-u32! 2 6 "named"))))
+        (let ((assembly (compact-owner-native-entry
+                    (compact-owner-find-definition forms 'studio-project-named-packet-from-image)
+                    20 targets)))
+            (assert-equal true (text-contains? assembly "    bl .Llinked_boxed_1\n"))
+            (assert-equal true (text-contains? assembly "    bl .Llinked_boxed_2\n"))
+            (assert-equal false (text-contains? assembly "    blr "))))
+    (list true "Native named packet emits direct field and bounds calls"))

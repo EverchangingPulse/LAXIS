@@ -43,11 +43,13 @@
 
 (defn studio-project-named-packet-from-image (compiled)
     (let ((image (car compiled)) (relation (at compiled 1)))
-        (let ((fields (map studio-project-named-packet-field
-                          (list (at relation 2) (car relation) (text+ (at relation 4)))))
+        (let ((target (studio-project-named-packet-field (at relation 2)))
+              (caller (studio-project-named-packet-field (car relation)))
+              (symbol (studio-project-named-packet-field (text+ (at relation 4))))
               (out (array-list)))
             (arm64-require
-                (studio-project-named-packet-fit? (length image) (map array-list-size fields))
+                (studio-project-named-packet-fit? (length image)
+                    (list (array-list-size target) (array-list-size caller) (array-list-size symbol)))
                 "Named Project packet exceeds the existing private transfer limit")
             (arm64-put-utf8! out "LAXNAM1\n")
             (arm64-put-u32! out (length image))
@@ -55,7 +57,7 @@
                 (arm64-put-u32! out (at relation index)))
             (studio-project-named-packet-span! out (at compiled 2))
             (studio-project-named-packet-span! out (at compiled 3))
-            (for/list ((field fields))
+            (for/list ((field (list target caller symbol)))
                 (arm64-put-u32! out (array-list-size field))
                 (studio-project-named-packet-append! out (array-list->list field)))
             (studio-project-named-packet-append! out image)
