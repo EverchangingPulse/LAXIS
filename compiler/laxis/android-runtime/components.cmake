@@ -662,6 +662,19 @@ function(laxis_generate_workspace_seed target)
         target_link_libraries("${target}_preferences" PRIVATE laxis_android_native_callables)
         set_target_properties("${target}_preferences" PROPERTIES POSITION_INDEPENDENT_CODE ON)
     endif()
+    if(seed_MIXED_RETENTION AND seed_OWNED_SERVICES)
+        list(APPEND profile --with-native-random)
+        set(random_owner "${CMAKE_CURRENT_BINARY_DIR}/${target}-studio-random.S")
+        set(random_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-native-callables-assembly.sh")
+        add_custom_command(
+            OUTPUT "${random_owner}"
+            COMMAND "${laxis_seed_bash}" "${random_driver}" --studio-random "${seed_BOOTSTRAP}" "${random_owner}"
+            DEPENDS "${random_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_bigint_random.lxs"
+            VERBATIM)
+        list(APPEND seed_sources "${random_owner}")
+        list(APPEND stage_policy "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_studio_random_lazy.lxs")
+    endif()
     add_custom_command(
         OUTPUT "${generated}"
         COMMAND "${laxis_seed_bash}" "${driver}" ${profile} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" "${generated}"

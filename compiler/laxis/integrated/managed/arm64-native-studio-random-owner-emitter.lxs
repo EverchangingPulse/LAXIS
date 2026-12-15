@@ -16,6 +16,66 @@
         ".Lstudio_random_seed_fail:\n    mov x0, #-50\n    ret\n"
         ".size laxis_native_random_seed,.-laxis_native_random_seed\n"))
 
+(defn arm64-studio-random-value-adapters ()
+    (let ((message "random requires a positive integer or finite positive float limit"))
+        (text+
+            ".text\n.p2align 2\n.globl laxis_native_studio_random_value\n"
+            ".hidden laxis_native_studio_random_value\n.type laxis_native_studio_random_value,%function\n"
+            "laxis_native_studio_random_value:\n    stp x19,x30,[sp,#-32]!\n    str x20,[sp,#16]\n"
+            "    mov x19,x0\n    bl laxis_native_random_bounded\n"
+            "    cmp x0,#-52\n    b.ne .Lstudio_random_value_done\n"
+            "    mov x0,x19\n    adrp x1,.Lstudio_random_type\n"
+            "    add x1,x1,:lo12:.Lstudio_random_type\n    mov x2,#11\n"
+            "    bl laxis_native_intern_build_symbol\n    tbnz x0,#63,.Lstudio_random_value_done\n"
+            "    mov x20,x0\n    mov x0,x19\n    adrp x1,.Lstudio_random_message\n"
+            "    add x1,x1,:lo12:.Lstudio_random_message\n    mov x2,#" (text-length message) "\n"
+            "    bl laxis_native_startup_literal_text\n    tbnz x0,#63,.Lstudio_random_value_done\n"
+            "    mov x1,x0\n    mov x2,x20\n    mov x0,x19\n    bl laxis_reader_native_raise_error_value\n"
+            ".Lstudio_random_value_done:\n    ldr x20,[sp,#16]\n    ldp x19,x30,[sp],#32\n    ret\n"
+            ".size laxis_native_studio_random_value,.-laxis_native_studio_random_value\n"
+            ".global laxis_native_studio_random_real_bound\n.hidden laxis_native_studio_random_real_bound\n"
+            ".type laxis_native_studio_random_real_bound,%function\n"
+            "laxis_native_studio_random_real_bound:\n    cmp x0,#0\n    b.le 1f\n"
+            "    ubfx x9,x0,#52,#11\n    cmp x9,#2047\n    cset x0,ne\n    ret\n"
+            "1:\n    mov x0,#0\n    ret\n"
+            ".size laxis_native_studio_random_real_bound,.-laxis_native_studio_random_real_bound\n"
+            ".hidden laxis_reader_big_random_positive_size,laxis_reader_big_random_stage_memo\n"
+            ".pushsection .rodata\n.Lstudio_random_type: .ascii \":type-error\"\n"
+            ".Lstudio_random_message: .ascii \"" message "\"\n.popsection\n")))
+
+; Only actual lock contention supplies a private wait address. Never await
+; or retry failure from the platform seed callback or from owner retirement.
+(defn arm64-studio-random-wait ()
+    (text+
+        ".text\n.p2align 2\n.globl laxis_native_random_word\n"
+        ".hidden laxis_native_random_word\n.type laxis_native_random_word,%function\n"
+        "laxis_native_random_word:\n"
+        "    stp x19,x30,[sp,#-16]!\n    mov x19,x0\n"
+        ".Lstudio_random_try_again:\n"
+        "    mov x0,x19\n    bl laxis_native_random_try_word\n"
+        "    cmp x0,#-54\n    b.ne .Lstudio_random_wait_return\n"
+        "    cbz x1,.Lstudio_random_wait_return\n"
+        ".Lstudio_random_mark_waiter:\n"
+        "    ldaxr w9,[x1]\n    cbz w9,.Lstudio_random_released\n"
+        "    cmp w9,#2\n    b.eq .Lstudio_random_already_waiting\n"
+        "    mov w10,#2\n    stlxr w11,w10,[x1]\n"
+        "    cbnz w11,.Lstudio_random_mark_waiter\n    b .Lstudio_random_wait_sleep\n"
+        ".Lstudio_random_already_waiting:\n    clrex\n"
+        ".Lstudio_random_wait_sleep:\n"
+        "    mov x0,x1\n    mov x1,#128\n    mov x2,#2\n"
+        "    mov x3,#0\n    mov x4,#0\n    mov x5,#0\n    mov x8,#98\n    svc #0\n"
+        "    cbz x0,.Lstudio_random_try_again\n"
+        "    cmn x0,#11\n    b.eq .Lstudio_random_try_again\n"
+        "    b .Lstudio_random_wait_return\n"
+        ".Lstudio_random_released:\n    clrex\n    b .Lstudio_random_try_again\n"
+        ".Lstudio_random_wait_return:\n"
+        "    ldp x19,x30,[sp],#16\n    ret\n"
+        ".size laxis_native_random_word,.-laxis_native_random_word\n"))
+
+(defn arm64-studio-random-no-wait ()
+    (text+ ".global laxis_native_random_word\n.hidden laxis_native_random_word\n"
+        ".set laxis_native_random_word,laxis_native_random_try_word\n"))
+
 (defn arm64-emit-studio-random-owner (source profile)
     (arm64-require (if (eq? profile "studio-random") true (eq? profile "studio-random-unit"))
         "Studio random module requires an explicit standalone emission profile")
@@ -23,4 +83,7 @@
                       "laxis_native_bigint_release" "laxis_native_random_fill")))
         (list true (text+ (at bigint 1) (arm64-native-random-scalar-unit)
                      (arm64-native-random-stream-unit) (arm64-native-random-bounded-unit)
-                     (if (eq? profile "studio-random") (arm64-studio-random-seed) "")))))
+                     (arm64-studio-random-value-adapters)
+                     (if (eq? profile "studio-random")
+                         (text+ (arm64-studio-random-wait) (arm64-studio-random-seed))
+                         (arm64-studio-random-no-wait))))))

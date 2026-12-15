@@ -145,3 +145,10 @@
             (let ((parsed (%li-read (list source) frame)))
                 (list true (%native-test-repr (%li-macro-query 'macroexpand-all (list parsed) frame)))))
         (catch condition failure (list false (ex-message failure)))))
+
+; The retained Studio generator installs this sibling only with the linked
+; private random carrier. Every worker may draw from that same stream.
+(defn studio-runtime-random-binding ()
+    (list 'random (fn (arguments branch)
+        (%li-arity arguments 1)
+        (%studio-native-random (car arguments)))))

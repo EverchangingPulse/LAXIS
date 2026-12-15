@@ -32,7 +32,7 @@ if [[ $profile == studio-random || $profile == studio-random-unit ]]; then
         cat -- "$managed"/arm64-native-{random-scalar,random-stream,random-bounded,bigint-random,studio-random-owner}-emitter.lxs
     } > compiler.lxs
     "$bootstrap" call-task "$work/compiler.lxs" arm64-emit-studio-random-owner         "($(cat "$root/android-runtime/native_bigint_random.lxs")
-)" ""$profile"" > generated.S
+)" "$profile" > generated.S
     test -s generated.S
     sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
     exit 0

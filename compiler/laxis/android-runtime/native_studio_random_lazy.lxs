@@ -1,0 +1,28 @@
+; Selected Studio uses the shared native process stream, not a second source.
+(defn shared_random_bound ((arena :i64) (words :i64) (input :i64)) :i64
+    (let ((kind (cc_kind arena words input)))
+        (if (= kind 3) (if (< 0 (cc_field arena words input 1)) kind -52)
+            (if (= kind 9)
+                (if (shared_random_real_bound (cc_field arena words input 1)) kind -52)
+                (if (if (= kind 10) (pairs_text_valid arena words input) 0)
+                    (let ((limit (+ (pairs_text_base arena words) (cc_field arena words input 1))))
+                        (if (< (shared_random_positive_size limit (cc_field arena words input 2)) 0)
+                            -52 kind))
+                    -52)))))
+
+(defn shared_random_result ((arena :i64) (words :i64) (input :i64) (memo :i64)) :i64
+    (let ((kind (shared_random_bound arena words input)))
+        (if (< kind 0) kind
+            (if (= kind 10)
+                (if (if (= (cc_kind arena words memo) 10) (pairs_text_valid arena words memo) 0)
+                    (let ((base (pairs_text_base arena words)))
+                        (let ((limit (+ base (cc_field arena words input 1)))
+                              (target (+ base (cc_field arena words memo 1))))
+                            (let ((used (shared_random_stage_memo limit (cc_field arena words input 2)
+                                            target (cc_field arena words memo 2))))
+                                (if (< used 0) used
+                                    (word_buffer_set arena (+ (* memo 4) 2) words used)))))
+                    -53)
+                (if (= (cc_kind arena words memo) kind)
+                    (shared_random_scalar (+ (+ arena (* memo 32)) 8) (cc_field arena words input 1) kind)
+                    -53)))))

@@ -10,6 +10,7 @@
 
 (defn arm64-boxed-unary-primitive (op)
     (cond
+        ((eq? op '%studio-native-random) "laxis_native_studio_random_value")
         ((eq? op '%studio-immutable-collection-data?) "laxis_reader_resource_immutable_collection_data")
         ((eq? op 'studio-memory-mib) "laxis_reader_studio_memory_mib")
         ((eq? op 'studio-layout-validate) "laxis_native_studio_layout_validate")
@@ -2301,11 +2302,23 @@
                 "clock-ms is shadowed")
             (text+ "    ldr x0, [x29, #16]\n    bl laxis_native_timer_now\n"
                 (arm64-boxed-branch-error end)))
+        ((if (arm64-source-head? value 'random)
+                (if (= (arm64-startup-binding-op "%studio-random-capability" prior) 12)
+                    (arm64-boxed-unshadowed? 'random visible prior params locals) false) false)
+            (arm64-require (arm64-phase-form? value 'random 2) "Wrong native random arity")
+            (text+ (arm64-boxed-startup-value (at value 1) visible prior
+                        (text+ label "_random_bound") end (+ depth 1) params targets locals)
+                "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_native_studio_random_value\n"
+                (arm64-boxed-branch-error end)))
         ((if (cons? value) (not (null? (arm64-boxed-unary-primitive (car value)))) false)
             (let ((op (car value)))
                 (arm64-require (arm64-phase-form? value op 2) "Wrong boxed unary primitive arity")
                 (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
                     "Boxed unary primitive is shadowed or contextual")
+                (if (eq? op '%studio-native-random)
+                    (arm64-require (= (arm64-startup-binding-op "%studio-random-capability" prior) 12)
+                        "Native random requires the retained Studio owner")
+                    unit)
                 (if (eq? op 'studio-run-owned-joint-listing)
                     (arm64-require
                         (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)

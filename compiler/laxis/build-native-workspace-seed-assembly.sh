@@ -257,7 +257,16 @@ elif [[ ${1:-} == --first-stage ]]; then
     profile=1
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+native_random=false
+if [[ ${1:-} == --with-native-random ]]; then
+    if [[ $mixed_retention != true || $owned_services != true || $mixed_worker_only == true ]]; then
+        echo "Native random requires the linked retained Studio owner" >&2
+        exit 2
+    fi
+    native_random=true
+    shift
+fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-native-random] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 # The stock retained Console owns Window resources. Borrowed and
 # asset-enabled session families keep their existing interpreter layout.
 window_console=false
@@ -313,6 +322,9 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/studio_lazy_builder.lxs" lazy-builder.lxs
     cp "$root/android-runtime/studio_lazy_sequences.lxs" lazy-sequences.lxs
     cp "$root/android-runtime/native_shared_lazy_array.lxs" shared-lazy-array.lxs
+    if [[ $native_random == true ]]; then
+        cp "$root/android-runtime/native_studio_random_lazy.lxs" native-studio-random-lazy.lxs
+    fi
     cp "$root/android-runtime/native_canvas.lxs" canvas.lxs
     cp "$root/standalone-runtime/ppm-codec.lxs" ppm-codec.lxs
     cp "$root/android-runtime/studio_canvas_conditions.lxs" canvas-conditions.lxs
@@ -515,6 +527,11 @@ fi
     else
         printf '%s\n' '(defn launch-owned-service-bindings () nil)'
     fi
+    if [[ $native_random == true ]]; then
+        printf '%s\n' '(defn launch-native-random? () true)'
+    else
+        printf '%s\n' '(defn launch-native-random? () false)'
+    fi
     if [[ $joint_run == true ]]; then
         printf '%s\n' '(defn launch-joint-run-bindings () (quote (("%studio-joint-run-owner-capability" 12))))'
     else
@@ -636,10 +653,30 @@ fi
         "    mov x1, #129\n    mov x2, #1\n    mov x8, #98\n    svc #0\n    mov x0, #0\n    ret\n"
         ".Lsem_full:\n    clrex\n    mov x0, #-52\n    ret\n"))
 
+(defn launch-shared-lazy-random-imports ()
+    (if (launch-native-random?)
+        '((shared_random_real_bound 1 "laxis_native_studio_random_real_bound")
+          (shared_random_positive_size 2 "laxis_reader_big_random_positive_size")
+          (shared_random_stage_memo 4 "laxis_reader_big_random_stage_memo")
+          (shared_random_scalar 3 "laxis_native_random_scalar"))
+        '((shared_mask_byte 3 "laxis_shared_mask_byte")
+          (shared_fill_random 2 "laxis_shared_fill_random")
+          (shared_draw_word 3 "laxis_shared_draw_word"))))
+
+(defn launch-shared-lazy-forms ()
+    (let ((stock (read (text+ "(" (read-text-file "shared-lazy-array.lxs") "\n)"))))
+        (if (launch-native-random?)
+            (append (filter (fn (form) (not (arm64-control-name-member? (at form 1)
+                        '(shared_big_top shared_random_bound shared_big_mask shared_big_less
+                          shared_draw_big shared_big_result shared_random_result)))) stock)
+                (read (text+ "(" (read-text-file "native-studio-random-lazy.lxs") "\n)")))
+            stock)))
+
 (defn launch-shared-lazy-kernel ()
     (text+
         (launch-trace-label "literal" "literal")
         (launch-trace-label "random" "random")
+        (if (launch-native-random?) "" (text+
         ".text\n.p2align 2\n.hidden laxis_shared_fill_random\nlaxis_shared_fill_random:\n"
         "    mov x3, x0\n    mov x4, x1\n.Lshared_random_fill:\n    cbz x4, .Lshared_fill_ok\n"
         "    mov x0, x3\n    mov x1, x4\n    mov x2, #0\n    mov x8, #278\n    svc #0\n"
@@ -661,7 +698,7 @@ fi
         "    fmul d0, d0, d1\n    fmul d0, d0, d2\n    fcmp d0, d2\n"
         "    fmov x9, d0\n    b.lt .Lshared_word_store\n    sub x9, x20, #1\n"
         ".Lshared_word_store:\n    str x9, [x19]\n    mov x0, #0\n"
-        ".Lshared_word_end:\n    ldp x21, x30, [sp, #16]\n    ldp x19, x20, [sp], #48\n    ret\n"
+        ".Lshared_word_end:\n    ldp x21, x30, [sp, #16]\n    ldp x19, x20, [sp], #48\n    ret\n"))
         ".p2align 2\n.hidden laxis_shared_claim_state\nlaxis_shared_claim_state:\n"
         "    mov x3, x0\n.Lshared_claim_retry:\n    ldaxr w9, [x3]\n    cbnz w9, .Lshared_claim_busy\n"
         "    mov w9, #1\n    stlxr w10, w9, [x3]\n    cbnz w10, .Lshared_claim_retry\n"
@@ -895,8 +932,8 @@ fi
               ))
         (launch-shared-lazy-kernel)
         (arm64-standalone-reader-unit
-            (read (text+ "(" (read-text-file "shared-lazy-array.lxs") "\n)"))
-            '((native_buffer_capability 0 "")
+            (launch-shared-lazy-forms)
+            (append '((native_buffer_capability 0 "")
               (shared_literal_address 0 "laxis_stack_trace_literal_address")
               (shared_random_address 0 "laxis_stack_trace_random_address")
               (cc_kind 3 "laxis_reader_cc_kind")
@@ -911,12 +948,9 @@ fi
               (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
               (circular_session_arena 1 "laxis_reader_circular_session_arena")
               (circular_session_words 1 "laxis_reader_circular_session_words")
-              (shared_mask_byte 3 "laxis_shared_mask_byte")
-              (shared_fill_random 2 "laxis_shared_fill_random")
-              (shared_draw_word 3 "laxis_shared_draw_word")
               (shared_claim_state 1 "laxis_shared_claim_state")
-              (shared_publish_state 2 "laxis_shared_publish_state")
-              ))
+              (shared_publish_state 2 "laxis_shared_publish_state"))
+                (launch-shared-lazy-random-imports)))
         (launch-trace-label "software" "software")
         (arm64-standalone-reader-unit
             (append
@@ -3366,6 +3400,7 @@ fi
               ("%studio-interpreter-clock-capability" 12)
               ("%studio-interpreter-owned-clock-capability" 12))
         (launch-owned-service-bindings)
+        (if (launch-native-random?) '(("%studio-random-capability" 12)) nil)
         (launch-bindings (launch-macro-root-seeds macro-forms))
         (map (fn (name) (list (text+ name) 11)) (launch-promise-root-names))))
 
@@ -3392,6 +3427,14 @@ fi
 (defn launch-console-compact-source ()
     (read (text+ "(" (read-text-file "console-compact-root.lxs") "\n)")))
 
+(defn launch-random-runtime-forms (runtime)
+    (if (launch-native-random?)
+        (map (fn (form) (if (eq? (at form 1) 'studio-runtime-worker-bindings)
+                        (list 'defn (at form 1) (at form 2)
+                            (list 'cons '(studio-runtime-random-binding) (at form 3)))
+                        form)) runtime)
+        (filter (fn (form) (not (eq? (at form 1) 'studio-runtime-random-binding))) runtime)))
+
 (defn launch-runtime-definitions (studio macro-forms catalogue assets?)
     (let ((compact (if assets? (launch-console-compact-source) nil)))
         (launch-renderer-declarations
@@ -3409,7 +3452,7 @@ fi
                     macro-forms)
                 (let ((runtime (read (text+ "(" (read-text-file "studio-runtime-output.lxs") "\n"
                                (read-text-file "studio-runtime-worker.lxs") "\n)"))))
-                    (append runtime
+                    (append (launch-random-runtime-forms runtime)
                         (if (launch-window-console?)
                             (window-console-runtime-forms runtime
                                 (read (text+ "(" (read-text-file "console-window-bindings.lxs") "\n)"))) nil)
@@ -3425,6 +3468,7 @@ fi
 
 (defn launch-runtime-assembly (studio macro-forms assets?)
     (let ((catalogue (append (read (read-text-file "studio-runtime-worker.lxd"))
+                (if (launch-native-random?) '(studio-runtime-random-binding) nil)
                 (if (launch-window-console?) (window-console-runtime-names) nil)
                 (if assets? '(%li-console-copy-common-root %li-console-writable-cell?
                               %li-console-runtime-environment studio-runtime-open-asset-session) nil)))
