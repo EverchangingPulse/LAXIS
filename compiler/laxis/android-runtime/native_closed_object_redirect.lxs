@@ -1,0 +1,74 @@
+; Private two-method, one-argument dispatch. The emitter supplies the exact
+; catalogue, policy, and method descriptors; callers never supply code
+; addresses, candidate tables, or mutable policy registry state.
+(defn closed_redirect_rank_walk ((arena :i64) (type :i64) (wanted :i64) (depth :i64)) :i64
+    (if (= type 0) -1
+        (if (= (closed_kind arena type) 16)
+            (if (= type wanted) depth
+                (let ((parent (closed_meta arena type 2)))
+                    ; A real class can only refer to an older parent.
+                    (if (if (< -1 parent) (< parent type) 0)
+                        (closed_redirect_rank_walk arena parent wanted (+ depth 1)) -52)))
+            -52)))
+
+(defn closed_redirect_rank ((env :i64) (target :i64) (wanted :i64)) :i64
+    (let ((arena (closed_arena env)))
+        (if (= (closed_kind arena wanted) 16)
+            (let ((kind (closed_kind arena target)))
+                (if (< kind 0) -52
+                    (if (= kind 17)
+                        (closed_redirect_rank_walk arena (closed_meta arena target 1) wanted 0)
+                        -1)))
+            -52)))
+
+(defn closed_redirect_candidate ((env :i64) (method :i64) (rank :i64)
+                                 (tail :i64)) :i64
+    (let ((number (closed_box env rank)))
+        (if (< number 0) number
+            (let ((rank_vector (closed_pair env number 0)))
+                (if (< rank_vector 0) rank_vector
+                    (let ((only_ranks (closed_pair env rank_vector 0)))
+                        (if (< only_ranks 0) only_ranks
+                            (let ((row (closed_pair env method only_ranks)))
+                                (if (< row 0) row (closed_pair env row tail))))))))))
+
+(defn closed_redirect_candidates ((env :i64) (fallback :i64) (special :i64)
+                                  (rank :i64)) :i64
+    (let ((specific (if (< rank 0) 0 (closed_redirect_candidate env special rank 0))))
+        (if (< specific 0) specific
+            (closed_redirect_candidate env fallback 2147483647 specific))))
+
+(defn closed_redirect_selected ((fallback :i64) (special :i64) (rank :i64) (choice :i64)) :i64
+    ; Mirrors interpreter applicability by exact method-object identity, not
+    ; by matching arity/code address/descriptor index or merely being callable.
+    (if (= choice fallback) fallback
+        (if (if (< -1 rank) (= choice special) 0) special -52)))
+
+(defn closed_redirect_with_candidates ((env :i64) (target :i64) (fallback :i64)
+                                        (special :i64) (rank :i64) (candidates :i64)) :i64
+    (let ((arguments (closed_pair env target 0)))
+        (if (< arguments 0) arguments
+            (let ((choice (closed_invoke_policy env arguments candidates)))
+                (if (< choice 0) choice
+                    (let ((selected (closed_redirect_selected fallback special rank choice)))
+                        (if (< selected 0) selected (closed_invoke_method env selected target (if (= selected fallback) 0 1)))))))))
+
+(defn closed_redirect_with_policy ((env :i64) (target :i64) (rank :i64)) :i64
+    (let ((fallback (closed_make env 0)) (special (closed_make env 1)))
+        (if (< fallback 0) fallback
+            (if (< special 0) special
+                (let ((candidates (closed_redirect_candidates env fallback special rank)))
+                    (if (< candidates 0) candidates
+                        (closed_redirect_with_candidates env target fallback special rank candidates)))))))
+
+(defn closed_redirect_invoke ((env :i64) (target :i64) (wanted :i64) (redirect :i64)) :i64
+    (if (if (= redirect 0) 1 (= redirect 1))
+        (if (closed_owner_current env)
+            (let ((rank (closed_redirect_rank env target wanted)))
+                (if (< rank -1) rank
+                    (if (= redirect 0)
+                        ; Without a policy the most-specific method wins.
+                        (closed_invoke_slot env (if (< rank 0) 0 1) target)
+                        (closed_redirect_with_policy env target rank))))
+            -52)
+        -52))

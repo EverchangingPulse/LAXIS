@@ -1,0 +1,58 @@
+; Private source-owned proof profile, not a generic source lowering or
+; replacement for public register-dispatch-policy.
+(defn arm64-closed-object-redirect-source (declarations)
+    (arm64-require (if (list? declarations) (= (length declarations) 3) false)
+        "Expected two methods and one sealed named redirect declaration")
+    (let ((fallback (car declarations)) (specific (at declarations 1))
+          (redirect (at declarations 2)))
+        (arm64-require (if (arm64-phase-form? fallback 'defn 4)
+                            (if (eq? (at fallback 1) 'default-method)
+                                (= (at fallback 2) '(argument)) false) false)
+            "Expected one sealed fallback method")
+        (arm64-require (if (arm64-phase-form? specific 'defn 4)
+                            (if (eq? (at specific 1) 'specific-method)
+                                (= (at specific 2) '(argument)) false) false)
+            "Expected one sealed specific method")
+        (arm64-require (= redirect '(defn redirect-policy (arguments candidates)
+                                      (car (car candidates))))
+            "Expected the exact closed named redirect policy")
+        (text+ (arm64-boxed-linked-entry-with-policy fallback 901 nil nil false)
+            (arm64-boxed-linked-entry-with-policy specific 902 nil nil false)
+            (arm64-boxed-linked-entry-with-policy redirect 903 nil nil false))))
+
+(defn arm64-closed-object-redirect-unit (source declarations)
+    (list true (text+
+        (arm64-standalone-reader-unit (read source)
+            '((native_buffer_capability 0 "")
+              (closed_kind 2 "laxis_arena_kind") (closed_arena 1 "laxis_native_arena")
+              (closed_meta 3 "laxis_native_record_meta") (closed_box 2 "laxis_native_box_i64")
+              (closed_pair 3 "laxis_native_startup_pair") (closed_make 2 "laxis_native_function_new")
+              (closed_owner_current 1 "laxis_closed_redirect_owner_current")
+              (closed_invoke_slot 3 "laxis_closed_redirect_invoke_slot")
+              (closed_invoke_method 4 "laxis_closed_redirect_invoke_method")
+              (closed_invoke_policy 3 "laxis_closed_redirect_invoke_policy")))
+        (arm64-closed-object-redirect-source (read declarations))
+        ".text\n.p2align 2\n.hidden laxis_closed_redirect_owner_current\n"
+        "laxis_closed_redirect_owner_current:\n    cbz x0,1f\n"
+        "    ldp x9,x10,[x0,#96]\n    adrp x11,.Lclosed_redirect_catalogue\n"
+        "    add x11,x11,:lo12:.Lclosed_redirect_catalogue\n    cmp x9,x11\n"
+        "    b.ne 1f\n    cmp x10,#3\n    cset x0,eq\n    ret\n"
+        "1:\n    mov x0,#0\n    ret\n"
+        ".hidden laxis_closed_redirect_invoke_slot\nlaxis_closed_redirect_invoke_slot:\n"
+        "    stp x30,x2,[sp,#-16]!\n    add x2,sp,#8\n    mov x3,#1\n"
+        "    bl laxis_native_dispatch\n    ldr x30,[sp],#16\n    ret\n"
+        ".hidden laxis_closed_redirect_invoke_method\nlaxis_closed_redirect_invoke_method:\n"
+        "    stp x30,x2,[sp,#-16]!\n    mov x2,x3\n    add x3,sp,#8\n    mov x4,#1\n"
+        "    bl laxis_native_call\n    ldr x30,[sp],#16\n    ret\n"
+        ".hidden laxis_closed_redirect_invoke_policy\nlaxis_closed_redirect_invoke_policy:\n"
+        "    str x30,[sp,#-32]!\n    stp x1,x2,[sp,#16]\n"
+        "    mov x1,#2\n    add x2,sp,#16\n    mov x3,#2\n"
+        "    bl laxis_native_dispatch\n    ldr x30,[sp],#32\n    ret\n"
+        ".p2align 2\n.hidden laxis_closed_redirect_install\n"
+        "laxis_closed_redirect_install:\n    adrp x1,.Lclosed_redirect_catalogue\n"
+        "    add x1,x1,:lo12:.Lclosed_redirect_catalogue\n    mov x2,#3\n"
+        "    b laxis_native_catalogue_install\n"
+        ".hidden laxis_reader_closed_redirect_invoke,laxis_reader_closed_redirect_selected\n"
+        ".pushsection .data.rel.ro.local,\"aw\",%progbits\n.p2align 3\n"
+        ".Lclosed_redirect_catalogue:\n    .quad 1,.Llinked_boxed_901\n"
+        "    .quad 1,.Llinked_boxed_902\n    .quad 2,.Llinked_boxed_903\n.popsection\n")))
