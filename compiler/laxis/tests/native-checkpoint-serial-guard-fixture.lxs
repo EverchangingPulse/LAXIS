@@ -1,5 +1,23 @@
 ; Private ARM64 fixture: use two real worker environments and the real role-3
 ; adapter layout and lock. Session markers stand for already published roots.
+(defn checkpoint_serial_fixture_positive_wait ((owner :i64) (child :i64)
+                                                (root :i64) (args :i64)
+                                                (completed :i64)) :i64
+    (let ((timeout (checkpoint_dispatch_test_integer child 1))
+          (arena (fixture_arena child)))
+        (if (< 0 timeout)
+            (let ((words (fixture_words arena))
+                  (written (word_buffer_set args 1 2 timeout)))
+                (if (= written 0)
+                    (let ((before (word_buffer_get arena 0 words)))
+                        (let ((status (checkpoint_dispatch_serial_locked owner child root 2 args 2)))
+                            (if completed
+                                (checkpoint_dispatch_test_bool child status 1)
+                                (if (= status -50)
+                                    (= before (word_buffer_get arena 0 words)) 0))))
+                    0))
+            0)))
+
 (defn checkpoint_serial_fixture_complete ((owner :i64) (child :i64)
                                            (root :i64) (args :i64)) :i64
     (let ((two (checkpoint_dispatch_test_integer child 2))
@@ -13,14 +31,19 @@
                                   (b (word_buffer_set args 1 2 zero)))
                                 (if (checkpoint_dispatch_test_bool child
                                         (checkpoint_dispatch_serial_locked owner child root 2 args 2) 0)
-                                    (if (checkpoint_dispatch_test_bool child
-                                            (checkpoint_dispatch_serial_locked owner child root 1 args 1) 0)
+                                    (if (checkpoint_serial_fixture_positive_wait owner child root args 0)
                                         (if (checkpoint_dispatch_test_bool child
-                                                (checkpoint_dispatch_serial_locked owner child root 1 args 1) 1)
+                                                (checkpoint_dispatch_serial_locked owner child root 1 args 1) 0)
                                             (if (checkpoint_dispatch_test_bool child
-                                                    (checkpoint_dispatch_serial_locked owner child root 2 args 2) 1) 0 18)
-                                            17)
-                                        16)
+                                                    (checkpoint_dispatch_serial_locked owner child root 1 args 1) 1)
+                                                (if (checkpoint_serial_fixture_positive_wait owner child root args 1)
+                                                    (let ((restore (word_buffer_set args 1 2 zero)))
+                                                        (if (checkpoint_dispatch_test_bool child
+                                                                (checkpoint_dispatch_serial_locked owner child root 2 args 2) 1) 0 18))
+                                                    24)
+                                                17)
+                                            16)
+                                        23)
                                     15))
                             14))
                     13))
