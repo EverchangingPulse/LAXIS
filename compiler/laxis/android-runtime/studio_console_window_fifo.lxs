@@ -1,0 +1,74 @@
+; Private mobile Window FIFO. The cell owner will retain this immutable
+; value as (count front back): front in read order, back newest-first.
+; Both lists hold the original Lisp event, not an external address or a
+; flattened string. Reversing once per front turnover gives amortized
+; constant enqueue/dequeue while retaining the whole queue as boxed roots.
+; Capacity matches mobile_drop_event; all admission is before publication.
+
+(defn window-fifo-capacity () 256)
+(defn window-fifo-empty () (list 0 nil nil))
+(defn window-fifo-count (queue) (car queue))
+
+(defn window-fifo-text? (value)
+    (if (string? value) (< 0 (text-length value)) false))
+
+(defn window-fifo-position? (value)
+    ; Android supplies signed int coordinates, including positions outside
+    ; a button. Hit policy, not admission, decides what those positions do.
+    (if (integer? value)
+        (if (< value -2147483648) false (< value 2147483648))
+        false))
+
+(defn window-fifo-coordinates? (items)
+    (if (cons? items)
+        (let ((tail (cdr items)))
+            (if (cons? tail)
+                (if (null? (cdr tail))
+                    (if (window-fifo-position? (car items))
+                        (window-fifo-position? (car tail)) false)
+                    false)
+                false))
+        false))
+
+(defn window-fifo-event? (event)
+    (if (cons? event)
+        (let ((kind (car event)) (payload (cdr event)))
+            (cond
+                ((eq? kind 'click)
+                    (if (cons? payload)
+                        (if (window-fifo-text? (car payload))
+                            (window-fifo-coordinates? (cdr payload)) false)
+                        false))
+                ((if (eq? kind 'pointer-up) true (eq? kind 'pointer-move))
+                    (window-fifo-coordinates? payload))
+                ((if (eq? kind 'key-down) true (eq? kind 'key-up))
+                    (if (cons? payload)
+                        (if (null? (cdr payload))
+                            (if (window-fifo-text? (car payload))
+                                (not (< 256 (text-length (car payload)))) false)
+                            false)
+                        false))
+                (else false)))
+        false))
+
+(defn window-fifo-ready (queue)
+    (let ((front (at queue 1)))
+        (if (cons? front) queue
+            (list (window-fifo-count queue) (reverse (at queue 2)) nil))))
+
+(defn window-fifo-rest (queue)
+    (list (- (window-fifo-count queue) 1) (cdr (at queue 1)) (at queue 2)))
+
+(defn window-fifo-push (queue event)
+    ; A rejected input does not evict an event from a full queue. Build
+    ; the next state entirely before giving it to the caller.
+    (if (window-fifo-event? event)
+        (let ((base (if (= (window-fifo-count queue) (window-fifo-capacity))
+                        (window-fifo-rest (window-fifo-ready queue)) queue)))
+            (list (+ (window-fifo-count base) 1) (at base 1) (cons event (at base 2))))
+        (error "invalid Window event")))
+
+(defn window-fifo-pop (queue)
+    (if (= (window-fifo-count queue) 0) (list unit queue)
+        (let ((ready (window-fifo-ready queue)))
+            (list (car (at ready 1)) (window-fifo-rest ready)))))

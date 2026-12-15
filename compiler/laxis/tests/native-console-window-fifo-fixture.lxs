@@ -1,0 +1,57 @@
+(defn window-fifo-fixture-check (label expected actual)
+    (if (= expected actual) unit (error (text+ "Window FIFO: " label))))
+
+(defn window-fifo-fixture-move (x)
+    (list 'pointer-move x (- 0 x)))
+
+(defn window-fifo-fixture-fill (queue i stop)
+    (if (= i stop) queue
+        (window-fifo-fixture-fill (window-fifo-push queue (window-fifo-fixture-move i))
+            (+ i 1) stop)))
+
+(defn window-fifo-fixture-drain (queue i stop)
+    (if (= i stop)
+        (window-fifo-fixture-check "empty after drain" 0 (window-fifo-count queue))
+        (let ((next (window-fifo-pop queue)))
+            (window-fifo-fixture-check "ordered bounded payload" (window-fifo-fixture-move i) (car next))
+            (window-fifo-fixture-drain (at next 1) (+ i 1) stop))))
+
+(defn window-fifo-fixture-run ()
+    (let ((empty (window-fifo-empty)))
+        (let ((initial (window-fifo-pop empty)))
+            (window-fifo-fixture-check "empty result" unit (car initial))
+            (window-fifo-fixture-check "empty state unchanged" empty (at initial 1)))
+        (let ((full (window-fifo-fixture-fill empty 0 256)))
+            (window-fifo-fixture-check "capacity" 256 (window-fifo-count full))
+            (window-fifo-fixture-check "invalid event cannot evict oldest" "invalid Window event"
+                (handler-case (window-fifo-push full '(pointer-move 1 . 2))
+                    (error (c) (ex-message c))))
+            (window-fifo-fixture-check "oldest survives failed full push" (window-fifo-fixture-move 0)
+                (car (window-fifo-pop full)))
+            (let ((overflow (window-fifo-push full (window-fifo-fixture-move 256))))
+                (window-fifo-fixture-check "exact saturation" 256 (window-fifo-count overflow))
+                (window-fifo-fixture-check "old immutable snapshot" (window-fifo-fixture-move 0)
+                    (car (window-fifo-pop full)))
+                (window-fifo-fixture-drain overflow 1 257)))
+        ; Exercise overflow with an already-populated front and a rear
+        ; that becomes a second traversal, not just the first turnover.
+        (let ((full (window-fifo-fixture-fill empty 0 256)))
+            (let ((remaining (at (window-fifo-pop full) 1)))
+                (let ((refilled (window-fifo-push remaining (window-fifo-fixture-move 256))))
+                    (let ((wrapped (window-fifo-push refilled (window-fifo-fixture-move 257))))
+                        (window-fifo-fixture-drain wrapped 2 258)))))
+        (let ((key (list 'key-down "è")))
+            (window-fifo-fixture-check "key event preserves input" key
+                (car (window-fifo-pop (window-fifo-push empty key)))))
+        (let ((event (list 'click "refresh ↻" -32767 32767)))
+            (let ((queue (window-fifo-push empty event)))
+                (window-fifo-fixture-check "Lisp text and signed coordinates preserved" event
+                    (car (window-fifo-pop queue)))
+                (window-fifo-fixture-check "invalid event refuses" "invalid Window event"
+                    (handler-case (window-fifo-push queue '(click "" 1 2))
+                        (error (c) (ex-message c))))
+                (window-fifo-fixture-check "invalid transition leaves existing queue" 1
+                    (window-fifo-count queue))
+                (window-fifo-fixture-check "invalid event did not alter existing result" event
+                    (car (window-fifo-pop queue)))))
+        (list true "PASS: lossless Window FIFO, exact FIFO/drop-oldest, full old snapshot, invalid-event no mutation")))
