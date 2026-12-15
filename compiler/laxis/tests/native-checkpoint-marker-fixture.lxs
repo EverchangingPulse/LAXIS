@@ -1,0 +1,45 @@
+; Real marker and private checkpoint constructors. The countdown equals an
+; unrelated live integer's handle; a leaf must not follow that numeric value.
+(defn checkpoint-marker-call (root how-many expected)
+    (text+
+        "    addr x9,.Lroots\n    mov x10,#" root "\n    str x10,[x9]\n"
+        "    mov x0,x20\n    mov x1,#68\n    mov x2,x9\n    mov x3,#" how-many "\n"
+        "    addr x4,.Lscratch\n    mov x5,#12\n    bl laxis_reader_native_heap_mark\n"
+        "    mov x9,#" expected "\n    cmp x0,x9\n    b.ne .Lfail\n"
+        "    add x19,x19,#1\n"))
+
+(defn checkpoint-marker-bit (handle expect)
+    (text+ "    addr x9,.Lscratch\n    ldr x10,[x9,#" (* handle 8) "]\n"
+        "    cmp x10,#" expect "\n    b.ne .Lfail\n"))
+
+(defn native-checkpoint-marker-fixture (unused)
+    (list true (text+
+        ".text\n.macro addr reg,sym\nadrp \\reg,\\sym\nadd \\reg,\\reg,:lo12:\\sym\n.endm\n"
+        ".global _start\n_start:\n"
+        "    mov x19,#1\n    addr x20,.Larena\n    mov x0,x20\n    mov x1,#68\n    mov x2,#16\n"
+        "    bl laxis_reader_cc_init\n    cbnz x0,.Lfail\n"
+        "    mov x0,x20\n    mov x1,#68\n    mov x2,#3\n    mov x3,#1\n"
+        "    bl laxis_reader_cc_box_scalar\n    cmp x0,#1\n    b.ne .Lfail\n"
+        "    mov x0,x20\n    mov x1,#68\n    mov x2,#1\n"
+        "    bl laxis_reader_checkpoint_slot_make\n    cmp x0,#2\n    b.ne .Lfail\n"
+        "    mov x0,x20\n    mov x1,#68\n    mov x2,#2\n    mov x3,#0\n"
+        "    bl laxis_reader_cc_cons\n    cmp x0,#3\n    b.ne .Lfail\n"
+        (checkpoint-marker-call 2 1 1)
+        (checkpoint-marker-bit 1 0) (checkpoint-marker-bit 2 1)
+        (checkpoint-marker-call 3 1 2)
+        (checkpoint-marker-bit 1 0) (checkpoint-marker-bit 2 1) (checkpoint-marker-bit 3 1)
+        (checkpoint-marker-call 0 0 0) (checkpoint-marker-bit 2 0)
+        "    str xzr,[x20,#72]\n"
+        (checkpoint-marker-call 2 1 1) (checkpoint-marker-bit 1 0)
+        "    mov x9,#2\n    str x9,[x20,#72]\n"
+        (checkpoint-marker-call 2 1 -52)
+        "    mov x9,#0x100000000\n    str x9,[x20,#72]\n"
+        (checkpoint-marker-call 2 1 -52)
+        "    str xzr,[x20,#72]\n    str xzr,[x20,#88]\n"
+        (checkpoint-marker-call 2 1 -52)
+        (checkpoint-marker-call 1 1 1) (checkpoint-marker-bit 1 1) (checkpoint-marker-bit 2 0)
+        "    ldr x9,[x20]\n    cmp x9,#3\n    b.ne .Lfail\n"
+        "    mov x19,#0\n.Lfail:\n    mov x0,x19\n    mov x8,#93\n    svc #0\n"
+        ".data\n.p2align 3\n.Lroots: .quad 0\n"
+        ".bss\n.p2align 4\n.Larena: .skip 544\n.Lscratch: .skip 96\n"
+        ".section .note.GNU-stack,\"\",%progbits\n")))

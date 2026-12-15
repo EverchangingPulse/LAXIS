@@ -1,0 +1,28 @@
+; The serial checkpoint proof deliberately has its own selector. Do not
+; admit tag 56 to the stock marker or either worker-transfer direction.
+(defn arm64-checkpoint-mark-edges (form)
+    (arm64-require
+        (= (at form 2) '((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
+                         (used :i64) (next :i64) (handle :i64)))
+        "Checkpoint mark edge parameters changed")
+    (let ((body (at form 4)))
+        (arm64-require (if (= (length form) 5)
+                            (if (eq? (car body) 'let) (= (length body) 3) false) false)
+            "Checkpoint mark edge layout changed")
+        (arm64-require
+            (= (at body 1) '((kind (cc_kind arena aw handle)) (a (cc_field arena aw handle 1))
+                              (b (cc_field arena aw handle 2)) (c (cc_field arena aw handle 3))))
+            "Checkpoint mark edge fields changed")
+        (list 'defn (at form 1) (at form 2) (at form 3)
+            (list 'let (at body 1)
+                (list 'if '(= kind (checkpoint_kind))
+                    '(if (checkpoint_slot_ok arena aw handle) next -52)
+                    (at body 2))))))
+
+(defn arm64-checkpoint-mark-profile (forms selected)
+    (if (eq? selected 'serial-checkpoint-proof)
+        (let ((edges (filter (fn (row) (eq? (at row 1) 'heap_mark_edges)) forms)))
+            (arm64-require (= (length edges) 1) "Checkpoint mark expected one edge reader")
+            (map (fn (row) (if (eq? (at row 1) 'heap_mark_edges)
+                               (arm64-checkpoint-mark-edges row) row)) forms))
+        forms))
