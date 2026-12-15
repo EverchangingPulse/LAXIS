@@ -1,0 +1,15 @@
+; Cases: label, stream octets, requested size, result, output octets.
+(
+  (literal-only-empty-distance (120 1 5 192 129 8 0 0 0 0 32 182 253 165 78 0 66 0 66) 1 1 (65))
+  (malformed-repeat-16-first (120 1 5 192 3 4 0 0 0 0 128 0 0 0 0 1) 1 -5 ())
+  (repeat-overrun (120 1 5 192 129 8 0 0 0 0 32 127 127 0 0 0 1) 1 -5 ())
+  (absent-eob (120 1 5 192 129 8 0 0 0 0 32 127 109 0 0 0 1) 1 -5 ())
+  (oversubscribed-length (120 1 5 192 129 4 0 0 0 0 16 0 0 0 1) 1 -5 ())
+  (incomplete-length (120 1 5 192 1 9 0 0 0 0 0 0 0 0 1) 1 -5 ())
+  (oversubscribed-literal (120 1 5 192 129 8 0 0 0 0 160 223 31 250 0 0 0 0 1) 1 -5 ())
+  (reserved-hlit (120 1 245 192 129 8 0 0 0 0 32 0 0 0 1) 1 -5 ())
+  (dynamic-short-output (120 1 5 192 129 8 0 0 0 0 32 182 253 165 78 0 66 0 66) 0 -6 ())
+  (dynamic-long-output (120 1 5 192 129 8 0 0 0 0 32 182 253 165 78 0 66 0 66) 2 -6 ())
+  (dynamic-adler (120 1 5 192 129 8 0 0 0 0 32 182 253 165 78 0 66 0 67) 1 -7 ())
+  (dynamic-trailing (120 1 5 192 129 8 0 0 0 0 32 182 253 165 78 0 0 66 0 66) 1 -6 ())
+)

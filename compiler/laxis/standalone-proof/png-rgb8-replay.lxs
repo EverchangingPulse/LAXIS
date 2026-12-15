@@ -1,0 +1,41 @@
+; Native replay runner. Fixture data is a table of six checked words:
+; kind, borrowed input, byte length, expected output length, status, reference.
+
+(defn png_replay_fill ((out :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) 0
+        (if (= (png_store_byte out at 165) 0)
+            (png_replay_fill out (+ at 1) end) -1)))
+
+(defn png_replay_untouched ((out :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) 1
+        (if (= (png_byte out at) 165)
+            (png_replay_untouched out (+ at 1) end) 0)))
+
+(defn png_replay_one ((row :i64) (work :i64) (output :i64) (capacity :i64)) :i64
+    (let ((kind (word_buffer_get row 0 6)) (source (word_buffer_get row 1 6))
+          (length (word_buffer_get row 2 6)) (expected (word_buffer_get row 3 6))
+          (status (word_buffer_get row 4 6)) (reference (word_buffer_get row 5 6)))
+        (if (= (png_replay_fill output 0 (+ capacity 2)) 0)
+            (let ((out (+ output 1)))
+                (let ((passed
+                    (if (= kind 0)
+                        (png_rgb8_fixture_case source length work 2100000 out capacity status reference)
+                        (if (= kind 1)
+                            (stored_test_case source length out expected status reference)
+                            (if (= kind 2)
+                                (fixed_test_case source length out expected status reference)
+                                (dynamic_test_case source length out expected status reference work))))))
+                    (if (if (= passed 1) (= (png_byte output 0) 165) 0)
+                        (if (if (= kind 0) (< status 0) 0)
+                            (png_replay_untouched out 0 (+ capacity 1))
+                            (let ((end (if (< status 0) expected status)))
+                                (= (png_byte out end) 165)))
+                        0)))
+            0)))
+
+(defn png_replay_run ((table :i64) (count :i64) (index :i64)
+                      (work :i64) (output :i64) (capacity :i64)) :i64
+    (if (= index count) 0
+        (if (= (png_replay_one (+ table (* index 48)) work output capacity) 1)
+            (png_replay_run table count (+ index 1) work output capacity)
+            (+ index 1))))

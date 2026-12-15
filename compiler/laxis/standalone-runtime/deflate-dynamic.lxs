@@ -1,0 +1,205 @@
+; Bounded dynamic Huffman support for the pure zlib owner.
+; Private 2304-byte workspace: code lengths [0,19), combined lit/dist
+; lengths [32,350), then 640-byte tables at 384, 1024 and 1664.
+; A table is sixteen u16 counts then canonical-order u16 symbols.
+; No allocation or publication here; discard writable spans on failure.
+(defn deflate_table_u16_store ((table :i64) (entry :i64) (value :i64)) :i64
+    (let ((at (* entry 2)))
+        (if (= (deflate_store_byte table at (bit-and value 255)) 0)
+            (if (= (deflate_store_byte table (+ at 1) (word_div value 256)) 0) 0 -8)
+            -8)))
+
+(defn deflate_table_u16 ((table :i64) (entry :i64)) :i64
+    (deflate_little_u16 table (* entry 2)))
+
+(defn deflate_lengths_fill ((lengths :i64) (index :i64) (count :i64) (value :i64)) :i64
+    (if (= count 0) 0
+        (if (= (deflate_store_byte lengths index value) 0)
+            (deflate_lengths_fill lengths (+ index 1) (- count 1) value) -8)))
+
+(defn deflate_huffman_sort_width ((lengths :i64) (size :i64) (table :i64)
+                                 (width :i64) (index :i64) (used :i64)) :i64
+    (if (= index size) used
+        (if (= (deflate_byte lengths index) width)
+            (if (= (deflate_table_u16_store table (+ 16 used) index) 0)
+                (deflate_huffman_sort_width lengths size table width (+ index 1) (+ used 1)) -8)
+            (deflate_huffman_sort_width lengths size table width (+ index 1) used))))
+
+; Mode 0 code lengths must form a complete tree. Mode 1 literal/length
+; and mode 2 distance also admit one one-bit code. Mode 2 alone admits
+; an empty table (only usable by a block that never decodes a distance).
+(defn deflate_huffman_build_widths ((lengths :i64) (size :i64) (table :i64)
+                                   (mode :i64) (width :i64) (used :i64) (left :i64)) :i64
+    (if (= width 16)
+        (if (= left 0) 0
+            (if (if (= mode 2) (= used 0) 0) 0
+                (if (if (< 0 mode) (if (= used 1) (= (deflate_table_u16 table 1) 1) 0) 0)
+                    0 -5)))
+        (let ((next (deflate_huffman_sort_width lengths size table width 0 used)))
+            (if (< next 0) next
+                (let ((count (- next used)))
+                    (let ((remaining (- (* left 2) count)))
+                        (if (< remaining 0) -5
+                            (if (= (deflate_table_u16_store table width count) 0)
+                                (deflate_huffman_build_widths lengths size table mode
+                                    (+ width 1) next remaining) -8))))))))
+
+; Canonical decoding: packed return next bit * 512 + symbol.
+(defn deflate_huffman_decode_step ((input :i64) (end :i64) (bit :i64) (table :i64)
+                                  (width :i64) (first :i64) (index :i64) (code :i64)) :i64
+    (if (< width 16)
+        (let ((next (deflate_lsb_bits input end bit 1)) (count (deflate_table_u16 table width)))
+            (if (< next 0) -5
+                (let ((current (+ (* code 2) next)) (last (+ first count)))
+                    (if (if (< current first) 0 (< current last))
+                        (+ (* (+ bit 1) 512)
+                           (deflate_table_u16 table (+ (+ 16 index) (- current first))))
+                        (deflate_huffman_decode_step input end (+ bit 1) table
+                            (+ width 1) (* last 2) (+ index count) current)))))
+        -5))
+
+(defn deflate_huffman_decode ((input :i64) (end :i64) (bit :i64) (table :i64)) :i64
+    (deflate_huffman_decode_step input end bit table 1 0 0 0))
+
+(defn deflate_code_length_order ((index :i64)) :i64
+    (if (< index 3) (+ 16 index)
+        (if (= index 3) 0
+            (if (= (bit-and index 1) 0) (+ 8 (word_div (- index 4) 2))
+                (- 8 (word_div (- index 3) 2))))))
+
+(defn deflate_read_code_length_codes ((input :i64) (end :i64) (bit :i64)
+                                     (lengths :i64) (index :i64) (count :i64)) :i64
+    (if (= index count) bit
+        (let ((value (deflate_lsb_bits input end bit 3)))
+            (if (< value 0) -5
+                (if (= (deflate_store_byte lengths (deflate_code_length_order index) value) 0)
+                    (deflate_read_code_length_codes input end (+ bit 3) lengths (+ index 1) count)
+                    -8)))))
+
+(defn deflate_read_dynamic_lengths ((input :i64) (end :i64) (bit :i64) (table :i64)
+                                   (lengths :i64) (index :i64) (count :i64)) :i64
+    (if (= index count) bit
+        (let ((decoded (deflate_huffman_decode input end bit table)))
+            (if (< decoded 0) decoded
+                (let ((symbol (word_rem decoded 512)) (next (word_div decoded 512)))
+                    (if (< symbol 16)
+                        (if (= (deflate_store_byte lengths index symbol) 0)
+                            (deflate_read_dynamic_lengths input end next table lengths (+ index 1) count) -8)
+                        (if (if (= symbol 16) (= index 0) 0) -5
+                            (let ((wide (if (= symbol 16) 2 (if (= symbol 17) 3 7)))
+                                  (base (if (= symbol 18) 11 3))
+                                  (value (if (= symbol 16) (deflate_byte lengths (- index 1)) 0)))
+                                (let ((extra (deflate_lsb_bits input end next wide)))
+                                    (if (< extra 0) -5
+                                        (let ((repeat (+ base extra)))
+                                            (if (< (- count index) repeat) -5
+                                                (if (= (deflate_lengths_fill lengths index repeat value) 0)
+                                                    (deflate_read_dynamic_lengths input end (+ next wide) table
+                                                        lengths (+ index repeat) count) -8)))))))))))))
+
+(defn deflate_dynamic_tables ((input :i64) (end :i64) (bit :i64) (scratch :i64)) :i64
+    (let ((sizes (deflate_lsb_bits input end bit 14)))
+        (if (< sizes 0) -5
+            (let ((lit (+ 257 (bit-and sizes 31)))
+                  (dist (+ 1 (bit-and (word_div sizes 32) 31)))
+                  (codes (+ 4 (word_div sizes 1024))))
+                (if (< 286 lit) -5
+                    (if (= (deflate_lengths_fill scratch 0 19 0) 0)
+                        (let ((tree_start (deflate_read_code_length_codes input end (+ bit 14) scratch 0 codes))
+                              (code_table (+ scratch 1664)) (lengths (+ scratch 32)))
+                            (if (< tree_start 0) tree_start
+                                (let ((built (deflate_huffman_build_widths scratch 19 code_table 0 1 0 1)))
+                                    (if (< built 0) built
+                                        (let ((body (deflate_read_dynamic_lengths input end tree_start
+                                                      code_table lengths 0 (+ lit dist))))
+                                            (if (< body 0) body
+                                                (if (= (deflate_byte lengths 256) 0) -5
+                                                    (let ((a (deflate_huffman_build_widths lengths lit
+                                                                 (+ scratch 384) 1 1 0 1)))
+                                                        (if (< a 0) a
+                                                            (let ((b (deflate_huffman_build_widths (+ lengths lit)
+                                                                         dist (+ scratch 1024) 2 1 0 1)))
+                                                                (if (< b 0) b body)))))))))))
+                        -8))))))
+
+(defn deflate_dynamic_match ((input :i64) (end :i64) (bit :i64) (symbol :i64)
+                             (distance_table :i64)) :i64
+    (if (< 285 symbol) -5
+        (let ((wide (deflate_fixed_length_extra symbol)))
+            (let ((extra (deflate_lsb_bits input end bit wide)))
+                (if (< extra 0) -5
+                    (let ((decoded (deflate_huffman_decode input end (+ bit wide) distance_table)))
+                        (if (< decoded 0) decoded
+                            (let ((code (word_rem decoded 512)) (at (word_div decoded 512)))
+                                (if (< code 30)
+                                    (let ((dist_wide (deflate_fixed_distance_extra code)))
+                                        (let ((delta (deflate_lsb_bits input end at dist_wide)))
+                                            (if (< delta 0) -5
+                                                (+ (* (+ at dist_wide) 16777216)
+                                                   (+ (* (+ (deflate_fixed_length_base symbol wide) extra) 32769)
+                                                      (+ (deflate_fixed_distance_base code dist_wide) delta))))))
+                                    -5)))))))))
+
+(defn deflate_dynamic_block ((input :i64) (end :i64) (bit :i64) (output :i64)
+                             (expected :i64) (written :i64) (window :i64) (scratch :i64)) :i64
+    (let ((decoded (deflate_huffman_decode input end bit (+ scratch 384))))
+        (if (< decoded 0) decoded
+            (let ((symbol (word_rem decoded 512)) (next (word_div decoded 512)))
+                (if (< symbol 256)
+                    (if (< written expected)
+                        (if (= (deflate_store_byte output written symbol) 0)
+                            (deflate_dynamic_block input end next output expected (+ written 1) window scratch) -8)
+                        -6)
+                    (if (= symbol 256) (+ (* next 1048577) written)
+                        (let ((match (deflate_dynamic_match input end next symbol (+ scratch 1024))))
+                            (if (< match 0) match
+                                (let ((fields (word_rem match 16777216))
+                                      (resume (word_div match 16777216)))
+                                    (let ((distance (word_rem fields 32769)) (size (word_div fields 32769)))
+                                        (if (if (< written distance) 1 (< window distance)) -5
+                                            (if (< (- expected written) size) -6
+                                                (if (= (deflate_window_copy output written distance size) 0)
+                                                    (deflate_dynamic_block input end resume output expected
+                                                        (+ written size) window scratch) -8)))))))))))))
+
+(defn deflate_all_blocks ((input :i64) (end :i64) (bit :i64) (output :i64)
+                          (expected :i64) (written :i64) (window :i64) (scratch :i64)) :i64
+    (let ((flags (deflate_lsb_bits input end bit 3)))
+        (if (< flags 0) -6
+            (let ((kind (word_div flags 2)) (body (+ bit 3)))
+                (let ((result (if (= kind 0)
+                                  (deflate_one_stored_block input end body output expected written)
+                                  (if (= kind 1)
+                                      (deflate_fixed_block input end body output expected written window)
+                                      (if (= kind 2)
+                                          (let ((decoded (deflate_dynamic_tables input end body scratch)))
+                                              (if (< decoded 0) decoded
+                                                  (deflate_dynamic_block input end decoded output
+                                                      expected written window scratch))) -5)))))
+                    (if (< result 0) result
+                        (let ((next (word_div result 1048577)) (total (word_rem result 1048577)))
+                            (if (= (bit-and flags 1) 0)
+                                (deflate_all_blocks input end next output expected total window scratch)
+                                (if (if (= (word_div (+ next 7) 8) end) (= total expected) 0)
+                                    total -6)))))))))
+
+(defn deflate_scratch_disjoint ((input :i64) (length :i64) (scratch :i64)) :i64
+    (if (< scratch input) (= (< (- input scratch) 2304) 0)
+        (= (< (- scratch input) length) 0)))
+
+(defn deflate_zlib_exact ((input :i64) (length :i64) (output :i64) (expected :i64)
+                          (scratch :i64) (scratch_capacity :i64)) :i64
+    (if (deflate_exact_spans_ok input length output expected)
+        (if (if (< 0 scratch) (= (< scratch_capacity 2304) 0) 0)
+            (if (if (deflate_scratch_disjoint input length scratch)
+                    (if (= expected 0) 1 (deflate_scratch_disjoint output expected scratch)) 0)
+                (let ((header (deflate_zlib_header input)) (end (- length 4)))
+                    (if (< header 0) header
+                        (let ((window (deflate_bit_factor (+ 8 (word_div (deflate_byte input 0) 16)))))
+                            (let ((result (deflate_all_blocks input end 16 output expected 0 window scratch)))
+                                (if (< result 0) result
+                                    (if (= (deflate_adler32 output 0 result 1 0) (deflate_big_u32 input end))
+                                        result -7))))))
+                -1)
+            -1)
+        -1))

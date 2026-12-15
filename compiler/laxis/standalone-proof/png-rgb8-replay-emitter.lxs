@@ -1,0 +1,57 @@
+; Offline emitter for the opt-in pure assembly/QEMU replay only.
+(defn png-replay-bytes (label bytes)
+    (text+ label ":\n"
+        (if (null? bytes) ".byte 0\n"
+            (apply text+ (map (fn (byte) (text+ ".byte " byte "\n")) bytes)))))
+
+(defn png-replay-records (cases index)
+    (if (null? cases) ""
+        (let ((item (car cases)))
+            (text+ "    .quad " (at item 0) ",.Lpng_in_" index "," (length (at item 1))
+                    "," (at item 2) "," (at item 3) ",.Lpng_out_" index "\n"
+                (png-replay-records (cdr cases) (+ index 1))))))
+
+(defn png-replay-blobs (cases index)
+    (if (null? cases) ""
+        (let ((item (car cases)))
+            (text+ (png-replay-bytes (text+ ".Lpng_in_" index) (at item 1))
+                (png-replay-bytes (text+ ".Lpng_out_" index) (at item 4))
+                (png-replay-blobs (cdr cases) (+ index 1))))))
+
+(defn png-replay-png-row (row)
+    (list 0 (at row 1) 0 (at row 2) (at row 3)))
+
+(defn png-replay-deflate-rows (kind rows)
+    (map (fn (row) (list kind (at row 1) (at row 2) (at row 3) (at row 4))) rows))
+
+(defn emit-png-replay (sources png-data stored-data fixed-data dynamic-data)
+    (let ((cases (append (map png-replay-png-row (read (read-text-file png-data)))
+                         (png-replay-deflate-rows 1 (read (read-text-file stored-data)))
+                         (png-replay-deflate-rows 2 (read (read-text-file fixed-data)))
+                         (png-replay-deflate-rows 3 (read (read-text-file dynamic-data))))))
+        (list true
+            (text+
+                (arm64-standalone-reader-unit (read sources)
+                    '((native_buffer_capability 0 "")
+                      (png_byte 2 "laxis_png_replay_byte")
+                      (png_store_byte 3 "laxis_png_replay_store")
+                      (deflate_byte 2 "laxis_png_replay_byte")
+                      (deflate_store_byte 3 "laxis_png_replay_store")))
+                ".text\n.p2align 2\n"
+                "laxis_png_replay_byte:\n    ldrb w0,[x0,x1]\n    ret\n"
+                "laxis_png_replay_store:\n    strb w2,[x0,x1]\n    mov x0,#0\n    ret\n"
+                ".global _start\n_start:\n"
+                ; Anonymous writable fixture scratch; no platform runtime is linked.
+                "    mov x0,#0\n    movz x1,#0x8b22\n    movk x1,#0x20,lsl #16\n"
+                "    mov x2,#3\n    mov x3,#34\n    mov x4,#-1\n    mov x5,#0\n"
+                "    mov x8,#222\n    svc #0\n    tbnz x0,#63,.Lpng_scratch_failed\n"
+                "    mov x3,x0\n    movz x4,#0x0b20\n    movk x4,#0x20,lsl #16\n    add x4,x3,x4\n"
+                "    adrp x0,.Lpng_fixtures\n    add x0,x0,:lo12:.Lpng_fixtures\n"
+                "    mov x1,#" (length cases) "\n    mov x2,#0\n"
+                "    mov x5,#32768\n    bl laxis_reader_png_replay_run\n"
+                "    b .Lpng_exit\n.Lpng_scratch_failed:\n    mov x0,#126\n"
+                ".Lpng_exit:\n    mov x8,#93\n    svc #0\n"
+                ".section .rodata\n.p2align 3\n.Lpng_fixtures:\n"
+                (png-replay-records cases 0)
+                (png-replay-blobs cases 0)
+                ".section .note.GNU-stack,\"\",%progbits\n"))))

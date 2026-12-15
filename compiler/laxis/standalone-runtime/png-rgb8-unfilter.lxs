@@ -1,0 +1,69 @@
+; Noninterlaced RGB8 scanlines to tightly packed RGB bytes.
+; png_byte and png_store_byte access bounded views owned by the caller.
+; All filter bytes are admitted before the first scratch store. No Canvas
+; is created here; on any negative result the caller discards the scratch.
+; -5 dimensions, -9 budget, -10 invalid span/store, -13 scanline shape.
+(defn png_predict_abs ((n :i64)) :i64 (if (< n 0) (- 0 n) n))
+
+(defn png_paeth ((left :i64) (up :i64) (corner :i64)) :i64
+    (let ((a (png_predict_abs (- up corner)))
+          (b (png_predict_abs (- left corner)))
+          (c (png_predict_abs (- (+ left up) (* corner 2)))))
+        (if (if (< b a) 0 (= (< c a) 0)) left
+            (if (< c b) corner up))))
+
+(defn png_rgb_predict ((filter :i64) (left :i64) (up :i64) (corner :i64)) :i64
+    (if (= filter 0) 0
+        (if (= filter 1) left
+            (if (= filter 2) up
+                (if (= filter 3) (word_div (+ left up) 2)
+                    (png_paeth left up corner))))))
+
+(defn png_rgb8_rows_valid ((input :i64) (length :i64) (stride :i64) (at :i64)) :i64
+    (if (= at length) 1
+        (let ((filter (png_byte input at)))
+            (if (if (< -1 filter) (< filter 5) 0)
+                (png_rgb8_rows_valid input length stride (+ at stride)) 0))))
+
+(defn png_rgb8_neighbor ((output :i64) (offset :i64) (eligible :i64)) :i64
+    (if eligible (png_byte output offset) 0))
+
+(defn png_rgb8_unfilter_row ((input :i64) (output :i64) (row_bytes :i64) (row :i64)
+                            (index :i64) (filter :i64)) :i64
+    (if (= index row_bytes) 0
+        (let ((base (* row row_bytes)) (above (< 0 row)) (prior (< 2 index)))
+            (let ((at (+ base index)))
+                (let ((left (png_rgb8_neighbor output (- at 3) prior))
+                      (up (png_rgb8_neighbor output (- at row_bytes) above))
+                      (corner (png_rgb8_neighbor output (- (- at row_bytes) 3)
+                                  (if prior above 0))))
+                    (let ((raw (png_byte input (+ index 1))))
+                        (let ((pixel (bit-and (+ raw (png_rgb_predict filter left up corner)) 255)))
+                            (if (= (png_store_byte output at pixel) 0)
+                                (png_rgb8_unfilter_row input output row_bytes row (+ index 1) filter)
+                                -10))))))))
+
+(defn png_rgb8_unfilter_rows ((input :i64) (output :i64) (row_bytes :i64)
+                             (height :i64) (row :i64)) :i64
+    (if (= row height) (* row_bytes height)
+        (let ((line (+ input (* row (+ row_bytes 1)))))
+            (let ((result (png_rgb8_unfilter_row line output row_bytes row 0 (png_byte line 0))))
+                (if (= result 0)
+                    (png_rgb8_unfilter_rows input output row_bytes height (+ row 1))
+                    result)))))
+
+(defn png_unfilter_rgb8 ((input :i64) (length :i64) (width :i64) (height :i64)
+                        (output :i64) (capacity :i64)) :i64
+    (if (if (png_canvas_dimension_ok width) (png_canvas_dimension_ok height) 0)
+        (let ((row_bytes (* 3 width)))
+            (let ((expected (* (+ row_bytes 1) height)) (pixels (* row_bytes height)))
+                (if (< 1048576 expected) -9
+                    (if (= length expected)
+                        (if (if (< 0 input) (= (< capacity pixels) 0) 0)
+                            (if (png_output_disjoint input length output pixels)
+                                (if (png_rgb8_rows_valid input length (+ row_bytes 1) 0)
+                                    (png_rgb8_unfilter_rows input output row_bytes height 0) -13)
+                                -10)
+                            -10)
+                        -13))))
+        -5))

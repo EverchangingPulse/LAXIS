@@ -1,0 +1,107 @@
+; Bounded PNG chunk admission and exact IDAT collection. This unit uses
+; png-header.lxs, a trusted immutable byte view and a disjoint output
+; span. Success certifies framing, not the contents of the zlib stream.
+; Caps: 16 MiB input/IDAT, 4096 chunks including IHDR and IEND.
+; Errors: header statuses -1..-6, -7 chunk order/shape, -8 unknown
+; critical chunk, -9 input/chunk budget, -10 output span/store failure.
+(defn png_upper_byte ((byte :i64)) :i64
+    (if (< 64 byte) (< byte 91) 0))
+
+(defn png_chunk_name_ok ((input :i64) (name :i64) (index :i64)) :i64
+    (if (= index 4) 1
+        (let ((byte (png_byte input (+ name index))))
+            (if (if (png_upper_byte byte) 1
+                    (if (= index 2) 0 (if (< 96 byte) (< byte 123) 0)))
+                (png_chunk_name_ok input name (+ index 1)) 0))))
+
+(defn png_idat_phase_after_other ((phase :i64)) :i64
+    (if (= phase 0) 0 2))
+
+(defn png_palette_count_ok ((input :i64) (count :i64)) :i64
+    (let ((color (png_byte input 25)))
+        (if (if (< 0 count) (< count 257) 0)
+            (if (= color 3)
+                (let ((depth (png_byte input 24)))
+                    (if (= depth 1) (< count 3)
+                        (if (= depth 2) (< count 5)
+                            (if (= depth 4) (< count 17) 1))))
+                (if (= color 0) 0 (= (= color 4) 0))) 0)))
+
+(defn png_transparency_size_ok ((input :i64) (size :i64) (palette :i64)) :i64
+    (let ((color (png_byte input 25)))
+        (if (= color 0) (= size 2)
+            (if (= color 2) (= size 6)
+                (if (= color 3)
+                    (if (< 0 size) (= (< palette size) 0) 0) 0)))))
+
+(defn png_chunks_scan ((input :i64) (length :i64) (offset :i64) (count :i64)
+                      (phase :i64) (palette :i64) (transparency :i64) (total :i64)) :i64
+    (if (= count 4096) -9
+        (if (< (- length offset) 12) -7
+            (let ((size (png_u32 input offset)) (name (+ offset 4)))
+                (if (< (- (- length offset) 12) size) -7
+                    (if (png_chunk_name_ok input name 0)
+                        (let ((kind (png_u32 input name)) (end (+ offset (+ 8 size))))
+                            (if (= (png_crc_advance input name end 4294967295) (png_u32 input end))
+                                (let ((next (+ end 4)))
+                                    ; IDAT must be consecutive and follow any required palette.
+                                    (if (= kind 1229209940)
+                                        (if (if (= phase 2) 0
+                                                (if (= (png_byte input 25) 3) (< 0 palette) 1))
+                                            (png_chunks_scan input length next (+ count 1)
+                                                1 palette transparency (+ total size)) -7)
+                                        ; IEND is empty and final.
+                                        (if (= kind 1229278788)
+                                            (if (if (= size 0) (if (= next length) (< 0 total) 0) 0)
+                                                total -7)
+                                            (if (= kind 1229472850) -7
+                                                ; PLTE precedes transparency and IDAT.
+                                                (if (= kind 1347179589)
+                                                    (let ((entries (word_div size 3)))
+                                                        (if (if (= phase 0) (if (= palette 0) (= transparency 0) 0) 0)
+                                                            (if (if (= size (* entries 3))
+                                                                    (png_palette_count_ok input entries) 0)
+                                                                (png_chunks_scan input length next (+ count 1)
+                                                                    phase entries transparency total) -7) -7))
+                                                    ; tRNS shape only; opacity belongs to the decoder.
+                                                    (if (= kind 1951551059)
+                                                        (if (if (= phase 0) (= transparency 0) 0)
+                                                            (if (png_transparency_size_ok input size palette)
+                                                                (png_chunks_scan input length next (+ count 1)
+                                                                    phase palette 1 total) -7) -7)
+                                                        (if (png_upper_byte (png_byte input name)) -8
+                                                            (png_chunks_scan input length next (+ count 1)
+                                                                (png_idat_phase_after_other phase) palette transparency total))))))))
+                                -4))
+                        -7))))))
+
+(defn png_idat_size ((input :i64) (length :i64)) :i64
+    (if (< 16777216 length) -9
+        (let ((header (png_ihdr_status input length)))
+            (if (< header 0) header (png_chunks_scan input length 33 1 0 0 0 0)))))
+
+(defn png_copy_run ((input :i64) (output :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) 0
+        (if (= (png_store_byte output at (png_byte input at)) 0)
+            (png_copy_run input output (+ at 1) end) -10)))
+
+; Called only after a successful scan of the same immutable input.
+(defn png_idat_copy ((input :i64) (output :i64) (offset :i64) (written :i64)) :i64
+    (let ((size (png_u32 input offset)) (kind (png_u32 input (+ offset 4))))
+        (if (= kind 1229278788) written
+            (let ((next (+ offset (+ 12 size))))
+                (if (= kind 1229209940)
+                    (if (= (png_copy_run (+ input (+ offset 8)) (+ output written) 0 size) 0)
+                        (png_idat_copy input output next (+ written size)) -10)
+                    (png_idat_copy input output next written))))))
+
+(defn png_output_disjoint ((input :i64) (length :i64) (output :i64) (size :i64)) :i64
+    (if (< 0 output)
+        (if (< output input) (= (< (- input output) size) 0)
+            (= (< (- output input) length) 0)) 0))
+
+(defn png_collect_idat ((input :i64) (length :i64) (output :i64) (capacity :i64)) :i64
+    (let ((size (png_idat_size input length)))
+        (if (< size 0) size
+            (if (if (< capacity size) 0 (png_output_disjoint input length output size))
+                (png_idat_copy input output 33 0) -10))))

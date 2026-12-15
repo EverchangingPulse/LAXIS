@@ -1,0 +1,135 @@
+; Pure RFC1951 fixed Huffman blocks on the stored-zlib foundation.
+; The public owner accepts stored/fixed blocks, refuses dynamic blocks,
+; and discards caller scratch on failure. No external inflater is called.
+
+; Unlike extra bits, canonical codes are encountered most significant bit
+; first. Return symbol * 16 + width to keep the reader cursor explicit.
+(defn deflate_fixed_code ((input :i64) (end :i64) (at :i64)
+                         (width :i64) (code :i64)) :i64
+    (let ((bit (deflate_lsb_bits input end at 1)))
+        (if (< bit 0) -5
+            (let ((next (+ (* code 2) bit)))
+                (if (< width 7)
+                    (deflate_fixed_code input end (+ at 1) (+ width 1) next)
+                    (if (= width 7)
+                    (if (< next 24) (+ (* (+ 256 next) 16) 7)
+                        (deflate_fixed_code input end (+ at 1) 8 next))
+                    (if (= width 8)
+                        (if (if (< 47 next) (< next 200) 0)
+                            (let ((symbol (if (< next 192) (- next 48) (+ next 88))))
+                                (+ (* symbol 16) 8))
+                            (deflate_fixed_code input end (+ at 1) 9 next))
+                        (if (< 399 next) (+ (* (- next 256) 16) 9) -5))))))))
+
+(defn deflate_fixed_distance_symbol ((input :i64) (end :i64) (at :i64)
+                                    (remaining :i64) (value :i64)) :i64
+    (if (= remaining 0) value
+        (let ((bit (deflate_lsb_bits input end at 1)))
+            (if (< bit 0) -5
+                (deflate_fixed_distance_symbol input end (+ at 1) (- remaining 1) (+ (* value 2) bit))))))
+
+(defn deflate_fixed_length_extra ((symbol :i64)) :i64
+    (if (if (< 264 symbol) (< symbol 285) 0)
+        (+ (word_div (- symbol 265) 4) 1) 0))
+
+(defn deflate_fixed_length_base ((symbol :i64) (extra :i64)) :i64
+    (if (< symbol 265) (- symbol 254)
+        (if (= symbol 285) 258
+            (+ 3 (* (+ 4 (word_rem (- symbol 265) 4)) (deflate_bit_factor extra))))))
+
+(defn deflate_fixed_distance_extra ((symbol :i64)) :i64
+    (if (< symbol 4) 0 (- (word_div symbol 2) 1)))
+
+(defn deflate_fixed_distance_base ((symbol :i64) (extra :i64)) :i64
+    (if (< symbol 4) (+ symbol 1)
+        (+ 1 (* (+ 2 (word_rem symbol 2)) (deflate_bit_factor extra)))))
+
+; Pack next bit offset, length (1..258), and distance (1..32768)
+; separately; the bit offset maximum is the owner input cap times eight.
+(defn deflate_fixed_match ((input :i64) (end :i64) (at :i64) (symbol :i64)) :i64
+    (if (< 285 symbol) -5
+        (let ((wide (deflate_fixed_length_extra symbol)))
+            (let ((extra (deflate_lsb_bits input end at wide)) (distance_at (+ at wide)))
+                (if (< extra 0) -5
+                    (let ((distance_symbol (deflate_fixed_distance_symbol input end distance_at 5 0)))
+                        (if (if (< -1 distance_symbol) (< distance_symbol 30) 0)
+                            (let ((dist_wide (deflate_fixed_distance_extra distance_symbol))
+                                  (piece (+ (deflate_fixed_length_base symbol wide) extra)))
+                                (let ((delta (deflate_lsb_bits input end (+ distance_at 5) dist_wide)))
+                                    (if (< delta 0) -5
+                                        (+ (* (+ (+ distance_at 5) dist_wide) 16777216)
+                                           (+ (* piece 32769)
+                                              (+ (deflate_fixed_distance_base distance_symbol dist_wide) delta))))))
+                            -5)))))))
+
+; Forward copy is required: later bytes may use bytes just emitted by
+; this match. The owner has already checked distance and output quota.
+(defn deflate_window_copy ((output :i64) (at :i64) (distance :i64) (remaining :i64)) :i64
+    (if (= remaining 0) 0
+        (if (= (deflate_store_byte output at (deflate_byte output (- at distance))) 0)
+            (deflate_window_copy output (+ at 1) distance (- remaining 1)) -8)))
+
+; Packed block return: next bit * 1048577 + absolute output count.
+(defn deflate_fixed_block ((input :i64) (end :i64) (bit :i64) (output :i64)
+                           (expected :i64) (written :i64) (window :i64)) :i64
+    (let ((decoded (deflate_fixed_code input end bit 1 0)))
+        (if (< decoded 0) decoded
+            (let ((symbol (word_div decoded 16)) (next (+ bit (word_rem decoded 16))))
+                (if (< symbol 256)
+                    (if (< written expected)
+                        (if (= (deflate_store_byte output written symbol) 0)
+                            (deflate_fixed_block input end next output expected (+ written 1) window) -8)
+                        -6)
+                    (if (= symbol 256) (+ (* next 1048577) written)
+                        (let ((match (deflate_fixed_match input end next symbol)))
+                            (if (< match 0) match
+                                (let ((fields (word_rem match 16777216))
+                                      (resume (word_div match 16777216)))
+                                    (let ((distance (word_rem fields 32769))
+                                          (size (word_div fields 32769)))
+                                        (if (if (< written distance) 1 (< window distance)) -5
+                                            (if (< (- expected written) size) -6
+                                                (if (= (deflate_window_copy output written distance size) 0)
+                                                    (deflate_fixed_block input end resume output expected
+                                                        (+ written size) window) -8)))))))))))))
+
+(defn deflate_one_stored_block ((input :i64) (end :i64) (bit :i64) (output :i64)
+                                (expected :i64) (written :i64)) :i64
+    (let ((header (word_div (+ bit 7) 8)))
+        (let ((start (+ header 4)))
+            (if (< end start) -5
+                (let ((size (deflate_little_u16 input header))
+                      (inverse (deflate_little_u16 input (+ header 2))))
+                    (if (= (+ size inverse) 65535)
+                        (if (if (< (- end start) size) 1 (< (- expected written) size)) -6
+                            (if (= (deflate_stored_copy (+ input start) (+ output written) 0 size) 0)
+                                (+ (* (* (+ start size) 8) 1048577) (+ written size)) -8))
+                        -5))))))
+
+(defn deflate_stored_fixed_blocks ((input :i64) (end :i64) (bit :i64) (output :i64)
+                                   (expected :i64) (written :i64) (window :i64)) :i64
+    (let ((flags (deflate_lsb_bits input end bit 3)))
+        (if (< flags 0) -6
+            (let ((kind (word_div flags 2)) (body (+ bit 3)))
+                (let ((result (if (= kind 0)
+                                  (deflate_one_stored_block input end body output expected written)
+                                  (if (= kind 1)
+                                      (deflate_fixed_block input end body output expected written window)
+                                      (if (= kind 2) -4 -5)))))
+                    (if (< result 0) result
+                        (let ((next (word_div result 1048577)) (total (word_rem result 1048577)))
+                            (if (= (bit-and flags 1) 0)
+                                (deflate_stored_fixed_blocks input end next output expected total window)
+                                (if (if (= (word_div (+ next 7) 8) end) (= total expected) 0)
+                                    total -6)))))))))
+
+(defn deflate_zlib_stored_fixed_exact ((input :i64) (length :i64) (output :i64) (expected :i64)) :i64
+    (if (deflate_exact_spans_ok input length output expected)
+        (let ((header (deflate_zlib_header input)) (end (- length 4)))
+            (if (< header 0) header
+                (let ((window (deflate_bit_factor (+ 8 (word_div (deflate_byte input 0) 16)))))
+                    (let ((result (deflate_stored_fixed_blocks input end 16 output expected 0 window)))
+                        (if (< result 0) result
+                            (if (= (deflate_adler32 output 0 result 1 0) (deflate_big_u32 input end))
+                                result -7))))))
+        -1))

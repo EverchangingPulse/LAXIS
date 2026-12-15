@@ -1,0 +1,88 @@
+; Bounded pure RFC1950/RFC1951 stored-block inflater foundation.
+; Capacity: compressed and exact output lengths at most 1 MiB.
+; Transport provides byte access and disjoint writable scratch only.
+; Negative return discards all output scratch; nothing is published.
+; -1 invalid/bounded span, -2 zlib header, -3 dictionary unsupported,
+; -4 unsupported Huffman block, -5 malformed/reserved block,
+; -6 input/output size mismatch, -7 checksum, -8 byte store failure.
+(defn deflate_bit_factor ((power :i64)) :i64
+    (if (= power 0) 1 (* 2 (deflate_bit_factor (- power 1)))))
+
+(defn deflate_lsb_accumulate ((input :i64) (bit :i64) (remaining :i64)
+                            (place :i64) (value :i64)) :i64
+    (if (= remaining 0) value
+        (let ((byte (deflate_byte input (word_div bit 8)))
+              (mask (deflate_bit_factor (word_rem bit 8))))
+            (deflate_lsb_accumulate input (+ bit 1) (- remaining 1) (* place 2)
+                (if (= (bit-and byte mask) 0) value (+ value place))))))
+
+(defn deflate_lsb_bits ((input :i64) (length :i64) (bit :i64) (count :i64)) :i64
+    (if (if (< 0 input) (if (< -1 length) (< length 1048577) 0) 0)
+        (if (if (< -1 count) (if (< count 17) (< -1 bit) 0) 0)
+            (if (< (* length 8) bit) -1
+                (if (< (- (* length 8) bit) count) -1
+                    (deflate_lsb_accumulate input bit count 1 0))) -1) -1))
+
+(defn deflate_big_u32 ((input :i64) (at :i64)) :i64
+    (+ (* (deflate_byte input at) 16777216)
+       (+ (* (deflate_byte input (+ at 1)) 65536)
+          (+ (* (deflate_byte input (+ at 2)) 256)
+             (deflate_byte input (+ at 3))))))
+
+(defn deflate_little_u16 ((input :i64) (at :i64)) :i64
+    (+ (deflate_byte input at) (* 256 (deflate_byte input (+ at 1)))))
+
+(defn deflate_adler32 ((input :i64) (at :i64) (size :i64) (a :i64) (b :i64)) :i64
+    (if (= at size) (+ a (* b 65536))
+        (let ((next (word_rem (+ a (deflate_byte input at)) 65521)))
+            (deflate_adler32 input (+ at 1) size next (word_rem (+ b next) 65521)))))
+
+(defn deflate_zlib_header ((input :i64)) :i64
+    (let ((cmf (deflate_byte input 0)) (flags (deflate_byte input 1)))
+        (if (if (= (bit-and cmf 15) 8) (< cmf 128) 0)
+            (if (= (word_rem (+ (* cmf 256) flags) 31) 0)
+                (if (= (bit-and flags 32) 0) 0 -3) -2) -2)))
+
+(defn deflate_stored_copy ((input :i64) (output :i64) (at :i64) (size :i64)) :i64
+    (if (= at size) 0
+        (if (= (deflate_store_byte output at (deflate_byte input at)) 0)
+            (deflate_stored_copy input output (+ at 1) size) -8)))
+
+(defn deflate_stored_blocks ((input :i64) (end :i64) (at :i64) (output :i64)
+                            (expected :i64) (written :i64)) :i64
+    (if (< at end)
+        (let ((flags (deflate_lsb_bits input end (* at 8) 3)))
+            (let ((kind (word_div flags 2)) (start (+ at 5)))
+                (if (= kind 0)
+                    (if (< end start) -5
+                        (let ((size (deflate_little_u16 input (+ at 1)))
+                              (inverse (deflate_little_u16 input (+ at 3))))
+                            (if (= (+ size inverse) 65535)
+                                (if (if (< (- end start) size) 1 (< (- expected written) size)) -6
+                                    (let ((next (+ start size)) (total (+ written size)))
+                                        (if (= (deflate_stored_copy (+ input start) (+ output written) 0 size) 0)
+                                            (if (= (bit-and flags 1) 0)
+                                                (deflate_stored_blocks input end next output expected total)
+                                                (if (if (= next end) (= total expected) 0) total -6))
+                                            -8)))
+                                -5)))
+                    (if (= kind 3) -5 -4))))
+        -6))
+
+(defn deflate_exact_spans_ok ((input :i64) (length :i64) (output :i64) (expected :i64)) :i64
+    (if (if (< 0 input) (< 0 output) 0)
+        (if (if (< 5 length) (< length 1048577) 0)
+            (if (if (< -1 expected) (< expected 1048577) 0)
+                (if (= expected 0) 1
+                    (if (< output input) (= (< (- input output) expected) 0)
+                        (= (< (- output input) length) 0))) 0) 0) 0))
+
+(defn deflate_zlib_stored_exact ((input :i64) (length :i64) (output :i64) (expected :i64)) :i64
+    (if (deflate_exact_spans_ok input length output expected)
+        (let ((header (deflate_zlib_header input)) (end (- length 4)))
+            (if (< header 0) header
+                (let ((result (deflate_stored_blocks input end 2 output expected 0)))
+                    (if (< result 0) result
+                        (if (= (deflate_adler32 output 0 result 1 0) (deflate_big_u32 input end))
+                            result -7)))))
+        -1))

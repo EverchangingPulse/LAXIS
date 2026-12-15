@@ -1,0 +1,13 @@
+; Native, independent fixture assertions. The driver owns the byte views
+; and fills output with canaries before each case.
+(defn stored_test_equal ((a :i64) (b :i64) (at :i64) (size :i64)) :i64
+    (if (= at size) 1
+        (if (= (deflate_byte a at) (deflate_byte b at))
+            (stored_test_equal a b (+ at 1) size) 0)))
+
+(defn stored_test_case ((input :i64) (length :i64) (output :i64)
+                       (expected :i64) (result :i64) (reference :i64)) :i64
+    (let ((actual (deflate_zlib_stored_exact input length output expected)))
+        (if (= actual result)
+            (if (< result 0) 1 (stored_test_equal output reference 0 result))
+            0)))

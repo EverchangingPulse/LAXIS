@@ -1,0 +1,11 @@
+; Native assertion owner; all fixture memory is supplied by the test driver.
+(defn dynamic_test_equal ((a :i64) (b :i64) (at :i64) (size :i64)) :i64
+    (if (= at size) 1
+        (if (= (deflate_byte a at) (deflate_byte b at))
+            (dynamic_test_equal a b (+ at 1) size) 0)))
+
+(defn dynamic_test_case ((input :i64) (length :i64) (output :i64) (expected :i64)
+                        (status :i64) (reference :i64) (scratch :i64)) :i64
+    (let ((actual (deflate_zlib_exact input length output expected scratch 2304)))
+        (if (= actual status)
+            (if (< status 0) 1 (dynamic_test_equal output reference 0 status)) 0)))

@@ -1,6 +1,43 @@
 #!/usr/bin/env bash
 # Offline-only compiler invocation; the resulting reader has no C++ dependency.
 set -euo pipefail
+# Opt-in exact native codec replay, independent of Studio and the SDK APK.
+if [[ ${1:-} == --png-rgb8-replay ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --png-rgb8-replay LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4")
+    managed="$root/integrated/managed"
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cd "$work"
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$root/standalone-proof/png-rgb8-replay-emitter.lxs"
+    } > compiler.lxs
+    sources="($(cat -- "$root"/standalone-runtime/{png-header,png-chunks,deflate-stored,deflate-fixed,deflate-dynamic,png-rgb8-unfilter,png-rgb8-decode}.lxs \
+        "$root"/tests_native_{png_rgb8,deflate_stored,deflate_fixed,deflate_dynamic}.lxs \
+        "$root/standalone-proof/png-rgb8-replay.lxs"))"
+    "$bootstrap" call-task compiler.lxs emit-png-replay "$sources" \
+        "$root"/tests_native_{png_rgb8,deflate_stored,deflate_fixed,deflate_dynamic}.lxd > replay.S
+    "$llvm/aarch64-linux-android26-clang" -nostdlib -static \
+        -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384,-e,_start replay.S -o replay.lxc
+    "$llvm/llvm-readelf" -l -d replay.lxc > replay-elf.lxd
+    if grep -Eq 'INTERP|NEEDED' replay-elf.lxd; then
+        echo 'Unexpected dynamic runtime in PNG replay' >&2; exit 1
+    fi
+    status=0
+    timeout 20 "$qemu" ./replay.lxc || status=$?
+    if (( status != 0 )); then
+        echo "Pure PNG/DEFLATE replay failed (one-based fixture index, or process status: $status)" >&2; exit "$status"
+    fi
+    echo 'PASS: exact pure ARM64 PNG and stored/fixed/dynamic DEFLATE fixtures'
+    exit 0
+fi
 profile=stream
 if [[ ${1:-} == --canvas-decoder || ${1:-} == --canvas-decoder-test || ${1:-} == --canvas-asset || ${1:-} == --canvas-asset-test ]]; then
     profile=${1#--}

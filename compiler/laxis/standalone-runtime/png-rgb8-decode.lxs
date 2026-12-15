@@ -1,0 +1,46 @@
+; Decode opaque, noninterlaced RGB8 PNG into tightly packed byte scratch.
+; This does not open a file, interpret color profiles, or publish Canvas.
+; The owner supplies actual nonoverlapping spans and byte access functions.
+; A successful positive result is the exact number of reconstructed bytes.
+; Existing chunk/geometry statuses apply. -11 unsupported profile or tRNS,
+; -12 inexact/invalid zlib, -13 invalid scanline shape.
+(defn png_has_transparency ((input :i64) (offset :i64)) :i64
+    ; Safe only after complete validation of this same immutable view.
+    (let ((kind (png_u32 input (+ offset 4))))
+        (if (= kind 1951551059) 1
+            (if (= kind 1229278788) 0
+                (png_has_transparency input (+ offset (+ 12 (png_u32 input offset))))))))
+
+(defn png_rgb8_decode_valid ((input :i64) (work :i64) (compressed :i64)
+                            (size :i64) (output :i64) (capacity :i64)) :i64
+    (let ((copied (png_idat_copy input work 33 0)))
+        (if (= compressed copied)
+            (let ((filtered (+ work compressed)))
+                (let ((inflated (deflate_zlib_exact work compressed filtered size (+ filtered size) 2304)))
+                    (if (= inflated size)
+                        (png_unfilter_rgb8 filtered size (png_u32 input 16) (png_u32 input 20) output capacity)
+                        -12)))
+            -10)))
+
+(defn png_rgb8_decode_spans ((input :i64) (length :i64) (work :i64) (needed :i64)
+                            (output :i64) (pixels :i64)) :i64
+    (if (png_output_disjoint input length work needed)
+        (if (png_output_disjoint input length output pixels)
+            (png_output_disjoint work needed output pixels) 0) 0))
+
+(defn png_decode_rgb8 ((input :i64) (length :i64) (work :i64) (work_capacity :i64)
+                      (output :i64) (capacity :i64)) :i64
+    (if (< 0 input)
+        (let ((compressed (png_idat_size input length)))
+            (if (< compressed 0) compressed
+                (if (if (png_rgb8_profile input) (= (png_has_transparency input 33) 0) 0)
+                    (let ((size (png_rgb8_filtered_length input)) (height (png_u32 input 20)))
+                        (if (if (< 1048576 compressed) 1 (< 1048576 size)) -9
+                            (let ((needed (+ (+ compressed size) 2304)) (pixels (- size height)))
+                                (if (if (< work_capacity needed) 0 (= (< capacity pixels) 0))
+                                    (if (png_rgb8_decode_spans input length work needed output pixels)
+                                        (png_rgb8_decode_valid input work compressed size output capacity)
+                                        -10)
+                                    -10))))
+                    -11)))
+        -1))

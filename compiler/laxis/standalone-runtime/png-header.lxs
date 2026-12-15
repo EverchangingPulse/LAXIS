@@ -1,0 +1,74 @@
+; PNG signature and IHDR policy. The owner supplies a bounded byte view.
+; A successful check admits only the header, not compressed image data.
+; Errors: -1 short input, -2 signature, -3 chunk, -4 checksum,
+; -5 dimensions, -6 color/depth or compression/filter/interlace method.
+(defn png_signature_byte ((index :i64)) :i64
+    (if (= index 0) 137
+        (if (= index 1) 80
+            (if (= index 2) 78
+                (if (= index 3) 71
+                    (if (= index 4) 13
+                        (if (= index 5) 10
+                            (if (= index 6) 26 10))))))))
+
+(defn png_signature_ok ((bytes :i64) (index :i64)) :i64
+    (if (= index 8) 1
+        (if (= (png_byte bytes index) (png_signature_byte index))
+            (png_signature_ok bytes (+ index 1)) 0)))
+
+(defn png_u32 ((bytes :i64) (offset :i64)) :i64
+    (+ (* (png_byte bytes offset) 16777216)
+       (+ (* (png_byte bytes (+ offset 1)) 65536)
+          (+ (* (png_byte bytes (+ offset 2)) 256)
+             (png_byte bytes (+ offset 3))))))
+
+(defn png_crc_bit ((crc :i64) (remaining :i64)) :i64
+    (if (= remaining 0) crc
+        (let ((shifted (word_div crc 2)))
+            (png_crc_bit (if (= (bit-and crc 1) 0) shifted (bit-xor shifted 3988292384))
+                         (- remaining 1)))))
+
+(defn png_crc_advance ((bytes :i64) (offset :i64) (end :i64) (crc :i64)) :i64
+    (if (= offset end) (bit-xor crc 4294967295)
+        (png_crc_advance bytes (+ offset 1) end
+            (png_crc_bit (bit-xor crc (png_byte bytes offset)) 8))))
+
+(defn png_subbyte_depth ((depth :i64)) :i64
+    (if (= depth 1) 1 (if (= depth 2) 1 (= depth 4))))
+
+(defn png_color_depth_ok ((color :i64) (depth :i64)) :i64
+    (if (= color 3)
+        (if (= depth 8) 1 (png_subbyte_depth depth))
+        (if (= color 0)
+            (if (= depth 8) 1 (if (= depth 16) 1 (png_subbyte_depth depth)))
+            (if (if (= color 2) 1 (if (= color 4) 1 (= color 6)))
+                (if (= depth 8) 1 (= depth 16)) 0))))
+
+(defn png_canvas_dimension_ok ((dimension :i64)) :i64
+    (if (< 0 dimension) (< dimension 4097) 0))
+
+(defn png_ihdr_format_ok ((bytes :i64)) :i64
+    (if (png_color_depth_ok (png_byte bytes 25) (png_byte bytes 24))
+        (if (= (png_byte bytes 26) 0)
+            (if (= (png_byte bytes 27) 0)
+                (< (png_byte bytes 28) 2) 0) 0) 0))
+
+(defn png_ihdr_status ((bytes :i64) (length :i64)) :i64
+    (if (< length 33) -1
+        (if (png_signature_ok bytes 0)
+            ; 1229472850 = ASCII IHDR in network byte order.
+            (if (if (= (png_u32 bytes 8) 13) (= (png_u32 bytes 12) 1229472850) 0)
+                (if (= (png_crc_advance bytes 12 29 4294967295) (png_u32 bytes 29))
+                    (if (if (png_canvas_dimension_ok (png_u32 bytes 16))
+                            (png_canvas_dimension_ok (png_u32 bytes 20)) 0)
+                        (if (png_ihdr_format_ok bytes) 0 -6) -5)
+                    -4)
+                -3)
+            -2)))
+
+(defn png_rgb8_profile ((input :i64)) :i64
+    (if (= (png_byte input 24) 8)
+        (if (= (png_byte input 25) 2) (= (png_byte input 28) 0) 0) 0))
+
+(defn png_rgb8_filtered_length ((input :i64)) :i64
+    (* (+ (* (png_u32 input 16) 3) 1) (png_u32 input 20)))

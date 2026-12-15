@@ -1,0 +1,11 @@
+; Native acceptance helper; host supplies independent PNG/reference views.
+(defn png_rgb8_fixture_equal ((a :i64) (b :i64) (index :i64) (size :i64)) :i64
+    (if (= index size) 1
+        (if (= (png_byte a index) (png_byte b index))
+            (png_rgb8_fixture_equal a b (+ index 1) size) 0)))
+
+(defn png_rgb8_fixture_case ((input :i64) (length :i64) (work :i64) (work_capacity :i64)
+                            (out :i64) (capacity :i64) (expected :i64) (reference :i64)) :i64
+    (let ((actual (png_decode_rgb8 input length work work_capacity out capacity)))
+        (if (= actual expected)
+            (if (< expected 0) 1 (png_rgb8_fixture_equal out reference 0 expected)) 0)))
