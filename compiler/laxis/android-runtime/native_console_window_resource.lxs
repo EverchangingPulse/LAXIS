@@ -11,34 +11,54 @@
                 (if (< stored 0) stored
                     (if (= (word_buffer_set arena 0 aw slot) 0) slot -53))))))
 
-; Every accepted Window carries a private preallocated closed record.
-; In the live pair its third, GC-traced slot is the close record handle,
-; never a source origin. The record is not passed to user cons operators.
-; Closing therefore remains possible with no value slots left.
-(defn console_window_open_record ((child :i64) (cell :i64) (next :i64)
-                                  (canvas :i64)) :i64
+; Only a live Window owns input data. The live record's third GC
+; edge points to (preallocated-close-record . input-cell). Neither
+; metadata nor the input cell is exposed as a guest value. Closing
+; publishes the existing tombstone and unroots the entire input graph.
+(defn console_window_input_metadata ((child :i64) (closed :i64)
+                                     (input :i64)) :i64
     (let ((arena (circular_session_arena child)))
         (let ((aw (circular_session_words arena)))
-            (let ((version (worker_console_integer child next)))
-                (if (< 0 version)
-                    (let ((closed (worker_console_pair child version 0)))
-                        (if (< 0 closed)
-                            (let ((live (worker_console_pair child version canvas)))
-                                (if (< 0 live)
-                                    (let ((stamp (word_buffer_set arena (+ (* live 4) 3) aw closed)))
-                                        (if (= stamp 0)
-                                            (let ((resource (console_window_mint_resource arena aw cell next)))
-                                                (if (< resource 0) resource
-                                                    (let ((commit (cr_cell_set child cell live)))
-                                                        (if (< commit 0) commit resource))))
-                                            -53))
-                                    (if (< live 0) live -53)))
-                            (if (< closed 0) closed -53)))
-                    (if (< version 0) version -53))))))
+            ; Cell field 2 is private provenance, not another GC root: the
+            ; same closed record is already rooted by the metadata pair.
+            (if (= (word_buffer_set arena (+ (* input 4) 2) aw closed) 0)
+                (worker_console_pair child closed input) -53))))
 
-; The four new rows are private until the last cell write. Check room
+(defn console_window_stage_metadata ((child :i64) (version :i64)) :i64
+    (let ((closed (worker_console_pair child version 0)))
+        (if (< 0 closed)
+            (let ((input (worker_console_cell child 0)))
+                (if (< 0 input) (console_window_input_metadata child closed input)
+                    (if (< input 0) input -53)))
+            (if (< closed 0) closed -53))))
+
+(defn console_window_commit_record ((child :i64) (cell :i64) (next :i64)
+                                    (live :i64) (metadata :i64)) :i64
+    (let ((arena (circular_session_arena child)))
+        (let ((aw (circular_session_words arena)))
+            (if (= (word_buffer_set arena (+ (* live 4) 3) aw metadata) 0)
+                (let ((resource (console_window_mint_resource arena aw cell next)))
+                    (if (< resource 0) resource
+                        (let ((commit (cr_cell_set child cell live)))
+                            (if (< commit 0) commit resource))))
+                -53))))
+
+(defn console_window_open_record ((child :i64) (cell :i64) (next :i64)
+                                  (canvas :i64)) :i64
+    (let ((version (worker_console_integer child next)))
+        (if (< 0 version)
+            (let ((metadata (console_window_stage_metadata child version)))
+                (if (< 0 metadata)
+                    (let ((live (worker_console_pair child version canvas)))
+                        (if (< 0 live)
+                            (console_window_commit_record child cell next live metadata)
+                            (if (< live 0) live -53)))
+                    (if (< metadata 0) metadata -53)))
+            (if (< version 0) version -53))))
+
+; The six new rows are private until the last cell write. Check room
 ; before touching the arena; allocation failure cannot replace the old
-; window. As before, only this serialized child can publish the cell.
+; Window. As before, only this serialized child can publish the cell.
 (defn console_window_open_resource ((child :i64) (published :i64) (title :i64)
                                     (canvas :i64)) :i64
     (let ((cell (console_window_root_cell child published)))
@@ -51,7 +71,7 @@
                             (if (< current 0) current
                                 (if (if (< current 9223372036854775807)
                                         (= (< (- (word_buffer_get arena 1 aw)
-                                                   (word_buffer_get arena 0 aw)) 4) 0) 0)
+                                                   (word_buffer_get arena 0 aw)) 6) 0) 0)
                                     (console_window_open_record child cell (+ current 1) canvas)
                                     -53)))
                         -52))))))
@@ -76,6 +96,35 @@
                                 0))
                         -52))))))
 
+(defn console_window_live_metadata ((arena :i64) (aw :i64) (live :i64)) :i64
+    (let ((metadata (cc_field arena aw live 3)))
+        (if (= (cc_kind arena aw metadata) 2)
+            (let ((closed (cc_field arena aw metadata 1))
+                  (input (cc_field arena aw metadata 2)))
+                (if (if (= (cc_kind arena aw closed) 2) (= (cc_kind arena aw input) 12) 0)
+                    (if (if (= (cc_field arena aw closed 1) (cc_field arena aw live 1))
+                            (if (= (cc_field arena aw closed 2) 0)
+                                (= (cc_field arena aw input 2) closed) 0) 0)
+                        metadata -52)
+                    -52))
+            -52)))
+
+; Private input-owner boundary. A stale (but well-formed) resource cannot
+; reach the replacement's input; a closed/stale owner returns -54. The
+; returned cell is a same-arena handle, never an address or guest result.
+(defn console_window_input_cell ((child :i64) (published :i64)
+                                 (resource :i64)) :i64
+    (let ((canvas (console_window_resource_canvas child published resource)))
+        (if (< canvas 0) canvas
+            (if (= canvas 0) -54
+                (let ((arena (circular_session_arena child))
+                      (cell (console_window_root_cell child published)))
+                    (let ((aw (circular_session_words arena)))
+                        (let ((metadata (console_window_live_metadata arena aw
+                                          (cc_field arena aw cell 1))))
+                            (if (< metadata 0) metadata
+                                (cc_field arena aw metadata 2)))))))))
+
 ; Old Window identities may be closed again. That operation does not
 ; close or read the replacement. Success is returned as raw 1.
 (defn console_window_close_resource ((child :i64) (published :i64)
@@ -86,11 +135,9 @@
                 (let ((arena (circular_session_arena child))
                       (cell (console_window_root_cell child published)))
                     (let ((aw (circular_session_words arena)))
-                        (let ((live (cc_field arena aw cell 1)))
-                            (let ((closed (cc_field arena aw live 3)))
-                                (if (if (= (cc_kind arena aw closed) 2)
-                                        (if (= (cc_field arena aw closed 1) (cc_field arena aw live 1))
-                                            (= (cc_field arena aw closed 2) 0) 0) 0)
-                                    (let ((stored (cr_cell_set child cell closed)))
-                                        (if (< stored 0) stored 1))
-                                    -52)))))))))
+                        (let ((metadata (console_window_live_metadata arena aw
+                                          (cc_field arena aw cell 1))))
+                            (if (< metadata 0) metadata
+                                (let ((stored (cr_cell_set child cell
+                                                  (cc_field arena aw metadata 1))))
+                                    (if (< stored 0) stored 1))))))))))
