@@ -1,0 +1,52 @@
+; Execute the real retained-source import planner with the same compiler
+; catalogue as the selected scalar Project object. No image is activated.
+(defn named-project-import-sources ()
+    '(("dep.lxs" "(defn dependency-leaf (x) x)")
+      ("main.lxs" "(load \"dep.lxs\")\n(defn local-import (x) (dependency-leaf x))")))
+
+(defn named-project-import-case ()
+    (let ((sources (named-project-import-sources)))
+        (let ((result (arm64-aot-owned-direct-import-capture "main.lxs" sources 1)))
+            (let ((relation (car result)) (caller (at (at result 2) 1)) (leaf (car (at result 4))))
+                (list (if (eq? (car relation) "main.lxs") 1 0)
+                      (at relation 1)
+                      (if (eq? (at relation 2) "dep.lxs") 1 0)
+                      (at relation 3)
+                      (if (eq? (at relation 4) 'dependency-leaf) 1 0)
+                      (at relation 5) (at relation 6)
+                      (if (eq? (at result 1) (at (at sources 1) 1)) 1 0)
+                      (if (eq? (at result 3) (at (car sources) 1)) 1 0)
+                      (length (at result 2)) (length (at result 4))
+                      (car caller) (at caller 1) (car leaf) (at leaf 1)
+                      (if (eq? (at (at caller 2) 1) 'local-import) 1 0)
+                      (if (eq? (at (at leaf 2) 1) 'dependency-leaf) 1 0))))))
+
+(defn named-project-import-wrong-order ()
+    (let ((result (arm64-aot-owned-direct-import-capture "main.lxs"
+                      (reverse (named-project-import-sources)) 1)))
+        (list (at (car result) 6))))
+
+(defn emit-named-project-import-unit (root catalogue suite)
+    (let ((files (array-list (sorted-dictionary)))
+          (selected (read (read-text-file catalogue)))
+          (fixture (read (text+ "(" (read-text-file suite) "\n)"))))
+        (let ((all (append (map (fn (row) (compact-owner-definition row files root)) selected)
+                       (read (text+ "(" (read-text-file
+                                 (text+ root "/managed/arm64-aot-owned-direct-import.lxs")) "\n)"))
+                       (map (fn (name) (compact-owner-find-definition fixture name))
+                           '(named-project-import-sources named-project-import-case
+                             named-project-import-wrong-order)))))
+            (let ((wide (filter (fn (row) (< 8 (at row 1))) (compact-owner-targets all))))
+                (let ((forms (map (fn (f) (launch-boxed-selection-pack-definition f wide)) all)))
+                    (let ((targets (compact-owner-targets forms)))
+                        (list true (text+
+                            (apply text+ (map (fn (form)
+                                (let ((target (arm64-boxed-target (at form 1) targets)))
+                                    (compact-owner-native-entry form (at target 2) targets))) forms))
+                            (compact-owner-native-export targets 'named-project-import-case "laxis_test_project_packet")
+                            (compact-owner-native-export targets 'named-project-import-wrong-order
+                                "laxis_test_project_import_wrong_order")))))))))
+
+(defn named-project-import-expected (unused)
+    (list true (apply text+ (map (fn (value) (text+ value "\n"))
+        '(1 1 1 0 1 0 1 1 1 2 1 17 60 0 28 1 1)))))
