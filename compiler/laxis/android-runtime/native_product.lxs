@@ -90,9 +90,11 @@
 ; turning a negative ABI failure into a truth value.
 (defn native_not_less ((env :i64) (left :i64) (right :i64)) :i64
     (let ((arena (native_arena env)))
-        (let ((strict (native_less_raw arena left right
-                        (native_kind arena left) (native_kind arena right))))
-            (if (< strict 0) strict (native_box_bool env (= strict 0))))))
+        (let ((lk (native_kind arena left)) (rk (native_kind arena right)))
+            (if (if (= lk 10) (= rk 9) (if (= lk 9) (= rk 10) 0))
+                (native_mixed_numeric_condition env)
+                (let ((strict (native_less_raw arena left right lk rk)))
+                    (if (< strict 0) strict (native_box_bool env (= strict 0))))))))
 
 (defn native_at_least ((env :i64) (left :i64) (right :i64)) :i64
     (native_not_less env left right))

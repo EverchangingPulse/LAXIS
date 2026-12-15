@@ -545,8 +545,11 @@
                 (native_signed_less arena left right lk rk) -52))))
 (defn native_less ((env :i64) (left :i64) (right :i64)) :i64
     (let ((arena (native_arena env)))
-        (let ((less (native_less_raw arena left right (native_kind arena left) (native_kind arena right))))
-            (if (< less 0) less (native_box_bool env less)))))
+        (let ((lk (native_kind arena left)) (rk (native_kind arena right)))
+            (if (if (= lk 10) (= rk 9) (if (= lk 9) (= rk 10) 0))
+                (native_mixed_numeric_condition env)
+                (let ((less (native_less_raw arena left right lk rk)))
+                    (if (< less 0) less (native_box_bool env less)))))))
 (defn native_greater ((env :i64) (left :i64) (right :i64)) :i64
     (native_less env right left))
 
