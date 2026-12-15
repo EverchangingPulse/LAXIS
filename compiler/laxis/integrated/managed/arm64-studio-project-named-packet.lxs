@@ -1,0 +1,63 @@
+; Private expected transport for one compiler-owned Project capture.
+; Not an artifact format and never accepted by the scalar LAXEVT1 reader.
+; Header: magic, image bytes, four relation u32s, two five-u32 source
+; spans, three length-prefixed UTF-8 fields, and the exact whole image.
+(defn studio-project-named-packet-fit? (image-size fields)
+    (if (integer? image-size)
+        (if (if (< 0 image-size) (< image-size 16385) false)
+            (if (if (list? fields) (= (length fields) 3) false)
+                (let ((valid true) (total (+ 80 image-size)) (rest fields))
+                    (loop (not (null? rest))
+                        (let ((size (car rest)))
+                            (if (if (integer? size) (if (< 0 size) (< size 16385) false) false)
+                                (set total (+ total size))
+                                (set valid false)))
+                        (set rest (cdr rest)))
+                    (if valid (< total 16385) false))
+                false)
+            false)
+        false))
+
+(defn studio-project-named-packet-field (name)
+    (arm64-require (if (string? name) (if (< 0 (text-length name)) (< (text-length name) 16385) false) false)
+        "Invalid named Project packet field")
+    (let ((bytes (array-list)))
+        (arm64-put-utf8! bytes name)
+        bytes))
+
+(defn studio-project-named-packet-span! (out span)
+    (arm64-require (= (length span) 5) "Invalid named Project physical span")
+    (let ((begin (car span)) (end (at span 1)) (prior (at span 4)))
+        (arm64-require
+            (if (< begin end)
+                (if (not (< begin prior)) (if (< 0 (at span 2)) (< 0 (at span 3)) false) false)
+                false)
+            "Invalid named Project physical span"))
+    (for/list ((word span)) (arm64-put-u32! out word)))
+
+(defn studio-project-named-packet-append! (out octets)
+    (let ((rest octets))
+        (loop (not (null? rest))
+            (array-list-add! out (car rest))
+            (set rest (cdr rest)))))
+
+(defn studio-project-named-compile-packet (root capture)
+    (let ((compiled (studio-project-named-compile-image root capture)))
+        (let ((image (car compiled)) (relation (at compiled 1)))
+            (let ((fields (map studio-project-named-packet-field
+                              (list (at relation 2) (car relation) (text+ (at relation 4)))))
+                  (out (array-list)))
+                (arm64-require
+                    (studio-project-named-packet-fit? (length image) (map array-list-size fields))
+                    "Named Project packet exceeds the existing private transfer limit")
+                (arm64-put-utf8! out "LAXNAM1\n")
+                (arm64-put-u32! out (length image))
+                (for/list ((index '(1 3 5 6)))
+                    (arm64-put-u32! out (at relation index)))
+                (studio-project-named-packet-span! out (at compiled 2))
+                (studio-project-named-packet-span! out (at compiled 3))
+                (for/list ((field fields))
+                    (arm64-put-u32! out (array-list-size field))
+                    (studio-project-named-packet-append! out (array-list->list field)))
+                (studio-project-named-packet-append! out image)
+                (array-list->list out)))))
