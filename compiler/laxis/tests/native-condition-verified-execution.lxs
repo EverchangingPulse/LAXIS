@@ -1,0 +1,44 @@
+; Native unit: actual snapshot permissions, equality and lifecycle; the
+; fixed operation is recorded by a deterministic boundary double.
+(defn condition_exec_test_diff ((left :i64) (right :i64)) :i64
+    (if (= left right) 0 1))
+
+(defn condition_exec_test_snapshot ((ctx :i64) (owner :i64)
+                                   (bytes :i64)) :i64
+    (if (condition_exec_test_diff (condition_execute_snapshot ctx owner 2 bytes 3) -52) 1
+    (if (condition_exec_test_diff (condition_execute_snapshot ctx owner 1 (+ bytes 1) 3) -52) 2
+    (if (condition_exec_test_diff (condition_execute_snapshot 0 owner 1 bytes 3) -52) 3
+    (if (condition_exec_test_diff (condition_snapshot_test_executions) 0) 4
+    (if (condition_exec_test_diff (condition_compile_snapshot ctx owner 1 bytes 3) 0) 5
+    (if (condition_exec_test_diff (condition_snapshot_test_executions) 0) 6
+    (if (condition_exec_test_diff (condition_execute_snapshot ctx owner 1 bytes 3) 42) 7
+    (if (condition_exec_test_diff (condition_snapshot_test_executions) 1) 8
+    (let ((mismatch (condition_snapshot_test_fault 1)))
+        (if (condition_exec_test_diff (condition_execute_snapshot ctx owner 1 bytes 3) -51) 9
+        (if (condition_exec_test_diff (condition_snapshot_test_executions) 1) 10
+        (let ((seal_fails (condition_snapshot_test_fault 2)))
+            (if (condition_exec_test_diff (condition_execute_snapshot ctx owner 1 bytes 3) -53) 11
+            (if (condition_exec_test_diff (condition_snapshot_test_executions) 1) 12
+            (let ((close_fails (condition_snapshot_test_fault 3)))
+                (if (condition_exec_test_diff (condition_execute_snapshot ctx owner 1 bytes 3) -53) 13
+                (if (condition_exec_test_diff (condition_snapshot_test_executions) 2) 14
+                (let ((clean (condition_snapshot_test_fault 0)))
+                    (if (condition_exec_test_diff (condition_execute_snapshot ctx owner 1 bytes 3) 42) 15
+                    (if (condition_exec_test_diff (condition_snapshot_test_executions) 3) 16 0)))))))))))))))))))))
+
+(defn condition_exec_test_imports ((record :i64)) :i64
+    (if (condition_exec_test_diff (condition_run_shape_ok record 15) 1) 21
+    (let ((changed (word_buffer_set record 13 15 36)) (arity (word_buffer_set record 14 15 3)))
+        (if (condition_exec_test_diff (condition_run_shape_ok record 15) 0) 22
+        (let ((changed (word_buffer_set record 13 15 38)))
+            (if (condition_exec_test_diff (condition_run_shape_ok record 15) 0) 23
+            (let ((fixed (word_buffer_set record 14 15 4)) (foreign (word_buffer_set record 9 15 39)))
+                (if (condition_exec_test_diff (condition_run_shape_ok record 15) 0) 24
+                (let ((ordinary (word_buffer_set record 9 15 2)))
+                    (if (condition_exec_test_diff (condition_run_shape_ok record 15) 0) 25
+                    (let ((fixed (word_buffer_set record 9 15 37)))
+                        (if (condition_exec_test_diff (condition_run_shape_ok record 15) 1) 26 0))))))))))))
+
+(defn condition_exec_test_main ((context :i64) (owner :i64) (bytes :i64) (record :i64)) :i64
+    (let ((imports (condition_exec_test_imports record)))
+        (if (= imports 0) (condition_exec_test_snapshot context owner bytes) imports)))

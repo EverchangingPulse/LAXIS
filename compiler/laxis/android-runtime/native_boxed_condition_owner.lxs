@@ -10,14 +10,17 @@
                         (if (= id 36) 3
                             (if (= id 37) 2 (if (= id 38) 4 -1)))))))))
 
-(defn condition_run_calls_ok ((record :i64) (n :i64) (row :i64)) :i64
-    (if (= row n) 1
+(defn condition_run_calls_ok ((record :i64) (n :i64) (row :i64) (required :i64)) :i64
+    (if (= row n) (= required 3)
         (let ((kind (word_buffer_get record row n)))
             (if (= kind 1)
-                (let ((arity (condition_run_import_arity (word_buffer_get record (+ row 2) n))))
-                    (if (if (< 0 arity) (= arity (word_buffer_get record (+ row 3) n)) 0)
-                        (condition_run_calls_ok record n (+ row 4)) 0))
-                (condition_run_calls_ok record n (+ row 4))))))
+                (let ((id (word_buffer_get record (+ row 2) n)))
+                    (let ((arity (condition_run_import_arity id)))
+                        (if (if (< 0 arity) (= arity (word_buffer_get record (+ row 3) n)) 0)
+                            (let ((seen (if (= id 37) 1 (if (= id 38) 2 0))))
+                                (condition_run_calls_ok record n (+ row 4) (bit-or required seen)))
+                            0)))
+                (condition_run_calls_ok record n (+ row 4) required)))))
 
 (defn condition_run_shape_ok ((record :i64) (n :i64)) :i64
     (if (if (< 10 n) (< n 180230) 0)
@@ -27,7 +30,7 @@
                 (if (if (condition_run_between words 1 32768)
                         (if (condition_run_between ro 1 131072) (condition_run_between rows 1 4096) 0) 0)
                     (let ((first (+ (+ 5 words) ro)))
-                        (if (= n (+ first (* rows 4))) (condition_run_calls_ok record n first) 0))
+                        (if (= n (+ first (* rows 4))) (condition_run_calls_ok record n first 0) 0))
                     0))
             0)
         0))

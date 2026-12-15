@@ -1,4 +1,4 @@
-; Hidden compile-only consumer of a taken sealed source. Both contexts are
+; Hidden native consumer of a taken sealed source. Both contexts are
 ; trusted native arguments; the exact bytes/length must be the current
 ; receipt's own snapshot. No guest handle, arbitrary listing or image.
 (defn condition_snapshot_current ((context :i64) (owner :i64) (generation :i64)
@@ -61,7 +61,8 @@
             (condition_snapshot_equal left right words (+ i 1)) 0)))
 
 (defn condition_snapshot_pair ((context :i64) (owner :i64) (generation :i64)
-                              (bytes :i64) (length :i64) (scratch :i64) (extent :i64)) :i64
+                              (bytes :i64) (length :i64) (scratch :i64) (extent :i64)
+                              (execute :i64)) :i64
     (let ((memo (+ scratch 96)))
         (let ((left (+ memo (* 8 (condition_snapshot_memo_words)))))
             (let ((capacity (condition_snapshot_record_words)))
@@ -73,15 +74,19 @@
                                     (if (condition_snapshot_current context owner generation bytes length)
                                         (if (= (condition_snapshot_seal scratch extent 1) 0)
                                             (if (condition_snapshot_equal left right count 0)
-                                                (condition_snapshot_check_pair left right count)
+                                                (if (= execute 1)
+                                                    (condition_snapshot_execute owner left right count context generation)
+                                                    (condition_snapshot_check_pair left right count))
                                                 -51)
                                             -53)
                                         -52)
                                     (if (< peer 0) peer -51)))
                             (if (< count 0) count -52))))))))
 
-(defn condition_compile_snapshot ((context :i64) (owner :i64) (generation :i64)
-                                 (bytes :i64) (length :i64)) :i64
+; Only the two fixed native entry points below call this function. The
+; mode is a closed literal, never a request field or caller-selected target.
+(defn condition_snapshot_finish ((context :i64) (owner :i64) (generation :i64)
+                                 (bytes :i64) (length :i64) (execute :i64)) :i64
     (if (if (condition_snapshot_current context owner generation bytes length)
             (= (condition_transient_pending context) 0) 0)
         (let ((extent (+ 96 (* 8 (+ (condition_snapshot_memo_words)
@@ -90,7 +95,18 @@
                 (if (< 0 scratch)
                     (if (= (condition_transient_work context scratch extent) 0)
                         (condition_transient_complete context
-                            (condition_snapshot_pair context owner generation bytes length scratch extent))
+                            (condition_snapshot_pair context owner generation bytes length scratch extent execute))
                         -53)
                     -53)))
         -52))
+
+; Test-only inspection can stop at verified records without executing.
+(defn condition_compile_snapshot ((context :i64) (owner :i64) (generation :i64)
+                                 (bytes :i64) (length :i64)) :i64
+    (condition_snapshot_finish context owner generation bytes length 0))
+
+; Trusted selected-call controller only, using the existing request
+; generation. Source and record pointers cannot outlive this call.
+(defn condition_execute_snapshot ((context :i64) (owner :i64) (generation :i64)
+                                 (bytes :i64) (length :i64)) :i64
+    (condition_snapshot_finish context owner generation bytes length 1))

@@ -536,6 +536,7 @@
                   (condition_transient_complete 2 "laxis_reader_condition_transient_complete")
                   (condition_snapshot_close_compiler 2 "laxis_reader_boxed_producer_close")
                   (condition_snapshot_check_pair 3 ".Lcondition_snapshot_compare")
+                  (condition_snapshot_execute 6 ".Lcondition_snapshot_execution_forbidden")
                   (condition_snapshot_memo_words 0 "laxis_reader_worker_batch_memo_words")
                   (condition_snapshot_record_words 0 "laxis_reader_boxed_producer_record_words")
                   (condition_snapshot_map 6 "mmap") (condition_snapshot_unmap 2 "munmap")
@@ -543,7 +544,8 @@
                 (apply text+ (map (fn (def) (text+ ".hidden laxis_reader_" (at def 1) "\n")) forms))
                 (arm64-restart-abi-alias "laxis_optin_condition_compile_snapshot"
                     "laxis_reader_condition_compile_snapshot")
-                ".text\n.Lcondition_snapshot_compare:\n"
+                ".text\n.Lcondition_snapshot_execution_forbidden:\n    brk #0\n"
+                ".Lcondition_snapshot_compare:\n"
                 "    stp x19,x20,[sp,#-32]!\n    str x30,[sp,#16]\n"
                 "    ldr x9,=" (length expected) "\n    cmp x2,x9\n    b.ne .Lsnapshot_bad\n"
                 "    mov x19,x1\n    lsl x20,x2,#3\n"
