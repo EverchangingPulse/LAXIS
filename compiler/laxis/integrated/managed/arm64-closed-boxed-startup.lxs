@@ -1032,22 +1032,34 @@
 
 ; Closed data only: emit actual native construction, never evaluate a quoted
 ; form as a call. One stable per-session object is cached for each pair site.
+; Walk a wide spine without recursing once per cdr in the bootstrap.
+; Each head is still pushed in source order; rebuilding the pairs after
+; the tail keeps the emitted labels and the runtime stack ABI unchanged.
 (defn arm64-boxed-quoted-data-spine (data label end depth width)
     (arm64-require (< depth 33) "Native quoted data nesting limit")
-    (cond
-        ((cons? data)
-            (arm64-require (< width 256) "Native quoted data list exceeds 256 items")
-            (text+ (arm64-boxed-quoted-data (car data) (text+ label "_car") end (+ depth 1))
-                "    str x0, [sp, #-16]!\n"
-                (arm64-boxed-quoted-data-spine (cdr data) (text+ label "_cdr") end depth (+ width 1))
-                "    mov x2, x0\n    ldr x1, [sp], #16\n    ldr x0, [x29, #16]\n"
-                "    bl laxis_native_startup_pair\n" (arm64-boxed-branch-error end)))
-        ((symbol? data) (arm64-boxed-quote-symbol data label end))
-        ((if (null? data) true (if (unit? data) true
-            (if (boolean? data) true (if (string? data) true
-                (if (arm64-phase-i64? data) true (if (float? data) true (bigint? data)))))))
-            (arm64-boxed-startup-value data nil nil label end 0 nil nil (list nil 0 false)))
-        (true (error "Unsupported native quoted datum"))))
+    (let ((pending data) (site label) (count width) (chunks (array-list)))
+        (loop (cons? pending)
+            (arm64-require (< count 256) "Native quoted data list exceeds 256 items")
+            (array-list-add! chunks
+                (text+ (arm64-boxed-quoted-data (car pending) (text+ site "_car") end (+ depth 1))
+                    "    str x0, [sp, #-16]!\n"))
+            (set pending (cdr pending))
+            (set site (text+ site "_cdr"))
+            (set count (+ count 1)))
+        (array-list-add! chunks
+            (cond
+                ((symbol? pending) (arm64-boxed-quote-symbol pending site end))
+                ((if (null? pending) true (if (unit? pending) true
+                    (if (boolean? pending) true (if (string? pending) true
+                        (if (arm64-phase-i64? pending) true (if (float? pending) true (bigint? pending)))))))
+                    (arm64-boxed-startup-value pending nil nil site end 0 nil nil (list nil 0 false)))
+                (true (error "Unsupported native quoted datum"))))
+        (let ((pair-code (text+ "    mov x2, x0\n    ldr x1, [sp], #16\n    ldr x0, [x29, #16]\n"
+                           "    bl laxis_native_startup_pair\n" (arm64-boxed-branch-error end))))
+            (loop (> count width)
+                (array-list-add! chunks pair-code)
+                (set count (- count 1))))
+        (apply text+ (array-list->list chunks))))
 (defn arm64-boxed-quoted-data (data label end depth)
     (arm64-boxed-quoted-data-spine data label end depth 0))
 (defn arm64-boxed-studio-quote (data label end)

@@ -1,0 +1,29 @@
+; Exercises the build-time boxed quote emitter without running guest code.
+(defn quote-spine-fixture (width tail)
+    (let ((data tail) (pending width))
+        (loop (< 0 pending)
+            (set data (cons 7 data))
+            (set pending (- pending 1)))
+        data))
+
+(defn quote-spine-error (data depth)
+    (try
+        (do (arm64-boxed-quoted-data-spine data ".Lquote" ".Lend" depth 0) false)
+        (catch condition failure (ex-message failure))))
+
+(defn quote-spine-test (unused)
+    (let ((wide (arm64-boxed-quoted-data-spine
+                    (quote-spine-fixture 256 nil) ".Lquote" ".Lend" 0 0))
+          (dotted (arm64-boxed-quoted-data-spine '(7 (8 . nested) . tail)
+                    ".Lquote" ".Lend" 0 0)))
+        (arm64-require (text-contains? wide "bl laxis_native_startup_pair")
+            "Expected native pair construction at maximum width")
+        (arm64-require (text-contains? dotted ".Lquote_cdr_car_cdr_quote")
+            "Expected nested dotted tail to keep its label")
+        (arm64-require (text-contains? dotted ".Lquote_cdr_cdr_quote")
+            "Expected outer dotted tail to keep its label")
+        (arm64-require (eq? (quote-spine-error (quote-spine-fixture 257 nil) 0)
+            "Native quoted data list exceeds 256 items") "Width cap changed")
+        (arm64-require (eq? (quote-spine-error '(7) 32)
+            "Native quoted data nesting limit") "Depth cap changed"))
+    (list true "PASS boxed quote spine, exact width/depth guards and nested dotted labels"))
