@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 profile=source
+owned_launch_services=false
 case ${1:-} in
     --voice-lexer) profile=voice; shift ;;
     --structure-spans) profile=structure; shift ;;
     --launch-source-owner) profile=launch-source-owner; shift ;;
+    --launch-source-owner-owned-services) profile=launch-source-owner; owned_launch_services=true; shift ;;
     --scalar-owner-test) profile=scalar-owner-test; shift ;;
     --scalar-owner) profile=scalar-owner; shift ;;
     --active-probe) profile=active; shift ;;
@@ -64,7 +66,7 @@ case ${1:-} in
     --heap-roots-test) profile=heap-test; shift ;;
     --heap-sparse-test) profile=heap-sparse-test; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -78,7 +80,7 @@ cd "$work"
     done
     if [[ $profile == launch-source-owner ]]; then
         cat -- "$root/integrated/managed/arm64-studio-launch-source-emitter.lxs"; printf '\n'
-        printf '%s\n' '(defn emit-launch-source-owner (source request boot) (list true (text+ (arm64-studio-launch-source-owner source) (arm64-studio-launch-request-owner request) (arm64-studio-launch-boot-owner boot))))'
+        printf '%s\n' '(defn emit-launch-source-owner (source request boot owned) (list true (text+ (arm64-studio-launch-source-owner source) (arm64-studio-launch-request-owner request) (arm64-studio-launch-boot-owner boot (eq? owned "true")))))'
     fi
     cat <<'LXS'
 (defn emit-guest-reader-descriptor (lane arity)
@@ -1229,7 +1231,7 @@ elif [[ $profile == active ]]; then
 elif [[ $profile == launch-source-owner ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-launch-source-owner         "$(cat -- "$root/android-runtime/studio-launch-source-owner.lxs")" \
         "$(cat -- "$root/android-runtime/studio-launch-request-owner.lxs")" \
-        "$(cat -- "$root/android-runtime/studio-launch-boot-owner.lxs")" > generated.S
+        "$(cat -- "$root/android-runtime/studio-launch-boot-owner.lxs")" "$owned_launch_services" > generated.S
 elif [[ $profile == scalar-owner-test ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-scalar-owner-test "($(cat "$root/tests/studio-scalar-owner.lxs")
 )" > generated.S

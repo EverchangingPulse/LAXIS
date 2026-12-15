@@ -393,9 +393,13 @@ function(laxis_generate_workspace_seed target)
         list(APPEND seed_sources "${workspace_enum}")
         set(launch_source_owner "${CMAKE_CURRENT_BINARY_DIR}/${target}-launch-source-owner.S")
         set(launch_source_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-source-reader-assembly.sh")
+        set(launch_source_profile --launch-source-owner)
+        if(seed_OWNED_SERVICES)
+            set(launch_source_profile --launch-source-owner-owned-services)
+        endif()
         add_custom_command(
             OUTPUT "${launch_source_owner}"
-            COMMAND "${laxis_seed_bash}" "${launch_source_driver}" --launch-source-owner "${seed_BOOTSTRAP}" "${launch_source_owner}"
+            COMMAND "${laxis_seed_bash}" "${launch_source_driver}" ${launch_source_profile} "${seed_BOOTSTRAP}" "${launch_source_owner}"
             DEPENDS "${launch_source_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-launch-source-owner.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-launch-request-owner.lxs"
