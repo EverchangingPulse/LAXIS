@@ -1,0 +1,28 @@
+; Private host proof for the starter-intent emitter's one recursive
+; operand. It emits text only and never grants a runtime capability.
+(defn arm64-condition-starter-machine-proof (form visible prior label end depth params targets locals)
+    (let ((pending 0) (value form) (site label) (level depth))
+        (loop (if (arm64-source-head? value 'studio-starter-intent-sha256)
+                  (not (arm64-boxed-lexical-call? value params locals))
+                  false)
+            (arm64-boxed-public-restart-protect value prior)
+            (arm64-require
+                (< level (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12) 33 13))
+                "Boxed startup expression nesting limit")
+            (arm64-require (arm64-phase-form? value 'studio-starter-intent-sha256 2)
+                "Starter intent digest requires one byte string")
+            (arm64-require (if (= (arm64-startup-binding-op "%studio-starter-intent-capability" prior) 12)
+                (if (arm64-boxed-unshadowed? 'studio-starter-intent-sha256 visible prior params locals)
+                    (null? (arm64-boxed-target 'studio-starter-intent-sha256 targets)) false) false)
+                "Starter intent digest requires the explicit owner companion profile")
+            (set pending (+ pending 1))
+            (set value (at value 1))
+            (set site (text+ site "_starter_intent"))
+            (set level (+ level 1)))
+        (let ((fragment (arm64-boxed-startup-value value visible prior site end level params targets locals)))
+            (loop (< 0 pending)
+                (set pending (- pending 1))
+                (set fragment (text+ fragment
+                    "    mov x1, x0\n    ldr x0, [x29, #16]\n    bl laxis_native_starter_intent_sha256\n"
+                    (arm64-boxed-branch-error end))))
+            fragment)))

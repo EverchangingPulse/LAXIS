@@ -1,0 +1,37 @@
+; Compare the stock emitter and a private single-operand continuation.
+; Neither the digest nor its capability is invoked in this host proof.
+(defn condition-starter-observe (f args)
+    (try (list 'ok (apply f args))
+         (catch condition failure (list 'rejected (ex-message failure)))))
+
+(defn condition-starter-check (value depth prior params targets expected)
+    (let ((args (list value nil prior "unit_case" "unit_exit" depth params targets (list nil 0 false))))
+        (let ((stock (condition-starter-observe arm64-boxed-startup-value args))
+              (machine (condition-starter-observe arm64-condition-starter-machine-proof args)))
+            (arm64-require (= stock machine) (text+ "Starter machine output differs: " value))
+            (arm64-require (= expected
+                (if (eq? (car stock) 'ok) 'ok (at stock 1)))
+                "Unexpected stock diagnostic"))))
+
+(defn condition-starter-machine-unit (unused)
+    (let ((cap '(("%studio-starter-intent-capability" 12)))
+          (managed '(("%studio-starter-intent-capability" 12) ("%studio-workspace-capability" 12)))
+          (nest "Boxed startup expression nesting limit")
+          (refusal "Starter intent digest requires the explicit owner companion profile"))
+        (condition-starter-check '(studio-starter-intent-sha256 "x") 0 cap nil nil 'ok)
+        (condition-starter-check '(studio-starter-intent-sha256 (studio-starter-intent-sha256 "x")) 0 cap nil nil 'ok)
+        (condition-starter-check '(studio-starter-intent-sha256 value) 0 cap '(value) nil 'ok)
+        (condition-starter-check '(studio-starter-intent-sha256 "x") 0 nil nil nil refusal)
+        (condition-starter-check '(studio-starter-intent-sha256) 0 nil nil nil
+            "Starter intent digest requires one byte string")
+        (condition-starter-check '(studio-starter-intent-sha256 missing) 0 cap nil nil
+            "Boxed initializer needs an earlier binding: missing")
+        (condition-starter-check '(studio-starter-intent-sha256 "x") 11 cap nil nil 'ok)
+        (condition-starter-check '(studio-starter-intent-sha256 "x") 12 cap nil nil nest)
+        (condition-starter-check '(studio-starter-intent-sha256 "x") 31 managed nil nil 'ok)
+        (condition-starter-check '(studio-starter-intent-sha256 "x") 32 managed nil nil nest)
+        (condition-starter-check '(studio-starter-intent-sha256 "x") 0 nil
+            '(studio-starter-intent-sha256) nil 'ok)
+        (condition-starter-check '(studio-starter-intent-sha256 "x") 0 cap nil
+            '((studio-starter-intent-sha256 1 "custom" nil)) refusal)
+        (list true "Twelve exact starter-emitter comparisons pass")))
