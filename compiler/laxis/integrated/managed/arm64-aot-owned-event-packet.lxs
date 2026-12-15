@@ -1,0 +1,104 @@
+; Compiler-owned event packet, never loaded as an executable. There are no
+; native pointers or entry addresses in this transport. It belongs to the
+; same scoped source capture as the ordinary LAXAOT2 image.
+;   LAXEVT1 LF, u32 event count
+;   tags 1 unit / 2 load: u32 tag, u32 length, exact UTF-8 bytes
+;   tag 3 coordinate: u32 tag, u32 value
+;   tag 4 managed descriptor: u32 tag, u32 length, exact LAXCE1 payload
+; Four coordinates precede each descriptor. The authority owner must copy
+; and bind the result to its own live receipt; no transfer is granted here.
+
+(defn arm64-aot-event-room! (out bytes)
+    (arm64-require (not (< 16384 (+ bytes (arm64-aot-byte-count out))))
+        "Owned AOT event packet exceeds 16 KiB"))
+
+(defn arm64-aot-event-field! (out tag points)
+    (arm64-aot-event-room! out (+ 8 (length points)))
+    (arm64-aot-number! out tag)
+    (arm64-aot-number! out (length points))
+    (arm64-aot-push-octets! out points))
+
+(defn arm64-aot-event-name! (out tag name)
+    (arm64-require (if (string? name)
+        (if (< 0 (text-length name)) (< (text-length name) 257) false) false)
+        "Invalid owned AOT event name")
+    (let ((octets (array-list)))
+        (arm64-put-utf8! octets name)
+        (arm64-aot-event-field! out tag (array-list->list octets))))
+
+(defn arm64-aot-event-le32 (bytes offset)
+    (+ (+ (at bytes offset) (* 256 (at bytes (+ offset 1))))
+       (+ (* 65536 (at bytes (+ offset 2))) (* 16777216 (at bytes (+ offset 3))))))
+
+(defn arm64-aot-event-descriptor! (out record)
+    (arm64-require (if (list? record) (= (length record) 5) false)
+        "Invalid owned AOT event descriptor")
+    (let ((payload (at record 4)))
+        (let ((bytes (arm64-aot-checked-octets payload)))
+            (arm64-require (if (< 28 (length bytes)) (< (length bytes) 16385) false)
+                "Invalid owned AOT descriptor length")
+            (arm64-require (if (= (arm64-aot-event-le32 bytes 0) 1129857356)
+                (= (arm64-aot-event-le32 bytes 4) 168636741) false)
+                "Invalid owned AOT descriptor magic")
+            (let ((source-size (arm64-aot-event-le32 bytes 8))
+                  (word-count (arm64-aot-event-le32 bytes 12))
+                  (slots (arm64-aot-event-le32 bytes 16))
+                  (result (arm64-aot-event-le32 bytes 20))
+                  (dependencies (arm64-aot-event-le32 bytes 24)))
+                (arm64-require
+                    (if (if (< 0 source-size) (< 0 word-count) false)
+                        (if (< word-count 2049)
+                            (if (= (length bytes) (+ (+ 28 source-size) (* 4 word-count)))
+                                (if (if (< 0 slots) (< slots 65) false)
+                                    (if (if (< result slots) (= dependencies 0) false)
+                                        (= source-size (- (at record 1) (car record)))
+                                        false)
+                                    false)
+                                false)
+                            false)
+                        false) "Invalid owned AOT descriptor bounds")
+                (arm64-aot-event-room! out (+ 40 (length bytes)))
+                (let ((index 0))
+                    (loop (< index 4)
+                        (arm64-aot-number! out 3)
+                        (arm64-aot-number! out (at record index))
+                        (set index (+ index 1))))
+                (arm64-aot-event-field! out 4 bytes)))))
+
+(defn arm64-aot-event-unit! (out unit-row)
+    (arm64-aot-event-name! out 1 (car unit-row))
+    (let ((actions (at unit-row 1)) (count 1))
+        (loop (cons? actions)
+            (let ((action (car actions)))
+                (let ((tag (arm64-aot-action-tag action)))
+                    (if (= tag 0)
+                        (do (arm64-aot-event-name! out 2 (at action 1))
+                            (set count (+ count 1)))
+                        (do (arm64-require (= tag 3) "Unsupported owned AOT event action")
+                            (arm64-aot-event-descriptor! out (at action 1))
+                            (set count (+ count 5))))))
+            (set actions (cdr actions)))
+        (arm64-require (null? actions) "Invalid owned AOT action list")
+        count))
+
+; Private inputs are selected compiler records, not user or candidate
+; actions. All scratch arrays stay private until a complete packet returns.
+(defn arm64-aot-owned-event-packet (units)
+    (let ((out (arm64-aot-buffer)) (header (arm64-aot-buffer)) (remaining units) (count 0))
+        (arm64-require (if (list? units)
+            (if (null? units) false (< (length units) 33)) false)
+            "Invalid owned AOT event units")
+        (loop (cons? remaining)
+            (set count (+ count (arm64-aot-event-unit! out (car remaining))))
+            (arm64-require (< count 1025) "Too many owned AOT events")
+            (set remaining (cdr remaining)))
+        (arm64-aot-event-room! out 12)
+        (arm64-aot-octets! header "LAXEVT1\n")
+        (arm64-aot-number! header count)
+        (append (apply append (arm64-aot-chunk-lists header))
+            (apply append (arm64-aot-chunk-lists out)))))
+
+(defn arm64-aot-owned-compile-with-events (entry sources)
+    (let ((units (arm64-aot-owned-compact-units entry sources)))
+        (let ((events (arm64-aot-owned-event-packet units)))
+            (list (arm64-aot-encode-owned-compact-set units) events))))

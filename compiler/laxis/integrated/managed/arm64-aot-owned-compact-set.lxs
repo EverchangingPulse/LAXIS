@@ -66,7 +66,7 @@
             (arm64-require (null? spans) "Excess owned AOT source spans")
             (list (car module) (reverse output)))))
 
-(defn arm64-aot-owned-compile-compact-set (entry sources)
+(defn arm64-aot-owned-compact-units (entry sources)
     (let ((keys (arm64-aot-owned-input-keys sources)))
         (arm64-require (eq? entry (car (reverse keys))) "Owned AOT entry must be last")
         (let ((snapshot (arm64-aot-owned-plan-capture entry sources)) (units nil))
@@ -79,4 +79,7 @@
                         (set units (cons (arm64-aot-owned-compact-unit module capture) units)))
                     (set planned (cdr planned))
                     (set captured (cdr captured))))
-            (arm64-aot-encode-owned-compact-set (reverse units)))))
+            (reverse units))))
+
+(defn arm64-aot-owned-compile-compact-set (entry sources)
+    (arm64-aot-encode-owned-compact-set (arm64-aot-owned-compact-units entry sources)))
