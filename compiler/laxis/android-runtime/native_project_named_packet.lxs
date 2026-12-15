@@ -1,0 +1,124 @@
+; Non-executing private framing/comparison only. Both independently bounded,
+; disjoint maps are borrowed from a selected owner; this leaf grants nothing.
+; The future caller must check the live lease and exact all-source freshness.
+(defn project_named_u32 ((data :i64) (at :i64)) :i64
+    (+ (+ (literal_byte data at) (* 256 (literal_byte data (+ at 1))))
+       (+ (* 65536 (literal_byte data (+ at 2))) (* 16777216 (literal_byte data (+ at 3))))))
+
+(defn project_named_magic ((data :i64) (at :i64) (index :i64) (mode :i64)) :i64
+    (if (= index 8) 1
+        (let ((expected (if (= mode 0) (literal_byte "LAXNAM1\n" index)
+                            (if (= mode 1) (literal_byte "LAXAOT2\n" index)
+                                (literal_byte "LAXCX1\r\n" index)))))
+            (if (= (literal_byte data (+ at index)) expected)
+                (project_named_magic data at (+ index 1) mode) 0))))
+
+(defn project_named_equal ((a :i64) (i :i64) (b :i64) (j :i64) (count :i64)) :i64
+    (if (= count 0) 1
+        (if (= (literal_byte a i) (literal_byte b j))
+            (project_named_equal a (+ i 1) b (+ j 1) (- count 1)) 0)))
+
+(defn project_named_field_end ((data :i64) (end :i64) (at :i64)) :i64
+    (if (< (- end at) 4) -1
+        (let ((size (project_named_u32 data at)) (begin (+ at 4)))
+            (if (if (< 0 size) (= (< (- end begin) size) 0) 0)
+                (+ begin size) -1))))
+
+(defn project_named_fields_equal ((a :i64) (start_a :i64) (end_a :i64)
+                                 (b :i64) (start_b :i64) (end_b :i64)) :i64
+    (if (= (- end_a start_a) (- end_b start_b))
+        (project_named_equal a start_a b start_b (- end_a start_a)) 0))
+
+(defn project_named_span_ok ((packet :i64) (offset :i64)) :i64
+    (let ((begin (project_named_u32 packet offset))
+          (end (project_named_u32 packet (+ offset 4)))
+          (line (project_named_u32 packet (+ offset 8)))
+          (column (project_named_u32 packet (+ offset 12)))
+          (before (project_named_u32 packet (+ offset 16))))
+        (if (if (< begin end) (< end 65537) 0)
+            (if (= (< begin before) 0)
+                (if (< 0 line) (< 0 column) 0) 0) 0)))
+
+(defn project_named_padding ((image :i64) (at :i64) (end :i64)) :i64
+    (if (= at end) 1
+        (let ((byte (literal_byte image at)))
+            (if (if (= byte 32) 1 (= byte 10))
+                (project_named_padding image (+ at 1) end) 0))))
+
+(defn project_named_location ((image :i64) (at :i64) (end :i64)
+                               (line :i64) (column :i64) (wanted_line :i64) (wanted_column :i64)) :i64
+    (if (= at end)
+        (if (= line wanted_line) (= column wanted_column) 0)
+        (if (= (literal_byte image at) 10)
+            (project_named_location image (+ at 1) end (+ line 1) 1 wanted_line wanted_column)
+            (project_named_location image (+ at 1) end line (+ column 1) wanted_line wanted_column))))
+
+(defn project_named_inner ((image :i64) (first :i64) (end :i64)
+                            (packet :i64) (span :i64)) :i64
+    (if (if (< 28 (- end first))
+            (project_named_magic image first 0 2) 0)
+        (let ((source (project_named_u32 image (+ first 8)))
+              (words (project_named_u32 image (+ first 12))) (body (+ first 28)))
+            (if (if (= source (project_named_u32 packet (+ span 4)))
+                    (= (< (- end body) source) 0) 0)
+                (if (if (< 0 words) (= (- (- end body) source) (* words 4)) 0)
+                    (if (project_named_padding image body (+ body (project_named_u32 packet (+ span 16))))
+                        (project_named_location image body (+ body (project_named_u32 packet span)) 1 1
+                            (project_named_u32 packet (+ span 8)) (project_named_u32 packet (+ span 12))) 0) 0) 0)) 0))
+
+(defn project_named_root_actions ((image :i64) (size :i64) (root_end :i64)
+                                   (packet :i64) (dep_end :i64)) :i64
+    (if (if (< (- size root_end) 12) 0 (= (project_named_u32 image root_end) 2))
+        (let ((load_at (+ root_end 4)) (body (+ root_end 12)))
+            (let ((after (project_named_field_end image size (+ load_at 4))))
+                (if (if (< after 0) 0 (= (project_named_u32 image load_at) 0))
+                    (if (if (< (- size after) 8) 0 (= (project_named_u32 image after) 6))
+                        (if (if (= (project_named_field_end image size (+ after 4)) size)
+                                (project_named_fields_equal image body after packet 72 dep_end) 0)
+                            (project_named_inner image (+ after 8) size packet 28) 0) 0) 0))) 0))
+
+(defn project_named_units ((image :i64) (size :i64) (packet :i64)
+                            (dep_end :i64) (root_end :i64)) :i64
+    (if (if (< size 12) 0 (if (project_named_magic image 0 0 1)
+                            (= (project_named_u32 image 8) 2) 0))
+        (let ((leaf (project_named_field_end image size 12)))
+            (if (if (< leaf 0) 0 (= (< (- size leaf) 12) 0))
+                (if (if (= (project_named_u32 image leaf) 1)
+                        (= (project_named_u32 image (+ leaf 4)) 1) 0)
+                    (let ((after (project_named_field_end image size (+ leaf 8))))
+                        (if (if (< after 0) 0 (project_named_fields_equal image 16 leaf packet 72 dep_end))
+                            (let ((root (project_named_field_end image size after)))
+                                (if (if (< root 0) 0
+                                        (project_named_fields_equal image (+ after 4) root packet (+ dep_end 4) root_end))
+                                    (if (project_named_inner image (+ leaf 12) after packet 48)
+                                        (project_named_root_actions image size root packet dep_end) 0) 0)) 0)) 0) 0)) 0))
+
+(defn project_named_packet_contents ((image :i64) (image_size :i64)
+                                      (packet :i64) (packet_size :i64)) :i64
+    (let ((dep_end (project_named_field_end packet packet_size 68)))
+        (if (< dep_end 0) 0
+            (let ((root_end (project_named_field_end packet packet_size dep_end)))
+                (if (< root_end 0) 0
+                    (let ((artifact (project_named_field_end packet packet_size root_end)))
+                        (if (if (< artifact 0) 0 (= (- packet_size artifact) image_size))
+                            (if (project_named_equal image 0 packet artifact image_size)
+                                (project_named_units image image_size packet dep_end root_end) 0) 0)))))))
+
+(defn project_named_packet_matches ((image :i64) (image_size :i64)
+                                     (packet :i64) (packet_size :i64)) :i64
+    (if (if (if (< 0 image_size) (< image_size 16385) 0)
+            (if (< 80 packet_size) (< packet_size 16385) 0) 0)
+        (if (if (word_buffer_valid image (word_div (+ image_size 7) 8))
+                (if (word_buffer_valid packet (word_div (+ packet_size 7) 8))
+                    (pco_disjoint image image_size packet packet_size) 0) 0)
+            (if (if (project_named_magic packet 0 0 0)
+                    (= (project_named_u32 packet 8) image_size) 0)
+                (if (if (if (= (project_named_u32 packet 12) 1)
+                            (= (project_named_u32 packet 16) 0) 0)
+                        (if (= (project_named_u32 packet 20) 0)
+                            (< (project_named_u32 packet 24) 9) 0) 0)
+                    (if (if (project_named_span_ok packet 28)
+                            (if (project_named_span_ok packet 48)
+                                (= (project_named_u32 packet 64) 0) 0) 0)
+                        (if (project_named_packet_contents image image_size packet packet_size) 0 -52)
+                        -52) -52) -52) -52) -52))

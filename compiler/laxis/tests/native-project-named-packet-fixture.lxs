@@ -1,0 +1,59 @@
+; Generates a freestanding native test for the separate named packet reader.
+; Both the image and the expected packet come from the real named compiler.
+(defn named-native-test-bytes (suffix octets)
+    (text+ ".p2align 3\n.Lnamed_" suffix ":\n"
+           (apply text+ (map (fn (byte) (text+ "    .byte " byte "\n")) octets))
+           "    .balign 8\n"))
+
+(defn named-native-test-change (bytes index value)
+    (let ((at 0))
+        (map (fn (byte)
+            (let ((next (if (= at index) value byte)))
+                (set at (+ at 1)) next)) bytes)))
+
+(defn named-native-test-call (image packet size expected)
+    (text+ "    adr x0,.Lnamed_" image "\n    mov x1,#366\n"
+        "    adr x2,.Lnamed_" packet "\n    mov x3,#" size "\n"
+        "    bl laxis_reader_project_named_packet_matches\n"
+        "    mov x9,#" expected "\n    cmp x0,x9\n    b.ne .Lnamed_fail\n"
+        "    add x19,x19,#1\n"))
+
+(defn native-project-named-packet-fixture (unused)
+    (let ((sources (direct-test-sources direct-test-leaf direct-test-root)))
+        (let ((capture (named-receipt-test-capture sources named-receipt-manifests sources)))
+            (let ((image (car (studio-project-named-compile-image "main.lxp" capture)))
+                  (packet (studio-project-named-compile-packet "main.lxp" capture)))
+                (let ((reordered (named-native-test-change image 143 6))
+                      (paired-reorder (named-native-test-change packet 253 6))
+                      (wrong-name (named-native-test-change image 151 120))
+                      (paired-wrong-name (named-native-test-change packet 261 120))
+                      (bad-padding (named-native-test-change image 194 9))
+                      (paired-bad-padding (named-native-test-change packet 304 9)))
+                    (list true (text+
+                        ".text\n.global _start\n_start:\n    mov x19,#1\n"
+                        (named-native-test-call "image" "packet" 476 0)
+                        (named-native-test-call "image" "packet" 475 -52)
+                        (named-native-test-call "image" "packet" 477 -52)
+                        (named-native-test-call "image" "bad_arity" 476 -52)
+                        (named-native-test-call "image" "bad_span" 476 -52)
+                        (named-native-test-call "image" "bad_field" 476 -52)
+                        (named-native-test-call "image" "wrong_magic" 476 -52)
+                        (named-native-test-call "changed_instruction" "packet" 476 -52)
+                        (named-native-test-call "reordered" "paired_reorder" 476 -52)
+                        (named-native-test-call "wrong_name" "paired_wrong_name" 476 -52)
+                        (named-native-test-call "bad_padding" "paired_bad_padding" 476 -52)
+                        "    mov x19,#0\n.Lnamed_fail:\n    mov x0,x19\n    mov x8,#93\n    svc #0\n.data\n"
+                        (named-native-test-bytes "image" image)
+                        (named-native-test-bytes "packet" packet)
+                        (named-native-test-bytes "bad_arity" (named-native-test-change packet 24 9))
+                        (named-native-test-bytes "bad_span" (named-native-test-change packet 44 18))
+                        (named-native-test-bytes "bad_field" (named-native-test-change packet 68 0))
+                        (named-native-test-bytes "wrong_magic" (named-native-test-change packet 3 69))
+                        (named-native-test-bytes "changed_instruction"
+                            (named-native-test-change image 254 (% (+ (at image 254) 1) 256)))
+                        (named-native-test-bytes "reordered" reordered)
+                        (named-native-test-bytes "paired_reorder" paired-reorder)
+                        (named-native-test-bytes "wrong_name" wrong-name)
+                        (named-native-test-bytes "paired_wrong_name" paired-wrong-name)
+                        (named-native-test-bytes "bad_padding" bad-padding)
+                        (named-native-test-bytes "paired_bad_padding" paired-bad-padding))))))))
