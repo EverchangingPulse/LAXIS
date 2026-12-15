@@ -1,0 +1,16 @@
+; Native unit's fixture data uses the exact compiled Window FIFO builder.
+(defn window-poll-fixture-data ()
+    (window-fifo-push
+        (window-fifo-push
+            (window-fifo-push (window-fifo-empty) '(pointer-up -3 9))
+            '(click "refresh ↻" 6 8))
+        '(key-down "go")))
+
+(defn window-poll-fixture-burst (queue index)
+    (if (= index 256) queue
+        (window-poll-fixture-burst
+            (window-fifo-push queue (list 'pointer-move index 0))
+            (+ index 1))))
+
+(defn window-poll-fixture-full ()
+    (window-poll-fixture-burst (window-fifo-empty) 0))

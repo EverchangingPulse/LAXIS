@@ -1,0 +1,109 @@
+; Native, synchronous Window owner leaf. The caller must already hold the
+; ordinary retained Console request lock. Neither a mutable cell, an
+; arbitrary next state, nor a guest callable is accepted by the entry.
+; Closed (-54 at root lookup) is a normal event; -55 is Windows Preview's
+; non-blocking wait refusal. No model publication precedes a valid pop.
+
+(defn window_poll_at_tail ((arena :i64) (aw :i64) (record :i64)
+                           (steps :i64)) :i64
+    (if (= steps 0) record
+        (if (= (cc_kind arena aw record) 2)
+            (window_poll_at_tail arena aw (cc_field arena aw record 2) (- steps 1))
+            -52)))
+
+(defn window_poll_list_head_ok ((arena :i64) (aw :i64) (value :i64)) :i64
+    (if (= value 0) 1 (= (cc_kind arena aw value) 2)))
+
+(defn window_poll_count ((arena :i64) (aw :i64) (state :i64)) :i64
+    (if (= state 0) 0
+        (if (= (window_poll_at_tail arena aw state 3) 0)
+            (let ((handle (cc_field arena aw state 1))
+                  (front (cc_field arena aw (window_poll_at_tail arena aw state 1) 1))
+                  (rear (cc_field arena aw (window_poll_at_tail arena aw state 2) 1)))
+                (if (if (= (cc_kind arena aw handle) 3)
+                        (if (window_poll_list_head_ok arena aw front)
+                            (window_poll_list_head_ok arena aw rear) 0) 0)
+                    (let ((count (cc_field arena aw handle 1)))
+                        (if (= count 0)
+                            (if (if (= front 0) (= rear 0) 0) 0 -52)
+                            (if (if (< 0 count) (< count 257) 0)
+                                (if (if (= front 0) (= rear 0) 0) -52 count)
+                                -52)))
+                    -52))
+            -52)))
+
+; At rear turnover, validate that the next front holds each original
+; event in reverse order, not merely the right number of pairs. Consume
+; front while unwinding a bounded (at most 255 frames) rear walk.
+(defn window_poll_match_reversed ((arena :i64) (aw :i64) (rear :i64)
+                                  (front :i64) (left :i64)) :i64
+    (if (= left 0) front
+        (if (= (cc_kind arena aw rear) 2)
+            (let ((next (window_poll_match_reversed arena aw (cc_field arena aw rear 2)
+                              front (- left 1))))
+                (if (= (cc_kind arena aw next) 2)
+                    (if (= (cc_field arena aw rear 1) (cc_field arena aw next 1))
+                        (cc_field arena aw next 2) -52)
+                    -52))
+            -52)))
+
+(defn window_poll_next_matches ((arena :i64) (aw :i64) (before :i64)
+                                (after :i64) (event :i64) (count :i64)) :i64
+    (if (if (< 0 count) (= (window_poll_count arena aw after) (- count 1)) 0)
+        (let ((front (cc_field arena aw (window_poll_at_tail arena aw before 1) 1))
+              (rear (cc_field arena aw (window_poll_at_tail arena aw before 2) 1))
+              (next_front (cc_field arena aw (window_poll_at_tail arena aw after 1) 1))
+              (next_rear (cc_field arena aw (window_poll_at_tail arena aw after 2) 1)))
+            (if (< 0 front)
+                (if (= (cc_field arena aw front 1) event)
+                    (if (= (cc_field arena aw front 2) next_front) (= next_rear rear) 0) 0)
+                (if (= next_rear 0)
+                    (let ((oldest (window_poll_at_tail arena aw rear (- count 1))))
+                        (if (if (= (cc_kind arena aw oldest) 2)
+                                (= (cc_field arena aw oldest 2) 0) 0)
+                            (if (= (cc_field arena aw oldest 1) event)
+                                (= (window_poll_match_reversed arena aw rear next_front (- count 1)) 0)
+                                0)
+                            0))
+                    0)))
+        0))
+
+(defn window_poll_commit ((child :i64) (published :i64) (resource :i64)
+                          (before :i64) (packet :i64)) :i64
+    (let ((input (console_window_input_cell child published resource)))
+        (if (< input 0) input
+            (let ((arena (circular_session_arena child)))
+                (let ((aw (circular_session_words arena)))
+                    (if (= (cc_field arena aw input 1) before)
+                        (if (= (window_poll_at_tail arena aw packet 2) 0)
+                            (let ((event (cc_field arena aw packet 1))
+                                  (next (cc_field arena aw (cc_field arena aw packet 2) 1)))
+                                (if (if (= (cc_kind arena aw event) 2) (= (cc_kind arena aw next) 2) 0)
+                                    (if (window_poll_next_matches arena aw before next event
+                                            (window_poll_count arena aw before))
+                                        (if (= (cr_cell_set child input next) next) event -53)
+                                        -52)
+                                    -52))
+                            -52)
+                        -50))))))
+
+(defn window_poll_live ((child :i64) (published :i64) (resource :i64)
+                        (input :i64) (wait :i64)) :i64
+    (let ((arena (circular_session_arena child)))
+        (let ((aw (circular_session_words arena)))
+            (let ((before (cc_field arena aw input 1)))
+                (let ((count (window_poll_count arena aw before)))
+                    (if (< count 0) count
+                        (if (= count 0) (if (= wait 0) (window_poll_unit child) -55)
+                            (let ((packet (window_poll_fifo_pop child before)))
+                                (if (< packet 0) packet
+                                    (window_poll_commit child published resource before packet))))))))))
+
+(defn console_window_poll_owner ((child :i64) (published :i64) (resource :i64)
+                                  (wait :i64)) :i64
+    (if (if (= wait 0) 1 (= wait 1))
+        (let ((input (console_window_input_cell child published resource)))
+            (if (= input -54) (window_poll_closed child)
+                (if (< input 0) input
+                    (window_poll_live child published resource input wait))))
+        -52))

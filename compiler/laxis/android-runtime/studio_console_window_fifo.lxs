@@ -72,3 +72,5 @@
     (if (= (window-fifo-count queue) 0) (list unit queue)
         (let ((ready (window-fifo-ready queue)))
             (list (car (at ready 1)) (window-fifo-rest ready)))))
+
+(defn window-fifo-closed-event () (list 'close))
