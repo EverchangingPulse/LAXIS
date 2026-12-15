@@ -85,16 +85,19 @@ if [[ ${1:-} == --production-managed-compact ]]; then
         printf '\n'
     done < <(sed -nE 's/^\(load "([^"]+)"\)$/\1/p' "$root/integrated/load-compiler.lxs") > "$work/host-compiler.lxs"
     cat -- "$root/integrated/artifact-writer.lxs" "$managed"/arm64-aot-owned-{plan,catalog,compact-set}.lxs \
-        "$fixture" >> "$work/host-compiler.lxs"
+        "$fixture" "$root/tests/aot-byte-buffer.lxs" >> "$work/host-compiler.lxs"
     cat >> "$work/host-compiler.lxs" <<'LAXIS'
 (def compact-owner-set-read-count 0)
 (defn studio-source-forms (text)
     (set compact-owner-set-read-count (+ compact-owner-set-read-count 1))
     (compact-owner-set-fixture-reader text))
 LAXIS
+    "$bootstrap" call-task "$work/host-compiler.lxs" aot-byte-buffer-test no
     "$bootstrap" call-task "$work/host-compiler.lxs" compact-owner-set-host-checks no
     "$bootstrap" call-task "$work/host-compiler.lxs" compact-owner-set-host-reference no \
         | sed '/^$/d' > "$work/host-set-reference.lxd"
+    "$bootstrap" call-task "$work/host-compiler.lxs" compact-owner-set-host-reference large \
+        | sed '/^$/d' > "$work/host-large-set-reference.lxd"
     "$bootstrap" call-task "$work/host-compiler.lxs" compact-owner-host-reference '(+ 40 2)' \
         | sed '/^$/d' > "$work/host-reference.lxd"
     archives=(
@@ -120,9 +123,14 @@ LAXIS
     timeout 30 "$qemu" "$work/compact-compiler.lxc" width 256
     timeout 30 "$qemu" "$work/compact-compiler.lxc" set bytes exact > "$work/native-set-result.lxd"
     cmp "$work/host-set-reference.lxd" "$work/native-set-result.lxd"
-    printf 'PASS exact %s native LAXAOT2 octets match original host module-set compiler\n' "$(wc -l < "$work/native-set-result.lxd")"
+    timeout 30 "$qemu" "$work/compact-compiler.lxc" set bytes exact at 8192 > "$work/native-small-arena-result.lxd"
+    cmp "$work/native-set-result.lxd" "$work/native-small-arena-result.lxd"
+    printf 'PASS exact %s native LAXAOT2 octets match host at unchanged 8192 and 16384 slots\n' "$(wc -l < "$work/native-set-result.lxd")"
     timeout 30 "$qemu" "$work/compact-compiler.lxc" reject out of profile
-    timeout 30 "$qemu" "$work/compact-compiler.lxc" refuse at original 8192 slots
+    timeout 30 "$qemu" "$work/compact-compiler.lxc" refuse larger at original 8192 slots
+    timeout 30 "$qemu" "$work/compact-compiler.lxc" larger compiles in existing app sized arena > "$work/native-large-set-result.lxd"
+    cmp "$work/host-large-set-reference.lxd" "$work/native-large-set-result.lxd"
+    printf 'PASS exact %s larger native LAXAOT2 octets match host at unchanged 16384 slots\n' "$(wc -l < "$work/native-large-set-result.lxd")"
     exit 0
 fi
 if [[ ${1:-} == --production-managed-replay ]]; then

@@ -6,20 +6,31 @@
 (defn compact-owner-set-fixture ()
     (arm64-aot-owned-compile-compact-set "main.lxs" (compact-owner-set-sources)))
 
+(defn compact-owner-set-large-sources ()
+    (let ((sources (compact-owner-set-sources)))
+        (list (car sources)
+            (list "main.lxs" (text+ (at (at sources 1) 1) "\n(+ 3 4)")))))
+
+(defn compact-owner-set-large-fixture ()
+    (arm64-aot-owned-compile-compact-set "main.lxs" (compact-owner-set-large-sources)))
+
 (defn compact-owner-set-unapproved ()
     (arm64-aot-owned-compile-compact-set "main.lxs"
         '(("main.lxs" "(set x 42)"))))
 
 ; Independent host compiler reference uses explicit physical fixture
 ; coordinates. These rows never enter the native owner or its planner.
-(defn compact-owner-set-host-reference (unused)
-    (let ((sources (compact-owner-set-sources))
-          (fragments '(("dep.lxs" (0 8 1 1 "(+ 40 2)"))
-                       ("main.lxs" (10 26 2 1 "(load \"dep.lxs\")")
-                                   (29 36 4 1 "(+ 1 2)")
-                                   (37 53 5 1 "(load \"dep.lxs\")")))))
-        (list true (apply text+ (map (fn (byte) (text+ byte "\n"))
-            (arm64-aot-encode-module-set (arm64-emit-module-set "main.lxs" sources fragments)))))))
+(defn compact-owner-set-host-reference (mode)
+    (let ((sources (if (eq? mode "large") (compact-owner-set-large-sources)
+                        (compact-owner-set-sources)))
+          (dep '("dep.lxs" (0 8 1 1 "(+ 40 2)")))
+          (main '("main.lxs" (10 26 2 1 "(load \"dep.lxs\")")
+                             (29 36 4 1 "(+ 1 2)")
+                             (37 53 5 1 "(load \"dep.lxs\")"))))
+        (let ((fragments (list dep (if (eq? mode "large")
+                                    (append main '((54 61 6 1 "(+ 3 4)"))) main))))
+            (list true (apply text+ (map (fn (byte) (text+ byte "\n"))
+                (arm64-aot-encode-module-set (arm64-emit-module-set "main.lxs" sources fragments))))))))
 
 (defn compact-owner-set-fixture-reader (source)
     (cond

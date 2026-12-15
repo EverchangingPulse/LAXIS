@@ -4,6 +4,56 @@
     (try (do (arm64-aot-octets! out input) false)
         (catch condition failure (ex-message failure))))
 
+(defn aot-compact-field-fixture (out data owned?)
+    (if owned?
+        (arm64-aot-owned-compact-expression! out data)
+        (arm64-aot-field! out (arm64-aot-compact-payload 'compact-artifact data))))
+
+(defn aot-compact-field-rejection (data owned?)
+    (try
+        (do (aot-compact-field-fixture (arm64-aot-buffer) data owned?) false)
+        (catch condition failure (ex-message failure))))
+
+(defn aot-compact-field-same-error (data expected)
+    (arm64-require (eq? (aot-compact-field-rejection data false) expected)
+        "Expected original buffered writer error")
+    (arm64-require (eq? (aot-compact-field-rejection data true) expected)
+        "Direct compact writer changed the error"))
+
+(defn aot-compact-field-byte-fixture (bytes)
+    (let ((buffered (arm64-aot-buffer)) (owned (arm64-aot-buffer))
+          (data (list 10 126 2 1 bytes)))
+        (aot-compact-field-fixture buffered data false)
+        (aot-compact-field-fixture owned data true)
+        (let ((old (car (arm64-aot-chunk-lists buffered)))
+              (new (car (arm64-aot-chunk-lists owned))))
+            (arm64-require (= (length old) (length new)) "Direct compact writer changed field length")
+            (loop (cons? old)
+                (arm64-require (= (car old) (car new)) "Direct compact writer changed a field byte")
+                (set old (cdr old))
+                (set new (cdr new))))))
+
+(defn aot-compact-field-test ()
+    (aot-compact-field-byte-fixture '(0 128 255))
+    (aot-compact-field-byte-fixture (codepoints->text (list 0 128 255)))
+    (aot-compact-field-same-error '(0 1 2 3) "Invalid compact AOT action")
+    (aot-compact-field-same-error '(-1 2 3 4 (256)) "Invalid AOT envelope number")
+    (aot-compact-field-same-error '(0 1048577 3 4 (1)) "Invalid AOT envelope number")
+    (aot-compact-field-same-error '(0 1 2 3 (1 -1)) "Invalid AOT artifact octet")
+    (aot-compact-field-same-error '(0 1 2 3 (1 . 2)) "Expected AOT artifact octets")
+    (let ((writes 0))
+        (let ((out (fn (operation byte) (if (eq? operation 'size)
+                    4194300 (set writes (+ writes 1))))))
+            (let ((status (try
+                            (do (arm64-aot-owned-compact-expression! out '(0 1 2 3 (0))) false)
+                            (catch condition failure (ex-message failure)))))
+                (arm64-require (eq? status "AOT envelope exceeds 4 MiB") "Direct writer ignored the cap")
+                (arm64-require (= writes 0) "Direct writer modified output before checking capacity")))
+        (let ((status (try
+                        (do (arm64-aot-field-room! (arm64-aot-buffer) 1048577) false)
+                        (catch condition failure (ex-message failure)))))
+            (arm64-require (eq? status "AOT field exceeds 1 MiB") "Direct field cap changed"))))
+
 (defn aot-byte-buffer-test (unused)
     (let ((out (arm64-aot-buffer)))
         (arm64-aot-octets! out (codepoints->text (list 0 128 255)))
@@ -42,4 +92,5 @@
             (arm64-require (= (length (car chunks)) 16384) "Full chunk size changed")
             (arm64-require (= (car (at chunks 1)) 9) "Rollover reordered an octet")
             (arm64-require (= (at (at chunks 1) 1) 10) "Rollover reordered final octet")))
-    (list true "PASS AOT writer octets, malformed atomic rejection, exact cap and chunk rollover"))
+    (aot-compact-field-test)
+    (list true "PASS AOT writer octets, malformed atomic rejection, exact caps, chunk rollover and direct compact parity"))

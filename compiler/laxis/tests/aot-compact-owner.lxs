@@ -127,6 +127,8 @@
                                   (list 'length (list 'quote (quote-spine-fixture 256 nil))))
                               (compact-owner-find-definition fixture 'compact-owner-set-sources)
                               (compact-owner-find-definition fixture 'compact-owner-set-fixture)
+                              (compact-owner-find-definition fixture 'compact-owner-set-large-sources)
+                              (compact-owner-find-definition fixture 'compact-owner-set-large-fixture)
                               (compact-owner-find-definition fixture 'compact-owner-set-unapproved)
                               (compact-owner-find-definition fixture 'compact-owner-fixture))))))
 
@@ -150,6 +152,7 @@
                         (compact-owner-native-export targets 'compact-owner-builtin-shapes "laxis_test_owner_builtin")
                         (compact-owner-native-export targets 'compact-owner-width-check "laxis_test_owner_width")
                         (compact-owner-native-export targets 'compact-owner-set-fixture "laxis_test_owner_compact_set")
+                        (compact-owner-native-export targets 'compact-owner-set-large-fixture "laxis_test_owner_compact_large")
                         (compact-owner-native-export targets 'compact-owner-set-unapproved "laxis_test_owner_compact_reject")
                         ".section .note.GNU-stack,\"\",%progbits\n")))))))
 
@@ -183,7 +186,10 @@
         " mov x2,#8192\n"
         " mov x3,#1048576\n"
         " cmp x22,#4\n"
+        " b.eq compact_app_arena\n"
+        " cmp x22,#8\n"
         " b.ne compact_small_arena\n"
+        "compact_app_arena:\n"
         " mov x2,#16384\n"
         " bl laxis_app_arena_init\n"
         " b compact_arena_checked\n"
@@ -224,11 +230,18 @@
         " b.eq check_compact_set\n"
         " cmp x22,#5\n"
         " b.eq check_compact_reject\n"
-        " b.gt check_compact_budget\n"
+        " cmp x22,#6\n"
+        " b.eq check_compact_set\n"
+        " cmp x22,#7\n"
+        " b.eq check_compact_budget\n"
+        " b.gt check_compact_large\n"
         " bl laxis_test_owner_compact\n"
         " b check_octets\n"
         "check_compact_set:\n"
         " bl laxis_test_owner_compact_set\n"
+        " b check_octets\n"
+        "check_compact_large:\n"
+        " bl laxis_test_owner_compact_large\n"
         "check_octets:\n"
         " mov x26,#4\n"
         " cmp x0,#0\n"
@@ -300,7 +313,7 @@
         " mov w0,#0\n"
         " b done\n"
         "check_compact_budget:\n"
-        " bl laxis_test_owner_compact_set\n"
+        " bl laxis_test_owner_compact_large\n"
         " expect -53,12\n"
         " addr x0,budget_pass\n"
         " bl puts\n"
@@ -344,6 +357,6 @@
         "builtin_pass: .asciz \"PASS 276 native builtins and arity controls\"\n"
         "width_pass: .asciz \"PASS native 256-item quoted list\"\n"
         "reject_pass: .asciz \"PASS native compact compiler refuses out-of-profile store\"\n"
-        "budget_pass: .asciz \"PASS unchanged 8192-slot arena refuses this module set with -53\"\n"
+        "budget_pass: .asciz \"PASS unchanged 8192-slot arena refuses the larger module set with -53\"\n"
         "usage_fmt: .asciz \"boxed slots high-water %ld text bytes %ld\\n\"\n"
     )))

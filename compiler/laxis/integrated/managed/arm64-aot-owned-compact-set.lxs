@@ -37,9 +37,10 @@
                 false) "Owned AOT compact profile needs a closed i64 addition")
             (let ((begin (car span)) (end (at span 1)))
                 (let ((exact (text-slice source begin end)))
-                    (arm64-aot-buffer-action
-                        (arm64-aot-compact-expression-record begin end (at cursor 2) (at cursor 3)
-                            (arm64-artifact exact (arm64-compile-scoped-entry form) false))))))))
+                    ; Unlike the retry journal, the immediate serializer
+                    ; accepts these octets directly and needs no text copy.
+                    (arm64-aot-compact-expression-record begin end (at cursor 2) (at cursor 3)
+                        (arm64-artifact exact (arm64-compile-scoped-entry form) false)))))))
 
 (defn arm64-aot-owned-compact-unit (module capture)
     (let ((source (at module 1)) (remaining (at module 3)) (spans (at capture 1)))
@@ -78,4 +79,4 @@
                         (set units (cons (arm64-aot-owned-compact-unit module capture) units)))
                     (set planned (cdr planned))
                     (set captured (cdr captured))))
-            (arm64-aot-encode-module-set (reverse units)))))
+            (arm64-aot-encode-owned-compact-set (reverse units)))))
