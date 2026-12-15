@@ -17,6 +17,31 @@
             (else "expected window")))
         result))
 
+(defn studio-window-button-coordinate-check (items)
+    (if (null? items) unit
+        (let ((value (car items)))
+            (if (integer? value)
+                (if (if (< value -1000000) true (< 1000000 value))
+                    (error "coordinate out of range")
+                    (studio-window-button-coordinate-check (cdr items)))
+                (error "expected integer")))))
+
+(defn studio-window-bind-button (arguments branch)
+    (studio-window-require-serial branch)
+    (%li-arity arguments 7)
+    (let ((id (at arguments 1)) (label (at arguments 2))
+          (x (at arguments 3)) (y (at arguments 4))
+          (width (at arguments 5)) (height (at arguments 6)))
+        (if (if (string? id) (string? label) false)
+            (do
+                (studio-window-button-coordinate-check (cdr (cdr (cdr arguments))))
+                (if (if (window-button-text? id label)
+                        (window-button-geometry? x y width height) false)
+                    (studio-window-answer
+                        (%studio-native-window-button (car arguments) id label x y width height))
+                    (error "invalid button")))
+            (error "expected string"))))
+
 (defn studio-console-window-bindings ()
     (list
         (list 'window (fn (arguments branch)
@@ -36,6 +61,8 @@
             (%li-arity arguments 1)
             (studio-window-answer (%studio-native-window-close (car arguments)))
             true))
+        (list 'window-button (fn (arguments branch)
+            (studio-window-bind-button arguments branch)))
         (list 'window-poll (fn (arguments branch)
             (studio-window-require-serial branch)
             (%li-arity arguments 1)

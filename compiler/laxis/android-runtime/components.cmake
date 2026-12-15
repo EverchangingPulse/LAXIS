@@ -290,7 +290,11 @@ function(laxis_generate_workspace_seed target)
                         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_console_window_calls.lxs"
                         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_console_window_poll.lxs"
                         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_console_window_bindings.lxs"
-                        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_console_window_fifo.lxs")
+                        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_console_window_fifo.lxs"
+                        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_console_window_buttons.lxs"
+                        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_console_window_input.lxs"
+                        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_console_window_input.lxs"
+                        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../standalone-runtime/mobile-window-dispatch.lxs")
                 endif()
             endif()
             if(seed_CONSOLE_ASSETS)
