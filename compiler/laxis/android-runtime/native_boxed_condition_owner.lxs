@@ -1,0 +1,82 @@
+; Private staged condition execution. A build-owned caller supplies the
+; canonical record from the closed condition compiler, never guest bytes.
+; This unit is not registered in the normal Run/Console callable catalogue.
+(defn condition_run_import_arity ((id :i64)) :i64
+    (if (= id 0) 4
+        (if (= id 1) 3
+            (if (= id 2) 2
+                (if (= id 6) 3
+                    (if (= id 30) 3
+                        (if (= id 36) 3
+                            (if (= id 37) 2 (if (= id 38) 4 -1)))))))))
+
+(defn condition_run_calls_ok ((record :i64) (n :i64) (row :i64)) :i64
+    (if (= row n) 1
+        (let ((kind (word_buffer_get record row n)))
+            (if (= kind 1)
+                (let ((arity (condition_run_import_arity (word_buffer_get record (+ row 2) n))))
+                    (if (if (< 0 arity) (= arity (word_buffer_get record (+ row 3) n)) 0)
+                        (condition_run_calls_ok record n (+ row 4)) 0))
+                (condition_run_calls_ok record n (+ row 4))))))
+
+(defn condition_run_shape_ok ((record :i64) (n :i64)) :i64
+    (if (if (< 10 n) (< n 180230) 0)
+        (if (word_buffer_valid record n)
+            (let ((words (word_buffer_get record 1 n)) (ro (word_buffer_get record 3 n))
+                  (rows (word_buffer_get record 4 n)))
+                (if (if (condition_run_between words 1 32768)
+                        (if (condition_run_between ro 1 131072) (condition_run_between rows 1 4096) 0) 0)
+                    (let ((first (+ (+ 5 words) ro)))
+                        (if (= n (+ first (* rows 4))) (condition_run_calls_ok record n first) 0))
+                    0))
+            0)
+        0))
+
+(defn condition_run_page_mode () :i64
+    (let ((page (condition_run_page_size)))
+        (if (= page 4096) 1 (= page 16384))))
+
+(defn condition_run_platform_span ((canonical :i64) (n :i64)) :i64
+    ; Shape has already been checked. Use the existing fixed-layout verifier.
+    (let ((words (word_buffer_get canonical 1 n)) (ro (word_buffer_get canonical 2 n))
+          (ro_size (word_buffer_get canonical 3 n)))
+        (if (condition_run_layout_ok words ro ro_size)
+            (let ((imports (condition_run_required_imports canonical n (+ (+ 5 words) ro_size) words ro)))
+                (if (< 0 imports)
+                    (let ((target (+ (condition_run_ro_targets ro ro_size) (* (if (< imports 32) 32 imports) 8))))
+                        (bit-and (+ target 16383) -16384))
+                    0))
+            0)))
+
+(defn condition_run_sealed ((parent :i64) (out :i64) (size :i64)
+                           (ro :i64) (entry :i64) (ro_size :i64)) :i64
+    (if (= (condition_run_protect (+ out ro) (- size ro) 1) 0)
+        (if (= (condition_run_protect out ro 5) 0)
+            (let ((synchronized (condition_run_cache out (+ out ro))))
+                (condition_run_plain_child parent (+ out entry) (+ out ro) ro_size))
+            -53)
+        -53))
+
+(defn condition_run_mapped ((parent :i64) (canonical :i64) (candidate :i64)
+                           (n :i64) (size :i64) (base :i64)) :i64
+    (let ((out (bit-and (+ base 16383) -16384)) (work (+ base (+ size 16384))))
+        (let ((entry (condition_run_stage canonical candidate n out work out (word_div size 8))))
+            (if (< entry 0) entry
+                ; The owner is the existing inert disposable lane only. No
+                ; import identity can select timer/event/restart owners here.
+                (condition_run_sealed parent out size (word_buffer_get work 2 6) entry
+                    (word_buffer_get canonical 3 n))))))
+
+(defn condition_run_owned ((parent :i64) (canonical :i64) (candidate :i64) (n :i64)) :i64
+    (if (if (condition_run_page_mode) (condition_run_shape_ok canonical n) 0)
+        (let ((size (condition_run_platform_span canonical n)))
+            (if (< 0 size)
+                (let ((bytes (+ size 32768)))
+                    (let ((base (condition_run_map 0 bytes 3 34 -1 0)))
+                        (if (< 0 base)
+                            (let ((result (condition_run_mapped parent canonical candidate n size base)))
+                                (let ((released (condition_run_unmap base bytes)))
+                                    (if (< released 0) -53 result)))
+                            -53)))
+                -52))
+        -52))

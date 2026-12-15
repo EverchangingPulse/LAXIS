@@ -1,0 +1,185 @@
+; Bootstrap-only verification adapter. Qualify exact build-owned compiler
+; and typed stage helpers; never rebind their stock definitions.
+(defn condition-profile-find-name (name rows)
+    (if (null? rows) nil
+        (if (eq? name (car (car rows))) (car rows)
+            (condition-profile-find-name name (cdr rows)))))
+
+(defn condition-profile-rename (node renames)
+    (if (cons? node)
+        (cons (condition-profile-rename (car node) renames)
+              (condition-profile-rename (cdr node) renames))
+        (let ((row (if (symbol? node) (condition-profile-find-name node renames) nil)))
+            (if (null? row) node (cdr row)))))
+
+(defn condition-profile-form (name forms)
+    (if (null? forms) (error "Missing condition profile bootstrap helper")
+        (let ((form (car forms)))
+            (if (if (cons? form) (if (eq? (car form) 'defn) (eq? (at form 1) name) false) false)
+                form (condition-profile-form name (cdr forms))))))
+
+(defn emit-condition-profile-build-helpers (plan abi)
+    (let ((renames '((arm64-restart-link-imports . arm64-condition-profile-imports)
+                     (arm64-restart-link-plan . arm64-condition-profile-link)
+                     (arm64-restart-finalize-layout . arm64-condition-profile-finalize)
+                     (arm64-restart-abi-import-table-named . arm64-condition-profile-table)))
+          (forms (append (read (text+ "(" (read-text-file plan) "\n)"))
+                         (read (text+ "(" (read-text-file abi) "\n)")))))
+        (list true (apply text+ (map (fn (name)
+            (text+ (condition-profile-rename (condition-profile-form name forms) renames) "\n"))
+            '(arm64-restart-link-plan arm64-restart-finalize-layout arm64-restart-abi-import-table-named))))))
+
+(defn condition-profile-record (form)
+    (let ((listing (arm64-condition-profile-listing form)))
+        (let ((state (arm64-restart-collect-layout listing)))
+            (arm64-restart-flat-image-record
+                (arm64-restart-canonical-image-with-layout listing
+                    (arm64-condition-profile-finalize (at state 0) (at state 1) (at state 2) (at state 3)))))))
+
+(defn condition-profile-stage-import (row)
+    (let ((name (car row)) (arity (at row 1)))
+        (cond
+            ((eq? name 'boxed_full_verify_veneers)
+                (list name arity "laxis_reader_condition_stage_boxed_import_veneer_valid"))
+            ((eq? name 'boxed_full_import_arity)
+                (list name arity "laxis_condition_profile_arity"))
+            ((eq? name 'boxed_full_import_address)
+                (list name arity "laxis_condition_profile_address"))
+            (else row))))
+
+(defn condition-profile-stage (image imports)
+    (let ((forms (append image
+            (list (condition-profile-form 'boxed_import_address_ok imports)
+                  (condition-profile-form 'boxed_import_veneer_valid imports)))))
+        (let ((renames (map (fn (form)
+            (let ((name (at form 1))) (cons name (read (text+ "condition_stage_" name))))) forms)))
+            (text+
+                (arm64-standalone-reader-unit
+                    (map (fn (row) (condition-profile-rename row renames)) forms)
+                    (append (map condition-profile-stage-import (arm64-restart-abi-image-stage-imports))
+                        '((boxed_import_linked_address 1 "laxis_condition_profile_address")
+                          (boxed_import_veneer_word 2 "laxis_reader_boxed_import_veneer_word"))))
+                (apply text+ (map (fn (row) (text+ ".hidden laxis_reader_" (cdr row) "\n")) renames))))))
+
+(defn condition-profile-owner (owner)
+    (text+ (arm64-standalone-reader-unit owner
+            '((native_buffer_capability 0 "")
+              (condition_run_between 3 "laxis_reader_boxed_import_between")
+              (condition_run_layout_ok 3 "laxis_reader_boxed_import_layout_ok")
+              (condition_run_required_imports 5 "laxis_reader_boxed_import_full_count")
+              (condition_run_ro_targets 2 "laxis_reader_boxed_import_ro_targets")
+              (condition_run_stage 7 "laxis_reader_condition_stage_boxed_full_stage")
+              (condition_run_plain_child 4 "laxis_reader_boxed_run_plain_child")
+              (condition_run_page_size 0 "getpagesize")
+              (condition_run_protect 3 "mprotect") (condition_run_cache 2 "__clear_cache")
+              (condition_run_map 6 "mmap") (condition_run_unmap 2 "munmap")))
+        (apply text+ (map (fn (row) (text+ ".hidden laxis_reader_" (at row 1) "\n")) owner))))
+
+(defn condition-profile-ro-record (label words change delta)
+    (let ((i 0))
+        (text+ ".pushsection .rodata\n.balign 8\n" label ":\n"
+            (apply text+ (map (fn (word)
+                (let ((out (if (= i change) (+ word delta) word)))
+                    (set i (+ i 1)) (text+ "    .quad " out "\n"))) words))
+            ".popsection\n")))
+
+(defn condition-profile-import-rows (record)
+    (let ((offset (+ (+ 5 (at record 1)) (at record 3))) (count (length record))
+          (decode 0) (matches 0) (arity-index -1) (code-index -1))
+        (loop (< offset count)
+            (if (= (at record offset) 1)
+                (let ((id (at record (+ offset 2))) (arity (at record (+ offset 3))))
+                    (cond
+                        ((= id 37)
+                            (arm64-require (= arity 2) "Wrong condition status ABI")
+                            (set decode (+ decode 1))
+                            (set arity-index (+ offset 3))
+                            (set code-index (+ 5 (/ (at record (+ offset 1)) 4))))
+                        ((= id 38)
+                            (arm64-require (= arity 4) "Wrong condition match ABI")
+                            (set matches (+ matches 1)))
+                        (true (arm64-require (arm64-control-name-member? id '(0 1 2 6 30 36))
+                                                "Unexpected condition-profile import"))))
+                unit)
+            (set offset (+ offset 4)))
+        (arm64-require (if (= decode 1) (= matches 2) false) "Unexpected condition-profile call sites")
+        (list arity-index code-index)))
+
+(defn condition-profile-call (owner canonical candidate count)
+    (text+ "    adrp x0,.Lcondition_env\n    add x0,x0,:lo12:.Lcondition_env\n"
+        "    adrp x1," canonical "\n    add x1,x1,:lo12:" canonical "\n"
+        "    adrp x2," candidate "\n    add x2,x2,:lo12:" candidate "\n"
+        "    ldr x3,=" count "\n    bl " owner "\n"))
+
+(defn condition-profile-accepted (count failure)
+    (text+ (condition-profile-call "laxis_reader_condition_run_owned"
+                ".Lcondition_canonical" ".Lcondition_candidate" count)
+        "    mov x19,#" failure "\n    cmp x0,#1\n    b.lt .Lcondition_fail\n"
+        "    mov x1,x0\n    adrp x0,.Lcondition_arena\n    add x0,x0,:lo12:.Lcondition_arena\n"
+        "    bl laxis_arena_scalar_payload\n    cmp x0,#42\n    b.ne .Lcondition_fail\n"))
+
+(defn condition-profile-reject (owner canonical candidate count status failure)
+    (text+ (condition-profile-call owner canonical candidate count)
+        "    mov x19,#" failure "\n    cmn x0,#" status "\n    b.ne .Lcondition_fail\n"
+        "    adrp x9,.Lcondition_arena\n    add x9,x9,:lo12:.Lcondition_arena\n"
+        "    ldr x9,[x9]\n    cmp x9,#1\n    b.ne .Lcondition_fail\n"))
+
+(defn condition-profile-stock-accepted (count failure)
+    (text+ (condition-profile-call "laxis_reader_boxed_run_owned_image"
+                ".Lcondition_stock" ".Lcondition_stock_copy" count)
+        "    mov x19,#" failure "\n    cmp x0,#1\n    b.lt .Lcondition_fail\n"
+        "    mov x1,x0\n    adrp x0,.Lcondition_arena\n    add x0,x0,:lo12:.Lcondition_arena\n"
+        "    bl laxis_arena_scalar_payload\n    cmp x0,#1\n    b.ne .Lcondition_fail\n"))
+
+(defn condition-profile-read (file) (read (text+ "(" (read-text-file file) "\n)")))
+
+(defn emit-condition-profile-proof (stage imports owner)
+    (for/list ((form '((quote (try (error "x") (catch error c 42)))
+                         (try (signal (condition :warning "x")) (catch error c 42))
+                         (try (error "x") (catch :warning c 42))
+                         (try (error "x") (catch error c (clock-ms)))
+                         (try (error "x") (catch error c 42) (finally 0))
+                         (parallel (try (error "x") (catch error c 42))))))
+        (arm64-require (not (arm64-condition-profile-source? form)) "Out-of-profile form admitted"))
+    (let ((original (arm64-restart-link-imports)) (other (arm64-condition-profile-imports))
+          (form '(try (error "plain") (catch :warning skipped 0) (catch :error c 42))))
+        (arm64-require (if (= (length original) 42) (= (length other) 42) false) "Manifest width changed")
+        (arm64-require (eq? (car (at original 37)) "laxis_reader_native_numeric_equal") "Stock table changed")
+        (arm64-require (eq? (car (at original 38)) "laxis_reader_native_less") "Stock table changed")
+        (let ((canonical (condition-profile-record form)) (candidate (condition-profile-record form))
+              (stock (arm64-restart-stage-record
+                    (text+ (arm64-boxed-linked-entry-with-state
+                                '(defn studio-selection-entry nil (< 41 42)) 1 nil nil)
+                         "\n.text\n.global laxis_studio_selection_entry\n"
+                         ".set laxis_studio_selection_entry,.Llinked_boxed_1\n"))))
+            (let ((rows (condition-profile-import-rows canonical)) (n (length canonical)) (sn (length stock))
+                  (private "laxis_reader_condition_run_owned") (default "laxis_reader_boxed_run_owned_image"))
+                (list true (text+
+                    (arm64-condition-profile-table false "laxis_condition_profile_address" "laxis_condition_profile_arity")
+                    (condition-profile-stage (condition-profile-read stage) (condition-profile-read imports))
+                    (condition-profile-owner (condition-profile-read owner))
+                    (condition-profile-ro-record ".Lcondition_canonical" canonical -1 0)
+                    (condition-profile-ro-record ".Lcondition_candidate" candidate -1 0)
+                    (condition-profile-ro-record ".Lcondition_bad_arity" candidate (car rows) 1)
+                    (condition-profile-ro-record ".Lcondition_bad_arity_copy" candidate (car rows) 1)
+                    (condition-profile-ro-record ".Lcondition_bad_word" candidate (at rows 1) 1)
+                    (condition-profile-ro-record ".Lcondition_bad_word_copy" candidate (at rows 1) 1)
+                    (condition-profile-ro-record ".Lcondition_stock" stock -1 0)
+                    (condition-profile-ro-record ".Lcondition_stock_copy" stock -1 0)
+                    ".text\n.hidden laxis_condition_profile_unavailable\nlaxis_condition_profile_unavailable:\n"
+                    "    mov x0,#-52\n    ret\n"
+                    ".global main\n.type main,%function\nmain:\n    stp x19,x30,[sp,#-16]!\n"
+                    (condition-profile-accepted n 1)
+                    (condition-profile-reject private ".Lcondition_canonical" ".Lcondition_bad_arity" n 51 2)
+                    (condition-profile-reject private ".Lcondition_canonical" ".Lcondition_bad_word" n 51 3)
+                    (condition-profile-reject private ".Lcondition_bad_arity" ".Lcondition_bad_arity_copy" n 52 4)
+                    (condition-profile-reject private ".Lcondition_bad_word" ".Lcondition_bad_word_copy" n 52 5)
+                    (condition-profile-reject private ".Lcondition_stock" ".Lcondition_stock_copy" sn 52 6)
+                    (condition-profile-reject default ".Lcondition_canonical" ".Lcondition_candidate" n 52 7)
+                    (condition-profile-stock-accepted sn 8)
+                    (condition-profile-accepted n 9)
+                    "    mov w0,#0\n    b .Lcondition_done\n.Lcondition_fail:\n    mov w0,w19\n"
+                    ".Lcondition_done:\n    ldp x19,x30,[sp],#16\n    ret\n"
+                    ".data\n.balign 8\n.Lcondition_arena:\n    .quad 0,16,0,512\n    .zero 1024\n"
+                    ".Lcondition_env:\n    .quad .Lcondition_arena\n    .zero 18480\n"
+                    ".section .note.GNU-stack,\"\",%progbits\n"))))))

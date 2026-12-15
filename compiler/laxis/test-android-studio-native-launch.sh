@@ -2,6 +2,61 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
+if [[ ${1:-} == --production-condition-profile ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --production-condition-profile STUDIO_BUILD LLVM_BIN QEMU_AARCH64 LAXIS_BOOTSTRAP" >&2; exit 2; }
+    build=$(realpath -- "$2"); llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4"); bootstrap=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    integrated="$root/integrated"
+    runtime="$root/android-runtime"
+    {
+        while IFS= read -r unit; do
+            cat -- "$integrated/${unit%.lxc}.lxs"
+            printf '\n'
+        done < <(sed -nE 's/^\(load "([^"]+)"\)$/\1/p' "$integrated/load-compiler.lxs")
+        for unit in closed-boxed-startup closed-callbacks closed-startup closed-source-units \
+            standalone-reader-backend standalone-i64-decisions standalone-workspace \
+            independent-ir-program boxed-restart-abi-emitter; do
+            cat -- "$integrated/managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$integrated/boxed-restart-link-plan.lxs" "$integrated/boxed-restart-text-words.lxs" \
+            "$integrated/boxed-condition-profile.lxs" "$root/tests/native-condition-profile-proof-emitter.lxs"
+    } > "$work/compiler.lxs"
+    "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-build-helpers \
+        "$integrated/boxed-restart-link-plan.lxs" "$integrated/managed/arm64-boxed-restart-abi-emitter.lxs" \
+        > "$work/qualified.lxs"
+    cat -- "$work/qualified.lxs" >> "$work/compiler.lxs"
+    "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-proof \
+        "$runtime/native_boxed_restart_image.lxs" "$runtime/native_boxed_restart_imports.lxs" \
+        "$runtime/native_boxed_condition_owner.lxs" > "$work/proof.lxd"
+    archives=(
+        liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a
+        liblaxis_studio_seed_joint_run.a liblaxis_android_data_activation.a
+        liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a
+        liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a
+        liblaxis_studio_seed_boxed_restart_abi_relocations.a liblaxis_android_loader_frames.a)
+    for i in "${!archives[@]}"; do
+        archives[$i]="$build/${archives[$i]}"
+        [[ -s ${archives[$i]} ]] || { echo "Missing built production archive: ${archives[$i]}" >&2; exit 1; }
+    done
+    "$llvm/aarch64-linux-android26-clang" -static \
+        -Wl,--no-undefined,--gc-sections,--strip-debug,-z,max-page-size=16384 \
+        -Wl,--wrap=laxis_studio_launch_services,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64 \
+        -x assembler "$work/proof.lxd" -x none "$root/standalone-proof/bionic-test-tls.S" \
+        -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/proof.lxc"
+    symbols=$("$llvm/llvm-nm" --defined-only "$work/proof.lxc")
+    for kind in address arity; do
+        stock=$(awk -v name="laxis_boxed_restart_import_$kind" '$3 == name {print $1}' <<< "$symbols")
+        scoped=$(awk -v name="laxis_condition_profile_$kind" '$3 == name {print $1}' <<< "$symbols")
+        [[ -n $stock && -n $scoped && $stock != "$scoped" ]] || {
+            echo "Condition profile must not substitute stock import $kind" >&2; exit 1;
+        }
+    done
+    timeout 10 "$qemu" "$work/proof.lxc"
+    printf 'PASS: isolated condition profile, nine ARM64 cases; no resolver substitutions\n'
+    exit 0
+fi
 if [[ ${1:-} == --production-managed-compact ]]; then
     (( $# == 5 )) || { echo "Usage: $0 --production-managed-compact STUDIO_BUILD LLVM_BIN QEMU_AARCH64 LAXIS_BOOTSTRAP" >&2; exit 2; }
     build=$(realpath -- "$2"); llvm=$(realpath -- "$3")

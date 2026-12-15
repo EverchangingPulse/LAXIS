@@ -1,0 +1,50 @@
+; Non-default, compiler-owned profile. Stock restart IDs and selector remain
+; unchanged. The two typed condition imports exist only in this namespace.
+(defn arm64-condition-profile-imports ()
+    (map (fn (row)
+            (let ((id (at row 2)))
+                (cond
+                    ((= id 37) '("laxis_reader_native_condition_from_status" 2 37))
+                    ((= id 38) '("laxis_native_condition_matches" 4 38))
+                    ((arm64-control-name-member? id '(0 1 2 6 30 36)) row)
+                    (true (list "laxis_condition_profile_unavailable" 0 id)))))
+        (arm64-restart-link-imports)))
+
+(defn arm64-condition-profile-catch? (clause)
+    (if (if (arm64-phase-form? clause 'catch 4) (not (syntax-contextual? (car clause))) false)
+        (let ((type (at clause 1)) (binding (at clause 2)))
+            (if (if (symbol? type) (symbol? binding) false)
+                (if (if (syntax-contextual? type) true (syntax-contextual? binding)) false
+                    (arm64-phase-i64? (at clause 3)))
+                false))
+        false))
+
+(defn arm64-condition-profile-catches? (clauses remaining)
+    (if (if (cons? clauses) (< 0 remaining) false)
+        (let ((clause (car clauses)))
+            (if (arm64-condition-profile-catch? clause)
+                (if (null? (cdr clauses))
+                    ; A surviving condition cannot leave the disposable arena.
+                    (arm64-control-name-member? (at clause 1) '(error :error default :default))
+                    (arm64-condition-profile-catches? (cdr clauses) (- remaining 1)))
+                false))
+        false))
+
+(defn arm64-condition-profile-source? (form)
+    (if (if (list? form) (if (< 2 (length form))
+            (if (< (length form) 11) (eq? (car form) 'try) false) false) false)
+        (let ((protected (at form 1)))
+            (if (if (syntax-contextual? (car form)) false
+                    (if (arm64-phase-form? protected 'error 2) (not (syntax-contextual? (car protected))) false))
+                (let ((message (at protected 1)))
+                    (if (if (string? message) (< (text-length message) 4097) false)
+                        (arm64-condition-profile-catches? (cdr (cdr form)) 8) false))
+                false))
+        false))
+
+(defn arm64-condition-profile-listing (form)
+    (arm64-require (arm64-condition-profile-source? form) "Source is outside the private condition profile")
+    (text+ (arm64-boxed-linked-entry-with-state
+                (list 'defn 'studio-selection-entry nil form) 1 nil nil)
+            "\n.text\n.global laxis_studio_selection_entry\n"
+            ".set laxis_studio_selection_entry,.Llinked_boxed_1\n"))
