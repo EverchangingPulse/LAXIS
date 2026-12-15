@@ -459,7 +459,15 @@ fi
     cat "$managed/arm64-studio-refactor-emitter.lxs"; printf '\n'
     cat "$managed/arm64-studio-console-transcript-abi.lxs"; printf '\n'
     cat "$root/android-runtime/studio-console-transcript-policy.lxs"; printf '\n'
-    if [[ $assets == true ]]; then cp "$root/android-runtime/studio-console-transcript-adapter.lxs" transcript-adapter.lxs; fi
+    # Output ownership is independent of permission to read project assets.
+    # Preserve existing asset-only proofs; only normal joint production
+    # enables the retained transcript without opting into file capability.
+    if [[ $joint_run == true || $assets == true ]]; then
+        cp "$root/android-runtime/studio-console-transcript-adapter.lxs" transcript-adapter.lxs
+        printf '%s\n' '(defn launch-console-transcript? () true)'
+    else
+        printf '%s\n' '(defn launch-console-transcript? () false)'
+    fi
     cat "$managed/arm64-studio-method-bindings.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_real_power_kernel.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_worker_platform.lxs"; printf '\n'
@@ -894,7 +902,7 @@ fi
                  (read (text+ "(" (read-text-file "ppm-codec.lxs") "\n)")))
              (filter (fn (form)
                          (if assets? true
-                             (not (member? (at form 1) '(canvas_ppm_digit_count canvas_ppm_put
+                             (not (arm64-control-name-member? (at form 1) '(canvas_ppm_digit_count canvas_ppm_put
                                canvas_ppm_decimal canvas_ppm_header canvas_release_result
                                canvas_encode_and_write canvas_save_ppm_asset)))))
                 (read (text+ "(" (read-text-file "canvas.lxs") "\n"
@@ -4018,8 +4026,16 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
             rewritten)
         form))
 
+(defn launch-transcript-definitions (definitions assets?)
+    (let ((scoped (if assets?
+                      (map launch-console-retire-asset-session definitions)
+                      definitions)))
+        (if (launch-console-transcript?)
+            (studio-transcript-lower-stock scoped)
+            scoped)))
+
 (defn launch-policy (forms production? assets? sparse? audit?)
-    (if assets? (studio-transcript-check-stock forms) unit)
+    (if (launch-console-transcript?) (studio-transcript-check-stock forms) unit)
     (arm64-require (launch-defaults-match? forms '(def git-history-page-edges (list "" "")))
         "Studio Git history page-edge default changed")
     (arm64-require (launch-defaults-match? forms '(def layout-mode-override (quote auto)))
@@ -4227,7 +4243,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                                ("studio-entry" 11) ("adaptive-keys" 11) ("builtins" 11) ("chat-budget-expanded" 11) ("chat-token-budget" 11) ("chat-optimization-profile" 11) ("chat-agents" 11) ("chat-agent" 11) ("profile" 11) ("expanded-folders" 11) ("adaptive-destinations" 11) ("git-target" 11) ("layout-style-default" 11))
                     (if production? '(("%studio-phase-reader-capability" 12)
                                       ("%studio-interpreter-owned-clock-capability" 12)) nil)
-                    (if assets? '(("%studio-transcript-capability" 12)) nil)
+                    (if (launch-console-transcript?) '(("%studio-transcript-capability" 12)) nil)
                     (launch-owned-service-bindings)
                     (launch-joint-run-bindings)
                     (launch-bindings (arm64-workspace-first-defs forms))
@@ -4236,8 +4252,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
       (let ((runtime (if production? (launch-runtime-assembly forms macro-forms assets?) ""))
             (entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
             (helpers (launch-helpers-with-private
-                        (if assets? (studio-transcript-lower-stock
-                            (map launch-console-retire-asset-session definitions)) definitions) bindings
+                        (launch-transcript-definitions definitions assets?) bindings
                         (append (launch-scalar-groups)
                             '((studio-refactor-closed-body studio-refactor-closed-expression)
                               (laxon-field laxon-value laxon-collection-next laxon-collection)
@@ -4284,7 +4299,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                                  "laxis_aot_studio_console_eval_asset_owned" targets))
                       (launch-console-asset-trampoline))
                   "")
-              (if assets? (arm64-emit-studio-transcript-adapter
+              (if (launch-console-transcript?) (arm64-emit-studio-transcript-adapter
                     (text+ "(" (read-text-file "transcript-adapter.lxs") "\n)")) "")
               runtime
               (launch-post-seed-assembly post-seed)
