@@ -581,7 +581,15 @@
         (if (ss_key arena source pos 6 0) (native_box_bool env 0)
         (if (ss_key arena source pos 7 0) (native_box_unit env)
             (if (ss_number arena source pos end)
-                (ss_value_integer env arena source pos end)
+                ; ss_form admitted the token. Preserve its span and pass
+                ; only the signed decimal prefix to the canonical bigint
+                ; constructor. Refuse an oversize input before slicing.
+                (let ((last (- end 1)))
+                    (if (= (native_text_byte arena source last) 110)
+                        (if (< 4096 (- last pos)) -53
+                            (let ((text (native_text_copy_slice env source pos last)))
+                                (if (< text 0) text (native_bigint_decimal env arena text))))
+                        (ss_value_integer env arena source pos end)))
                 (native_source_symbol env source pos end)))))))
 
 (defn ss_value_prefix ((env :i64) (arena :i64) (source :i64) (pos :i64) (depth :i64) (dispatch :i64)) :i64

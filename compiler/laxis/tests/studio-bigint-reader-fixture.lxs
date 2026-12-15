@@ -1,0 +1,86 @@
+; Opt-in static ARM64 replay for the exact generated Studio reader, native
+; callables and arena. The bootstrap assembles this harness only, never
+; replaces the reader or constructor with a test implementation. The
+; process exit status identifies the first failing case (0 means pass).
+(defn bigint-probe-cases ()
+    (list
+        '("7n" "7" 10) '("-0n" "0" 10) '("+0n" "0" 10)
+        '("+27n" "27" 10) '("9223372036854775808n" "9223372036854775808" 10)
+        '("-9223372036854775809n" "-9223372036854775809" 10)
+        '("7" nil 3) '("-9223372036854775808" nil 3) '("0x7f" nil 3)
+        '("9223372036854775808" nil 0) '("7.0" nil 0) '("1e3" nil 0)
+        '("7nn" nil 7) '("7N" nil 7) '("0x7n" nil 0)
+        (list (text+ (apply text+ (map (fn (x) "0") (range 4096))) "n") "0" 10)
+        (list (text+ "+" (apply text+ (map (fn (x) "0") (range 4096))) "n") nil -53)))
+
+(defn bigint-probe-data (cases)
+    (let ((id 0) (out nil))
+        (loop (cons? cases)
+            (let ((row (car cases)))
+                (set out (cons (text+ ".Lread_" id ": .ascii \"" (car row) "\"\n"
+                                  ".Lwant_" id ": .ascii \"" (if (at row 1) (at row 1) "") "\"\n") out)))
+            (set id (+ id 1))
+            (set cases (cdr cases)))
+        (apply text+ (reverse out))))
+
+(defn bigint-probe-execute (cases)
+    (let ((id 0) (out nil))
+        (loop (cons? cases)
+            (let ((row (car cases)))
+                (set out (cons
+                    (text+ "  mov w23,#" (+ id 1) "\n"
+                        "  adr x0,.Lread_" id "\n  mov x1,#" (text-length (car row)) "\n"
+                        "  adr x2,.Lwant_" id "\n  mov x3,#" (text-length (if (at row 1) (at row 1) "")) "\n"
+                        "  mov x4,#" (at row 2) "\n  bl .Lprobe_case\n  cbnz w0,.Lprobe_failed\n")
+                    out)))
+            (set id (+ id 1))
+            (set cases (cdr cases)))
+        (apply text+ (reverse out))))
+
+(defn bigint-reader-probe ()
+    (let ((cases (bigint-probe-cases)))
+        (list true (text+ (bigint-probe-harness)
+            "\n.global main\nmain:\n  stp x23,x30,[sp,#-16]!\n"
+            "  mov w23,#127\n  bl .Lprobe_init\n  cbnz w0,.Lprobe_failed\n"
+            (bigint-probe-execute cases)
+            "  mov w23,#0\n.Lprobe_failed:\n  mov w0,w23\n  ldp x23,x30,[sp],#16\n  ret\n"
+            ".section .rodata\n" (bigint-probe-data cases)
+            ".section .note.GNU-stack,\"\",%progbits\n"))))
+
+(defn bigint-probe-harness ()
+    (text+
+        ".text\n.macro base reg,sym\nadrp \\reg,\\sym\nadd \\reg,\\reg,:lo12:\\sym\n"
+        ".endm\n.Lprobe_init:\n stp x29,x30,[sp,#-16]!\n base x0,.LA\n"
+        " ldr x1,=1310752\n mov x2,#8192\n mov x3,#1048576\n bl laxis_arena_init\n"
+        " cbnz x0,1f\n base x0,.LE\n base x1,.LA\n base x2,.LF\n"
+        " mov x3,#16\n base x4,.LR\n mov x5,#256\n bl laxis_environment_init\n"
+        "1: ldp x29,x30,[sp],#16\n ret\n\n.Lprobe_case:\n"
+        " stp x29,x30,[sp,#-64]!\n stp x19,x20,[sp,#16]\n stp x21,x22,[sp,#32]\n stp x24,x25,[sp,#48]\n"
+        " mov x19,x1\n mov x20,x2\n mov x21,x3\n mov x22,x4\n"
+        " mov x2,x1\n mov x1,x0\n base x0,.LA\n bl laxis_arena_text\n"
+        " cmp x0,#0\n b.le .Lprobe_case_bad\n mov x1,x0\n base x0,.LE\n"
+        " bl laxis_reader_native_source_forms\n cmp x22,#0\n b.ge 1f\n cmp x0,x22\n"
+        " b.ne .Lprobe_case_bad\n b .Lprobe_case_ok\n1:\n cmp x0,#0\n"
+        " b.le .Lprobe_case_bad\n mov x25,x0\n mov x1,x0\n base x0,.LA\n"
+        " bl laxis_arena_car\n mov x1,x0\n base x0,.LA\n bl laxis_arena_scalar_payload\n"
+        " cmp x22,#0\n b.ne 2f\n cbnz x0,.Lprobe_case_bad\n b .Lprobe_case_ok\n"
+        "2:\n cmp x0,#1\n b.ne .Lprobe_case_bad\n mov x1,x25\n"
+        " base x0,.LA\n bl laxis_arena_cdr\n mov x1,x0\n base x0,.LA\n"
+        " bl laxis_arena_car\n mov x1,x0\n base x0,.LA\n bl laxis_arena_car\n"
+        " mov x25,x0\n mov x1,x0\n base x0,.LA\n bl laxis_arena_car\n"
+        " mov x1,x0\n base x0,.LA\n bl laxis_arena_scalar_payload\n cbnz x0,.Lprobe_case_bad\n"
+        " mov x1,x25\n base x0,.LA\n bl laxis_arena_cdr\n mov x25,x0\n"
+        " mov x1,x0\n base x0,.LA\n bl laxis_arena_car\n mov x1,x0\n"
+        " base x0,.LA\n bl laxis_arena_scalar_payload\n cmp x0,x19\n b.ne .Lprobe_case_bad\n"
+        " mov x1,x25\n base x0,.LA\n bl laxis_arena_cdr\n mov x1,x0\n"
+        " base x0,.LA\n bl laxis_arena_car\n mov x24,x0\n mov x1,x0\n"
+        " base x0,.LA\n bl laxis_arena_kind\n cmp x0,x22\n b.ne .Lprobe_case_bad\n"
+        " cmp x22,#10\n b.ne .Lprobe_case_ok\n base x0,.LA\n mov x1,x20\n"
+        " mov x2,x21\n bl laxis_arena_text\n mov x2,x0\n base x0,.LE\n"
+        " base x1,.LA\n bl laxis_reader_bigint_from_decimal\n cmp x0,#0\n b.le .Lprobe_case_bad\n"
+        " mov x2,x0\n mov x1,x24\n base x0,.LA\n bl laxis_native_bigint_equal\n"
+        " cmp x0,#1\n b.ne .Lprobe_case_bad\n.Lprobe_case_ok:\n mov w0,#0\n"
+        " b .Lprobe_out\n.Lprobe_case_bad:\n mov w0,#1\n.Lprobe_out:\n"
+        " ldp x24,x25,[sp,#48]\n ldp x21,x22,[sp,#32]\n ldp x19,x20,[sp,#16]\n ldp x29,x30,[sp],#64\n"
+        " ret\n.bss\n.p2align 4\n.LA: .skip 1310752\n"
+        ".LE: .skip 18488\n.LF: .skip 256\n.LR: .skip 8192\n.text\n"))

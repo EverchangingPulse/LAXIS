@@ -1035,6 +1035,7 @@ cd "$work"
           (native_box_word 2 "laxis_native_box_i64")
           (native_box_bool 2 "laxis_native_startup_bool")
           (native_box_unit 1 "laxis_native_box_unit")
+          (native_bigint_decimal 3 "laxis_reader_bigint_from_decimal")
           (native_source_symbol 4 "laxis_native_source_symbol")
           (native_source_prefix 2 "laxis_native_source_prefix")
           (native_text_size 2 "laxis_native_text_size")
