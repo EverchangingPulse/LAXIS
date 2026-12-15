@@ -1,0 +1,50 @@
+; Invoke the actual emitted selected raw owner. The test-local dispatcher
+; only counts admissions; no Studio evaluator or Android route is run.
+(defn preview_selected_fixture_owner () :i64
+    (let ((owner (fixture_outer_allocate 1 (session_owner_bytes))))
+        (if (< 0 owner)
+            (let ((prefix (+ owner 18488)))
+                (let ((a (word_buffer_set owner 0 2311 (session_owner_arena owner)))
+                      (b (word_buffer_set owner 14 2311 prefix))
+                      (c (word_buffer_set prefix 15 25 3))
+                      (d (word_buffer_set (session_owner_fd_slot owner) 0 1 -1))) owner))
+            0)))
+
+(defn preview_selected_fixture_close ((owner :i64) (args :i64) (slot :i64)) :i64
+    (let ((lease (word_buffer_get slot 0 1)))
+        (if (< 0 lease)
+            (let ((fault (fixture_fail_sidecar_release)))
+              (if (= (studio_owner_session_destroy owner) -53)
+                (if (if (= (word_buffer_get slot 0 1) (- 0 lease))
+                        (if (= (word_buffer_get (session_owner_lock owner) 0 1) 0)
+                            (= (fixture_sidecar_live_count) 1) 0) 0)
+                  (if (= (studio_owner_session_request args) -53)
+                    (if (if (= (fixture_dispatch_count) 1) (= (fixture_sidecar_live_count) 1) 0)
+                        (if (= (studio_owner_session_destroy owner) 0)
+                            (if (= (fixture_sidecar_live_count) 0) 0 15) 14) 13) 12) 11) 10))
+            9)))
+
+(defn preview_selected_fixture_request ((owner :i64) (args :i64)) :i64
+    (let ((slot (+ owner 1870688)))
+        (let ((a (word_buffer_set args 0 9 owner))
+              (b (word_buffer_set args 7 9 (fixture_consumer_address)))
+              (fault (fixture_fail_sidecar_map)))
+            (if (= (studio_owner_session_request args) -53)
+                (if (if (= (fixture_dispatch_count) 0)
+                        (if (= (word_buffer_get slot 0 1) 0)
+                            (= (word_buffer_get (session_owner_lock owner) 0 1) 0) 0) 0)
+                    (if (= (studio_owner_session_request args) 42)
+                        (if (if (= (fixture_dispatch_count) 1) (= (fixture_sidecar_live_count) 1) 0)
+                            (preview_selected_fixture_close owner args slot) 8)
+                        7)
+                    6)
+                5))))
+
+(defn preview_selected_fixture () :i64
+    (let ((owner (preview_selected_fixture_owner))
+          (args (fixture_map 0 4096 3 34 -1 0)))
+        (if (if (< 0 owner) (< 0 args) 0)
+            (let ((status (preview_selected_fixture_request owner args)))
+                (let ((released (fixture_unmap args 4096)))
+                    (if (= released 0) status 4)))
+            3)))

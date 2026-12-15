@@ -152,6 +152,11 @@ laxis_owner_session_unlock:
     (arm64-studio-session-owner-with-profile src false joint true))
 
 (defn arm64-studio-session-owner-with-profile (src sparse? joint project?)
+    (arm64-studio-session-owner-with-overlay src sparse? joint project? nil nil))
+
+; Selected layouts can provide a closed declaration transform and imports.
+; Normal, sparse, and Project callers use the original exact declarations.
+(defn arm64-studio-session-owner-with-overlay (src sparse? joint project? overlay extra-imports)
     (arm64-require (if project? (if joint (not sparse?) false) true)
         "Project compile-only requires the regular joint owner")
     (let ((forms (filter (fn (form)
@@ -178,8 +183,9 @@ laxis_owner_session_unlock:
                                 (not (if (eq? (at form 1) 'studio_owner_session_destroy) true
                                          (eq? (at form 1) 'session_owner_bytes)))) forms) joint)
                             forms))))
-                    (if project? (project-compile-only-owner-definitions selected) selected))
-                (append (list
+                    (let ((effective (if project? (project-compile-only-owner-definitions selected) selected)))
+                        (if overlay (overlay effective) effective)))
+                (append extra-imports (list
                           (list 'session_owner_allocate 2 (text+ "laxis_reader_" allocator "_allocate"))
                           (list 'session_owner_free 1 (text+ "laxis_reader_" allocator "_release")))
                     (if joint

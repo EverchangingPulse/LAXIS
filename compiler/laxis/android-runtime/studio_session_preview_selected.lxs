@@ -1,0 +1,19 @@
+; Called from the selected, already-published session's request body,
+; under its existing mutex, before evaluation or wire admission. Do not
+; attach during unpublished startup: the stock failed-start destructor
+; cannot hand an already-owned mapping back for retry.
+(defn preview_selected_request_locked ((owner :i64)) :i64
+    (let ((slot (preview_attachment_slot_locked owner)))
+        (if (< slot 0) slot
+            (let ((stored (word_buffer_get slot 0 1)))
+                (if (= stored 0) (preview_attachment_attach_locked owner)
+                    (if (< stored 0)
+                        (if (= stored -1) -54 -53)
+                        (let ((lease (preview_attachment_borrow_locked owner)))
+                            (if (< lease 0) lease 0))))))))
+
+; Original joint destroy still owns claim/unlock. On failed sidecar
+; release retain the whole raw owner and signed pointer for a real retry.
+(defn preview_selected_release_locked ((owner :i64)) :i64
+    (let ((released (preview_attachment_release_locked owner)))
+        (if (= released 0) (session_owner_release owner) released)))

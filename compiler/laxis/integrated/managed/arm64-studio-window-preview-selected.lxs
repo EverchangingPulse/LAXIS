@@ -1,0 +1,122 @@
+; Explicit separated profile only. The transport/CLI and Android do not
+; select it here. Project and Condition space is reserved from its exact
+; declaration layout, not activated as part of this Preview profile.
+(defn window-preview-selected-profile (mode)
+    (arm64-require (eq? mode 'plain-joint-tasks)
+        "Window Preview requires the separate plain retained joint/tasks profile"))
+
+(defn window-preview-selected-request-form (form)
+    (let ((body (at form 4)))
+        (window-preview-lifecycle-once form body
+            (list 'let '((preview_status (preview_selected_request_locked owner)))
+                (list 'if '(< preview_status 0) 'preview_status body)))))
+
+(defn window-preview-selected-owner-form (form)
+    (let ((name (at form 1)))
+        (cond
+            ((eq? name 'session_owner_request_locked) (window-preview-selected-request-form form))
+            ((eq? name 'session_owner_console_retire) (window-preview-lifecycle-retire-form form))
+            ((eq? name 'studio_owner_session_destroy)
+                (window-preview-lifecycle-once (window-preview-lifecycle-destroy-form form)
+                    '(session_owner_release owner) '(preview_selected_release_locked owner)))
+            (else form))))
+
+(defn window-preview-selected-owner-declarations (forms project layout)
+    (arm64-require (= (window-preview-layout-find forms 'session_owner_bytes)
+                       '((defn session_owner_bytes () :i64 (+ (session_joint_record 0) 224))))
+        "Window Preview expected the ordinary joint owner allocation")
+    (let ((effective (window-preview-layout-select forms project layout true)))
+        (do
+            (map (fn (name)
+                (arm64-require (= (length (window-preview-layout-find forms name)) 1)
+                    (text+ "Window Preview expected one stock owner declaration " name)))
+                '(session_owner_request_locked session_owner_console_retire studio_owner_session_destroy))
+            (map window-preview-selected-owner-form
+                (filter (fn (form)
+                    (let ((name (at form 1)))
+                        (not (if (arm64-control-name-member? name (window-preview-project-layout-names))
+                                true (arm64-control-name-member? name (window-preview-layout-names))))))
+                    effective)))))
+
+(defn window-preview-selected-layout-declarations (project layout)
+    (let ((selected (window-preview-layout-select
+                      '((defn session_owner_bytes () :i64 0)) project layout true)))
+        (cdr selected)))
+
+(defn window-preview-selected-owner-imports ()
+    '((session_preview_bytes 0 "laxis_reader_session_preview_bytes")
+      (preview_selected_request_locked 1 "laxis_reader_preview_selected_request_locked")
+      (preview_selected_release_locked 1 "laxis_reader_preview_selected_release_locked")
+      (preview_attached_lease 1 "laxis_reader_preview_attached_lease")
+      (preview_lifecycle_revoke_locked 2 "laxis_reader_preview_lifecycle_revoke_locked")
+      (preview_lifecycle_joint_cleanup_locked 2 "laxis_reader_preview_lifecycle_joint_cleanup_locked")))
+
+(defn window-preview-selected-worker-calls ()
+    '(preview_attached_lease preview_lifecycle_publish_locked))
+
+(defn window-preview-selected-local (assembly row)
+    (let ((label (arm64-reader-label (at row 1))))
+        (if (arm64-control-name-member? (at row 1) (window-preview-selected-worker-calls))
+            (text+ assembly ".hidden " label "\n")
+            (let ((declaration (text+ ".global " label "\n")))
+                (let ((position (text-find assembly declaration)))
+                    (arm64-require (< -1 position)
+                        (text+ "Window Preview expected the typed local declaration " label))
+                    (let ((suffix (text-slice assembly (+ position (text-length declaration))
+                                      (text-length assembly))))
+                        (arm64-require (< (text-find suffix declaration) 0)
+                            (text+ "Window Preview duplicated typed local declaration " label))
+                        (text+ (text-slice assembly 0 position) suffix)))))))
+
+(defn window-preview-selected-localize (forms assembly)
+    (if (null? forms) assembly
+        (window-preview-selected-localize (cdr forms)
+            (window-preview-selected-local assembly (car forms)))))
+
+(defn window-preview-selected-companion (forms)
+    (window-preview-selected-localize forms
+        (arm64-standalone-reader-unit forms
+            '((native_buffer_capability 0 "")
+              (session_owner_bytes 0 "laxis_reader_session_owner_bytes")
+              (session_owner_console_gate 1 "laxis_reader_session_owner_console_gate")
+              (session_owner_lock 1 "laxis_reader_session_owner_lock")
+              (session_owner_claim 1 "laxis_owner_session_claim")
+              (session_owner_unlock 1 "laxis_owner_session_unlock")
+              (session_owner_release 1 "laxis_reader_session_owner_release")
+              (session_joint_cleanup_current 1 "laxis_reader_session_joint_cleanup_current")
+              (session_joint_record 1 "laxis_reader_session_joint_record")
+              (worker_program_span 0 "laxis_reader_worker_program_span")
+              (worker_mixed_role 1 "laxis_reader_worker_mixed_role")
+              (worker_console_session_slot 1 "laxis_reader_worker_console_session_slot")
+              (console_window_root_cell 2 "laxis_reader_console_window_root_cell")
+              (studio_owner_storage_base 1 "laxis_reader_studio_owner_storage_base")
+              (heap_mark_disjoint 4 "laxis_reader_heap_mark_disjoint")
+              (preview_attachment_map 6 "mmap")
+              (preview_attachment_unmap 2 "munmap")))))
+
+(defn arm64-studio-session-owner-with-preview (src joint project layout support mode)
+    (window-preview-selected-profile mode)
+    (arm64-require (not (null? joint)) "Window Preview requires the exact joint owner")
+    (text+
+        (arm64-studio-session-owner-with-overlay src false joint false
+            (fn (forms) (window-preview-selected-owner-declarations forms project layout))
+            (window-preview-selected-owner-imports))
+        (window-preview-selected-companion
+            (append (window-preview-selected-layout-declarations project layout) support))))
+
+; For the paired compiler seed only, after the ordinary Window owner has
+; already replaced boot/eval. No Preview callbacks are installed otherwise.
+(defn window-preview-selected-worker-forms (stock active mode)
+    (window-preview-selected-profile mode)
+    (let ((forms (window-console-worker-forms stock active)))
+        (arm64-require (= (length (window-preview-layout-find forms 'worker_console_start_reserved)) 1)
+            "Window Preview requires the existing Window child bootstrap")
+        (map (fn (form)
+                 (if (eq? (at form 1) 'worker_console_start_reserved)
+                     (window-preview-lifecycle-publish-form form)
+                     form))
+             forms)))
+
+(defn window-preview-selected-worker-imports ()
+    '((preview_attached_lease 1 "laxis_reader_preview_attached_lease")
+      (preview_lifecycle_publish_locked 4 "laxis_reader_preview_lifecycle_publish_locked")))
