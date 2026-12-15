@@ -6,6 +6,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.view.MotionEvent;
 import android.view.View;
 
 class GraphicsSurface extends View {
@@ -37,9 +38,23 @@ class GraphicsSurface extends View {
         final int[] pixels;
         final String[] labels;
 
-        private LinkedFrame(int[] pixels, String[] labels) {
+        private final long epoch, generation;
+
+        private LinkedFrame(int[] pixels, String[] labels, long epoch, long generation) {
             this.pixels = pixels;
             this.labels = labels;
+            this.epoch = epoch;
+            this.generation = generation;
+        }
+
+        boolean acceptsTouch() { return epoch > 0 && generation > 0; }
+
+        byte[] touchPacket(int action, int x, int y) {
+            if (!acceptsTouch() || (action != MotionEvent.ACTION_DOWN &&
+                    action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL)) return null;
+            return java.nio.ByteBuffer.allocate(56).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    .putLong(1).putLong(epoch).putLong(generation).putLong(1)
+                    .putLong(action).putLong(x).putLong(y).array();
         }
 
         static LinkedFrame decode(byte[] bytes, int used) {
@@ -47,8 +62,7 @@ class GraphicsSurface extends View {
             java.nio.ByteBuffer wire = java.nio.ByteBuffer.wrap(bytes, 0, used)
                     .order(java.nio.ByteOrder.LITTLE_ENDIAN);
             if (wire.getLong() != 1) return null;
-            wire.getLong(); // Session epoch; reserved for input.
-            wire.getLong(); // Window generation; reserved for input.
+            long epoch = wire.getLong(), generation = wire.getLong();
             long words = wire.getLong(), count = wire.getLong();
             int width = wire.getInt(), height = wire.getInt();
             if (width < 1 || width > 4096 || height < 1 || height > 4096 ||
@@ -76,7 +90,7 @@ class GraphicsSurface extends View {
                 labels[first + 3] = Long.toString(w);
                 labels[first + 4] = Long.toString(h);
             }
-            return new LinkedFrame(frame, labels);
+            return new LinkedFrame(frame, labels, epoch, generation);
         }
     }
 
