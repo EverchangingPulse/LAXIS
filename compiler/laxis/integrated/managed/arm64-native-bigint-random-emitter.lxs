@@ -5,7 +5,8 @@
         (append '((native_buffer_capability 0 "")
           (big_random_load 2 "laxis_native_bigint_load")
           (big_random_store 3 "laxis_native_bigint_store")
-          (big_random_box 3 "laxis_native_box_bigint"))
+          (big_random_box 3 "laxis_native_box_bigint")
+          (big_random_copy 3 "laxis_native_random_copy_width"))
             (list (list 'big_random_buffer 1 buffer)
                   (list 'big_random_release 2 release)
                   (list 'big_random_fill 2 fill))))
@@ -15,4 +16,9 @@
         "    ldr x0,[x0]\n    bl laxis_arena_bigint_view\n"
         "    mov x2,x1\n    mov x1,x0\n    mov x0,x19\n"
         "    ldp x19,x30,[sp],#16\n    b laxis_reader_big_random_box_view\n"
-        ".size laxis_native_big_random,.-laxis_native_big_random\n")))
+        ".size laxis_native_big_random,.-laxis_native_big_random\n"
+        ".global laxis_native_random_copy_width\n.hidden laxis_native_random_copy_width\n"
+        ".type laxis_native_random_copy_width,%function\n"
+        "laxis_native_random_copy_width:\n    stp x19,x30,[sp,#-16]!\n    mov x19,x2\n"
+        "    bl memcpy\n    mov x0,x19\n    ldp x19,x30,[sp],#16\n    ret\n"
+        ".size laxis_native_random_copy_width,.-laxis_native_random_copy_width\n")))

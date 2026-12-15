@@ -46,18 +46,34 @@
                 (big_random_retry bound size draw capacity size (- high 1)))
             (big_random_retry bound size draw capacity size (big_random_mask_from high 1)))))
 
-(defn big_random_box_view ((env :i64) (bound :i64) (length :i64)) :i64
+(defn big_random_positive_size ((bound :i64) (length :i64)) :i64
     (if (if (< 0 length) (if (< 1048576 length) 0 (= (= bound 0) 0)) 0)
         (let ((leading (big_random_load bound (- length 1))))
-            (if (if (< leading 128)
-                    (if (= leading 0)
-                        (if (< 1 length) (= (< (big_random_load bound (- length 2)) 128) 0) 0)
-                        1) 0)
-                (let ((size (if (= leading 0) (- length 1) length)))
-                    (let ((draw (big_random_buffer length)))
-                        (if (= draw 0) -53
-                            (let ((used (big_random_sample bound size draw length)))
-                                (big_random_release draw
-                                    (if (< used 0) used (big_random_box env draw used)))))))
+            (if (< leading 128)
+                (if (= leading 0)
+                    (if (if (< 1 length) (= (< (big_random_load bound (- length 2)) 128) 0) 0)
+                        (- length 1) -52)
+                    length)
                 -52))
         -52))
+
+(defn big_random_box_view ((env :i64) (bound :i64) (length :i64)) :i64
+    (let ((size (big_random_positive_size bound length)))
+        (if (< size 0) size
+            (let ((draw (big_random_buffer length)))
+                (if (= draw 0) -53
+                    (let ((used (big_random_sample bound size draw length)))
+                        (big_random_release draw
+                            (if (< used 0) used (big_random_box env draw used)))))))))
+
+; This entry runs under the lazy memo's existing claim. It does not publish
+; readiness or alter its length. Neither scratch nor partial draws escape.
+(defn big_random_stage_memo ((bound :i64) (length :i64) (memo :i64) (capacity :i64)) :i64
+    (let ((size (big_random_positive_size bound length)))
+        (if (< size 0) size
+            (if (if (= memo 0) 1 (< capacity length)) -53
+                (let ((draw (big_random_buffer length)))
+                    (if (= draw 0) -53
+                        (let ((used (big_random_sample bound size draw length)))
+                            (big_random_release draw
+                                (if (< used 0) used (big_random_copy memo draw used))))))))))
