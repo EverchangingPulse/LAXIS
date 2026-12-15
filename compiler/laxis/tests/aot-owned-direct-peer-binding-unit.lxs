@@ -1,0 +1,36 @@
+; Load after aot-owned-direct-import-unit.lxs for its line-based host reader.
+(def peer-bind-dependency "(defn dependency-leaf (x) x)\n(defn sibling (x) x)")
+(def peer-bind-reordered "(defn sibling (x) x)\n(defn dependency-leaf (x) x)")
+(def peer-bind-changed "(defn dependency-leaf (x) (+ x 1))\n(defn sibling (x) x)")
+
+(defn peer-bind-test (unused)
+    (let ((a (direct-test-sources peer-bind-dependency direct-test-root))
+          (b (direct-test-sources peer-bind-reordered direct-test-root))
+          (c (direct-test-sources peer-bind-changed direct-test-root)))
+        (let ((one (arm64-aot-owned-direct-peer "main.lxs" a 1))
+              (two (arm64-aot-owned-direct-peer "main.lxs" b 1))
+              (three (arm64-aot-owned-direct-peer "main.lxs" c 1)))
+            (assert-equal (car one) (car two))
+            (assert-equal 0 (at (at one 1) 5))
+            (assert-equal 1 (at (at two 1) 5))
+            ; Full owner source freshness is separate: an unchanged root
+            ; binding proof says nothing about the edited dependency body.
+            (assert-equal one three)
+            (assert-equal true (arm64-aot-owned-direct-peer-matches? "main.lxs" a 1 one))
+            (assert-equal true (arm64-aot-owned-direct-peer-matches? "main.lxs" b 1 two))
+            (assert-equal false (arm64-aot-owned-direct-peer-matches? "main.lxs" b 1 one))
+            (let ((payload (at (car one) 1)))
+                ; Offset 28 is the first legacy padded source byte. Replace
+                ; its space with a tab without changing lengths or header.
+                (assert-equal " " (text-slice payload 28 29))
+                (let ((changed (text+ (text-slice payload 0 28)
+                                  (codepoints->text (list 9))
+                                  (text-slice payload 29 (text-length payload)))))
+                    (assert-equal (text-length payload) (text-length changed))
+                    (assert-equal false (arm64-aot-owned-direct-peer-matches? "main.lxs" a 1
+                        (list (list 'peer-artifact changed) (at one 1) (at one 2))))))
+            (assert-equal false (arm64-aot-owned-direct-peer-matches? "main.lxs" a 1
+                (list (car one) (at one 1) '(17 59 2 2 16))))
+            (assert-equal false (arm64-aot-owned-direct-peer-matches? "main.lxs" a 1
+                (list (car one) (at one 1))))
+            (list true "Exact named bytes, binding, and physical facts; all-source lease still required"))))

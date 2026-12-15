@@ -1,0 +1,22 @@
+; Owner-local comparison, not a loader, receipt, or source freshness check.
+; The trusted side is regenerated from the owner's complete exact snapshot.
+; The candidate supplies neither offsets nor peer signatures to compilation.
+(defn arm64-aot-direct-peer-row-matches? (actual expected)
+    (if (null? expected) (null? actual)
+        (if (cons? actual)
+            (if (eq? (car actual) (car expected))
+                (arm64-aot-direct-peer-row-matches? (cdr actual) (cdr expected))
+                false)
+            false)))
+
+(defn arm64-aot-direct-peer-check (actual expected)
+    (if (null? expected) (null? actual)
+        (if (cons? actual)
+            (if (arm64-aot-direct-peer-row-matches? (car actual) (car expected))
+                (arm64-aot-direct-peer-check (cdr actual) (cdr expected))
+                false)
+            false)))
+
+(defn arm64-aot-owned-direct-peer-matches? (entry sources caller-index candidate)
+    (arm64-aot-direct-peer-check candidate
+        (arm64-aot-owned-direct-peer entry sources caller-index)))
