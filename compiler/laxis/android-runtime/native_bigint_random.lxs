@@ -1,0 +1,63 @@
+; Native positive BigInt sampler. "bound" is a borrowed immutable view from
+; laxis_arena_bigint_view; "draw" is owner-private scratch, never a memo slot.
+(defn big_random_top ((bytes :i64) (size :i64)) :i64
+    (if (< 0 size)
+        (if (= (big_random_load bytes (- size 1)) 0)
+            (big_random_top bytes (- size 1)) size) 0))
+
+(defn big_random_mask_from ((top :i64) (mask :i64)) :i64
+    (if (< mask top) (big_random_mask_from top (+ (* mask 2) 1)) mask))
+
+(defn big_random_less ((draw :i64) (bound :i64) (size :i64)) :i64
+    (if (< 0 size)
+        (let ((d (big_random_load draw (- size 1))) (b (big_random_load bound (- size 1))))
+            (if (= d b) (big_random_less draw bound (- size 1)) (< d b))) 0))
+
+(defn big_random_commit_width ((draw :i64) (size :i64) (capacity :i64)) :i64
+    (let ((used (big_random_top draw size)))
+        (if (= used 0)
+            (if (= (big_random_store draw 0 0) 0) 1 -53)
+            (if (< (big_random_load draw (- used 1)) 128) used
+                (if (< used capacity)
+                    (if (= (big_random_store draw used 0) 0) (+ used 1) -53)
+                    -53)))))
+
+(defn big_random_retry ((bound :i64) (size :i64) (draw :i64) (capacity :i64)
+                        (sample :i64) (mask :i64)) :i64
+    (let ((status (big_random_fill draw sample)))
+        (if (= status 0)
+            (let ((masked (big_random_store draw (- sample 1)
+                              (bit-and (big_random_load draw (- sample 1)) mask))))
+                (if (= masked 0)
+                    (if (if (< sample size) 1 (big_random_less draw bound size))
+                        (big_random_commit_width draw sample capacity)
+                        (big_random_retry bound size draw capacity sample mask))
+                    masked))
+            status)))
+
+(defn big_random_sample ((bound :i64) (size :i64) (draw :i64) (capacity :i64)) :i64
+    (let ((high (big_random_load bound (- size 1))))
+        ; Restrict to bit-width(bound-1), without copying or mutating the bound.
+        (if (if (= (bit-and high (- high 1)) 0)
+                (= (big_random_top bound (- size 1)) 0) 0)
+            (if (= high 1)
+                (if (= size 1) (big_random_commit_width draw 0 capacity)
+                    (big_random_retry bound size draw capacity (- size 1) 255))
+                (big_random_retry bound size draw capacity size (- high 1)))
+            (big_random_retry bound size draw capacity size (big_random_mask_from high 1)))))
+
+(defn big_random_box_view ((env :i64) (bound :i64) (length :i64)) :i64
+    (if (if (< 0 length) (if (< 1048576 length) 0 (= (= bound 0) 0)) 0)
+        (let ((leading (big_random_load bound (- length 1))))
+            (if (if (< leading 128)
+                    (if (= leading 0)
+                        (if (< 1 length) (= (< (big_random_load bound (- length 2)) 128) 0) 0)
+                        1) 0)
+                (let ((size (if (= leading 0) (- length 1) length)))
+                    (let ((draw (big_random_buffer length)))
+                        (if (= draw 0) -53
+                            (let ((used (big_random_sample bound size draw length)))
+                                (big_random_release draw
+                                    (if (< used 0) used (big_random_box env draw used)))))))
+                -52))
+        -52))
