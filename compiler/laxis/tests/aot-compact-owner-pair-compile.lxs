@@ -1,0 +1,132 @@
+; Bounded native compiler callback proof. No Studio UI/activation target
+; selects this linked declaration. The input is copied by the existing
+; private transfer, not by an evaluator or a second rendering of source.
+(defn compact-pair-compiler-emit (catalogue root fixture packets callback)
+    (let ((defs (append (compact-owner-exact-definitions catalogue root fixture "transfer")
+                    (read (text+ "(" (read-text-file packets) "\n)"))
+                    (read (text+ "(" (read-text-file callback) "\n)")))))
+        (let ((wide (filter (fn (row) (< 8 (at row 1))) (compact-owner-targets defs))))
+            (let ((forms (map (fn (form) (launch-boxed-selection-pack-definition form wide)) defs)))
+                (let ((targets (compact-owner-targets forms)))
+                    (list true (text+
+                        (apply text+ (map (fn (form)
+                            (let ((target (arm64-boxed-target (at form 1) targets)))
+                                (compact-owner-native-entry form (at target 2) targets)))
+                            forms))
+                        (compact-owner-native-export targets 'compact-owner-capture-seed "laxis_test_owner_capture_seed")
+                        (compact-owner-native-export targets 'studio-project-compile-pair "laxis_test_owner_compile_pair")
+                        (compact-owner-native-export targets 'compact-owner-compile-copied-capture "laxis_test_owner_old_compile")
+                        ".section .note.GNU-stack,\"\",%progbits\n")))))))
+
+(defn compact-pair-owner-emit (source fixture expected)
+    (let ((base (read source)) (extra (read (text+ "(" (read-text-file fixture) "\n)"))))
+        (let ((forms (append (filter (fn (form) (not (eq? (at form 1) 'pair_test_main))) base)
+                        (filter (fn (form) (text-prefix? (text+ (at form 1)) "pair_compile_")) extra)
+                         '((defn pair_test_main ((argc :i64)) :i64 (pair_compile_main argc))))))
+            (list true (aot-compiler-owner-pair-program forms
+                '((pair_compile_seed 3 "laxis_test_owner_capture_seed")
+                  (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+                  (cc_kind 3 "laxis_reader_cc_kind")
+                  (cc_field 4 "laxis_reader_cc_field")
+                  (pair_compile_entry 3 "laxis_test_owner_compile_pair")
+                  (pair_compile_old 3 "laxis_test_owner_old_compile")
+                  (pair_compile_env_init 6 "laxis_environment_init")
+                  (pair_compile_inert_services 6 "laxis_reader_studio_worker_private_services")
+                  (pair_compile_compare 3 ".Lpair_compile_compare")
+                  (pair_compile_measure 2 ".Lpair_compile_measure"))
+                (text+ (read-text-file expected)
+                    ".text\n.Lpair_compile_compare:\n  cmp x2,#0\n  b.ne 1f\n"
+                    "  adrp x2,.Lexpected_image\n  add x2,x2,:lo12:.Lexpected_image\n"
+                    "  ldr x3,=.Lexpected_image_end-.Lexpected_image\n  b 2f\n"
+                    "1: adrp x2,.Lexpected_events\n  add x2,x2,:lo12:.Lexpected_events\n"
+                    "  ldr x3,=.Lexpected_events_end-.Lexpected_events\n"
+                    "2: cmp x1,x3\n  b.ne 3f\n  mov x1,x2\n  mov x2,x3\n  b memcmp\n"
+                    "3: mov x0,#1\n  ret\n"
+                    ".Lpair_compile_measure:\n  mov x2,x1\n  mov x1,x0\n"
+                    "  adrp x0,.Lpair_measure_fmt\n  add x0,x0,:lo12:.Lpair_measure_fmt\n  b printf\n"
+                    ".section .rodata\n.Lpair_measure_fmt: .asciz \"compiler-slots=%ld status=%ld\\n\"\n"
+                    ".section .note.GNU-stack,\"\",%progbits\n"))))))
+
+(defn compact-pair-host-expectation (unused)
+    (let ((capture (compact-owner-capture-seed)))
+        (let ((pair (studio-project-compile-pair capture)))
+            (list true (text+
+                ".section .rodata\n.balign 8\n.Lexpected_image:\n"
+                (apply text+ (map (fn (byte) (text+ ".byte " byte "\n")) (car pair)))
+                ".Lexpected_image_end:\n.balign 8\n.Lexpected_events:\n"
+                (apply text+ (map (fn (byte) (text+ ".byte " byte "\n")) (at pair 1)))
+                ".Lexpected_events_end:\n")))))
+
+(defn pair_compile_env () :i64 (static_word_buffer 3394))
+
+(defn pair_compile_init ((env :i64) (arena :i64)) :i64
+    (let ((initialized (pair_compile_env_init env arena (+ env 18496) 16 (+ env 18752) 256)))
+        (if (= initialized 0)
+            (pair_compile_inert_services env (+ env 26944) 0 64 0 64)
+            initialized)))
+
+(defn pair_compile_ready ((receipt :i64) (scope :i64) (owner :i64)) :i64
+    (if (if (pco_blank scope 0) (pair_discoverable receipt owner scope 37) 0)
+        (let ((base (word_buffer_get receipt 4 7))
+              (image_length (word_buffer_get receipt 5 7))
+              (packet_length (word_buffer_get receipt 6 7)))
+            (if (if (= (pair_compile_compare base image_length 0) 0)
+                    (= (pair_compile_compare (+ base 16384) packet_length 1) 0) 0)
+                (if (= (pair_retire receipt owner scope 37) 0)
+                    (if (pair_empty receipt 0) 0 6) 5)
+                4))
+        3))
+
+(defn pair_compile_checked ((receipt :i64) (owner :i64) (scope :i64)
+                            (value :i64) (argc :i64)) :i64
+    (let ((status (pair_seal_and_release receipt owner scope 37 value)))
+        (if (= argc 1)
+            (if (= status 0) (pair_compile_ready receipt scope owner) 62)
+            (if (if (= status -52) (if (pco_blank scope 0)
+                    (pair_empty receipt 0) 0) 0)
+                70 71))))
+
+(defn pair_compile_invoke ((owner :i64) (scope :i64)
+                           (env :i64) (receipt :i64) (argc :i64)) :i64
+    (let ((child (pco_slot scope 4)))
+        (let ((ready (pair_compile_init env child)))
+            (if (= ready 0)
+                (let ((args (+ env 27144)))
+                    (let ((saved (word_buffer_set args 0 1 (pco_slot scope 5))))
+                        (let ((value (if (= argc 1) (pair_compile_entry env args 1)
+                                                       (pair_compile_old env args 1))))
+                            (let ((recorded (pair_compile_measure (word_buffer_get child 0 4)
+                                              (if (< value 0) value 0))))
+                                (if (< value 0)
+                                    (let ((closed (pco_close scope 37))) 61)
+                                    (pair_compile_checked receipt owner scope value argc))))))
+                (let ((closed (pco_close scope 37))) 63)))))
+
+(defn pair_compile_main ((argc :i64)) :i64
+    (let ((parent (pair_test_parent)) (scope (pair_test_scope))
+          (owner (pair_test_owner)) (receipt (pair_test_receipt)) (env (pair_compile_env)))
+        (let ((arena (pair_test_init parent 1310752 8192 1048576))
+              (active (pair_test_set 1 37)))
+            (if (= arena 0)
+                (if (= (pair_compile_init env parent) 0)
+                    (let ((capture (pair_compile_seed env 0 0)))
+                        (if (< capture 0) 65
+                            (if (= (pco_open scope 37 37 parent 163844 capture) 0)
+                                (pair_compile_invoke owner scope env receipt argc)
+                                66)))
+                    67)
+                68))))
+
+; Both entries are invoked against the same copied-capture contract. Running
+; in baseline mode deliberately exercises the unmodified byte-only callback.
+(defn compact-pair-contract-test (mode)
+    (let ((capture (compact-owner-capture-seed)))
+        (let ((result (if (eq? mode "baseline")
+                          (compact-owner-compile-copied-capture capture)
+                          (studio-project-compile-pair capture))))
+            (arm64-require (if (= (length result) 2)
+                (if (cons? (car result)) (cons? (at result 1)) false) false)
+                "Expected paired compiler result: image octets and event packet")
+            (assert-equal (compact-owner-compile-copied-capture capture) (car result))
+            (assert-equal "LAXEVT1\n" (event-packet-test-field (at result 1) 0 8))
+            (list true "PASS exact copied-capture paired callback contract"))))

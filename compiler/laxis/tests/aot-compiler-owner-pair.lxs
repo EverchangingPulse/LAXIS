@@ -1,9 +1,12 @@
 ; Native unit only. Actual mmap/RO/munmap and compiler arena/copy helpers.
 ; Fault imports are local to this fixture, not available in Studio.
 (defn aot-compiler-owner-pair-emit (source)
-    (list true (text+
-        (arm64-standalone-reader-unit (read source)
-            (append (aot-compiler-owner-transfer-base-imports)
+    (list true (aot-compiler-owner-pair-program (read source) nil "")))
+
+(defn aot-compiler-owner-pair-program (forms imports extension)
+    (text+
+        (arm64-standalone-reader-unit forms
+            (append imports (aot-compiler-owner-transfer-base-imports)
                 '((pco_unmap 2 "laxis_reader_pair_test_child_unmap")
                   (pco_test_fail_unmap 0 "laxis_reader_pair_test_noop")
                   (pco_test_arena_init 4 "laxis_arena_init")
@@ -28,7 +31,7 @@
         ".Lpair_manifest: .ascii \"root.lxd\"\n.Lpair_metadata: .ascii \"validated manifest!\"\n"
         ".Lpair_octets: .ascii \"LAXAOT2\\n\"\n  .byte 0,1,128,255\n"
         ".bss\n.balign 8\n.Lpair_parent_data: .skip 1310752\n"
-        ".section .note.GNU-stack,\"\",%progbits\n")))
+        ".section .note.GNU-stack,\"\",%progbits\n" extension))
 
 (defn pair_test_noop () :i64 0)
 (defn pair_test_owner () :i64 (static_word_buffer 8))

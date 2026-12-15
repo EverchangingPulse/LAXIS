@@ -1,0 +1,6 @@
+; Private typed Studio callback; selected only by a build-owned compiler
+; catalogue. The caller has copied the validated Project Run receipt into
+; the isolated compiler arena. Only the entry and source list compile;
+; manifest/source freshness rows remain with the release controller.
+(defn studio-project-compile-pair (capture)
+    (arm64-aot-owned-compile-with-events (at capture 1) (at capture 2)))
