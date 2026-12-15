@@ -1,0 +1,21 @@
+; Private projector for trusted, already-admitted guest argument vectors.
+; Native transport faults are not guest conditions. Numbers 0/1/2 denote
+; create/arrive/await; positive boxed handles and already-encoded errors
+; pass through without allocating another condition.
+(defn checkpoint_condition_reason ((operation :i64) (status :i64)) :i64
+    (if (if (< operation 0) 0 (< operation 3))
+        (if (= status -51) 0
+            (if (if (= status -52) (< 0 operation) 0) 1
+                (if (if (= status -56) (if (= operation 1) 0 1) 0) 2
+                    (if (= status -57)
+                        (if (= operation 0) 3 (if (= operation 2) 4 -1))
+                        (if (if (= status -54) (= operation 1) 0) 5 -1)))))
+        -1))
+
+(defn checkpoint_project_status ((env :i64) (operation :i64) (status :i64)) :i64
+    (let ((reason (checkpoint_condition_reason operation status)))
+        (if (< reason 0) status
+            (let ((message (checkpoint_condition_text env reason)))
+                (if (< message 0) message
+                    (let ((type (checkpoint_condition_type env (= reason 2))))
+                        (if (< type 0) type (checkpoint_condition_raise env message type))))))))

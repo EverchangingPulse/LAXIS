@@ -1,0 +1,45 @@
+; Compare the native condition against independent oracle byte literals.
+; A genuine worker environment owns both the result and its condition.
+(defn checkpoint_test_equal_bytes ((a :i64) (b :i64) (n :i64)) :i64
+    (if (= n 0) 1
+        (if (= (fixture_u8 a (- n 1)) (fixture_u8 b (- n 1)))
+            (checkpoint_test_equal_bytes a b (- n 1)) 0)))
+
+(defn checkpoint_test_condition ((env :i64) (op :i64) (status :i64)
+                                 (name :i64) (name_size :i64)
+                                 (message :i64) (size :i64)) :i64
+    (let ((err (checkpoint_project_status env op status)))
+        (let ((condition (fixture_condition env err)))
+            (if (< 0 condition)
+                (let ((arena (fixture_arena env)))
+                    (let ((words (fixture_words arena))
+                          (kind (fixture_field env condition 0))
+                          (text (fixture_field env condition 1)))
+                        (if (= kind (fixture_intern env name name_size))
+                            (if (= (fixture_text_size arena words text) size)
+                                (if (checkpoint_test_equal_bytes (fixture_text_base arena words text) message size)
+                                    (if (= (fixture_field env condition 2) 0)
+                                        (= (fixture_field env condition 3) 0) 0) 0) 0) 0)))
+                0))))
+
+(defn checkpoint_test_pass_through ((env :i64)) :i64
+    (if (= (checkpoint_project_status env 0 17) 17)
+        (if (= (checkpoint_project_status env 1 -50) -50)
+            (if (= (checkpoint_project_status env 2 -53) -53)
+                (if (= (checkpoint_project_status env 2 -54) -54)
+                    (if (= (checkpoint_project_status env 1 -57) -57)
+                        (if (= (checkpoint_project_status env 0 -52) -52)
+                            (if (= (checkpoint_project_status env 9 -51) -51)
+                                (= (checkpoint_project_status env 1 -1048596) -1048596) 0) 0) 0) 0) 0) 0) 0))
+
+(defn checkpoint-test-cases ()
+    '((0 -51 ":runtime-error" "incorrect argument count")
+      (1 -51 ":runtime-error" "incorrect argument count")
+      (2 -51 ":runtime-error" "incorrect argument count")
+      (1 -52 ":runtime-error" "expected checkpoint")
+      (2 -52 ":runtime-error" "expected checkpoint")
+      (0 -56 ":type-error" "expected integer")
+      (2 -56 ":type-error" "expected integer")
+      (0 -57 ":runtime-error" "invalid checkpoint count")
+      (2 -57 ":runtime-error" "timeout must be between 0 and 60000 milliseconds")
+      (1 -54 ":runtime-error" "checkpoint already complete")))

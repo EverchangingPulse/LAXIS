@@ -1,0 +1,31 @@
+; Private checkpoint condition names and messages. The literal loader
+; uses the same bounded byte encoding as the timer condition bridge.
+(defn checkpoint-condition-messages ()
+    '("incorrect argument count" "expected checkpoint" "expected integer"
+      "invalid checkpoint count" "timeout must be between 0 and 60000 milliseconds"
+      "checkpoint already complete"))
+
+(defn checkpoint-condition-literal-label (index)
+    (text+ ".Lcheckpoint_condition_literal_" index))
+
+(defn checkpoint-condition-assembly ()
+    (let ((messages (checkpoint-condition-messages)) (index 0))
+        (let ((branches (for/list ((message messages))
+                           (let ((label (checkpoint-condition-literal-label index)))
+                               (set index (+ index 1))
+                               (text+ "    cmp x1, #" (- index 1) "\n    b.eq " label "\n")))))
+            (set index 0)
+            (text+ ".text\n.p2align 2\n.hidden laxis_checkpoint_condition_message\n"
+                "laxis_checkpoint_condition_message:\n" (apply text+ branches)
+                "    mov x0, #-52\n    ret\n"
+                (apply text+ (for/list ((message messages))
+                    (let ((label (checkpoint-condition-literal-label index)))
+                        (set index (+ index 1))
+                        (timer-condition-load-literal label message "laxis_native_startup_literal_text"))))
+                ".p2align 2\n.hidden laxis_checkpoint_condition_type\n"
+                "laxis_checkpoint_condition_type:\n"
+                "    cbz x1, .Lcheckpoint_condition_runtime\n"
+                (timer-condition-load-literal ".Lcheckpoint_condition_type_error" ":type-error"
+                    "laxis_native_intern_build_symbol")
+                (timer-condition-load-literal ".Lcheckpoint_condition_runtime" ":runtime-error"
+                    "laxis_native_intern_build_symbol")))))
