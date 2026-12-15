@@ -1,0 +1,17 @@
+; Preview reserves one optional pointer after the complete Project
+; trailing storage, including requests and stat scratch. The lease itself
+; is separately owned; neither this location nor its contents are wire data.
+(defn session_preview_slot ((owner :i64)) :i64
+    (+ owner (project_profile_extent)))
+
+(defn session_preview_bytes () :i64 (+ (session_preview_slot 0) 8))
+
+; The caller has already selected the Preview allocation profile.
+; Refuse the old shorter allocation or a different future layout before
+; even computing the address. This is geometry, not an owner lookup.
+(defn session_preview_slot_checked ((owner :i64) (allocated :i64)) :i64
+    (if (if (= allocated (session_preview_bytes))
+            (if (< 0 owner) (= (bit-and owner 7) 0) 0) 0)
+        (if (< owner (- 9223372036854775807 allocated))
+            (session_preview_slot owner) -52)
+        -52))

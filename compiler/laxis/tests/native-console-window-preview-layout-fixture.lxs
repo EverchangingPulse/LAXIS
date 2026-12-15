@@ -1,0 +1,20 @@
+; The fixture uses exact stock size/offset declarations and selected
+; allocator output, without activating any Studio or Project service.
+(defn preview_layout_fixture () :i64
+    (let ((base 4096) (bytes (session_owner_bytes)))
+        (if (= (session_condition_slot 0) 1870456)
+          (if (= (session_condition_bytes) 1870464)
+            (if (= (project_profile_slot 0) (session_condition_bytes))
+              (if (= (project_profile_state 0) 1870472)
+                (if (= (project_profile_stat 0) 1870496)
+                  (if (= (session_preview_slot 0) (project_profile_extent))
+                    (if (= (session_preview_slot 0) 1870688)
+                      (if (= bytes 1870696)
+                        (if (= (session_preview_slot_checked base bytes) (+ base 1870688))
+                          (if (= (session_preview_slot_checked base (session_condition_slot 0)) -52)
+                            (if (= (session_preview_slot_checked base (session_condition_bytes)) -52)
+                              (if (= (session_preview_slot_checked base (project_profile_extent)) -52)
+                                (if (= (session_preview_slot_checked (+ base 1) bytes) -52)
+                                  (if (= (session_preview_slot_checked 9223372036854775800 bytes) -52)
+                                    (if (= (session_preview_slot_checked 0 bytes) -52) 0 15)
+                                    14) 13) 12) 11) 10) 9) 8) 7) 6) 5) 4) 3) 2) 1)))

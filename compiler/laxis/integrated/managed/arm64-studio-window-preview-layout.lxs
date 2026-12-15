@@ -1,0 +1,37 @@
+; Private allocator overlay. Reader/compiler profile selection must issue
+; exactly one effective owner size before composing this overlay. Project
+; layout declarations alone do not install a Project compiler service.
+(defn window-preview-project-layout-names ()
+    '(project_profile_slot project_profile_state project_profile_stat project_profile_extent))
+
+(defn window-preview-layout-names ()
+    '(session_preview_slot session_preview_bytes session_preview_slot_checked))
+
+(defn window-preview-layout-find (forms name)
+    (filter (fn (form) (eq? (at form 1) name)) forms))
+
+(defn window-preview-layout-import (forms stock name)
+    (let ((reference (window-preview-layout-find stock name))
+          (effective (window-preview-layout-find forms name)))
+        (arm64-require (= (length reference) 1) (text+ "Window Preview layout declaration " name " missing or duplicated"))
+        (if (null? effective) reference
+            (do (arm64-require (= effective reference) (text+ "Window Preview layout declaration " name " conflicts"))
+                nil))))
+
+(defn window-preview-layout-select (forms project layout active?)
+    (if active?
+        (do
+            (arm64-require (= (length (window-preview-layout-find forms 'session_owner_bytes)) 1)
+                "Window Preview expected one effective owner allocation")
+            (let ((project-layout (apply append (map (fn (name)
+                                        (window-preview-layout-import forms project name))
+                                        (window-preview-project-layout-names))))
+                  (preview-layout (apply append (map (fn (name)
+                                        (window-preview-layout-import forms layout name))
+                                        (window-preview-layout-names)))))
+                (append (map (fn (form)
+                              (if (eq? (at form 1) 'session_owner_bytes)
+                                  '(defn session_owner_bytes () :i64 (session_preview_bytes))
+                                  form)) forms)
+                        project-layout preview-layout)))
+        forms))
