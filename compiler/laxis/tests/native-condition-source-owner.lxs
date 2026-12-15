@@ -94,7 +94,7 @@
                 (if (= rollback 0) status -109)))
         -110))
 
-(defn condition_source_fixture_dispatch ((owner :i64) (fd :i64) (a :i64)
+(defn condition_source_fixture_run ((owner :i64) (fd :i64) (a :i64)
     (b :i64) (c :i64) (d :i64) (e :i64) (f :i64)) :i64
     (let ((receipt (fixture_receipt)))
         (if (= (owner_resource_release owner receipt) 0)
@@ -117,6 +117,49 @@
                             -84))))
             -95)))
 
+; Synchronously enter real owner lock through the existing test request.
+; This fixture-only lifecycle selector is never present in source arguments.
+(defn condition_source_fixture_dispatch ((owner :i64) (fd :i64) (a :i64)
+    (b :i64) (c :i64) (d :i64) (e :i64) (f :i64)) :i64
+    (let ((phase (fixture_lifecycle -1)) (receipt (fixture_receipt)))
+        (if (= phase 0)
+            (condition_source_fixture_run owner fd a b c d e f)
+            (if (= phase 1)
+                (let ((generation (fixture_begin owner)))
+                    (if (< 0 generation)
+                        (condition_source_copy_start owner generation receipt)
+                        generation))
+                (if (= phase 2) (owner_resource_release owner receipt) -96)))))
+
+(defn condition_source_fixture_before_destroy ((owner :i64) (request :i64) (receipt :i64)) :i64
+    ; Leave a sealed mapping that only the owner can release. Close must
+    ; fail closed without losing the exact mapping or destroying the owner.
+    (let ((parked (fixture_lifecycle 1)))
+        (if (= (fixture_request request) 0)
+            (let ((generation (word_buffer_get receipt 1 5))
+                  (mapped (word_buffer_get receipt 2 5))
+                  (extent (word_buffer_get receipt 3 5))
+                  (stage (fixture_lifecycle 2))
+                  (fault (fixture_faults 1)))
+                (if (= (fixture_request request) -53)
+                    (if (if (= (word_buffer_get receipt 0 5) owner)
+                            (if (= (word_buffer_get receipt 1 5) generation)
+                                (if (= (word_buffer_get receipt 2 5) mapped)
+                                    (if (= (word_buffer_get receipt 3 5) extent)
+                                        (= (word_buffer_get receipt 4 5) 4) 0) 0) 0) 0)
+                        (if (if (fixture_root owner)
+                                (= (owner_resource_release owner receipt) -52) 0)
+                            (if (= (fixture_request request) 0)
+                                (if (if (owner_resource_empty owner receipt)
+                                        (= (word_buffer_get (condition_source_generation_slot owner) 0 1)
+                                           generation) 0)
+                                    0 -97)
+                                -98)
+                            -99)
+                        -100)
+                    -101))
+            -102)))
+
 (defn condition_source_fixture_request ((owner :i64) (page :i64)) :i64
     (let ((request (+ page 64)) (receipt (fixture_receipt)))
         (let ((a (word_buffer_set request 0 9 owner))
@@ -135,7 +178,9 @@
                                 0)
                             (let ((second (fixture_request request)))
                                 (if (= second 0)
-                                    (if (owner_resource_empty owner receipt) 0 13)
+                                    (if (owner_resource_empty owner receipt)
+                                        (condition_source_fixture_before_destroy owner request receipt)
+                                        13)
                                     second))
                             12))
                     result)))))
@@ -150,7 +195,12 @@
                     (if (< initial 0) 4
                         (let ((owner (word_buffer_get page 3 4)))
                             (let ((status (condition_source_fixture_request owner page)))
-                                (let ((done (fixture_destroy owner))) status)))))))))
+                                ; Never call the underlying destructor while a receipt
+                                ; remains pending. The failed owner stays eligible for retry.
+                                (if (if (= status 0)
+                                        (owner_resource_empty owner (fixture_receipt)) 0)
+                                    (fixture_destroy owner)
+                                    status)))))))))
 
 (defn condition_source_fixture_main ((argc :i64) (argv :i64)) :i64
     (if (= argc 2)
@@ -193,6 +243,8 @@
               (fixture_committed 1 ".Lcondition_source_fixture_committed")
               (fixture_preview 1 ".Lcondition_source_fixture_preview")
               (fixture_staged_text 0 ".Lcondition_source_fixture_staged_text_ptr")
+              (fixture_root 1 "laxis_reader_session_joint_root_p")
+              (fixture_lifecycle 1 ".Lcondition_source_fixture_lifecycle")
               (fixture_begin 1 "laxis_reader_session_joint_begin")
               (fixture_dispatch 8 "__real_laxis_studio_dispatch")
               (fixture_request 1 "laxis_reader_studio_owner_session_request")
@@ -256,6 +308,11 @@
             ".hidden laxis_reader_condition_source_copy_failure\n"
             ".text\n.p2align 2\n.Lcondition_source_fixture_receipt_ptr:\n"
             "    adrp x0,.Lcondition_source_fixture_receipt\n    add x0,x0,:lo12:.Lcondition_source_fixture_receipt\n    ret\n"
+            ".Lcondition_source_fixture_lifecycle:\n"
+            "    adrp x9,.Lcondition_source_fixture_lifecycle_flag\n"
+            "    add x9,x9,:lo12:.Lcondition_source_fixture_lifecycle_flag\n"
+            "    cmp x0,#0\n    b.lt 1f\n    str x0,[x9]\n"
+            "1:  ldr x0,[x9]\n    ret\n"
             ".Lcondition_source_fixture_faults:\n"
             "    adrp x9,.Lcondition_source_fixture_fault_flag\n    add x9,x9,:lo12:.Lcondition_source_fixture_fault_flag\n    str x0,[x9]\n    ret\n"
             ".Lcondition_source_fixture_unmap:\n"
@@ -265,5 +322,5 @@
             "    adrp x9,.Lcondition_source_fixture_fault_flag\n    add x9,x9,:lo12:.Lcondition_source_fixture_fault_flag\n    ldr x10,[x9]\n    cmp x10,#2\n"
             "    b.eq 1f\n    b mprotect\n1:  mov x10,#1\n    str x10,[x9]\n    mov x0,#-1\n    ret\n"
             ".bss\n.balign 8\n.Lcondition_source_fixture_receipt: .skip 40\n"
-            ".Lcondition_source_fixture_fault_flag: .skip 8\n.Lcondition_source_fixture_preview_flag: .skip 8\n"
+            ".Lcondition_source_fixture_fault_flag: .skip 8\n.Lcondition_source_fixture_preview_flag: .skip 8\n.Lcondition_source_fixture_lifecycle_flag: .skip 8\n"
             ".hidden laxis_reader_owner_resource_release\n")))

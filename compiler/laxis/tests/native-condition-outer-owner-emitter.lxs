@@ -1,0 +1,150 @@
+; Native emitter for private paired owner plus genuine inner lock bridge.
+; Optional compiler adapter remains separate: no activation dependency.
+(defn emit-condition-outer-owner-proof (outer ledger controller transients fixture)
+    (let ((forms (append (read (text+ "(" (read-text-file outer) "\n)"))
+                        (read (text+ "(" (read-text-file ledger) "\n)"))
+                        (read (text+ "(" (read-text-file controller) "\n)"))
+                        (read (text+ "(" (read-text-file transients) "\n)"))
+                        (if (eq? fixture "no") nil
+                            (read (text+ "(" (read-text-file fixture) "\n)"))))))
+        (let ((snapshot-fixture (text-contains? fixture "native-condition-compile-snapshot.lxs")))
+        (list true
+            (text+ (arm64-standalone-reader-unit forms
+                (append (if snapshot-fixture
+                            '((condition_transient_compiler_close 2 ".Lcondition_snapshot_fail_compiler")
+                              (condition_transient_unmap 2 ".Lcondition_snapshot_fail_work")) nil)
+                  '((native_buffer_capability 0 "")
+                  (condition_outer_map 6 "mmap") (condition_outer_unmap 2 "munmap")
+                  (condition_controller_claim 1 ".Lcondition_outer_claim")
+                  (condition_controller_unlock 1 ".Lcondition_outer_unlock")
+                  (condition_controller_owner_root 1 "laxis_reader_session_joint_root_p")
+                  (condition_controller_owner_live 1 "laxis_reader_session_joint_live")
+                  (condition_controller_owner_lock 1 "laxis_reader_session_owner_lock")
+                  (condition_controller_generation_slot 1 "laxis_reader_session_joint_generation")
+                  (condition_outer_claim 1 ".Lcondition_outer_claim")
+                  (condition_outer_unlock 1 ".Lcondition_outer_unlock")
+                  (condition_outer_owner_root 1 "laxis_reader_session_joint_root_p")
+                  (condition_outer_owner_live 1 "laxis_reader_session_joint_live")
+                  (condition_outer_owner_cleanup 2 "laxis_reader_condition_controller_cleanup_locked")
+                  (condition_outer_owner_retry 2 "laxis_reader_condition_controller_retry_locked")
+                  (condition_transient_compiler_close 2 "laxis_reader_boxed_producer_close")
+                  (condition_transient_protect 3 "mprotect")
+                  (condition_transient_erase 3 "memset")
+                  (condition_transient_unmap 2 "munmap")
+                  (condition_outer_owner_destroy 1 "laxis_studio_owner_destroy")
+                  (owner_resource_current 2 "laxis_reader_condition_controller_current")
+                  (owner_resource_live 1 "laxis_reader_session_joint_live")
+                  (owner_resource_owner_bytes 0 "laxis_reader_session_owner_bytes")
+                  (owner_resource_map 6 "mmap") (owner_resource_unmap 2 "munmap")
+                  (owner_resource_protect 3 "mprotect")
+                  (fixture_claim_inner 1 ".Lcondition_outer_claim")
+                  (fixture_unlock_inner 1 ".Lcondition_outer_unlock")
+                  (fixture_inner_lock 1 "laxis_reader_session_owner_lock")
+                  (fixture_inner_root 1 "laxis_reader_session_joint_root_p")
+                  (fixture_inner_begin 1 "laxis_reader_session_joint_begin")
+                  (fixture_compile_selected 2 "laxis_reader_condition_controller_compile_selected")
+                  (fixture_capture 3 "laxis_reader_condition_source_copy_start")
+                  (fixture_snapshot 5 "laxis_optin_condition_compile_snapshot")
+                  (fixture_install_source 1 ".Lcondition_snapshot_fixture_install")
+                  (fixture_start 8 "laxis_studio_owner_start_json")
+                  (fixture_open 3 "open") (fixture_close 1 "close")
+                  (fixture_map 6 "mmap") (fixture_unmap 2 "munmap")
+                  (fixture_compiler_count 0 ".Lcondition_snapshot_count")
+                  (fixture_fault 1 ".Lcondition_snapshot_fault")
+                  (fixture_erased 0 ".Lcondition_snapshot_erased")
+                  (fixture_parent_arena 1 "laxis_reader_session_owner_arena"))))
+                (apply text+ (map (fn (def) (text+ ".hidden laxis_reader_" (at def 1) "\n")) forms))
+                ".text\n.p2align 2\n.Lcondition_outer_claim:\n"
+                "    ldaxr w9,[x0]\n    cbnz w9,.Lcondition_outer_busy\n"
+                "    mov w9,#1\n    stlxr w10,w9,[x0]\n    cbnz w10,.Lcondition_outer_claim\n"
+                "    mov x0,#1\n    ret\n"
+                ".Lcondition_outer_busy:\n    clrex\n    mov x0,#0\n    ret\n"
+                ".p2align 2\n.Lcondition_outer_unlock:\n"
+                "    stlr wzr,[x0]\n    mov x0,#0\n    ret\n"
+                (if snapshot-fixture
+                    (text+ ".text\n.p2align 2\n.Lcondition_snapshot_fixture_install:\n"
+                        "    stp x19,x30,[sp,#-16]!\n    mov x19,x0\n"
+                        "    adr x1,.Lcondition_snapshot_fixture_source\n"
+                        "    ldr x2,=.Lcondition_snapshot_fixture_source_end-.Lcondition_snapshot_fixture_source\n"
+                        "    bl laxis_native_startup_literal_text\n    cmp x0,#0\n    b.lt 1f\n"
+                        "    mov x3,x0\n    mov x0,x19\n    adr x1,.Lcondition_snapshot_fixture_buffer\n"
+                        "    mov x2,#6\n    bl laxis_native_committed_write\n"
+                        "1:  ldp x19,x30,[sp],#16\n    ret\n"
+                        ".Lcondition_snapshot_fixture_buffer: .ascii \"buffer\"\n"
+                        ".Lcondition_snapshot_fixture_source:\n"
+                        "    .ascii \"(try (error \\\"plain\\\" ) (catch :warning skipped 0) (catch :error c 42))\"\n"
+                        ".Lcondition_snapshot_fixture_source_end:\n"
+                        (condition-snapshot-fault-proof))
+                    "")
+                (if (eq? fixture "no") ""
+                    ".global main\n.set main,laxis_reader_condition_controller_fixture_main\n")
+                ".section .note.GNU-stack,\"\",%progbits\n")))))
+
+
+; Assemble, but never link or execute, the selected compile-only bridge.
+; The fixed compiler cross-unit call is intentionally unresolved.
+(defn emit-condition-controller-compile-proof (path)
+    (let ((forms (read (text+ "(" (read-text-file path) "\n)"))))
+        (list true (text+
+            (arm64-standalone-reader-unit forms
+                '((native_buffer_capability 0 "")
+                  (owner_resource_take 3 "laxis_reader_owner_resource_take")
+                  (owner_resource_release 2 "laxis_reader_owner_resource_release")
+                  (condition_source_copy_start 3 "laxis_reader_condition_source_copy_start")
+                  (condition_outer_borrow_receipt 2 "laxis_reader_condition_outer_borrow_receipt")
+                  (condition_controller_begin 1 "laxis_reader_session_joint_begin")
+                  (condition_controller_compile_only 5 "laxis_optin_condition_compile_snapshot")))
+            (apply text+ (map (fn (def) (text+ ".hidden laxis_reader_" (at def 1) "\n")) forms))))))
+
+(defn emit-condition-snapshot-source (path)
+    (let ((forms (read (text+ "(" (read-text-file path) "\n)"))))
+        (list true (text+
+            (arm64-standalone-reader-unit forms
+                '((native_buffer_capability 0 "")
+                  (condition_source_live 1 "laxis_reader_session_joint_live")
+                  (condition_source_generation_slot 1 "laxis_reader_session_joint_generation")
+                  (condition_source_arena 1 "laxis_reader_session_owner_arena")
+                  (condition_source_words 1 "laxis_reader_circular_session_words")
+                  (condition_source_text_ok 3 "laxis_reader_text_value_ok")
+                  (condition_source_text_size 3 "laxis_reader_text_value_size")
+                  (condition_source_text_base 3 "laxis_reader_text_value_base")
+                  (condition_source_buffer 1 ".Lcondition_snapshot_committed_buffer")
+                  (condition_source_copy 3 "memcpy")
+                  (owner_resource_release 2 "laxis_reader_owner_resource_release")
+                  (owner_resource_seal 3 "laxis_reader_owner_resource_seal")
+                  (owner_resource_allocate 4 "laxis_reader_owner_resource_allocate")))
+            (apply text+ (map (fn (def) (text+ ".hidden laxis_reader_" (at def 1) "\n")) forms))
+            ".text\n.Lcondition_snapshot_committed_buffer:\n"
+            "    adr x1,.Lcondition_snapshot_buffer_key\n    mov x2,#6\n    b laxis_native_committed_read\n"
+            ".Lcondition_snapshot_buffer_key: .ascii \"buffer\"\n"))))
+
+
+(defn condition-snapshot-fault-proof ()
+    (text+
+        ".text\n.p2align 2\n"
+        ".global laxis_test_condition_snapshot_open\n.hidden laxis_test_condition_snapshot_open\n"
+        "laxis_test_condition_snapshot_open:\n"
+        "    adrp x9,.Lcondition_snapshot_count_cell\n    add x9,x9,:lo12:.Lcondition_snapshot_count_cell\n"
+        "    ldr x10,[x9]\n    add x10,x10,#1\n    str x10,[x9]\n"
+        "    b laxis_reader_boxed_run_metadata_open\n"
+        ".Lcondition_snapshot_count:\n"
+        "    adrp x9,.Lcondition_snapshot_count_cell\n    ldr x0,[x9,:lo12:.Lcondition_snapshot_count_cell]\n    ret\n"
+        ".Lcondition_snapshot_fault:\n"
+        "    adrp x9,.Lcondition_snapshot_fault_cell\n    str x0,[x9,:lo12:.Lcondition_snapshot_fault_cell]\n    ret\n"
+        ".Lcondition_snapshot_erased:\n"
+        "    adrp x9,.Lcondition_snapshot_erased_cell\n    ldr x0,[x9,:lo12:.Lcondition_snapshot_erased_cell]\n    ret\n"
+        ".Lcondition_snapshot_fail_compiler:\n"
+        "    adrp x9,.Lcondition_snapshot_fault_cell\n    add x9,x9,:lo12:.Lcondition_snapshot_fault_cell\n"
+        "    ldr x10,[x9]\n    cmp x10,#2\n    b.eq 1f\n    b laxis_reader_boxed_producer_close\n"
+        "1:  str xzr,[x9]\n    mov x0,#-53\n    ret\n"
+        ".Lcondition_snapshot_fail_work:\n"
+        "    adrp x9,.Lcondition_snapshot_fault_cell\n    add x9,x9,:lo12:.Lcondition_snapshot_fault_cell\n"
+        "    ldr x10,[x9]\n    cmp x10,#1\n    b.eq 1f\n    b munmap\n"
+        "1:  str xzr,[x9]\n    mov x10,#0\n"
+        "2:  cmp x10,x1\n    b.hs 3f\n    ldrb w11,[x0,x10]\n    cbnz w11,4f\n"
+        "    add x10,x10,#1\n    b 2b\n"
+        "3:  adrp x9,.Lcondition_snapshot_erased_cell\n    mov x10,#1\n"
+        "    str x10,[x9,:lo12:.Lcondition_snapshot_erased_cell]\n"
+        "4:  mov x0,#-1\n    ret\n"
+        ".bss\n.balign 8\n.Lcondition_snapshot_fault_cell: .skip 8\n"
+        ".Lcondition_snapshot_count_cell: .skip 8\n.Lcondition_snapshot_erased_cell: .skip 8\n"))

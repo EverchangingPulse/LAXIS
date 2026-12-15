@@ -1,0 +1,154 @@
+; Paired opt-in outer allocation. The raw context is known only to the
+; trusted controller that opened it and adopted a successfully started
+; Studio owner. Do not recover it from a naked env, guest value, or TLS.
+; Stock owner allocation, runtime tables, locks, and ABI stay unchanged.
+; The trusted controller exclusively adopts the returned owner once. It
+; must quiesce entrants before it calls close; the gate rejects overlap
+; with an existing request, not dereferences of stale/unmapped contexts.
+; A failing close leaves the pointer live for retry; a successful close
+; invalidates it and the controller clears it before continuing.
+; Header: self, owner, phase, lock; five ledger words start at byte 32.
+; Phase: 1=unattached, 2=active, 3=retiring stock owner, 4=only outer map.
+(defn condition_outer_extent () :i64 16384)
+(defn condition_outer_lock ((context :i64)) :i64 (+ context 24))
+(defn condition_outer_receipt ((context :i64)) :i64 (+ context 32))
+
+(defn condition_outer_valid ((context :i64)) :i64
+    (if (if (< 0 context) (if (= (bit-and context 4095) 0)
+            (word_buffer_valid context 9) 0) 0)
+        (if (= (word_buffer_get context 0 9) context)
+            (let ((phase (word_buffer_get context 2 9)))
+                (if (< 0 phase) (< phase 5) 0))
+            0)
+        0))
+
+(defn condition_outer_allocate () :i64
+    (let ((context (condition_outer_map 0 (condition_outer_extent) 3 34 -1 0)))
+        (if (< 0 context)
+            (let ((self (word_buffer_set context 0 9 context))
+                  (phase (word_buffer_set context 2 9 1)))
+                context)
+            -53)))
+
+(defn condition_outer_attach ((context :i64) (owner :i64)) :i64
+    (if (condition_outer_valid context)
+        (let ((lock (condition_outer_lock context)))
+            (if (= (condition_outer_claim lock) 1)
+                (let ((phase (word_buffer_get context 2 9))
+                      (paired (word_buffer_get context 1 9)))
+                    (let ((status (if (if (= phase 1)
+                                        (if (= paired 0) (condition_outer_owner_root owner) 0) 0)
+                                      (if (owner_resource_empty owner (condition_outer_receipt context))
+                                          (let ((saved (word_buffer_set context 1 9 owner)))
+                                              (word_buffer_set context 2 9 2)) -52)
+                                      -52)))
+                        (let ((released (condition_outer_unlock lock))) status)))
+                -50))
+        -52))
+
+; Take the outer gate before an ordinary inner request. Its native handler
+; keeps the matching context only in its explicitly scoped internal call.
+; There is no public entrance that accepts a context field or reenters it.
+(defn condition_outer_enter ((context :i64) (owner :i64)) :i64
+    (if (condition_outer_valid context)
+        (let ((lock (condition_outer_lock context)))
+            (if (= (condition_outer_claim lock) 1)
+                (if (if (= (word_buffer_get context 2 9) 2)
+                        (= (word_buffer_get context 1 9) owner) 0)
+                    (if (condition_transient_pending context)
+                        (let ((released (condition_outer_unlock lock))) -50)
+                        0)
+                    (let ((released (condition_outer_unlock lock))) -52))
+                -50))
+        -52))
+
+(defn condition_outer_leave ((context :i64) (owner :i64)) :i64
+    (if (if (condition_outer_valid context)
+            (if (= (word_buffer_get context 2 9) 2)
+                (if (= (word_buffer_get context 1 9) owner)
+                    (= (word_buffer_get context 3 9) 1) 0) 0) 0)
+        (condition_outer_unlock (condition_outer_lock context))
+        -52))
+
+(defn condition_outer_borrow_receipt ((context :i64) (owner :i64)) :i64
+    (if (if (condition_outer_valid context)
+            (if (= (word_buffer_get context 2 9) 2)
+                (if (= (word_buffer_get context 1 9) owner)
+                    (if (= (word_buffer_get context 3 9) 1)
+                        (condition_outer_owner_live owner) 0) 0) 0) 0)
+        (condition_outer_receipt context)
+        -52))
+
+(defn condition_outer_pending_scope ((context :i64) (owner :i64)) :i64
+    (if (condition_outer_valid context)
+        (if (= (word_buffer_get context 1 9) owner)
+            (if (= (word_buffer_get context 3 9) 1)
+                (let ((phase (word_buffer_get context 2 9)))
+                    (if (= phase 2) 1 (= phase 3)))
+                0)
+            0)
+        0))
+
+(defn condition_outer_retry ((context :i64) (owner :i64)) :i64
+    (if (condition_outer_valid context)
+        (let ((lock (condition_outer_lock context)))
+            (if (= (condition_outer_claim lock) 1)
+                (let ((status (if (if (= (word_buffer_get context 2 9) 2)
+                                        (if (= (word_buffer_get context 1 9) owner)
+                                            (condition_transient_pending context) 0) 0)
+                                    (condition_outer_owner_retry owner context)
+                                    -52)))
+                    (let ((released (condition_outer_unlock lock))) status))
+                -50))
+        -52))
+
+; Called ONLY by the fixed pre-destroy handler that holds the real inner
+; session lock, synchronously within condition_outer_close's outer gate.
+(defn condition_outer_retire_receipt ((context :i64) (owner :i64)) :i64
+    (if (if (condition_outer_valid context)
+            (if (= (word_buffer_get context 2 9) 3)
+                (if (= (word_buffer_get context 1 9) owner)
+                    (= (word_buffer_get context 3 9) 1) 0) 0) 0)
+        (if (condition_transient_pending context)
+            (let ((drained (condition_transient_drain context)))
+                (if (condition_transient_pending context) -53
+                    (owner_resource_release owner (condition_outer_receipt context))))
+            (owner_resource_release owner (condition_outer_receipt context)))
+        -52))
+
+(defn condition_outer_retire_owner ((context :i64) (owner :i64)) :i64
+    (let ((retired (condition_outer_owner_cleanup owner context)))
+        (if (= retired 0)
+            (if (owner_resource_empty owner (condition_outer_receipt context))
+                (let ((closed (condition_outer_owner_destroy owner)))
+                    (if (= closed 0)
+                        (let ((cleared (word_buffer_set context 1 9 0)))
+                            (word_buffer_set context 2 9 4))
+                        closed))
+                -53)
+            retired)))
+
+(defn condition_outer_retire ((context :i64)) :i64
+    (let ((phase (word_buffer_get context 2 9)) (owner (word_buffer_get context 1 9)))
+        (if (= phase 4)
+            (if (= owner 0) 0 -52)
+            (if (= phase 1)
+                (if (= owner 0) (word_buffer_set context 2 9 4) -52)
+                (if (< 0 owner)
+                    (if (= (word_buffer_set context 2 9 3) 0)
+                        (condition_outer_retire_owner context owner)
+                        -53)
+                    -52)))))
+
+(defn condition_outer_close ((context :i64)) :i64
+    (if (condition_outer_valid context)
+        (let ((lock (condition_outer_lock context)))
+            (if (= (condition_outer_claim lock) 1)
+                (let ((status (condition_outer_retire context)))
+                    (if (= status 0)
+                        (if (= (condition_outer_unmap context (condition_outer_extent)) 0)
+                            0
+                            (let ((released (condition_outer_unlock lock))) -53))
+                        (let ((released (condition_outer_unlock lock))) status)))
+                -50))
+        -52))

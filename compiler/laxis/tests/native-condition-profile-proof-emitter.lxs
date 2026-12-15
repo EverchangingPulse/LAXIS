@@ -464,3 +464,79 @@
             ".Lcondition_probe_env: .skip 18496\n.Lcondition_probe_frames: .skip 256\n"
             ".Lcondition_probe_rows: .skip 8192\n.Lcondition_probe_services: .skip 200\n"
             ".section .note.GNU-stack,\"\",%progbits\n")))
+
+(defn condition-selected-proof-failure? (form bindings)
+    (try (do (arm64-condition-selected-source-pack form bindings) false)
+        (catch condition failure true)))
+
+(defn emit-condition-selected-source-pack-proof (scalar)
+    (let ((stock (condition-profile-form 'run-selected-mode (condition-profile-read scalar)))
+          (bindings '(("buffer" 11) ("output" 11) ("active" 11)
+                      ("problems" 11) ("status" 11) ("panel" 11)
+                      ("%studio-workspace-capability" 12))))
+        (let ((selected (list 'defn 'studio-scalar-run-selected nil (at stock 3))))
+            (let ((private (arm64-condition-selected-source-pack selected bindings)))
+                (arm64-require (= (cdr (cdr (at selected 3))) (cdr (cdr (at private 3))))
+                    "Condition proof modified Native Run display or state behavior")
+                (arm64-require (condition-selected-proof-failure? stock bindings)
+                    "Condition proof admitted unclassified Run mode")
+                (arm64-require (condition-selected-proof-failure? selected '(("buffer" 10)))
+                    "Condition proof admitted a staged/noncommitted buffer")
+                (arm64-require (condition-selected-proof-failure?
+                    '(defn studio-scalar-run-selected nil (let ((result (studio-native-run-source buffer))) result))
+                    bindings) "Condition proof admitted a changed compiler invocation")
+                (let ((targets '((studio-condition-capture-before-compile 0 9101 nil)
+                                 (studio-scalar-run-source 1 9102 nil)
+                                 (studio-native-run-display 1 9103 nil))))
+                    (list true
+                        (text+ (arm64-boxed-linked-entry-with-state private 9100 targets bindings)
+                            ; Proof-only markers make the object assemblable;
+                            ; no LAXIS activation or fake product service.
+                            "\n.text\n.Llinked_boxed_9101:\n    brk #0\n"
+                            ".Llinked_boxed_9102:\n    brk #0\n"
+                            ".Llinked_boxed_9103:\n    brk #0\n")))))))
+
+(defn emit-condition-snapshot-proof (source)
+    (let ((forms (condition-profile-read source))
+          (expected (arm64-condition-profile-record
+                    '(try (error "plain") (catch :warning skipped 0) (catch :error c 42)))))
+        (list true
+            (text+ (arm64-standalone-reader-unit forms
+                '((native_buffer_capability 0 "")
+                  (condition_snapshot_generation 2 "laxis_reader_condition_controller_current")
+                  (condition_snapshot_receipt 2 "laxis_reader_condition_outer_borrow_receipt")
+                  (condition_snapshot_text 3 "laxis_native_startup_literal_text")
+                  (condition_snapshot_emit 3 "laxis_condition_fixture_source")
+                  (condition_snapshot_arena 1 "laxis_reader_circular_session_arena")
+                  (condition_snapshot_words 1 "laxis_reader_circular_session_words")
+                  (condition_snapshot_text_ok 3 "laxis_reader_text_value_ok")
+                  (condition_snapshot_text_size 3 "laxis_reader_text_value_size")
+                  (condition_snapshot_text_base 3 "laxis_reader_text_value_base")
+                  (condition_snapshot_record 5 "laxis_reader_condition_producer_record")
+                  (condition_snapshot_open_compiler 0 "laxis_test_condition_snapshot_open")
+                  (condition_transient_pending 1 "laxis_reader_condition_transient_pending")
+                  (condition_transient_compiler 2 "laxis_reader_condition_transient_compiler")
+                  (condition_transient_work 3 "laxis_reader_condition_transient_work")
+                  (condition_transient_close_compiler 1 "laxis_reader_condition_transient_close_compiler")
+                  (condition_transient_complete 2 "laxis_reader_condition_transient_complete")
+                  (condition_snapshot_close_compiler 2 "laxis_reader_boxed_producer_close")
+                  (condition_snapshot_check_pair 3 ".Lcondition_snapshot_compare")
+                  (condition_snapshot_memo_words 0 "laxis_reader_worker_batch_memo_words")
+                  (condition_snapshot_record_words 0 "laxis_reader_boxed_producer_record_words")
+                  (condition_snapshot_map 6 "mmap") (condition_snapshot_unmap 2 "munmap")
+                  (condition_snapshot_seal 3 "mprotect")))
+                (apply text+ (map (fn (def) (text+ ".hidden laxis_reader_" (at def 1) "\n")) forms))
+                (arm64-restart-abi-alias "laxis_optin_condition_compile_snapshot"
+                    "laxis_reader_condition_compile_snapshot")
+                ".text\n.Lcondition_snapshot_compare:\n"
+                "    stp x19,x20,[sp,#-32]!\n    str x30,[sp,#16]\n"
+                "    ldr x9,=" (length expected) "\n    cmp x2,x9\n    b.ne .Lsnapshot_bad\n"
+                "    mov x19,x1\n    lsl x20,x2,#3\n"
+                "    adrp x1,.Lsnapshot_expected\n    add x1,x1,:lo12:.Lsnapshot_expected\n"
+                "    mov x2,x20\n    bl memcmp\n    cbnz x0,.Lsnapshot_bad\n"
+                "    mov x0,x19\n    adrp x1,.Lsnapshot_expected\n    add x1,x1,:lo12:.Lsnapshot_expected\n"
+                "    mov x2,x20\n    bl memcmp\n    cbnz x0,.Lsnapshot_bad\n    b .Lsnapshot_end\n"
+                ".Lsnapshot_bad:\n    mov x0,#-51\n.Lsnapshot_end:\n"
+                "    ldr x30,[sp,#16]\n    ldp x19,x20,[sp],#32\n    ret\n"
+                (condition-profile-ro-record ".Lsnapshot_expected" expected -1 0)
+                ".section .note.GNU-stack,\"\",%progbits\n"))))

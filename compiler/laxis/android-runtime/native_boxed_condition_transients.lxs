@@ -1,0 +1,60 @@
+; Native-only transient retention in the optional outer mapping. Offsets
+; 72..103 are outside the source lease, never part of the Studio owner.
+; Only entered paired scope touches these words. Outcome is scalar;
+; assembly and image bytes are never published or retained in the parent.
+(defn condition_transient_pending ((context :i64)) :i64
+    (if (= (word_buffer_get context 9 13) 0)
+        (= (= (word_buffer_get context 10 13) 0) 0)
+        1))
+
+(defn condition_transient_compiler ((context :i64) (compiler :i64)) :i64
+    (if (if (< 0 compiler) (= (word_buffer_get context 9 13) 0) 0)
+        (word_buffer_set context 9 13 compiler)
+        -52))
+
+(defn condition_transient_work ((context :i64) (work :i64) (extent :i64)) :i64
+    (if (if (< 0 work) (if (< 0 extent) (= (condition_transient_pending context) 0) 0) 0)
+        (let ((size (word_buffer_set context 11 13 extent)))
+            (word_buffer_set context 10 13 work))
+        -52))
+
+(defn condition_transient_close_compiler ((context :i64)) :i64
+    (let ((compiler (word_buffer_get context 9 13)))
+        (if (= compiler 0) 0
+            (if (= (condition_transient_compiler_close compiler 0) 0)
+                (word_buffer_set context 9 13 0)
+                -53))))
+
+(defn condition_transient_close_work ((context :i64)) :i64
+    (let ((work (word_buffer_get context 10 13)) (extent (word_buffer_get context 11 13)))
+        (if (= work 0) 0
+            (if (if (< 0 work) (< 0 extent) 0)
+                (if (= (condition_transient_protect work extent 3) 0)
+                    (if (= (condition_transient_erase work 0 extent) work)
+                        (if (= (condition_transient_unmap work extent) 0)
+                            (let ((cleared (word_buffer_set context 10 13 0)))
+                                (word_buffer_set context 11 13 0))
+                            -53)
+                        -53)
+                    -53)
+                -52))))
+
+; No emission path is reachable here. A prior success is exposed as a
+; status only after *both* leases are closed; a partial result stays error.
+(defn condition_transient_drain ((context :i64)) :i64
+    (let ((compiler (condition_transient_close_compiler context)))
+        (if (= compiler 0)
+            (if (= (condition_transient_close_work context) 0)
+                (let ((status (word_buffer_get context 12 13)))
+                    (let ((cleared (word_buffer_set context 12 13 0))) status))
+                -53)
+            compiler)))
+
+(defn condition_transient_complete ((context :i64) (status :i64)) :i64
+    (if (= (word_buffer_set context 12 13 status) 0)
+        ; Do not retry a just-failed compiler teardown in the emitting
+        ; request. Mark the complete lifecycle pending for a later caller.
+        (if (= (word_buffer_get context 9 13) 0)
+            (condition_transient_drain context)
+            -53)
+        -53))

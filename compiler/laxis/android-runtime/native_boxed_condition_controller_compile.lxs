@@ -1,0 +1,32 @@
+; Private, build-owned compile-only entry. Both native owner contexts are
+; supplied explicitly by the trusted opt-in call chain. There is no guest
+; argument, implicit env recovery, image activation, or interpreter route.
+(defn condition_controller_consume_source ((context :i64) (owner :i64)
+                                          (generation :i64) (receipt :i64)) :i64
+    (let ((snapshot (owner_resource_take owner generation receipt)))
+        (if (< 0 snapshot)
+            (let ((length (word_buffer_get snapshot 0 1)))
+                (if (if (< 0 length) (< length 65537) 0)
+                    (condition_controller_compile_only context owner generation (+ snapshot 8) length)
+                    -52))
+            snapshot)))
+
+(defn condition_controller_begin_source ((context :i64) (owner :i64) (receipt :i64)) :i64
+    (let ((generation (condition_controller_begin owner)))
+        (if (< 0 generation)
+            (let ((status (condition_source_copy_start owner generation receipt)))
+                (if (= status 0)
+                    (let ((compiled (condition_controller_consume_source context owner generation receipt)))
+                        (let ((released (owner_resource_release owner receipt)))
+                            (if (= released 0) compiled released)))
+                    status))
+            generation)))
+
+(defn condition_controller_compile_selected ((context :i64) (owner :i64)) :i64
+    (let ((receipt (condition_outer_borrow_receipt context owner)))
+        (if (< 0 receipt)
+            (let ((drained (owner_resource_release owner receipt)))
+                (if (= drained 0)
+                    (condition_controller_begin_source context owner receipt)
+                    drained))
+            receipt)))

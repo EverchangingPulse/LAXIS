@@ -1,0 +1,31 @@
+; Opt-in controller/native lock bridge. The caller has explicitly entered
+; its paired outer scope. Never derive that scope from the inner env.
+(defn condition_controller_current ((owner :i64) (generation :i64)) :i64
+    (if (< 0 generation)
+        (if (condition_controller_owner_live owner)
+            (= (word_buffer_get (condition_controller_generation_slot owner) 0 1) generation)
+            0)
+        0))
+
+(defn condition_controller_cleanup_locked ((owner :i64) (context :i64)) :i64
+    (if (condition_controller_owner_root owner)
+        (let ((lock (condition_controller_owner_lock owner)))
+            (if (= (condition_controller_claim lock) 1)
+                (let ((status (condition_outer_retire_receipt context owner)))
+                    (let ((unlocked (condition_controller_unlock lock))) status))
+                -50))
+        -52))
+
+
+; Retry an interrupted compile retirement, not the selected compiler.
+; Caller enters the explicit outer teardown gate before reaching this.
+(defn condition_controller_retry_locked ((owner :i64) (context :i64)) :i64
+    (if (if (condition_outer_pending_scope context owner)
+            (if (condition_transient_pending context)
+                (condition_controller_owner_root owner) 0) 0)
+        (let ((lock (condition_controller_owner_lock owner)))
+            (if (= (condition_controller_claim lock) 1)
+                (let ((status (condition_transient_drain context)))
+                    (let ((unlocked (condition_controller_unlock lock))) status))
+                -50))
+        -52))

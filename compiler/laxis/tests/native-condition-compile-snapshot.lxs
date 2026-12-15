@@ -1,0 +1,118 @@
+; Native compile-only test. Enter the explicitly paired context and real
+; inner lock. The fixed compiler import compares both records and returns
+; only a status; it cannot start an image.
+(defn condition_snapshot_fixture_refuse ((context :i64) (owner :i64) (generation :i64)
+                                        (snapshot :i64)) :i64
+    (let ((length (word_buffer_get snapshot 0 1)) (bytes (+ snapshot 8)))
+        (if (= (fixture_snapshot context owner (+ generation 1) bytes length) -52)
+            (if (= (fixture_snapshot 0 owner generation bytes length) -52)
+                (if (= (fixture_snapshot context owner generation (+ bytes 1) length) -52)
+                    (= (fixture_snapshot context owner generation bytes (- length 1)) -52)
+                    0)
+                0)
+            0)))
+
+(defn condition_snapshot_fixture_mismatch_checks ((context :i64) (owner :i64)) :i64
+    (let ((lease (condition_outer_borrow_receipt context owner))
+          (generation (fixture_inner_begin owner)))
+        (if (if (< 0 lease) (< 0 generation) 0)
+            (if (= (fixture_capture owner generation lease) 0)
+                (let ((snapshot (owner_resource_take owner generation lease)))
+                    (let ((refused (if (< 0 snapshot)
+                                       (condition_snapshot_fixture_refuse context owner generation snapshot) 0))
+                          (released (owner_resource_release owner lease)))
+                        (if (= released 0) refused 0)))
+                0)
+            0)))
+
+(defn condition_snapshot_fixture_locked ((context :i64) (owner :i64)) :i64
+    (let ((installed (fixture_install_source owner)))
+        (if (< -1 installed)
+            (if (= (fixture_snapshot context owner 0 0 0) -52)
+                (if (condition_snapshot_fixture_mismatch_checks context owner)
+                    (let ((arena (fixture_parent_arena owner)))
+                        (let ((before (word_buffer_get arena 0 4)))
+                            (let ((status (fixture_compile_selected context owner)))
+                                (if (= (word_buffer_get arena 0 4) before) status 16))))
+                    5)
+                4)
+            installed)))
+
+(defn condition_snapshot_fixture_run ((context :i64) (owner :i64)) :i64
+    (if (= (condition_outer_enter context owner) 0)
+        (let ((lock (fixture_inner_lock owner)))
+            (let ((status (if (= (fixture_claim_inner lock) 1)
+                              (let ((compiled (condition_snapshot_fixture_locked context owner)))
+                                  (let ((unlocked (fixture_unlock_inner lock))) compiled))
+                              6)))
+                (let ((released (condition_outer_leave context owner))) status)))
+        7))
+
+(defn condition_snapshot_fixture_work_retry ((context :i64) (owner :i64)) :i64
+    (let ((start (fixture_compiler_count)) (armed (fixture_fault 1)))
+        (if (= (condition_snapshot_fixture_run context owner) -53)
+            (if (if (= (fixture_compiler_count) (+ start 2))
+                    (if (= (fixture_erased) 1) (condition_transient_pending context) 0) 0)
+                (if (= (condition_outer_enter context owner) -50)
+                    (if (= (condition_outer_retry context owner) 0)
+                        (if (if (= (fixture_compiler_count) (+ start 2))
+                                (= (condition_transient_pending context) 0) 0)
+                            0
+                            21)
+                        22)
+                    23)
+                24)
+            25)))
+
+(defn condition_snapshot_fixture_compiler_retry ((context :i64) (owner :i64)) :i64
+    (let ((start (fixture_compiler_count)) (armed (fixture_fault 2)))
+        (if (= (condition_snapshot_fixture_run context owner) -53)
+            (if (if (= (fixture_compiler_count) (+ start 1))
+                    (condition_transient_pending context) 0)
+                (if (= (condition_outer_enter context owner) -50)
+                    (if (= (condition_outer_retry context owner) -53)
+                        (if (if (= (fixture_compiler_count) (+ start 1))
+                                (= (condition_transient_pending context) 0) 0)
+                            (let ((status (condition_snapshot_fixture_run context owner)))
+                                (if (if (= status 0)
+                                        (= (fixture_compiler_count) (+ start 3)) 0)
+                                    0
+                                    26))
+                            27)
+                        28)
+                    29)
+                30)
+            31)))
+
+(defn condition_snapshot_fixture_owner ((owner :i64)) :i64
+    (let ((context (condition_outer_allocate)))
+        (if (< 0 context)
+            (if (= (condition_outer_attach context owner) 0)
+                (let ((work (condition_snapshot_fixture_work_retry context owner)))
+                    (let ((compiler (if (= work 0)
+                                        (condition_snapshot_fixture_compiler_retry context owner)
+                                        work)))
+                        (let ((closed (condition_outer_close context)))
+                            (if (= closed 0) compiler closed))))
+                3)
+            2)))
+
+(defn condition_snapshot_fixture_workspace ((page :i64) (path :i64)) :i64
+    (let ((fd (fixture_open path 16384 0)))
+        (if (if (< -1 fd) (< fd 2147483648) 0)
+            (let ((base (word_buffer_set page 0 3 (+ page 4096)))
+                  (bound (word_buffer_set page 1 3 1048576)))
+                (let ((started (fixture_start fd 0 0 0 0 page (+ page 24) 0))
+                      (closed (fixture_close fd)))
+                    (if (< started 0) 10
+                        (condition_snapshot_fixture_owner (word_buffer_get page 3 4)))))
+            9)))
+
+(defn condition_controller_fixture_main ((argc :i64) (argv :i64)) :i64
+    (if (= argc 2)
+        (let ((page (fixture_map 0 1052672 3 34 -1 0)))
+            (if (< 0 page)
+                (let ((status (condition_snapshot_fixture_workspace page (word_buffer_get argv 1 2))))
+                    (let ((closed (fixture_unmap page 1052672))) status))
+                11))
+        1))

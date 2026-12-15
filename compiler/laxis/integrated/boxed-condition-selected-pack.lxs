@@ -1,0 +1,24 @@
+; Opt-in build-time source shape only. Never called by stock seed selection
+; and never used by shared Project, Test or CLI/task source compilers.
+(defn arm64-condition-selected-source-pack (definition bindings)
+    (arm64-require (arm64-phase-form? definition 'defn 4)
+        "Expected exact Native selected Run declaration")
+    (arm64-require (if (eq? (at definition 1) 'studio-scalar-run-selected)
+                       (null? (at definition 2)) false)
+        "Condition proof can only attach to the native selected Run binding")
+    (arm64-require (= (arm64-startup-binding-op "buffer" bindings) 11)
+        "Selected Run must read the fixed committed buffer binding")
+    (let ((body (at definition 3)))
+        (arm64-require (if (cons? body) (eq? (car body) 'let) false)
+            "Native selected Run changed shape")
+        (let ((head (at body 1)) (tail (cdr (cdr body))))
+            (arm64-require (= head '((result (studio-scalar-run-source buffer))))
+                "Native selected Run changed its one compiler invocation")
+            ; Local direct helper has zero guest operands: the hidden
+            ; owner implementation fixes committed buffer and generation.
+            ; Its compile-only observation never selects the result image.
+            (list 'defn 'studio-scalar-run-selected nil
+                (cons 'let
+                    (cons '((result (do (studio-condition-capture-before-compile)
+                                       (studio-scalar-run-source buffer))))
+                        tail))))))

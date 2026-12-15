@@ -2,7 +2,64 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
-if [[ ${1:-} == --production-condition-profile ]]; then
+if [[ ${1:-} == --condition-outer-owner-object ]]; then
+    (( $# == 3 || $# == 5 )) || { echo "Usage: $0 --condition-outer-owner-object LLVM_BIN LAXIS_BOOTSTRAP [STUDIO_BUILD QEMU_AARCH64]" >&2; exit 2; }
+    llvm=$(realpath -- "$2"); bootstrap=$(realpath -- "$3")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    managed="$root/integrated/managed"
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
+            standalone-reader-backend; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$root/tests/native-condition-outer-owner-emitter.lxs"
+    } > "$work/driver.lxs"
+    fixture=no
+    if (( $# == 5 )); then fixture="$root/tests/native-condition-controller-lock.lxs"; fi
+    "$bootstrap" call-task "$work/driver.lxs" emit-condition-outer-owner-proof \
+        "$root/android-runtime/native_boxed_condition_outer_owner.lxs" \
+        "$root/android-runtime/native_owner_sealed_resource.lxs" \
+        "$root/android-runtime/native_boxed_condition_controller_lock.lxs" \
+        "$root/android-runtime/native_boxed_condition_transients.lxs" "$fixture" > "$work/owner.lxd"
+    "$llvm/aarch64-linux-android26-clang" -c -x assembler "$work/owner.lxd" -o "$work/owner.lxc"
+    symbols=$("$llvm/llvm-readelf" --symbols --wide "$work/owner.lxc")
+    for entry in allocate attach enter leave borrow_receipt retire_receipt close; do
+        awk -v sym="laxis_reader_condition_outer_$entry" '
+            $8 == sym && $6 == "HIDDEN" && $7 != "UND" { found = 1 }
+            END { exit !found }
+        ' <<< "$symbols"
+    done
+    "$bootstrap" call-task "$work/driver.lxs" emit-condition-controller-compile-proof \
+        "$root/android-runtime/native_boxed_condition_controller_compile.lxs" > "$work/compile.lxd"
+    "$llvm/aarch64-linux-android26-clang" -c -x assembler "$work/compile.lxd" -o "$work/compile.lxc"
+    symbols=$("$llvm/llvm-readelf" --symbols --wide "$work/compile.lxc")
+    awk '$8 == "laxis_optin_condition_compile_snapshot" && $7 == "UND" { found = 1 }
+        END { exit !found }' <<< "$symbols"
+    printf 'PASS: Hidden controller ABI; selected compiler ingress remains explicit and unlinked\n'
+    if (( $# == 5 )); then
+        build=$(realpath -- "$4"); qemu=$(realpath -- "$5")
+        archives=(liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a
+            liblaxis_studio_seed_joint_run.a liblaxis_android_data_activation.a
+            liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a
+            liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a
+            liblaxis_studio_seed_boxed_restart_abi_relocations.a liblaxis_android_loader_frames.a)
+        for i in "${!archives[@]}"; do
+            archives[$i]="$build/${archives[$i]}"
+            [[ -s ${archives[$i]} ]] || { echo "Missing built production archive: ${archives[$i]}" >&2; exit 1; }
+        done
+        "$llvm/aarch64-linux-android26-clang" -static \
+            -Wl,--no-undefined,--gc-sections,--strip-debug,-z,max-page-size=16384,--wrap=laxis_studio_launch_services \
+            "$work/owner.lxc" "$root/standalone-proof/bionic-test-tls.S" \
+            -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/lock.lxc"
+        mkdir -- "$work/root"
+        timeout 10 "$qemu" "$work/lock.lxc" "$work/root"
+        printf 'PASS: Real Studio inner lock contention blocks outer close; retry destroys paired owner\n'
+    fi
+    exit 0
+fi
+if [[ ${1:-} == --production-condition-profile || ${1:-} == --condition-compile-snapshot ]]; then
     (( $# == 5 )) || { echo "Usage: $0 --production-condition-profile STUDIO_BUILD LLVM_BIN QEMU_AARCH64 LAXIS_BOOTSTRAP" >&2; exit 2; }
     build=$(realpath -- "$2"); llvm=$(realpath -- "$3")
     qemu=$(realpath -- "$4"); bootstrap=$(realpath -- "$5")
@@ -24,6 +81,70 @@ if [[ ${1:-} == --production-condition-profile ]]; then
             "$integrated/boxed-condition-profile.lxs" "$integrated/boxed-condition-profile-build.lxs" \
             "$root/tests/native-condition-profile-proof-emitter.lxs"
     } > "$work/compiler.lxs"
+    if [[ $1 == --condition-compile-snapshot ]]; then
+        cat -- "$integrated/managed/arm64-boxed-compiler-source-pack.lxs" \
+            "$root/tests/native-condition-outer-owner-emitter.lxs" >> "$work/compiler.lxs"
+        "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-build-helpers \
+            "$integrated/boxed-restart-link-plan.lxs" "$integrated/managed/arm64-boxed-restart-abi-emitter.lxs" \
+            > "$work/qualified.lxs"
+        cat -- "$work/qualified.lxs" >> "$work/compiler.lxs"
+        "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-compiler-proof \
+            "$runtime/studio_boxed_selection_catalogue.lxd" "$integrated/managed" \
+            "$integrated/boxed-condition-profile.lxs" "$root/tests/native-condition-profile-proof-emitter.lxs" \
+            > "$work/compiler-binding.lxd"
+        "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-record-proof \
+            "$integrated/boxed-restart-link-plan.lxs" "$integrated/boxed-condition-profile-build.lxs" \
+            "$work/qualified.lxs" "$runtime/native_boxed_condition_producer.lxs" \
+            "$integrated/boxed-condition-profile.lxs" "$integrated/managed" > "$work/metadata.lxd"
+        "$bootstrap" call-task "$work/compiler.lxs" emit-condition-outer-owner-proof \
+            "$runtime/native_boxed_condition_outer_owner.lxs" "$runtime/native_owner_sealed_resource.lxs" \
+            "$runtime/native_boxed_condition_controller_lock.lxs" "$runtime/native_boxed_condition_transients.lxs" \
+            "$root/tests/native-condition-compile-snapshot.lxs" \
+            > "$work/owner.lxd"
+        "$bootstrap" call-task "$work/compiler.lxs" emit-condition-controller-compile-proof \
+            "$runtime/native_boxed_condition_controller_compile.lxs" > "$work/ingress.lxd"
+        "$bootstrap" call-task "$work/compiler.lxs" emit-condition-snapshot-source \
+            "$runtime/native_boxed_condition_source.lxs" > "$work/source.lxd"
+        "$bootstrap" call-task "$work/compiler.lxs" emit-condition-snapshot-proof \
+            "$runtime/native_boxed_condition_snapshot.lxs" > "$work/snapshot.lxd"
+        archives=(liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a
+            liblaxis_studio_seed_joint_run.a liblaxis_android_data_activation.a
+            liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a
+            liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a
+            liblaxis_studio_seed_boxed_restart_abi_relocations.a liblaxis_android_loader_frames.a)
+        for i in "${!archives[@]}"; do
+            archives[$i]="$build/${archives[$i]}"
+            [[ -s ${archives[$i]} ]] || { echo "Missing built production archive: ${archives[$i]}" >&2; exit 1; }
+        done
+        # Keep the optional proof small. No build is started if the shared
+        # machine is below the coordination margin.
+        available=$(df -PB1 "$work" | awk 'NR == 2 {print $4}')
+        (( available >= 314572800 )) || { echo 'Condition snapshot proof requires 300 MiB free' >&2; exit 1; }
+        "$llvm/aarch64-linux-android26-clang" -static \
+            -Wl,--no-undefined,--gc-sections,--strip-debug,-z,max-page-size=16384,--wrap=laxis_studio_launch_services \
+            -x assembler "$work/owner.lxd" "$work/compiler-binding.lxd" "$work/metadata.lxd" \
+            "$work/ingress.lxd" "$work/source.lxd" "$work/snapshot.lxd" \
+            -x none "$root/standalone-proof/bionic-test-tls.S" \
+            -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/snapshot.lxc"
+        (( $(wc -c < "$work/snapshot.lxc") <= 31457280 )) || {
+            echo 'Condition snapshot executable exceeds 30 MiB test budget' >&2; exit 1;
+        }
+        mkdir -- "$work/workspace"
+        timeout 10 "$qemu" "$work/snapshot.lxc" "$work/workspace"
+        printf 'PASS: Locked sealed snapshots match both records; compiler and erased work teardown retry without replay\n'
+        exit 0
+    fi
+    cat -- "$integrated/boxed-condition-selected-pack.lxs" >> "$work/compiler.lxs"
+    "$bootstrap" call-task "$work/compiler.lxs" emit-condition-selected-source-pack-proof \
+        "$runtime/studio_scalar_run.lxs" > "$work/selected-pack.lxd"
+    awk '
+        /bl \.Llinked_boxed_9101$/ { if (state != 0) exit 1; state = 1 }
+        /bl laxis_native_committed_read$/ { if (state == 1) state = 2 }
+        /bl \.Llinked_boxed_9102$/ { if (state != 2) exit 1; state = 3 }
+        END { if (state != 3) exit 1 }
+    ' "$work/selected-pack.lxd"
+    "$llvm/aarch64-linux-android26-clang" -c -x assembler "$work/selected-pack.lxd" -o "$work/selected-pack.lxc"
+    printf 'PASS: Opt-in selected source pack captures before fixed committed buffer read and stock compiler call\n'
     "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-build-helpers \
         "$integrated/boxed-restart-link-plan.lxs" "$integrated/managed/arm64-boxed-restart-abi-emitter.lxs" \
         > "$work/qualified.lxs"
