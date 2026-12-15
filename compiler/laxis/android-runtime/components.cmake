@@ -523,6 +523,8 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../standalone-runtime/mobile-window-frame.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-studio-window-preview-frame-request.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-studio-window-preview-frame-payload.lxs")
+            list(APPEND stage_policy
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-studio-window-preview-ingress-shims.lxs")
         endif()
         get_property(preview_profile_previous DIRECTORY PROPERTY LAXIS_STUDIO_WINDOW_PREVIEW_PROFILE)
         if(preview_profile_previous AND NOT preview_profile_previous STREQUAL preview_seed_profile)

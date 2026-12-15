@@ -560,7 +560,7 @@ fi
     cat "$root/android-runtime/arm64_real_power_kernel.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_worker_platform.lxs"; printf '\n'
     if [[ $window_preview_owner == true ]]; then
-        for unit in layout lifecycle selected; do
+        for unit in layout lifecycle selected ingress-shims; do
             cat -- "$managed/arm64-studio-window-preview-$unit.lxs"; printf '\n'
         done
         printf '%s\n' '(defn launch-window-preview-owner? () true)'
@@ -3537,8 +3537,10 @@ fi
                                (read-text-file "studio-runtime-worker.lxs") "\n)"))))
                     (append (launch-random-runtime-forms runtime)
                         (if (launch-window-console?)
-                            (window-console-runtime-forms runtime
-                                (read (text+ "(" (read-text-file "console-window-bindings.lxs") "\n)"))) nil)
+                            (let ((window (read (text+ "(" (read-text-file "console-window-bindings.lxs") "\n)"))))
+                                (append (window-console-runtime-forms runtime window)
+                                    (if (launch-window-preview-owner?)
+                                        (window-preview-ingress-runtime-forms window) nil))) nil)
                         (filter (fn (form) (not (eq? (at form 1) '%li-frame-access))) compact)
                         (if assets? (launch-console-compact-definitions macro-forms runtime) nil))))
             catalogue "guest runtime catalogue")))
@@ -3553,6 +3555,7 @@ fi
     (let ((catalogue (append (read (read-text-file "studio-runtime-worker.lxd"))
                 (if (launch-native-random?) '(studio-runtime-random-binding) nil)
                 (if (launch-window-console?) (window-console-runtime-names) nil)
+                (if (launch-window-preview-owner?) (window-preview-ingress-runtime-names) nil)
                 (if assets? '(%li-console-copy-common-root %li-console-writable-cell?
                               %li-console-runtime-environment studio-runtime-open-asset-session) nil)))
           (bindings (launch-runtime-bindings macro-forms)))
@@ -3583,6 +3586,8 @@ fi
                                        "laxis_aot_studio_window_input_button" (car emitted))
                                    (launch-runtime-export 'window-fifo-closed-event
                                        "laxis_aot_studio_window_closed" (car emitted))) "")
+                        (if (launch-window-preview-owner?)
+                            (window-preview-ingress-runtime-exports (car emitted)) "")
                         (if assets?
                             (let ((target (arm64-boxed-target 'studio-runtime-open-asset-session (car emitted))))
                                 (arm64-require (not (null? target)) "Missing private Console opener")
@@ -4106,7 +4111,8 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
             (text+ ".pushsection .rodata.laxis_window_preview_worker_v1,\"a\",%progbits\n"
                    ".global laxis_window_preview_worker_v1\n.hidden laxis_window_preview_worker_v1\n"
                    ".type laxis_window_preview_worker_v1,%object\nlaxis_window_preview_worker_v1:\n"
-                   "    .byte 1\n.size laxis_window_preview_worker_v1, .-laxis_window_preview_worker_v1\n.popsection\n") "")
+                   "    .byte 1\n.size laxis_window_preview_worker_v1, .-laxis_window_preview_worker_v1\n.popsection\n"
+                   (arm64-studio-window-preview-ingress-shims 'plain-joint-tasks)) "")
         (arm64-worker-platform-assembly)
         (launch-mixed-worker-platform)
         (launch-worker-typed-block

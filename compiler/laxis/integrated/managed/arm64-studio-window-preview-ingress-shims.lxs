@@ -44,3 +44,37 @@
             '((64 40 true) (72 48 true) (80 56 true)) 4 false)
         (window-preview-ingress-shim "key" "laxis_aot_studio_preview_boxed_key"
             '((64 40 true) (72 48 false)) 3 false)))
+
+; The ordinary Window runtime already supplies the shared state, read and
+; button helpers. This profile adds only the ingress closure, privately.
+(defn window-preview-ingress-helpers ()
+    '(window-fifo-capacity window-fifo-text? window-fifo-position?
+      window-fifo-coordinates? window-fifo-event? window-fifo-push
+      window-button-contains? window-buttons-top-hit window-buttons-hit
+      window-input-hit window-input-same-hit? window-input-event))
+
+(defn window-preview-ingress-entries ()
+    '((window-input-hit-status 3 "laxis_aot_studio_preview_boxed_hit")
+      (window-input-touch 4 "laxis_aot_studio_preview_boxed_touch")
+      (window-input-key 3 "laxis_aot_studio_preview_boxed_key")))
+
+(defn window-preview-ingress-runtime-names ()
+    (append (window-preview-ingress-helpers) (map car (window-preview-ingress-entries))))
+
+(defn window-preview-ingress-runtime-forms (forms)
+    (let ((selected (map (fn (name)
+            (let ((matches (filter (fn (form) (eq? name (at form 1))) forms)))
+                (arm64-require (= (length matches) 1) (text+ "Expected one Window ingress definition: " name))
+                (car matches)))
+            (window-preview-ingress-runtime-names))))
+        (map (fn (entry)
+            (let ((form (launch-scalar-definition selected (car entry))))
+                (arm64-require (= (length (at form 2)) (at entry 1))
+                    (text+ "Window ingress calling convention changed: " (car entry)))))
+            (window-preview-ingress-entries))
+        selected))
+
+(defn window-preview-ingress-runtime-exports (targets)
+    (apply text+ (map (fn (entry)
+        (launch-runtime-export (car entry) (at entry 2) targets))
+        (window-preview-ingress-entries))))
