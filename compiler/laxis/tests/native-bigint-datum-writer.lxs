@@ -1,0 +1,179 @@
+; Focused ARM64 replay with actual arena, bigint storage and datum/text writers.
+(defn bigint-writer-fixture-declarations (source)
+    (filter (fn (form) (arm64-control-name-member? (at form 1)
+        '(datum_write_pair datum_write_value native_studio_data_repr)))
+        (read (text+ "(" (read-text-file source) "\n)"))))
+
+(defn bigint-writer-fixture-branches (source)
+    (arm64-standalone-reader-unit (bigint-writer-fixture-declarations source)
+        '((native_arena 1 ".Lbigint_fixture_arena")
+          (native_kind 2 "laxis_arena_kind")
+          (native_car 2 "laxis_arena_car") (native_cdr 2 "laxis_arena_cdr")
+          (native_bool_payload 2 "laxis_arena_scalar_payload")
+          (native_text_sink_new 0 "laxis_native_text_sink_new")
+          (native_text_sink_byte 2 "laxis_native_text_sink_byte")
+          (native_text_sink_done 3 "laxis_native_text_sink_done")
+          (native_bigint_datum_write 3 "laxis_native_bigint_datum_write")
+          (native_text_size 2 ".Lbigint_fixture_unexpected")
+          (datum_text_bytes 5 ".Lbigint_fixture_unexpected")
+          (debug_literal 3 ".Lbigint_fixture_unexpected")
+          (native_text_append_value 3 ".Lbigint_fixture_unexpected")
+          (datum_write_queue_preview 5 ".Lbigint_fixture_unexpected")
+          (datum_write_trie_preview 3 ".Lbigint_fixture_unexpected"))))
+
+(defn bigint-writer-fixture-values ()
+    (let ((decimal "1") (remaining 4095))
+        (loop (< 0 remaining)
+            (set decimal (text+ decimal "0"))
+            (set remaining (- remaining 1)))
+        (append (list 0n (bigint "-0") 1n -1n 127n 128n -128n -129n
+                    255n 256n -256n -257n 999999999n 1000000000n -1000000000n
+                    1000000000000000001n -1000000000000000001n
+                    9223372036854775807n -9223372036854775808n
+                    9223372036854775808n -9223372036854775809n
+                    (+ 123456789012345678901n 1) (* -9223372036854775809n 2))
+                (list (bigint decimal) (bigint (text+ "-" decimal))))))
+
+(defn bigint-writer-fixture-bytes (values)
+    (reduce (fn (text byte) (text+ text " .byte " byte "\n")) values ""))
+
+(defn bigint-writer-fixture-case (value index)
+    (let ((bytes (arm64-boxed-big-bytes value nil)) (expected (text+ value)))
+        (list (text+
+                "  mov w25,#" index "\n"
+                "  mov x0,x19\n  bigint_addr x1,.Lbigint_val_" index "\n"
+                "  mov x2,#" (length bytes) "\n  bl laxis_arena_bigint_allocate\n"
+                "  tbnz x0,#63,.Lbigint_failed\n  mov x1,x0\n  mov x0,x20\n"
+                "  bl laxis_reader_native_studio_data_repr\n"
+                "  bigint_addr x2,.Lbigint_expected_" index "\n"
+                "  mov x3,#" (text-length expected) "\n  bl .Lbigint_expect_text\n"
+                "  cbnz w0,.Lbigint_failed\n")
+              (text+ ".Lbigint_val_" index ":\n" (bigint-writer-fixture-bytes bytes)
+                     ".Lbigint_expected_" index ": .ascii \"" expected "\"\n"))))
+
+(defn bigint-writer-fixture (source)
+    (let ((cases (bigint-writer-fixture-values)) (code nil) (data nil) (index 1))
+        (loop (cons? cases)
+            (let ((row (bigint-writer-fixture-case (car cases) index)))
+                (set code (cons (car row) code))
+                (set data (cons (at row 1) data)))
+            (set cases (cdr cases))
+            (set index (+ index 1)))
+        (list true (text+
+            (bigint-writer-fixture-branches source)
+            ".text\n.global main\n"
+            ".macro bigint_addr reg,label\n  adrp \\reg,\\label\n  add \\reg,\\reg,:lo12:\\label\n.endm\n"
+            "main:\n  stp x19,x20,[sp,#-64]!\n  stp x21,x22,[sp,#16]\n"
+            "  stp x23,x24,[sp,#32]\n  stp x25,x30,[sp,#48]\n"
+            "  bigint_addr x19,.Lbigint_fixture_arena_data\n  bigint_addr x20,.Lbigint_fixture_env\n"
+            "  str x19,[x20]\n  mov w25,#91\n"
+            "  mov x0,x19\n  ldr x1,=139296\n  mov x2,#256\n  mov x3,#131072\n  bl laxis_arena_init\n"
+            "  cbnz x0,.Lbigint_failed\n"
+            (apply text+ (reverse code))
+            (bigint-writer-fixture-controls)
+            "  mov w0,#0\n  b .Lbigint_done\n"
+            ".Lbigint_failed:\n  mov w0,w25\n"
+            ".Lbigint_done:\n  ldp x25,x30,[sp,#48]\n  ldp x23,x24,[sp,#32]\n"
+            "  ldp x21,x22,[sp,#16]\n  ldp x19,x20,[sp],#64\n  ret\n"
+            ".Lbigint_expect_text:\n  tbnz x0,#63,.Lbigint_expect_bad\n"
+            "  stp x30,x3,[sp,#-32]!\n  str x2,[sp,#16]\n  mov x1,x0\n"
+            "  mov x0,x19\n  bl laxis_arena_text_view\n  ldr x2,[sp,#8]\n"
+            "  cmp x1,x2\n  cset w9,ne\n  cbnz w9,.Lbigint_restore_bad\n"
+            "  ldr x1,[sp,#16]\n  bl memcmp\n  ldr x30,[sp],#32\n  ret\n"
+            ".Lbigint_restore_bad:\n  ldr x30,[sp],#32\n"
+            ".Lbigint_expect_bad:\n  mov w0,#1\n  ret\n"
+            ".Lbigint_fixture_arena:\n  ldr x0,[x0]\n  ret\n"
+            ".Lbigint_fixture_unexpected:\n  mov x0,#-52\n  ret\n"
+            ".global __wrap_calloc\n__wrap_calloc:\n"
+            "  bigint_addr x9,.Lbigint_alloc_fault\n  ldr x10,[x9]\n"
+            "  cbnz x10,.Lbigint_alloc_fail\n  b __real_calloc\n"
+            ".Lbigint_alloc_fail:\n  str xzr,[x9]\n  mov x0,#0\n  ret\n"
+            ".global __wrap_realloc\n__wrap_realloc:\n"
+            "  bigint_addr x9,.Lbigint_reserve_fault\n  ldr x10,[x9]\n"
+            "  cbnz x10,.Lbigint_alloc_fail\n  b __real_realloc\n"
+            ".pushsection .rodata\n"
+            (apply text+ (reverse data))
+            ".Lbigint_bad_sign: .byte 0,0\n.Lbigint_bad_negative: .byte 255,255\n"
+            ".Lbigint_fixture_one: .byte 1\n.Lbigint_fixture_minus_one: .byte 255\n"
+            ".Lbigint_expected_list: .ascii \"(1n -1n)\"\n"
+            ".popsection\n.bss\n.balign 16\n"
+            ".Lbigint_fixture_arena_data: .skip 139296\n.Lbigint_fixture_env: .skip 8\n"
+            ".Lbigint_alloc_fault: .skip 8\n.Lbigint_reserve_fault: .skip 8\n.Lbigint_long_bytes: .skip 1048575\n"
+            ".section .note.GNU-stack,\"\",%progbits\n"))))
+
+(defn bigint-writer-fixture-controls ()
+    (text+
+        ; Make an actual proper pair tree using canonical arena values.
+        "  mov w25,#92\n  mov x0,x19\n  bigint_addr x1,.Lbigint_fixture_one\n"
+        "  mov x2,#1\n  bl laxis_arena_bigint_allocate\n  mov x21,x0\n"
+        "  mov x0,x19\n  bigint_addr x1,.Lbigint_fixture_minus_one\n"
+        "  mov x2,#1\n  bl laxis_arena_bigint_allocate\n  mov x1,x0\n"
+        "  mov x0,x19\n  mov x2,#0\n  bl laxis_arena_cons\n  mov x2,x0\n"
+        "  mov x0,x19\n  mov x1,x21\n  bl laxis_arena_cons\n"
+        "  mov x1,x0\n  mov x0,x20\n  bl laxis_reader_native_studio_data_repr\n"
+        "  bigint_addr x2,.Lbigint_expected_list\n  mov x3,#8\n  bl .Lbigint_expect_text\n"
+        "  cbnz w0,.Lbigint_failed\n"
+        ; Reject malformed or oversized input without disturbing prefix.
+        "  mov w25,#93\n  bigint_addr x1,.Lbigint_bad_sign\n  mov x2,#2\n"
+        "  mov x3,#-52\n  mov x4,#0\n  bl .Lbigint_fixture_fail_case\n"
+        "  cbnz w0,.Lbigint_failed\n"
+        "  mov w25,#94\n  bigint_addr x1,.Lbigint_bad_negative\n  mov x2,#2\n"
+        "  mov x3,#-52\n  mov x4,#0\n  bl .Lbigint_fixture_fail_case\n"
+        "  cbnz w0,.Lbigint_failed\n"
+        "  mov w25,#95\n  mov x1,#0\n  mov x2,#0\n"
+        "  mov x3,#-52\n  mov x4,#0\n  bl .Lbigint_fixture_fail_case\n"
+        "  cbnz w0,.Lbigint_failed\n"
+        "  mov w25,#96\n  bigint_addr x1,.Lbigint_long_bytes\n  mov x2,#2049\n"
+        "  mov w9,#1\n  strb w9,[x1,#2048]\n"
+        "  mov x3,#-53\n  mov x4,#0\n  bl .Lbigint_fixture_fail_case\n"
+        "  cbnz w0,.Lbigint_failed\n"
+        ; Simulate scratch allocation failure and run one real sink-cap failure.
+        "  mov w25,#97\n  bigint_addr x1,.Lbigint_fixture_one\n  mov x2,#1\n"
+        "  mov x3,#-53\n  mov x4,#2\n  bl .Lbigint_fixture_fail_case\n"
+        "  cbnz w0,.Lbigint_failed\n"
+        "  mov w25,#98\n  bigint_addr x1,.Lbigint_fixture_one\n  mov x2,#1\n"
+        "  mov x3,#-53\n  mov x4,#1\n  bl .Lbigint_fixture_fail_case\n"
+        "  cbnz w0,.Lbigint_failed\n"
+        "  mov w25,#99\n  bigint_addr x1,.Lbigint_fixture_one\n  mov x2,#1\n"
+        "  mov x3,#-53\n  mov x4,#3\n  bl .Lbigint_fixture_fail_case\n"
+        "  cbnz w0,.Lbigint_failed\n"
+        "  mov w25,#100\n  bigint_addr x1,.Lbigint_fixture_one\n  mov x2,#1\n"
+        "  mov x3,#-52\n  mov x4,#4\n  bl .Lbigint_fixture_fail_case\n"
+        "  cbnz w0,.Lbigint_failed\n  b .Lbigint_fixture_controls_done\n"
+        ".Lbigint_fixture_fail_case:\n"
+        "  stp x21,x22,[sp,#-64]!\n  stp x23,x24,[sp,#16]\n  stp x25,x30,[sp,#32]\n"
+        "  mov x21,x3\n  mov x22,x4\n  mov x0,x19\n  cbz x2,.Lbigint_fixture_keep_nil\n"
+        "  cmp x22,#4\n  b.eq .Lbigint_fixture_wrong_type\n"
+        "  bl laxis_arena_bigint_allocate\n  b .Lbigint_fixture_got_value\n"
+        ".Lbigint_fixture_wrong_type:\n  bl laxis_arena_text\n  b .Lbigint_fixture_got_value\n"
+        ".Lbigint_fixture_keep_nil:\n  mov x0,#0\n"
+        ".Lbigint_fixture_got_value:\n  mov x23,x0\n"
+        "  bl laxis_native_text_sink_new\n  cbz x0,.Lbigint_fixture_fail_unopened\n  mov x24,x0\n"
+        "  mov x1,#88\n  bl laxis_native_text_sink_byte\n"
+        "  cbnz x0,.Lbigint_fixture_fail_cleanup\n  mov x25,#1\n"
+        "  cmp x22,#1\n  b.eq .Lbigint_fixture_limit\n"
+        "  cmp x22,#3\n  b.ne .Lbigint_fixture_fault_setup\n  mov x25,#63\n"
+        "  b .Lbigint_fixture_fill\n"
+        ".Lbigint_fixture_limit:\n  ldr x25,=1048575\n"
+        ".Lbigint_fixture_fill:\n  mov x0,x24\n  bigint_addr x1,.Lbigint_long_bytes\n  sub x2,x25,#1\n"
+        "  bl laxis_reader_text_writer_append\n  cbnz x0,.Lbigint_fixture_fail_cleanup\n"
+        ".Lbigint_fixture_fault_setup:\n"
+        "  cmp x22,#2\n  b.ne .Lbigint_fixture_reserve_setup\n"
+        "  bigint_addr x9,.Lbigint_alloc_fault\n  mov x10,#1\n  str x10,[x9]\n"
+        "  b .Lbigint_fixture_fail_invoke\n"
+        ".Lbigint_fixture_reserve_setup:\n"
+        "  cmp x22,#3\n  b.ne .Lbigint_fixture_fail_invoke\n"
+        "  bigint_addr x9,.Lbigint_reserve_fault\n  mov x10,#1\n  str x10,[x9]\n"
+        ".Lbigint_fixture_fail_invoke:\n"
+        "  mov x0,x24\n  mov x1,x19\n  mov x2,x23\n  bl laxis_native_bigint_datum_write\n"
+        "  cmp x0,x21\n  b.ne .Lbigint_fixture_fail_cleanup\n"
+        "  ldr x9,[x24,#8]\n  cmp x9,x25\n  b.ne .Lbigint_fixture_fail_cleanup\n"
+        "  ldr x9,[x24]\n  ldrb w9,[x9]\n  cmp w9,#88\n  b.ne .Lbigint_fixture_fail_cleanup\n"
+        "  mov x23,#0\n  b .Lbigint_fixture_dispose\n"
+        ".Lbigint_fixture_fail_cleanup:\n  mov x23,#1\n"
+        ".Lbigint_fixture_dispose:\n  mov x0,x20\n  mov x1,x24\n  mov x2,#-53\n"
+        "  bl laxis_native_text_sink_done\n  mov x0,x23\n  b .Lbigint_fixture_fail_return\n"
+        ".Lbigint_fixture_fail_unopened:\n  mov x0,#1\n"
+        ".Lbigint_fixture_fail_return:\n  ldp x25,x30,[sp,#32]\n"
+        "  ldp x23,x24,[sp,#16]\n  ldp x21,x22,[sp],#64\n  ret\n"
+        ".Lbigint_fixture_controls_done:\n"))

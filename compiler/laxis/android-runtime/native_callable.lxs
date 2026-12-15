@@ -813,10 +813,12 @@
                             (if (if (= kind 8) 1 (= kind 11)) (if preview (debug_literal sink 8 0) -52)
                                 (if (if (= kind 3) 1 (= kind 7))
                                     (native_text_append_value arena sink value)
-                                    (if (if preview (if (= kind 25) 1 (= kind 55)) 0)
-                                        (datum_write_queue_preview env arena sink value kind)
-                                        (if (if preview (= kind 43) 0)
-                                            (datum_write_trie_preview arena sink value) -52)))))))))))
+                                    (if (= kind 10)
+                                        (native_bigint_datum_write sink arena value)
+                                        (if (if preview (if (= kind 25) 1 (= kind 55)) 0)
+                                            (datum_write_queue_preview env arena sink value kind)
+                                            (if (if preview (= kind 43) 0)
+                                                (datum_write_trie_preview arena sink value) -52))))))))))))
 
 (defn native_studio_data_repr ((env :i64) (value :i64)) :i64
     (let ((sink (native_text_sink_new)))

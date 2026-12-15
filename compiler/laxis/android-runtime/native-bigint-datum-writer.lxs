@@ -1,0 +1,111 @@
+; Convert canonical signed LE bytes using native base-10^9 scratch words.
+; No heap value or partial destination text is published during conversion.
+(defn bigint_writer_byte_ok ((byte :i64)) :i64
+    (if (< -1 byte) (< byte 256) 0))
+
+(defn bigint_writer_high ((arena :i64) (value :i64) (width :i64)) :i64
+    (let ((top (bigint_writer_source_byte arena value (- width 1))))
+        (if (bigint_writer_byte_ok top)
+            (if (= width 1) top
+                (let ((below (bigint_writer_source_byte arena value (- width 2))))
+                    (if (bigint_writer_byte_ok below)
+                        (if (if (= top 0) (< below 128)
+                                (if (= top 255) (< 127 below) 0))
+                            -52 top)
+                        -52)))
+            -52)))
+
+; For a negative value, complement the bytes and add one from the first
+; nonzero byte. The pivot gives absolute digits in either traversal direction.
+(defn bigint_writer_pivot ((arena :i64) (value :i64) (at :i64) (width :i64)) :i64
+    (if (< at width)
+        (let ((byte (bigint_writer_source_byte arena value at)))
+            (if (bigint_writer_byte_ok byte)
+                (if (= byte 0) (bigint_writer_pivot arena value (+ at 1) width) at)
+                -52))
+        -52))
+
+(defn bigint_writer_abs_byte ((arena :i64) (value :i64) (at :i64) (pivot :i64)) :i64
+    (let ((byte (bigint_writer_source_byte arena value at)))
+        (if (bigint_writer_byte_ok byte)
+            (if (< pivot 0) byte
+                (if (< at pivot) 0
+                    (if (= at pivot) (- 256 byte) (- 255 byte))))
+            -52)))
+
+(defn bigint_writer_carry ((words :i64) (used :i64) (room :i64)
+                           (at :i64) (carry :i64)) :i64
+    (if (= used at)
+        (if (= carry 0) used
+            (if (< used room)
+                (let ((saved (text_writer_store (+ words (* at 8)) carry)))
+                    (+ used 1))
+                -53))
+        (let ((slot (+ words (* at 8))))
+            (let ((next (+ (* (text_writer_load slot) 256) carry)))
+                (let ((saved (text_writer_store slot (word_rem next 1000000000))))
+                    (bigint_writer_carry words used room (+ at 1) (word_div next 1000000000)))))))
+
+(defn bigint_writer_limbs ((arena :i64) (value :i64) (words :i64)
+                           (at :i64) (pivot :i64) (room :i64) (used :i64)) :i64
+    (if (< at 0) used
+        (let ((byte (bigint_writer_abs_byte arena value at pivot)))
+            (if (< byte 0) byte
+                (let ((next (bigint_writer_carry words used room 0 byte)))
+                    (if (< next 0) next
+                        (bigint_writer_limbs arena value words (- at 1) pivot room next)))))))
+
+(defn bigint_writer_digits ((end :i64) (word :i64) (minimum :i64)) :i64
+    (let ((start (- end 1)) (remaining (word_div word 10)))
+        (let ((stored (bigint_writer_store_byte start 0 (+ 48 (word_rem word 10)))))
+            (if (< stored 0) stored
+                (if (if (< 1 minimum) 1 (< 0 remaining))
+                    (bigint_writer_digits start remaining (- minimum 1))
+                    start)))))
+
+(defn bigint_writer_chars ((words :i64) (at :i64) (used :i64) (end :i64)) :i64
+    (let ((start (bigint_writer_digits end (text_writer_load (+ words (* at 8)))
+                     (if (= (+ at 1) used) 1 9))))
+        (if (< start 0) start
+            (if (= (+ at 1) used) start
+                (bigint_writer_chars words (+ at 1) used start)))))
+
+(defn bigint_writer_publish ((sink :i64) (words :i64) (end :i64)
+                             (used :i64) (negative :i64)) :i64
+    (let ((suffix (- end 1)))
+        (let ((stored (bigint_writer_store_byte suffix 0 110)))
+            (if (< stored 0) stored
+                (let ((digits (bigint_writer_chars words 0 used suffix)))
+                    (if (< digits 0) digits
+                        (if negative
+                            (let ((sign (- digits 1)))
+                                (let ((signed (bigint_writer_store_byte sign 0 45)))
+                                    (if (< signed 0) signed
+                                        (text_writer_append sink sign (- end sign)))))
+                            (text_writer_append sink digits (- end digits)))))))))
+
+(defn bigint_writer_render_owned ((sink :i64) (arena :i64) (value :i64)
+                                  (width :i64) (pivot :i64)) :i64
+    ; A limb has nearly 30 bits; one limb per three input bytes plus one
+    ; is sufficient. Decimal expansion uses fewer than three chars per byte.
+    (let ((room (+ 1 (word_div width 3))) (chars (+ (* width 3) 2)))
+        (let ((space (+ (* room 8) chars)))
+            (let ((words (text_writer_calloc 1 space)))
+                (if (= words 0) -53
+                    (let ((used (bigint_writer_limbs arena value words (- width 1) pivot room 1)))
+                        (let ((result (if (< used 0) used
+                                      (bigint_writer_publish sink words (+ words space) used (< -1 pivot)))))
+                            (let ((released (text_writer_free words))) result))))))))
+
+(defn bigint_writer_datum ((sink :i64) (arena :i64) (value :i64)) :i64
+    (let ((width (bigint_writer_width arena value)))
+        (if (< width 1) -52
+            ; Bound conversion work without excluding allowed decimal input.
+            (if (< 2048 width) -53
+                (let ((high (bigint_writer_high arena value width)))
+                    (if (< high 0) high
+                        (if (< high 128)
+                            (bigint_writer_render_owned sink arena value width -1)
+                            (let ((pivot (bigint_writer_pivot arena value 0 width)))
+                                (if (< pivot 0) pivot
+                                    (bigint_writer_render_owned sink arena value width pivot))))))))))
