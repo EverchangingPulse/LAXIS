@@ -13,6 +13,7 @@ case ${1:-} in
     --studio-json-owner-probe) profile=json-owner-probe; shift ;;
     --studio-session-owner) profile=session-owner; shift ;;
     --joint-studio-session-owner) profile=joint-session-owner; shift ;;
+    --joint-project-compile-only-session-owner) profile=joint-project-session-owner; shift ;;
     --studio-session-owner-probe) profile=session-owner-probe; shift ;;
     --sparse-studio-session-owner) profile=sparse-session-owner; shift ;;
     --text-view) profile=view; shift ;;
@@ -44,6 +45,10 @@ cd "$work"
     fi
     if [[ $profile == *session-owner* ]]; then
         cat -- "$managed/arm64-studio-session-owner-emitter.lxs"
+        if [[ $profile == joint-project-session-owner ]]; then
+            cat -- "$managed/arm64-project-compile-only-profile.lxs"
+            printf '%s\n' '(defn emit-joint-project-session-owner (src joint) (list true (arm64-studio-session-owner-with-project-compile-only src (read joint))))'
+        fi
         printf '%s\n' '(defn emit-session-owner (src sparse?) (list true (arm64-studio-session-owner src (read sparse?))))'
         printf '%s\n' '(defn emit-joint-session-owner (src joint) (list true (arm64-studio-session-owner-with-joint src false (read joint))))'
         printf '%s\n' '(defn emit-session-owner-probe (src) (list true (arm64-studio-session-owner-probe src)))'
@@ -355,8 +360,10 @@ if [[ $profile == session-owner-probe ]]; then
     sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
     exit
 fi
-if [[ $profile == joint-session-owner ]]; then
-    "$bootstrap" call-task "$work/compiler.lxs" emit-joint-session-owner \
+if [[ $profile == joint-session-owner || $profile == joint-project-session-owner ]]; then
+    owner_entry=emit-joint-session-owner
+    if [[ $profile == joint-project-session-owner ]]; then owner_entry=emit-joint-project-session-owner; fi
+    "$bootstrap" call-task "$work/compiler.lxs" "$owner_entry" \
         "($(cat "$root/android-runtime/native_timer_event_layout.lxs" "$root/android-runtime/studio_session_owner.lxs" "$root/android-runtime/studio-console-transcript-owner.lxs" "$root/android-runtime/studio-console-transcript-wire-lease.lxs")
 )" "($(cat "$root/android-runtime/studio_session_joint_run.lxs")
 )" > generated.S

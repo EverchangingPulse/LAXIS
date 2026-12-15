@@ -187,7 +187,58 @@ if [[ ${1:-} == --starter-journal-companion ]]; then
     exit
 fi
 
+# Independently generated optional Project objects, no Studio seed emitted by
+# these commands. The canonical selection and all inputs are build-owned.
+if [[ ${1:-} == --project-compile-only-compiler || ${1:-} == --project-compile-only-stage ]]; then
+    (( $# == 3 )) || { echo "Expected optional Project mode, bootstrap and output" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    managed="$root/integrated/managed"
+    bootstrap=$(realpath -- "$2")
+    output=$(realpath -- "$(dirname -- "$3")")/$(basename -- "$3")
+    [[ ! -L "$output" && ( ! -e "$output" || -f "$output" ) ]] || exit 2
+    work=$(mktemp -d)
+    pending=
+    trap 'rm -rf -- "$work"; if [[ -n "$pending" ]]; then rm -f -- "$pending"; fi' EXIT
+    (
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        if [[ $1 == --project-compile-only-compiler ]]; then
+            for unit in closed-source-units closed-library-set closed-callbacks closed-startup \
+                closed-boxed-startup boxed-compiler-source-pack; do
+                cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+            done
+            # This file provides the build-time exact-declaration helper only.
+            # No test function enters the emitted closure or is linked.
+            cat -- "$root/tests/aot-compact-owner.lxs" "$managed/arm64-project-compiler-object.lxs"
+        else
+            cat -- "$managed/arm64-project-compile-only-profile.lxs"
+        fi
+    ) > "$work/compiler.lxs"
+    if [[ $1 == --project-compile-only-compiler ]]; then
+        "$bootstrap" call-task "$work/compiler.lxs" emit-project-compiler-object \
+            "$root/tests/aot-compact-owner-catalogue.lxd" "$root/integrated" \
+            "$managed/arm64-aot-owned-event-packet.lxs" "$managed/arm64-studio-project-compile-pair.lxs" > "$work/generated"
+    else
+        runtime="$root/android-runtime"
+        cat -- "$runtime"/native_project_compiler_{transfer,pair,child,retained,stage}.lxs \
+             "$runtime"/native_managed_aot_{action,set}.lxs \
+             "$runtime/native_project_compiler_events.lxs" > "$work/stage.lxs"
+        "$bootstrap" call-task "$work/compiler.lxs" emit-project-compile-only-native \
+            "($(cat -- "$runtime/native_project_compiler_controller.lxs"))" \
+            "($(cat -- "$work/stage.lxs"))" \
+            "($(cat -- "$root/standalone-runtime/studio-aot-envelope.lxs"))" > "$work/generated"
+    fi
+    test -s "$work/generated"
+    pending=$(mktemp --tmpdir="$(dirname -- "$output")" .laxis-project-XXXXXXXX)
+    cat -- "$work/generated" > "$pending"
+    mv -T -- "$pending" "$output"
+    pending=
+    exit
+fi
 profile=0
+project_compile_only=false
 assets=false
 owned_console_assets=false
 sparse_queue=false
@@ -240,6 +291,12 @@ elif [[ ${1:-} == --production-joint-run || ${1:-} == --production-joint-run-and
         assets=true
         shift
     fi
+    if [[ ${1:-} == --with-project-compile-only ]]; then
+        [[ $joint_call_task == false && $assets == false ]] ||
+            { echo "Project compile-only requires the regular joint profile alone" >&2; exit 2; }
+        project_compile_only=true
+        shift
+    fi
 elif [[ ${1:-} == --production-mixed-retention || ${1:-} == --production-mixed-retention-worker-assembly ]]; then
     profile=3
     owned_services=true
@@ -266,7 +323,7 @@ if [[ ${1:-} == --with-native-random ]]; then
     native_random=true
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-native-random] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-native-random] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 # The stock retained Console owns Window resources. Borrowed and
 # asset-enabled session families keep their existing interpreter layout.
 window_console=false
@@ -485,6 +542,12 @@ fi
         printf '%s\n' '(defn launch-console-transcript? () false)'
     fi
     cat "$managed/arm64-studio-method-bindings.lxs"; printf '\n'
+    if [[ $project_compile_only == true ]]; then
+        cat -- "$managed/arm64-project-compile-only-profile.lxs"; printf '\n'
+        printf '%s\n' '(defn launch-project-compile-only? () true)'
+    else
+        printf '%s\n' '(defn launch-project-compile-only? () false)'
+    fi
     cat "$root/android-runtime/arm64_real_power_kernel.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_worker_platform.lxs"; printf '\n'
     if [[ $window_console == true ]]; then
@@ -1269,6 +1332,9 @@ fi
                                         (cons target
                                             (append future targets
                                                 (cond
+                                                    ((if (launch-project-compile-only?)
+                                                         (eq? name 'studio-project-compile-only-result) false)
+                                                        (list (project-compile-only-bridge-target)))
                                                     ((eq? name 'studio-console-native-load-asset)
                                                         '((studio-console-raw-load-asset 2 2099)))
                                                     ((eq? name 'studio-console-native-save-asset)
@@ -4362,7 +4428,10 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
       (let ((runtime (if production? (launch-runtime-assembly forms macro-forms assets?) ""))
             (entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
             (helpers (launch-helpers-with-private
-                        (launch-transcript-definitions definitions assets?) bindings
+                        (launch-transcript-definitions
+                            (if (launch-project-compile-only?)
+                                (project-compile-only-select-boxed definitions) definitions)
+                            assets?) bindings
                         (append (launch-scalar-groups)
                             '((studio-refactor-closed-body studio-refactor-closed-expression)
                               (laxon-field laxon-value laxon-collection-next laxon-collection)
@@ -4432,6 +4501,8 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                     (launch_entry 2 "laxis_studio_launch_entry")
                     (launch_report 4 "laxis_studio_launch_report")))
               (at helpers 1)
+              (if (launch-project-compile-only?)
+                  (at (project-compile-only-picked-boxed-targets targets) 1) "")
               (arm64-boxed-linked-entry-with-state
                   (cons 'defn (cons 'studio-launch-entry (cdr (cdr entry)))) 0 targets bindings)
               ".text\n.global laxis_aot_studio_entry\n.hidden laxis_aot_studio_entry\n"

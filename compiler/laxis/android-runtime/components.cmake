@@ -210,7 +210,7 @@ endfunction()
 # Separate build-owned seed routine. Call only during authoritative startup
 # with the Android-owned workspace descriptor, never during source preview.
 function(laxis_generate_workspace_seed target)
-    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;OWNED_SERVICES;MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;SPARSE_QUEUE;SPARSE_QUEUE_AUDIT;SPARSE_QUEUE_RETIRE;SPARSE_QUEUE_SILENT" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
+    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;OWNED_SERVICES;MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;SPARSE_QUEUE;SPARSE_QUEUE_AUDIT;SPARSE_QUEUE_RETIRE;SPARSE_QUEUE_SILENT;PROJECT_COMPILE_ONLY" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
     if(seed_UNPARSED_ARGUMENTS OR seed_KEYWORDS_MISSING_VALUES OR
             NOT IS_ABSOLUTE "${seed_BOOTSTRAP}" OR NOT IS_ABSOLUTE "${seed_STUDIO_SOURCE}")
         message(FATAL_ERROR "Workspace seed requires absolute build-owned BOOTSTRAP and STUDIO_SOURCE paths")
@@ -218,6 +218,10 @@ function(laxis_generate_workspace_seed target)
     if(seed_MIXED_RETENTION AND (NOT seed_FIRST_STAGE OR NOT seed_PRODUCTION OR NOT seed_OWNED_SERVICES
             OR (seed_CONSOLE_ASSETS AND NOT seed_JOINT_RUN) OR seed_SPARSE_QUEUE OR seed_NATIVE_ENTRY))
         message(FATAL_ERROR "MIXED_RETENTION requires FIRST_STAGE PRODUCTION OWNED_SERVICES; Console assets require JOINT_RUN")
+    endif()
+    if(seed_PROJECT_COMPILE_ONLY AND (NOT seed_JOINT_RUN OR seed_JOINT_CALL_TASK
+            OR seed_CONSOLE_ASSETS OR seed_SPARSE_QUEUE))
+        message(FATAL_ERROR "PROJECT_COMPILE_ONLY requires the regular joint owner alone")
     endif()
     if(seed_JOINT_CALL_TASK AND NOT seed_JOINT_RUN)
         message(FATAL_ERROR "JOINT_CALL_TASK requires the compiled Studio joint Run owner")
@@ -450,10 +454,48 @@ function(laxis_generate_workspace_seed target)
             message(FATAL_ERROR "Use a separate build directory for the sparse Studio owner profile")
         endif()
         set_property(DIRECTORY PROPERTY LAXIS_STUDIO_OWNER_ALLOCATOR "${studio_allocator}")
+        set(project_seed_profile ordinary)
+        if(seed_PROJECT_COMPILE_ONLY)
+            set(project_seed_profile compile-only)
+        endif()
+        get_property(project_profile_previous DIRECTORY PROPERTY LAXIS_STUDIO_PROJECT_PROFILE)
+        if(project_profile_previous AND NOT project_profile_previous STREQUAL project_seed_profile)
+            message(FATAL_ERROR "Use a separate build directory for the optional Project compile-only profile")
+        endif()
+        set_property(DIRECTORY PROPERTY LAXIS_STUDIO_PROJECT_PROFILE "${project_seed_profile}")
         if(seed_JOINT_RUN)
             set(studio_owner_mode --joint-studio-session-owner)
             set(joint_session_owner_input "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_session_joint_run.lxs")
             list(APPEND stage_policy "${joint_session_owner_input}")
+        endif()
+        if(seed_PROJECT_COMPILE_ONLY)
+            set(studio_owner_mode --joint-project-compile-only-session-owner)
+            set(project_runtime "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
+            set(project_compiler_root "${project_runtime}/..")
+            list(APPEND profile --with-project-compile-only)
+            set(project_runtime_inputs "")
+            foreach(unit controller transfer pair child retained stage events)
+                list(APPEND project_runtime_inputs "${project_runtime}/native_project_compiler_${unit}.lxs")
+            endforeach()
+            list(APPEND project_runtime_inputs
+                "${project_runtime}/native_managed_aot_action.lxs"
+                "${project_runtime}/native_managed_aot_set.lxs"
+                "${project_compiler_root}/standalone-runtime/studio-aot-envelope.lxs")
+            file(GLOB_RECURSE project_compiler_inputs CONFIGURE_DEPENDS
+                "${project_compiler_root}/integrated/*.lxs")
+            list(APPEND project_compiler_inputs
+                "${project_compiler_root}/tests/aot-compact-owner.lxs"
+                "${project_compiler_root}/tests/aot-compact-owner-catalogue.lxd")
+            foreach(project_lane compiler stage)
+                set(project_assembly "${CMAKE_CURRENT_BINARY_DIR}/${target}-project-${project_lane}.S")
+                add_custom_command(
+                    OUTPUT "${project_assembly}"
+                    COMMAND "${laxis_seed_bash}" "${driver}" "--project-compile-only-${project_lane}"
+                            "${seed_BOOTSTRAP}" "${project_assembly}"
+                    DEPENDS "${driver}" "${seed_BOOTSTRAP}" ${project_compiler_inputs} ${project_runtime_inputs}
+                    VERBATIM)
+                list(APPEND seed_sources "${project_assembly}")
+            endforeach()
         endif()
         set(owner_assembly "${CMAKE_CURRENT_BINARY_DIR}/${target}-session-owner.S")
         set(owner_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-request-json-assembly.sh")

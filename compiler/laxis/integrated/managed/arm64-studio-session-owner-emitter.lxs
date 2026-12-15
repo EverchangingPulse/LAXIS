@@ -146,6 +146,14 @@ laxis_owner_session_unlock:
     (arm64-studio-session-owner-with-joint src sparse? nil))
 
 (defn arm64-studio-session-owner-with-joint (src sparse? joint)
+    (arm64-studio-session-owner-with-profile src sparse? joint false))
+
+(defn arm64-studio-session-owner-with-project-compile-only (src joint)
+    (arm64-studio-session-owner-with-profile src false joint true))
+
+(defn arm64-studio-session-owner-with-profile (src sparse? joint project?)
+    (arm64-require (if project? (if joint (not sparse?) false) true)
+        "Project compile-only requires the regular joint owner")
     (let ((forms (filter (fn (form)
                          (let ((name (text+ (at form 1))))
                              (if (text-prefix? name "event_timer_") false
@@ -163,11 +171,14 @@ laxis_owner_session_unlock:
                             (text+ ".hidden laxis_reader_" name "\n") ""))) joint))
                 "")
             (arm64-standalone-reader-unit
-                (append (map (fn (form) (cons 'defn (cons 'session_owner_role_capacity (cdr (cdr form))))) capacity) (if joint
-                    (append (filter (fn (form)
-                        (not (if (eq? (at form 1) 'studio_owner_session_destroy) true
-                                 (eq? (at form 1) 'session_owner_bytes)))) forms) joint)
-                    forms))
+                (let ((selected (append
+                        (map (fn (form) (cons 'defn (cons 'session_owner_role_capacity (cdr (cdr form))))) capacity)
+                        (if joint
+                            (append (filter (fn (form)
+                                (not (if (eq? (at form 1) 'studio_owner_session_destroy) true
+                                         (eq? (at form 1) 'session_owner_bytes)))) forms) joint)
+                            forms))))
+                    (if project? (project-compile-only-owner-definitions selected) selected))
                 (append (list
                           (list 'session_owner_allocate 2 (text+ "laxis_reader_" allocator "_allocate"))
                           (list 'session_owner_free 1 (text+ "laxis_reader_" allocator "_release")))
@@ -177,6 +188,11 @@ laxis_owner_session_unlock:
                           (session_joint_raw 4 "laxis_reader_bcjo_run_listing")
                           (session_joint_box 2 "laxis_native_box_literal_i64")
                           (session_joint_reply 3 "laxis_reader_boxed_producer_reply"))
+                        nil)
+                    (if project?
+                        '((project_profile_extent 0 "laxis_reader_project_profile_extent")
+                          (project_retained_before_reply 2 "laxis_reader_project_retained_before_reply")
+                          (project_retained_before_destroy 1 "laxis_reader_project_retained_before_destroy"))
                         nil)
                     '((native_buffer_capability 0 "")
                       (transcript_wire_consumer 0 "laxis_owner_wire_consumer")
