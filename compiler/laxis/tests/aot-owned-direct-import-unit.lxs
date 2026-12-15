@@ -1,0 +1,107 @@
+; Host-side exact source relation and actual existing peer artifact emitter.
+; Test source has one ASCII form per physical line; this reader fixture
+; supplies those spans, it neither runs nor transforms the source forms.
+(defn direct-test-rows (source bytes offset start rows)
+    (if (null? bytes)
+        (let ((span (text-slice source start offset)))
+            (reverse (if (= start offset) rows
+                (cons (list start offset (read span)) rows))))
+        (if (= (car bytes) 10)
+            (let ((span (text-slice source start offset)))
+                (direct-test-rows source (cdr bytes) (+ offset 1) (+ offset 1)
+                    (if (= start offset) rows (cons (list start offset (read span)) rows))))
+            (direct-test-rows source (cdr bytes) (+ offset 1) start rows))))
+
+(defn studio-source-forms (source)
+    (list true (direct-test-rows source (text->codepoints source) 0 0 nil)))
+
+(def direct-test-leaf "(defn dependency-leaf (x) x)")
+(def direct-test-root "(load \"dep.lxs\")\n(defn local-import (x) (dependency-leaf x))")
+(defn direct-test-sources (dep root)
+    (list (list "dep.lxs" dep) (list "main.lxs" root)))
+
+(defn direct-test-expect-refusal (sources caller message)
+    (let ((observed (try (do (arm64-aot-owned-direct-import "main.lxs" sources caller) nil)
+                       (catch condition failure (ex-message failure)))))
+        (arm64-require (eq? message observed)
+            (text+ "Expected " message ", observed " (if observed observed "no refusal")))))
+
+(defn direct-test-peer ()
+    (let ((sources (direct-test-sources direct-test-leaf direct-test-root)))
+        (let ((relation (arm64-aot-owned-direct-import "main.lxs" sources 1)))
+            (assert-equal '("main.lxs" 1 "dep.lxs" 0 dependency-leaf 0 1) relation)
+            (let ((row (at (arm64-aot-owned-source-rows direct-test-root) (at relation 1))))
+                (let ((fragment (text-slice direct-test-root (car row) (at row 1)))
+                      (form (at row 2)))
+                    (let ((artifact (arm64-aot-emit-peer-artifact fragment form
+                                       (list (cons (at relation 4) (at relation 6))))))
+                        (arm64-require (eq? (car artifact) 'peer-artifact)
+                            "Direct AOT relation did not feed the existing peer emitter")
+                        (arm64-require (< 0 (text-length (at artifact 1)))
+                            "Expected actual peer artifact bytes")))))))
+
+(defn direct-test-repeat-ordinary ()
+    (let ((root "(load \"dep.lxs\")\n(load \"dep.lxs\")\n(defn local-import (x) (dependency-leaf x))"))
+        (let ((plan (arm64-aot-owned-plan "main.lxs" (direct-test-sources direct-test-leaf root))))
+            (let ((actions (at (at plan 1) 3)))
+                (arm64-require (= (length actions) 3) "Ordinary plan dropped repeated load")
+                (arm64-require (if (eq? (car (at actions 0)) 'load)
+                    (eq? (car (at actions 1)) 'load) false)
+                    "Both ordinary load occurrences must remain in source order")))
+        (direct-test-expect-refusal (direct-test-sources direct-test-leaf root) 2
+            "Direct AOT load must be unique")))
+
+(defn direct-test-lines (prefix count index text)
+    (if (= count index) text
+        (direct-test-lines prefix count (+ index 1)
+            (text+ text "(defn " prefix index " (x) x)\n"))))
+
+(defn direct-test-bounds ()
+    (let ((good-dep (text+ (direct-test-lines "export-" 31 0 "") direct-test-leaf))
+          (too-many-leaves (text+ (direct-test-lines "export-" 32 0 "") direct-test-leaf))
+          (good-root (text+ (direct-test-lines "local-" 126 0 "") direct-test-root))
+          (too-many-actions (text+ (direct-test-lines "local-" 127 0 "") direct-test-root)))
+        (assert-equal '("main.lxs" 127 "dep.lxs" 126 dependency-leaf 31 1)
+            (arm64-aot-owned-direct-import "main.lxs" (direct-test-sources good-dep good-root) 127))
+        (direct-test-expect-refusal (direct-test-sources too-many-leaves direct-test-root) 1
+            "Direct AOT dependency needs 1..32 declarations")
+        (direct-test-expect-refusal (direct-test-sources direct-test-leaf too-many-actions) 128
+            "Direct AOT caller needs 1..128 source actions")))
+
+(defn direct-test-main (unused)
+    (direct-test-peer)
+    (direct-test-bounds)
+    (direct-test-expect-refusal
+        (direct-test-sources direct-test-leaf
+            "(defn local-import (x) (dependency-leaf x))\n(load \"dep.lxs\")") 0
+        "Direct AOT dependency must load before its caller")
+    (direct-test-repeat-ordinary)
+    (direct-test-expect-refusal
+        (direct-test-sources direct-test-leaf
+            "(load \"dep.lxs\")\n(defn dependency-leaf (x) x)\n(defn local-import (x) (dependency-leaf x))") 2
+        "Local definition shadows a direct AOT export")
+    (direct-test-expect-refusal
+        (direct-test-sources direct-test-leaf
+            "(load \"dep.lxs\")\n(defn local-import (dependency-leaf x) (dependency-leaf x))") 1
+        "Caller parameter shadows a direct AOT export")
+    (direct-test-expect-refusal
+        (direct-test-sources direct-test-leaf
+            "(load \"dep.lxs\")\n(defn local-import (x) (dependency-leaf x x))") 1
+        "Direct AOT call arity does not match the export")
+    (direct-test-expect-refusal
+        (direct-test-sources direct-test-leaf
+            "(load \"dep.lxs\")\n(defn local-import (x) (unrelated-name x))") 1
+        "Direct AOT dependency does not own the called export")
+    (direct-test-expect-refusal
+        (direct-test-sources "(defn dependency-leaf (x) x)\n(defn dependency-leaf (x) (+ x 1))" direct-test-root) 1
+        "Direct AOT dependency has ambiguous exports")
+    (direct-test-expect-refusal
+        '(("leaf.lxs" "(defn dependency-leaf (x) x)")
+          ("dep.lxs" "(load \"leaf.lxs\")")
+          ("main.lxs" "(load \"dep.lxs\")\n(defn local-import (x) (dependency-leaf x))")) 1
+        "Direct AOT scope needs one dependency followed by its caller")
+    (direct-test-expect-refusal
+        (direct-test-sources direct-test-leaf
+            "(load \"dep.lxs\")\n(defn local-import (x) (dependency-leaf (print x)))") 1
+        "Direct AOT call needs numeric leaf operands")
+    (list true "PASS: exact scoped direct import and peer artifact emission; no code ran"))

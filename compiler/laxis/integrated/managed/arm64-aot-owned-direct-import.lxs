@@ -1,0 +1,151 @@
+; Bounded, non-executing source relation for one direct import. The existing
+; planner must admit exactly two captured source units. The ordinary AOT
+; replay contract is unchanged: duplicate loads are refused solely in this
+; special direct-import profile, not memoized or removed from normal replay.
+;
+; All rows are source values. Nothing here is an installed binding, a
+; callable address, a candidate artifact field or authorization to activate.
+; Result: (caller-unit caller-index dependency-unit load-index
+;          export-name export-index arity). Indices are zero-based source rows.
+
+(defn arm64-aot-direct-name? (name)
+    (if (if (symbol? name) (not (syntax-contextual? name)) false)
+        (let ((text (text+ name)))
+            (if (< 0 (text-length text))
+                (not (if (text-prefix? text "&") true (text-prefix? text ":")))
+                false))
+        false))
+
+(defn arm64-aot-direct-parameters? (parameters previous)
+    (if (null? parameters) true
+        (let ((name (car parameters)))
+            (if (if (arm64-aot-direct-name? name)
+                    (not (arm64-control-name-member? name previous)) false)
+                (arm64-aot-direct-parameters? (cdr parameters) (cons name previous))
+                false))))
+
+(defn arm64-aot-direct-leaf? (form parameters depth)
+    (if (< depth 24)
+        (cond
+            ((integer? form) true)
+            ((symbol? form) (arm64-control-name-member? form parameters))
+            ((cons? form)
+                (let ((name (car form)))
+                    (if (list? form)
+                        (if (eq? name 'if)
+                            (if (= (length form) 4)
+                                (arm64-aot-direct-operands? (cdr form) parameters (+ depth 1)) false)
+                            (if (if (= (length form) 3)
+                                    (arm64-control-name-member? name '(+ - * < > =)) false)
+                                (arm64-aot-direct-operands? (cdr form) parameters (+ depth 1)) false))
+                        false)))
+            (else false))
+        false))
+
+(defn arm64-aot-direct-operands? (forms parameters depth)
+    (if (null? forms) true
+        (if (arm64-aot-direct-leaf? (car forms) parameters depth)
+            (arm64-aot-direct-operands? (cdr forms) parameters depth)
+            false)))
+
+(defn arm64-aot-direct-head? (form name)
+    (if (cons? form) (eq? (car form) name) false))
+
+(defn arm64-aot-direct-declaration? (form)
+    (if (arm64-aot-direct-head? form 'defn)
+        (if (if (list? form) (= (length form) 4) false)
+            (let ((name (at form 1)) (parameters (at form 2)))
+                (if (arm64-aot-direct-name? name)
+                    (if (if (eq? name 'load) false (not (text-prefix? (text+ name) "%")))
+                        (if (if (list? parameters) (< (length parameters) 9) false)
+                            (arm64-aot-direct-parameters? parameters nil)
+                            false)
+                        false)
+                    false))
+            false)
+        false))
+
+(defn arm64-aot-direct-export (rows name)
+    (if (null? rows) nil
+        (if (eq? name (car (car rows))) (car rows)
+            (arm64-aot-direct-export (cdr rows) name))))
+
+(defn arm64-aot-direct-exports (rows index found)
+    (if (null? rows) (reverse found)
+        (let ((form (at (car rows) 2)))
+            (arm64-require (arm64-aot-direct-declaration? form)
+                "Direct AOT dependency needs ordinary declarations only")
+            (let ((name (at form 1)) (parameters (at form 2)))
+                (arm64-require (arm64-aot-direct-leaf? (at form 3) parameters 0)
+                    "Direct AOT dependency needs a numeric leaf body")
+                (arm64-require (null? (arm64-aot-direct-export found name))
+                    "Direct AOT dependency has ambiguous exports")
+                (arm64-aot-direct-exports (cdr rows) (+ index 1)
+                    (cons (list name index (length parameters)) found))))))
+
+(defn arm64-aot-direct-root-load (rows dependency exports index loaded)
+    (if (null? rows) loaded
+        (let ((form (at (car rows) 2)))
+            (if (arm64-aot-direct-head? form 'defn)
+                (do
+                    (arm64-require (null? (arm64-aot-direct-export exports (at form 1)))
+                        "Local definition shadows a direct AOT export")
+                    (arm64-aot-direct-root-load (cdr rows) dependency exports (+ index 1) loaded))
+                (do
+                    (arm64-require (if (arm64-aot-direct-head? form 'load)
+                        (if (list? form) (if (= (length form) 2)
+                            (eq? (at form 1) dependency) false) false) false)
+                        "Direct AOT caller needs only declarations and the scoped literal load")
+                    (arm64-require (null? loaded) "Direct AOT load must be unique")
+                    (arm64-aot-direct-root-load (cdr rows) dependency exports (+ index 1) index))))))
+
+(defn arm64-aot-direct-reader-rows (captures name)
+    (let ((row (arm64-aot-direct-export captures name)))
+        (arm64-require (not (null? row)) "Direct AOT scope missing a captured source unit")
+        (at row 1)))
+
+(defn arm64-aot-direct-relation (entry dependency captures caller-index)
+    (let ((root (arm64-aot-direct-reader-rows captures entry))
+          (leaves (arm64-aot-direct-reader-rows captures dependency)))
+        (arm64-require (if (cons? root) (< (length root) 129) false)
+            "Direct AOT caller needs 1..128 source actions")
+        (arm64-require (if (cons? leaves) (< (length leaves) 33) false)
+            "Direct AOT dependency needs 1..32 declarations")
+        (arm64-require (if (integer? caller-index)
+            (if (< -1 caller-index) (< caller-index (length root)) false) false)
+            "Invalid direct AOT caller position")
+        (let ((exports (arm64-aot-direct-exports leaves 0 nil))
+              (caller (at (at root caller-index) 2)))
+            (let ((load-index (arm64-aot-direct-root-load root dependency exports 0 nil)))
+                (arm64-require (if (integer? load-index) (< load-index caller-index) false)
+                    "Direct AOT dependency must load before its caller")
+                (arm64-require (arm64-aot-direct-declaration? caller)
+                    "Direct AOT call needs an ordinary named declaration")
+                (let ((call (at caller 3)))
+                    (arm64-require (if (cons? call) (if (list? call) (symbol? (car call)) false) false)
+                        "Direct AOT caller needs a single named call")
+                    (let ((export (arm64-aot-direct-export exports (car call))))
+                        (arm64-require (not (null? export))
+                            "Direct AOT dependency does not own the called export")
+                        (arm64-require (not (arm64-control-name-member? (car call) (at caller 2)))
+                            "Caller parameter shadows a direct AOT export")
+                        (arm64-require (if (arm64-control-global-name? (car call))
+                            (not (arm64-closed-builtin? (car call) (length (cdr call)))) false)
+                            "Direct AOT export must be selected by peer lowering")
+                        (arm64-require (= (length (cdr call)) (at export 2))
+                            "Direct AOT call arity does not match the export")
+                        (arm64-require (arm64-aot-direct-operands? (cdr call) (at caller 2) 0)
+                            "Direct AOT call needs numeric leaf operands")
+                        (list entry caller-index dependency load-index
+                            (car export) (at export 1) (at export 2))))))))
+
+(defn arm64-aot-owned-direct-import (entry sources caller-index)
+    (let ((keys (arm64-aot-owned-input-keys sources)))
+        (arm64-require (if (= (length keys) 2) (eq? (at keys 1) entry) false)
+            "Direct AOT scope needs one dependency followed by its caller")
+        (let ((owned (arm64-aot-owned-plan-capture entry sources)))
+            (let ((plan (car owned)) (captures (at owned 1)) (dependency (car keys)))
+                (arm64-require (if (= (length plan) 2)
+                    (if (eq? (car (car plan)) dependency) (eq? (car (at plan 1)) entry) false) false)
+                    "Direct AOT scope must be the exact reachable source order")
+                (arm64-aot-direct-relation entry dependency captures caller-index)))))
