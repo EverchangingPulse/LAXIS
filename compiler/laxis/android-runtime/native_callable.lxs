@@ -585,11 +585,12 @@
         0))
 
 (defn native_condition_field ((env :i64) (value :i64) (index :i64)) :i64
-    (let ((arena (native_arena env)))
-        (if (native_condition_handle_p arena value)
-            (if (if (< index 0) 1 (< 3 index)) -52
-                (native_condition_field_at arena (native_condition_fields arena value) index))
-            -52)))
+    ; The slot ordinal belongs to the compiled caller, not the Lisp value.
+    (if (if (< index 0) 1 (< 3 index)) -52
+        (let ((arena (native_arena env)))
+            (if (native_condition_handle_p arena value)
+                (native_condition_field_at arena (native_condition_fields arena value) index)
+                (native_signal_expected_condition env)))))
 
 (defn native_condition_field_at ((arena :i64) (row :i64) (index :i64)) :i64
     (if (= index 0) (native_car arena row)

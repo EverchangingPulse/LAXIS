@@ -40,7 +40,8 @@
 
 (defn native_condition_trace ((env :i64) (value :i64)) :i64
     (let ((arena (native_arena env)))
-        (if (= (native_kind arena value) 13) (trace_load arena value) -52)))
+        (if (= (native_kind arena value) 13) (trace_load arena value)
+            (native_signal_expected_condition env))))
 
 ; The failing finally clause wins. Only an uncaught condition from the
 ; protected body becomes its implicit cause. Clone rather than modifying

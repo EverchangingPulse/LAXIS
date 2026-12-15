@@ -1,0 +1,29 @@
+; Run these exact forms both in the reference evaluator and as Console requests
+; to the linked ARM64 production CLI. Output is quoted source/expected pairs.
+(defn native-condition-inspect-forms ()
+    '("(condition-type 4)"
+      "(ex-message nil)"
+      "(ex-data \"text\")"
+      "(ex-cause false)"
+      "(condition-trace 4)"
+      "(funcall condition-type 4)"
+      "(funcall ex-message nil)"
+      "(funcall ex-data \"text\")"
+      "(funcall ex-cause false)"
+      "(funcall condition-trace 4)"))
+
+(for/list ((form (native-condition-inspect-forms)))
+    (print (text+ "(try " form " (catch :runtime-error e (list (condition-type e) (ex-message e))))"))
+    (print "(:runtime-error \"expected condition\")"))
+
+(for/list ((row
+    '(("(let ((c (condition ':warning \"first\" 42 (ex-info \"cause\" 5)))) (list (condition-type c) (ex-message c) (ex-data c) (ex-message (ex-cause c)) (condition-trace c)))"
+       "(:warning \"first\" 42 \"cause\" ())")
+      ("(try (throw (ex-info \"first\" 42)) (catch :exception-info e (list (condition-type e) (ex-message e) (ex-data e) (cons? (condition-trace e)))))"
+       "(:exception-info \"first\" 42 true)")
+      ("(handler-bind ((:runtime-error (fn (e) (invoke-restart 'use-value 42)))) (restart-case (ex-message nil) (use-value (value) value)))"
+       "42")
+      ("(condition? nil)" "false")
+      ("42" "42"))))
+    (print (car row))
+    (print (at row 1)))

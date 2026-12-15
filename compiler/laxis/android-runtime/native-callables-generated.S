@@ -9079,6 +9079,32 @@ laxis_reader_native_condition_field:
     str x1, [sp, #-16]!
     str x2, [sp, #-16]!
 .Llaxis_reader_native_condition_field_body:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_native_condition_field_qf
+    movz x0, #1
+    b .Llaxis_reader_native_condition_field_qj
+.Llaxis_reader_native_condition_field_qf:
+    movz x0, #3
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+.Llaxis_reader_native_condition_field_qj:
+    cbz x0, .Llaxis_reader_native_condition_field_f
+    movz x0, #65484
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_native_condition_field_body_return
+.Llaxis_reader_native_condition_field_f:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -9096,33 +9122,7 @@ laxis_reader_native_condition_field:
     ldr x1, [sp, #0]
     bl laxis_reader_native_condition_handle_p
     add sp, sp, #32
-    cbz x0, .Llaxis_reader_native_condition_field_lf
-    sub x9, x29, #48
-    ldr x0, [x9]
-    str x0, [sp, #-16]!
-    movz x0, #0
-    ldr x9, [sp], #16
-    cmp x9, x0
-    cset x0, lt
-    cbz x0, .Llaxis_reader_native_condition_field_ltqf
-    movz x0, #1
-    b .Llaxis_reader_native_condition_field_ltqj
-.Llaxis_reader_native_condition_field_ltqf:
-    movz x0, #3
-    str x0, [sp, #-16]!
-    sub x9, x29, #48
-    ldr x0, [x9]
-    ldr x9, [sp], #16
-    cmp x9, x0
-    cset x0, lt
-.Llaxis_reader_native_condition_field_ltqj:
-    cbz x0, .Llaxis_reader_native_condition_field_ltf
-    movz x0, #65484
-    movk x0, #65535, lsl #16
-    movk x0, #65535, lsl #32
-    movk x0, #65535, lsl #48
-    b .Llaxis_reader_native_condition_field_body_return
-.Llaxis_reader_native_condition_field_ltf:
+    cbz x0, .Llaxis_reader_native_condition_field_elf
     sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -9146,11 +9146,13 @@ laxis_reader_native_condition_field:
     bl laxis_reader_native_condition_field_at
     add sp, sp, #48
     b .Llaxis_reader_native_condition_field_body_return
-.Llaxis_reader_native_condition_field_lf:
-    movz x0, #65484
-    movk x0, #65535, lsl #16
-    movk x0, #65535, lsl #32
-    movk x0, #65535, lsl #48
+.Llaxis_reader_native_condition_field_elf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_native_signal_expected_condition
+    add sp, sp, #16
     b .Llaxis_reader_native_condition_field_body_return
 .Llaxis_reader_native_condition_field_body_return:
     mov sp, x29
@@ -25681,10 +25683,12 @@ laxis_reader_native_condition_trace:
     add sp, sp, #32
     b .Llaxis_reader_native_condition_trace_body_return
 .Llaxis_reader_native_condition_trace_lf:
-    movz x0, #65484
-    movk x0, #65535, lsl #16
-    movk x0, #65535, lsl #32
-    movk x0, #65535, lsl #48
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_reader_native_signal_expected_condition
+    add sp, sp, #16
     b .Llaxis_reader_native_condition_trace_body_return
 .Llaxis_reader_native_condition_trace_body_return:
     mov sp, x29
