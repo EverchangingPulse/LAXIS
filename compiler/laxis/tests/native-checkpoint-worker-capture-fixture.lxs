@@ -1,0 +1,89 @@
+; Real Studio graph walker and ABI, with two disjoint tiny arenas. The grant
+; is native [parent arena, parent checkpoint, child arena, pin, published alias].
+(defn checkpoint_capture_test_diff ((actual :i64) (expected :i64)) :i64
+    (if (= actual expected) 0 1))
+
+(defn checkpoint_capture_test_source ((src :i64)) :i64
+    (let ((count (cc_box_scalar src 68 3 2)))
+        (let ((first (checkpoint_slot_make src 68 count))
+              (other (checkpoint_slot_make src 68 count)))
+            (let ((pair (cc_cons src 68 first first))
+                  (bad (cc_cons src 68 first other)))
+                (let ((cell (cc_box_scalar src 68 12 pair))
+                      (function (cc_box_scalar src 68 11 8)))
+                    (let ((captures (cc_cons src 68 cell 0)))
+                        (let ((capture (word_buffer_set src (+ (* function 4) 2) 68 captures)))
+                            (if (if (= function 7) (= capture 0) 0) function -52))))))))
+
+(defn checkpoint_capture_test_pins ((table :i64) (pin :i64) (job :i64)
+                                  (src :i64) (dst :i64) (grant :i64) (env :i64)) :i64
+    (let ((generation (checkpoint_shared_publish table 8 src 2)))
+        (let ((admit (checkpoint_shared_admit table 8 src generation 0))
+              (seal (checkpoint_shared_seal table 8 src generation))
+              (arena (word_buffer_set env 0 1 dst))
+              (child (word_buffer_set job 4 9 env))
+              (prepare (word_buffer_set job 7 9 1)))
+            (let ((pinned (checkpoint_worker_receipt_pin pin job table src generation 0 2))
+                  (source (word_buffer_set grant 0 5 src))
+                  (reference (word_buffer_set grant 1 5 2))
+                  (target (word_buffer_set grant 2 5 dst))
+                  (receipt (word_buffer_set grant 3 5 pin)))
+                (if (= (+ (+ admit seal) (+ child (+ prepare (+ pinned (+ source (+ reference (+ target receipt))))))) 0)
+                    generation -52)))))
+
+(defn checkpoint_capture_test_refuse ((src :i64) (dst :i64) (memo :i64) (grant :i64)) :i64
+    (let ((normal (worker_snapshot_copy src 68 dst 68 4 memo 17))
+          (denied (checkpoint_worker_snapshot_copy src 68 dst 68 5 memo 17 grant)))
+        (let ((slots (checkpoint_capture_test_diff (word_buffer_get dst 0 68) 0))
+              (bytes (checkpoint_capture_test_diff (word_buffer_get dst 2 68) 0))
+              (alias (checkpoint_capture_test_diff (word_buffer_get grant 4 5) 0))
+              (seed (checkpoint_capture_test_diff (word_buffer_get memo 2 17) 0)))
+            (+ (+ (checkpoint_capture_test_diff normal -52) (checkpoint_capture_test_diff denied -52))
+               (+ slots (+ bytes (+ alias seed)))))))
+
+(defn checkpoint_capture_test_graph ((src :i64) (dst :i64) (memo :i64) (grant :i64)) :i64
+    (let ((copied (checkpoint_worker_snapshot_copy src 68 dst 68 7 memo 17 grant)))
+        (if (< 0 copied)
+            (let ((captures (cc_field dst 68 copied 2)) (alias (word_buffer_get grant 4 5)))
+                (let ((cell (cc_field dst 68 captures 1)))
+                    (let ((pair (cc_field dst 68 cell 1)))
+                        (let ((first (checkpoint_capture_test_diff (cc_field dst 68 pair 1) alias))
+                              (second (checkpoint_capture_test_diff (cc_field dst 68 pair 2) alias))
+                              (tag (checkpoint_capture_test_diff (cc_kind dst 68 alias) 57))
+                              (returned (checkpoint_capture_test_diff
+                                         (worker_result_copy dst 68 src 68 alias memo 17) -52)))
+                            (+ (+ first second) (+ tag returned))))))
+            1)))
+
+(defn checkpoint_capture_test_calls ((src :i64) (dst :i64) (table :i64)
+                                   (generation :i64) (job :i64) (grant :i64)) :i64
+    (let ((alias (word_buffer_get grant 4 5)) (live (word_buffer_set job 7 9 2)))
+        (let ((denied (checkpoint_capture_test_diff
+                        (checkpoint_worker_alias_call dst 68 (+ alias 1) grant 1) -50))
+              (arrive (checkpoint_capture_test_diff
+                        (checkpoint_worker_alias_call dst 68 alias grant 1) 0))
+              (pending (checkpoint_capture_test_diff (checkpoint_shared_poll table 8 src generation 0) 0))
+              (finish (checkpoint_capture_test_diff
+                        (checkpoint_worker_alias_call dst 68 alias grant 1) 1))
+              (ready (checkpoint_capture_test_diff (checkpoint_shared_poll table 8 src generation 0) 1)))
+            (let ((ended (word_buffer_set job 7 9 3)))
+                (+ (+ denied (+ arrive pending)) (+ finish (+ ready
+                    (checkpoint_capture_test_diff (checkpoint_worker_alias_call dst 68 alias grant 0) -50))))))))
+
+(defn checkpoint_worker_capture_fixture_main () :i64
+    (let ((src (static_word_buffer 68)) (dst (static_word_buffer 68)) (memo (static_word_buffer 17))
+          (table (static_word_buffer 8)) (pin (static_word_buffer 6)) (job (static_word_buffer 9))
+          (grant (static_word_buffer 5)) (env (static_word_buffer 1)))
+        (let ((a (cc_init src 68 16)) (b (cc_init dst 68 16)))
+            (if (= (+ a b) 0)
+                (if (= (checkpoint_capture_test_source src) 7)
+                    (let ((generation (checkpoint_capture_test_pins table pin job src dst grant env)))
+                        (if (< 0 generation)
+                            (if (= (checkpoint_capture_test_refuse src dst memo grant) 0)
+                                (if (= (checkpoint_capture_test_graph src dst memo grant) 0)
+                                    (if (= (checkpoint_capture_test_calls src dst table generation job grant) 0) 0 6)
+                                    5)
+                                4)
+                            3))
+                    2)
+                1))))

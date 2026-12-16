@@ -684,6 +684,47 @@ LAXIS
 fi
 
 
+if [[ ${1:-} == --native-checkpoint-capture ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --native-checkpoint-capture LAXIS_BOOTSTRAP NDK_LLVM_BIN QEMU_AARCH64 STOCK_STUDIO_ARCHIVE_DIR" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); bin=$(realpath -- "$3"); qemu=$(realpath -- "$4"); archives=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    managed="$root/integrated/managed"
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' \
+            'control-global-name?' closed-phase closed-source-units independent-ir-program standalone-reader-backend; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$root/tests/native-checkpoint-worker-capture-emitter.lxs"
+    } > "$work/emit.lxs"
+    {
+        for unit in native_checkpoint_shared native_checkpoint_worker_receipt native_checkpoint_worker_capture; do
+            cat -- "$root/android-runtime/$unit.lxs"; printf '\n'
+        done
+        cat -- "$root/tests/native-checkpoint-worker-capture-fixture.lxs"
+    } > "$work/capture.lxs"
+    "$bootstrap" call-task "$work/emit.lxs" checkpoint_capture_emit "$work/capture.lxs" > "$work/fixture.lxd"
+    "$bin/aarch64-linux-android26-clang" -x assembler -c "$work/fixture.lxd" -o "$work/fixture-object.lxc"
+    (
+        cd -- "$archives"
+        "$bin/aarch64-linux-android26-clang" -static -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384 \
+            -Wl,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64,--wrap=laxis_studio_launch_services \
+            "$work/fixture-object.lxc" "$root/standalone-proof/bionic-test-tls.S" \
+            -Wl,--start-group liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a liblaxis_studio_seed_joint_run.a \
+            liblaxis_android_data_activation.a liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a \
+            liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a liblaxis_studio_seed_boxed_restart_abi_relocations.a \
+            liblaxis_android_loader_frames.a -Wl,--end-group -lz -lm -o "$work/capture.lxc"
+    )
+    if readelf -l "$work/capture.lxc" | grep -q INTERP ||
+       readelf -d "$work/capture.lxc" | grep -q NEEDED; then
+        echo 'Checkpoint capture fixture must be statically linked' >&2
+        exit 1
+    fi
+    timeout 20 "$qemu" "$work/capture.lxc"
+    printf '%s\n' 'PASS: selected checkpoint capture, worker alias calls, and denied result transfer'
+    exit 0
+fi
+
 if [[ ${1:-} == --native-checkpoint-shared ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --native-checkpoint-shared LAXIS_BOOTSTRAP QEMU_AARCH64 ANDROID_ARM64_CLANG" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); clang=$(realpath -- "$4")

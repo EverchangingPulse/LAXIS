@@ -1,0 +1,108 @@
+; Native grant: [source arena, exact tag-56 handle, child arena, pin, alias].
+; Only the selected coordinator creates it; the final word is published on
+; successful snapshot. The boxed alias never contains a pointer.
+(defn checkpoint_worker_alias_kind () :i64 57)
+(defn checkpoint_worker_alias_stamp () :i64 1128811319)
+
+(defn checkpoint_worker_capture_apart ((base :i64) (words :i64) (grant :i64)
+                                     (pin :i64) (job :i64) (table :i64)) :i64
+    (if (checkpoint_worker_receipt_disjoint base words grant 5)
+        (if (checkpoint_worker_receipt_disjoint base words pin 6)
+            (if (checkpoint_worker_receipt_disjoint base words job 9)
+                (checkpoint_worker_receipt_disjoint base words table 8) 0) 0) 0))
+
+(defn checkpoint_worker_capture_bound ((dst :i64) (grant :i64) (pin :i64)) :i64
+    (if (word_buffer_valid pin 6)
+        (let ((job (word_buffer_get pin 0 6)) (table (word_buffer_get pin 2 6)))
+            (if (if (= (word_buffer_get grant 2 5) dst)
+                    (checkpoint_worker_receipt_span pin job table) 0)
+                (if (if (checkpoint_worker_receipt_disjoint grant 5 pin 6)
+                        (if (checkpoint_worker_receipt_disjoint grant 5 job 9)
+                            (checkpoint_worker_receipt_disjoint grant 5 table 8) 0) 0)
+                    (if (= (word_buffer_get grant 0 5) (word_buffer_get pin 3 6))
+                        (= (circular_session_arena (word_buffer_get job 4 9)) dst) 0)
+                    0)
+                0))
+        0))
+
+(defn checkpoint_worker_capture_spans ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                                     (memo :i64) (mw :i64) (grant :i64) (pin :i64)) :i64
+    (if (if (cc_arena_ok src sw) (cc_arena_ok dst dw) 0)
+        (if (if (word_buffer_valid memo mw) (checkpoint_worker_capture_bound dst grant pin) 0)
+            (let ((job (word_buffer_get pin 0 6)) (table (word_buffer_get pin 2 6)))
+                (if (if (checkpoint_worker_receipt_disjoint src sw dst dw)
+                        (if (checkpoint_worker_receipt_disjoint src sw memo mw)
+                            (checkpoint_worker_receipt_disjoint dst dw memo mw) 0) 0)
+                    (if (checkpoint_worker_capture_apart src sw grant pin job table)
+                        (if (checkpoint_worker_capture_apart dst dw grant pin job table)
+                            (checkpoint_worker_capture_apart memo mw grant pin job table) 0) 0)
+                    0))
+            0)
+        0))
+
+(defn checkpoint_worker_capture_copy ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                                    (value :i64) (memo :i64) (mw :i64) (grant :i64)) :i64
+    (let ((slots (word_buffer_get dst 0 dw)) (bytes (word_buffer_get dst 2 dw))
+          (source_slots (+ (word_buffer_get src 0 sw) 1))
+          (selected (word_buffer_get grant 1 5)) (pin (word_buffer_get grant 3 5)))
+        (if (if (< mw source_slots) 0 (< slots (word_buffer_get dst 1 dw)))
+            (let ((alias (+ slots 1)) (clear (worker_result_clear_memo memo mw source_slots)))
+                (if (= clear 0)
+                    (let ((boxed (ordered_store_slot dst dw alias (checkpoint_worker_alias_kind)
+                                   (checkpoint_worker_alias_stamp) (word_buffer_get pin 4 6)
+                                   (word_buffer_get pin 5 6)))
+                          (used (word_buffer_set dst 0 dw alias))
+                          (mode (word_buffer_set memo 0 mw 1))
+                          (seed (word_buffer_set memo selected mw alias)))
+                        (let ((copied (if (= (+ (+ boxed used) (+ mode seed)) 0)
+                                        (worker_result_walk src sw dst dw value 0 memo mw) -53)))
+                            (let ((scrubbed (worker_result_clear_memo memo mw source_slots)))
+                                (if (if (= scrubbed 0) (= (< copied 0) 0) 0)
+                                    (if (= (word_buffer_set grant 4 5 alias) 0) copied
+                                        (worker_result_restore dst dw slots bytes -53))
+                                    (worker_result_restore dst dw slots bytes
+                                        (if (= scrubbed 0) copied -53))))))
+                    -53))
+            -53)))
+
+(defn checkpoint_worker_snapshot_copy ((src :i64) (sw :i64) (dst :i64) (dw :i64)
+                                     (value :i64) (memo :i64) (mw :i64) (grant :i64)) :i64
+    (if (if (word_buffer_valid grant 5)
+            (if (= (word_buffer_get grant 0 5) src) (= (word_buffer_get grant 4 5) 0) 0) 0)
+        (let ((pin (word_buffer_get grant 3 5)))
+            (if (checkpoint_worker_capture_spans src sw dst dw memo mw grant pin)
+                (if (if (checkpoint_worker_receipt_prepared (word_buffer_get pin 0 6))
+                        (checkpoint_slot_ok src sw (word_buffer_get grant 1 5)) 0)
+                    (let ((ready (checkpoint_shared_poll (word_buffer_get pin 2 6) 8
+                                   (word_buffer_get pin 3 6) (word_buffer_get pin 4 6)
+                                   (word_buffer_get pin 5 6))))
+                        (if (< ready 0) ready
+                            (checkpoint_worker_capture_copy src sw dst dw value memo mw grant)))
+                    -50)
+                -52))
+        -50))
+
+; Only the selected running child can resolve its exact published alias.
+; Pending waits are not supported here; the action is a poll or arrival.
+(defn checkpoint_worker_alias_call ((dst :i64) (dw :i64) (alias :i64)
+                                   (grant :i64) (arrival :i64)) :i64
+    (if (if (word_buffer_valid grant 5)
+            (if (< 0 alias) (= (word_buffer_get grant 4 5) alias) 0) 0)
+        (let ((pin (word_buffer_get grant 3 5)))
+            (if (if (cc_arena_ok dst dw) (checkpoint_worker_capture_bound dst grant pin) 0)
+                (if (if (checkpoint_worker_capture_apart dst dw grant pin
+                            (word_buffer_get pin 0 6) (word_buffer_get pin 2 6))
+                        (if (= (word_buffer_get (word_buffer_get pin 0 6) 7 9) 2)
+                            (= (cc_kind dst dw alias) (checkpoint_worker_alias_kind)) 0) 0)
+                    (let ((generation (word_buffer_get pin 4 6)) (branch (word_buffer_get pin 5 6))
+                          (table (word_buffer_get pin 2 6)) (owner (word_buffer_get pin 3 6)))
+                        (if (if (= (cc_field dst dw alias 1) (checkpoint_worker_alias_stamp))
+                                (if (= (cc_field dst dw alias 2) generation)
+                                    (= (cc_field dst dw alias 3) branch) 0) 0)
+                            (if (= arrival 1)
+                                (checkpoint_shared_arrive table 8 owner generation branch)
+                                (if (= arrival 0) (checkpoint_shared_poll table 8 owner generation branch) -50))
+                            -50))
+                    -50)
+                -50))
+        -50))
