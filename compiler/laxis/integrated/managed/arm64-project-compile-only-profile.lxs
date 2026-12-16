@@ -222,7 +222,35 @@
     (emit-project-compile-only-stage-unit
         (read controller) (read stage) (read envelope) (project-compile-only-imports)))
 
-(defn emit-project-named-compile-only-native (controller stage unused)
-    (emit-project-compile-only-stage-unit
-        (read controller) (project-compile-only-named-stage (read stage))
-        nil (project-compile-only-named-imports)))
+(defn project-named-call-assembly ()
+    (text+
+        ".text\n.p2align 2\n.Lproject_named_enter_root:\n"
+        "    mov x2,x1\n    adrp x1,.Lproject_named_thunks\n"
+        "    add x1,x1,:lo12:.Lproject_named_thunks\n    br x2\n"
+        ".Lproject_named_enter_leaf:\n    stp x19,x30,[sp,#-32]!\n"
+        "    mov x19,x1\n    str x0,[sp,#16]\n    add x0,sp,#16\n"
+        "    adrp x1,.Lproject_named_thunks\n    add x1,x1,:lo12:.Lproject_named_thunks\n"
+        "    blr x2\n    cbnz x0,1f\n    ldr x9,[sp,#16]\n    str x9,[x19]\n"
+        "1:  ldp x19,x30,[sp],#32\n    ret\n"
+        ".section .data.rel.ro,\"aw\",%progbits\n.p2align 3\n.Lproject_named_thunks:\n"
+        "    .skip 288\n    .xword laxis_reader_project_named_forward_guard\n"
+        "    .skip 32\n    .xword laxis_reader_project_named_forward_invoke\n"))
+
+(defn emit-project-named-compile-only-native (controller stage call-source)
+    (let ((generated (emit-project-compile-only-stage-unit
+                        (read controller) (project-compile-only-named-stage (read stage))
+                        nil (project-compile-only-named-imports)))
+          (calls (read call-source)))
+        (list true (text+ (at generated 1)
+            (arm64-standalone-reader-unit calls
+                '((native_buffer_capability 0 "")
+                  (project_named_enter_root 2 ".Lproject_named_enter_root")
+                  (project_named_enter_leaf 3 ".Lproject_named_enter_leaf")
+                  (project_named_execution_current 4 "laxis_reader_project_named_execution_current")
+                  (project_named_fresh_status 4 "laxis_reader_project_named_fresh_status")
+                  (project_compiler_discoverable 3 "laxis_reader_project_compiler_discoverable")
+                  (project_named_execution_ledger 1 "laxis_reader_project_named_execution_ledger")
+                  (project_named_link_buffer 1 "laxis_reader_project_named_link_buffer")
+                  (project_profile_box_i64 2 "laxis_native_box_literal_i64")))
+            (apply text+ (map (fn (f) (text+ ".hidden laxis_reader_" (at f 1) "\n")) calls))
+            (project-named-call-assembly)))))

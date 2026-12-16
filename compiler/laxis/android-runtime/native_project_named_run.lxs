@@ -1,0 +1,85 @@
+; Native, owner-private call for the one attested unary forwarding ABI.
+; Result is a boxed signed integer; negative native statuses remain errors.
+; No entry point, frame address, or thunk table comes from the workspace.
+(defn project_named_call_state ((context :i64)) :i64 (+ context 528))
+(defn project_named_call_frame ((context :i64)) :i64 (+ context 544))
+
+; The admission witness fixes these sizes: leaf 9 words padded to 48
+; bytes, root 28 words, operand 108 bytes into the root. The copy stage
+; already checked both sealed spans, aligned each start, and zeroed padding.
+(defn project_named_ready_code ((context :i64) (owner :i64) (generation :i64)
+                               (capture :i64)) :i64
+    (if (= (project_named_execution_current context owner generation capture) 1)
+        (let ((execution (project_named_execution_ledger context))
+              (link (project_named_link_buffer context)))
+            (if (if (= (word_buffer_get execution 1 2) generation)
+                    (if (= (word_buffer_get link 0 3) generation)
+                        (= (word_buffer_get link 2 3) 160) 0) 0)
+                (let ((base (word_buffer_get link 1 3)))
+                    (if (if (< 0 base) (if (< base (+ base 16384))
+                            (= (word_rem base 16) 0) 0) 0)
+                        base 0))
+                0))
+        0))
+
+(defn project_named_forward_live ((context :i64) (owner :i64) (generation :i64)) :i64
+    (if (= (project_compiler_discoverable context owner generation) 1)
+        (if (= (word_buffer_get (project_named_call_state context) 0 1) 1)
+            (< 0 (project_named_ready_code context owner generation
+                    (word_buffer_get (project_named_execution_ledger context) 0 2)))
+            0)
+        0))
+
+; The tested thunk always passes its own private result slot. Derive and
+; verify the owning frame before fetching the fixed leaf's prepared address.
+(defn project_named_forward_leaf ((word :i64) (out :i64)) :i64
+    (let ((frame (- out 64)))
+        (if (word_buffer_valid frame 9)
+            (let ((context (word_buffer_get frame 0 9)))
+                (if (if (= frame (project_named_call_frame context))
+                        (= (project_named_forward_current frame) 1) 0)
+                    (let ((base (word_buffer_get (project_named_link_buffer context) 1 3)))
+                        (project_named_enter_leaf word out base))
+                    -52))
+            -52)))
+
+(defn project_named_wipe_frame ((frame :i64) (at :i64)) :i64
+    (if (= at 9) 0
+        (let ((cleared (word_buffer_set frame at 9 0)))
+            (project_named_wipe_frame frame (+ at 1)))))
+
+(defn project_named_run_once ((context :i64) (owner :i64) (generation :i64)
+                             (base :i64) (input :i64)) :i64
+    (let ((frame (project_named_call_frame context))
+          (state (project_named_call_state context)))
+        (let ((erased (project_named_wipe_frame frame 0))
+              (a (word_buffer_set frame 0 9 context))
+              (b (word_buffer_set frame 1 9 owner))
+              (c (word_buffer_set frame 2 9 generation))
+              (d (word_buffer_set frame 3 9 (+ base 156)))
+              (e (word_buffer_set frame 6 9 input)))
+            (let ((active (word_buffer_set state 0 1 1)))
+                (let ((called (project_named_enter_root frame (+ base 48))))
+                    (let ((result (if (if (= called 0)
+                                          (if (= (word_buffer_get frame 4 9) 3)
+                                              (= (project_named_forward_current frame) 1) 0) 0)
+                                      (project_profile_box_i64 owner (word_buffer_get frame 7 9))
+                                      (if (= (word_buffer_get frame 5 9) -53) -53 -52))))
+                        (let ((spent (word_buffer_set state 0 1 2))
+                              (cleared (project_named_wipe_frame frame 0)))
+                            result)))))))
+
+(defn project_named_run_prepared ((context :i64) (owner :i64) (generation :i64)
+                                 (capture :i64) (input :i64)) :i64
+    (let ((ready (project_named_ready_code context owner generation capture)))
+        (if (if (< 0 ready)
+                (= (word_buffer_get (project_named_call_state context) 0 1) 0) 0)
+            (let ((fresh (project_named_fresh_status context owner generation capture)))
+                (if (= fresh 2)
+                    (let ((base (project_named_ready_code context owner generation capture)))
+                        (if (if (= base ready)
+                                (= (word_buffer_get (project_named_call_state context) 0 1) 0) 0)
+                            (project_named_run_once context owner generation base input)
+                            -52))
+                    (if (< fresh 0) fresh -52)))
+            -52)))

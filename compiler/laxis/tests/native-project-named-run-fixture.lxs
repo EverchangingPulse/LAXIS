@@ -1,0 +1,86 @@
+; Native tests for the owner and frame contract with deterministic platform
+; leaves. The runtime object with real mapped compiler bytes is checked
+; separately, without these spies.
+(defn named-run-unit-assembly (owner frame fixture)
+    (let ((forms (read (text+ "(" (read-text-file owner) "\n" (read-text-file frame) "\n)")))
+          (tests (read (text+ "(" (read-text-file fixture) "\n)"))))
+        (list true (text+
+            (arm64-standalone-reader-unit (append forms (cdr tests)) '((native_buffer_capability 0 "")))
+            "\n.text\n.global main\n.set main,laxis_reader_named_run_tests\n"
+            ".section .tbss,\"awT\",%nobits\n.p2align 6\n.skip 1\n"))))
+
+(defn named_run_context () :i64 (static_word_buffer 2048))
+(defn named_run_base () :i64
+    (let ((context (named_run_context))) (+ context (- 1040 (word_rem context 16)))))
+(defn named_run_events () :i64 (static_word_buffer 3))
+(defn named_run_get ((index :i64)) :i64 (word_buffer_get (named_run_events) index 3))
+(defn named_run_set ((index :i64) (value :i64)) :i64
+    (word_buffer_set (named_run_events) index 3 value))
+(defn project_named_link_buffer ((context :i64)) :i64 (+ context 456))
+(defn project_named_execution_ledger ((context :i64)) :i64 (+ context 512))
+
+(defn project_compiler_discoverable ((context :i64) (owner :i64) (generation :i64)) :i64
+    (if (= context (named_run_context))
+        (if (= owner 3) (if (= generation 7) (= (named_run_get 1) 1) 0) 0) 0))
+(defn project_named_execution_current ((context :i64) (owner :i64)
+                                      (generation :i64) (capture :i64)) :i64
+    (if (= (project_compiler_discoverable context owner generation) 1)
+        (= capture 27) 0))
+(defn project_named_fresh_status ((context :i64) (owner :i64)
+                                 (generation :i64) (capture :i64)) :i64
+    (if (= (named_run_get 0) 1) 3 2))
+
+(defn project_named_enter_leaf ((input :i64) (out :i64) (base :i64)) :i64
+    (if (= base (named_run_base))
+        (word_buffer_set out 0 1 input) -52))
+
+(defn project_named_enter_root ((frame :i64) (root :i64)) :i64
+    (if (= root (+ (named_run_base) 48))
+        (if (= (project_named_forward_guard frame 1) 0)
+            (if (= (project_named_forward_guard frame 2) 0)
+                (let ((called (project_named_forward_invoke frame 1 (+ root 108) 1 3)))
+                    (let ((revoked (if (= (named_run_get 0) 2) (named_run_set 1 0) 0)))
+                        called))
+                1)
+            1)
+        1))
+
+(defn project_profile_box_i64 ((owner :i64) (result :i64)) :i64
+    (let ((saved (named_run_set 2 result))) 71))
+
+(defn named_run_clear_p ((frame :i64) (index :i64)) :i64
+    (if (= index 9) 1
+        (if (= (word_buffer_get frame index 9) 0)
+            (named_run_clear_p frame (+ index 1)) 0)))
+
+(defn named_run_expected ((context :i64) (mode :i64) (capture :i64)
+                        (status :i64) (phase :i64) (answer :i64)) :i64
+    (let ((chosen (named_run_set 0 mode))
+          (live (named_run_set 1 1))
+          (unset (named_run_set 2 0)))
+        (if (= (project_named_run_prepared context 3 7 capture -42) status)
+            (if (= (word_buffer_get (project_named_call_state context) 0 1) phase)
+                (if (= (named_run_get 2) answer)
+                    (named_run_clear_p (project_named_call_frame context) 0) 0)
+                0)
+            0)))
+
+(defn named_run_tests () :i64
+    (let ((context (named_run_context)))
+        (let ((link (project_named_link_buffer context))
+              (execution (project_named_execution_ledger context)))
+            (let ((g (word_buffer_set link 0 3 7))
+                  (b (word_buffer_set link 1 3 (named_run_base)))
+                  (l (word_buffer_set link 2 3 160))
+                  (c (word_buffer_set execution 0 2 27))
+                  (x (word_buffer_set execution 1 2 7)))
+                (if (= (named_run_expected context 0 28 -52 0 0) 1)
+                    (if (= (named_run_expected context 1 27 -52 0 0) 1)
+                        (if (= (named_run_expected context 2 27 -52 2 0) 1)
+                            (let ((reset (word_buffer_set (project_named_call_state context) 0 1 0)))
+                                (if (= (named_run_expected context 0 27 71 2 -42) 1)
+                                    (if (= (named_run_expected context 0 27 -52 2 0) 1) 0 5)
+                                    4))
+                            3)
+                        2)
+                    1)))))

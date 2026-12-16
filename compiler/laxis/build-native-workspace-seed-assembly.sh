@@ -237,6 +237,7 @@ if [[ ${1:-} == --project-compile-only-compiler || ${1:-} == --project-named-com
         if [[ $1 == --project-named-compile-only-stage ]]; then
             cat -- "$runtime"/native_project_named_{child_argument,stage,lease,packet}.lxs >> "$work/stage.lxs"
             task=emit-project-named-compile-only-native
+            envelope="($(cat -- "$runtime"/native_project_named_{forward_frame,run}.lxs))"
         else
             cat -- "$runtime"/native_managed_aot_{action,set}.lxs \
                  "$runtime/native_project_compiler_events.lxs" >> "$work/stage.lxs"
