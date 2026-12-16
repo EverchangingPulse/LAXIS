@@ -12,7 +12,7 @@
                      (higher_malloc 1 "malloc") (higher_free 1 "free")
                      (higher_map 5 "laxis_reader_native_map_into")
                      (higher_map_zip 6 "laxis_reader_native_map_zip_into")
-                     (higher_map_partial 7 "laxis_reader_native_map_partial_into")
+                     (higher_map_partial 8 "laxis_reader_native_map_partial_into")
                      (higher_filter 4 "laxis_reader_native_filter_into")
                      (higher_append 5 "laxis_reader_native_append_into")
                      (higher_reduce_words 5 "laxis_higher_reduce_words")))

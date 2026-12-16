@@ -368,7 +368,7 @@
                 end (+ depth 1) 0 params targets locals)
             "    ldr x0, [x29, #16]\n    ldr x1, [sp]\n    add x2, sp, #8\n"
             "    mov x3, #" (- count 1) "\n    ldr x4, [sp, #" (* (- count 1) 8) "]\n"
-            "    mov x5, #" hole "\n    bl laxis_reader_native_map_partial_list\n"
+            "    mov x5, #" hole "\n    bl laxis_reader_native_map_partial_sequence\n"
             "    add sp, sp, #" bytes "\n" (arm64-boxed-branch-error end))))
 
 (defn arm64-boxed-lexical-call? (form params locals)
@@ -394,7 +394,8 @@
                 (arm64-boxed-call-args args visible prior (text+ label "_arg")
                     end (+ depth 1) 0 params targets locals)
                 "    ldr x0, [x29, #16]\n    ldr x1, [sp, #" slot "]\n"
-                (if (arm64-boxed-owned-service-values? prior)
+                (if (if (arm64-boxed-owned-service-values? prior) true
+                        (= (arm64-startup-binding-op "%studio-closed-closure-call" prior) 12))
                     (text+ (if (= n 0) "    mov x2, #0\n" "    mov x2, sp\n")
                         "    mov x3, #" n "\n    bl laxis_reader_disposable_closure_call\n")
                     (text+ "    mov x2, #-1\n"
@@ -2111,6 +2112,23 @@
                             visible prior (text+ label "_comprehension_body") end (+ depth 1) params targets locals)
                         "    mov x1, x0\n    ldr x2, [sp], #16\n    ldr x0, [x29, #16]\n"
                         "    bl laxis_reader_native_map_list\n" (arm64-boxed-branch-error end)))))
+        ((if (cons? value)
+             (if (= (arm64-startup-binding-op "%studio-closed-array-value" prior) 12)
+                 (if (arm64-control-name-member? (car value) '(array array? array->list))
+                     (arm64-boxed-unshadowed? (car value) visible prior params locals) false) false) false)
+            (arm64-require (list? value) "Improper native array call")
+            (let ((count (length (cdr value))) (op (car value)))
+                (arm64-require (if (eq? op 'array) (< count 257) (= count 1))
+                    "Wrong native array arity")
+                (let ((bytes (* 16 (/ (+ count 2) 2))))
+                    (text+ "    sub sp, sp, #" bytes "\n"
+                        (arm64-boxed-call-args (cdr value) visible prior (text+ label "_array_arg")
+                            end (+ depth 1) 0 params targets locals)
+                        "    ldr x0, [x29, #16]\n    mov x1, sp\n    mov x2, #" count "\n    bl "
+                        (cond ((eq? op 'array) "studio_primitive_array")
+                              ((eq? op 'array?) "studio_primitive_array_p")
+                              (else "studio_primitive_array_to_list"))
+                        "\n    add sp, sp, #" bytes "\n" (arm64-boxed-branch-error end)))))
         ((arm64-source-head? value 'map)
             (arm64-require (list? value) "Improper boxed map arguments")
             (let ((count (- (length value) 2)))

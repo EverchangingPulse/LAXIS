@@ -72,7 +72,10 @@
       ("laxis_native_studio_car_function" 1 65)
       ("laxis_reader_native_value_eq" 3 66)
       ("laxis_reader_native_map_zip" 4 67)
-      ("laxis_reader_native_map_partial_list" 6 68)))
+      ("laxis_reader_native_map_partial_sequence" 6 68)
+      ("studio_primitive_array" 3 69)
+      ("studio_primitive_array_p" 3 70)
+      ("studio_primitive_array_to_list" 3 71)))
 
 (defn arm64-restart-find-import (name remaining)
     (if (null? remaining) nil

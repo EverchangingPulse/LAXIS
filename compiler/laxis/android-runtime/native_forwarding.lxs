@@ -80,14 +80,17 @@
 
 ; A verified hole is a slot number, not a guest value. Fixed arguments
 ; have already evaluated once; validate the entire sequence before calls.
-(defn native_map_partial_list ((env :i64) (fn_value :i64) (fixed :i64)
-                              (arity :i64) (source :i64) (hole :i64)) :i64
+(defn native_map_partial_sequence ((env :i64) (fn_value :i64) (fixed :i64)
+                                  (arity :i64) (source :i64) (hole :i64)) :i64
     (if (if (< 0 arity) (if (< arity 9) (if (< -1 hole) (< hole arity) 0) 0) 0)
         (if (< (native_callable_arity env fn_value) -2) -52
-            (let ((rows (native_map_list_size (native_arena env) source 0)))
-                (if (< 0 rows)
-                    (native_map_partial_storage env fn_value fixed arity source hole rows)
-                    rows)))
+            (let ((arena (native_arena env)))
+                (let ((array (= (native_kind arena source) 23)))
+                    (let ((rows (if array (map_indexed_size arena source 23)
+                                     (native_map_list_size arena source 0))))
+                        (if (< 0 rows)
+                            (native_map_partial_storage env fn_value fixed arity source hole rows)
+                            (if (if array (= rows 0) 0) (map_indexed_values env 0 0 23) rows))))))
         -51))
 
 (defn map_partial_fixed ((fixed :i64) (arguments :i64) (arity :i64)
@@ -113,9 +116,28 @@
                                     (map_partial_items env fn_value arguments arity
                                         (native_cdr arena source) hole results (+ row 1)))))))))))
 
+(defn map_partial_array_items ((env :i64) (fn_value :i64) (arguments :i64)
+                               (arity :i64) (source :i64) (hole :i64)
+                               (row :i64) (rows :i64)) :i64
+    (let ((results (+ arguments (* arity 8))))
+        (if (= row rows) (map_indexed_values env results rows 23)
+            (let ((item (map_indexed_read (native_arena env) source row 23)))
+                (if (< item 0) item
+                    (let ((ready (native_store_argument arguments hole item)))
+                        (if (< ready 0) ready
+                            (let ((value (native_call env fn_value -1 arguments arity)))
+                                (if (< value 0) value
+                                    (let ((stored (native_store_argument results row value)))
+                                        (if (< stored 0) stored
+                                            (map_partial_array_items env fn_value arguments arity
+                                                source hole (+ row 1) rows))))))))))))
+
 (defn native_map_partial_into ((env :i64) (fn_value :i64) (fixed :i64)
-                              (arity :i64) (source :i64) (hole :i64) (scratch :i64)) :i64
+                              (arity :i64) (source :i64) (hole :i64)
+                              (rows :i64) (scratch :i64)) :i64
     (let ((ready (map_partial_fixed fixed scratch arity hole 0)))
         (if (< ready 0) ready
-            (map_partial_items env fn_value scratch arity source hole
-                (+ scratch (* arity 8)) 0))))
+            (let ((results (+ scratch (* arity 8))))
+                (if (= (native_kind (native_arena env) source) 23)
+                    (map_partial_array_items env fn_value scratch arity source hole 0 rows)
+                    (map_partial_items env fn_value scratch arity source hole results 0))))))

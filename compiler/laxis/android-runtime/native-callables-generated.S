@@ -22453,9 +22453,9 @@ laxis_reader_native_map_zip_into:
     ret
 .size laxis_reader_native_map_zip_into, .-laxis_reader_native_map_zip_into
 .p2align 2
-.global laxis_reader_native_map_partial_list
-.type laxis_reader_native_map_partial_list,%function
-laxis_reader_native_map_partial_list:
+.global laxis_reader_native_map_partial_sequence
+.type laxis_reader_native_map_partial_sequence,%function
+laxis_reader_native_map_partial_sequence:
     stp x29, x30, [sp, #-16]!
     mov x29, sp
     str x0, [sp, #-16]!
@@ -22464,7 +22464,7 @@ laxis_reader_native_map_partial_list:
     str x3, [sp, #-16]!
     str x4, [sp, #-16]!
     str x5, [sp, #-16]!
-.Llaxis_reader_native_map_partial_list_body:
+.Llaxis_reader_native_map_partial_sequence_body:
     movz x0, #0
     str x0, [sp, #-16]!
     sub x9, x29, #64
@@ -22472,7 +22472,7 @@ laxis_reader_native_map_partial_list:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_native_map_partial_list_qf
+    cbz x0, .Llaxis_reader_native_map_partial_sequence_qf
     sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -22480,7 +22480,7 @@ laxis_reader_native_map_partial_list:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_native_map_partial_list_qtf
+    cbz x0, .Llaxis_reader_native_map_partial_sequence_qtf
     movz x0, #65535
     movk x0, #65535, lsl #16
     movk x0, #65535, lsl #32
@@ -22491,7 +22491,7 @@ laxis_reader_native_map_partial_list:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_native_map_partial_list_qttf
+    cbz x0, .Llaxis_reader_native_map_partial_sequence_qttf
     sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -22500,19 +22500,19 @@ laxis_reader_native_map_partial_list:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    b .Llaxis_reader_native_map_partial_list_qttj
-.Llaxis_reader_native_map_partial_list_qttf:
+    b .Llaxis_reader_native_map_partial_sequence_qttj
+.Llaxis_reader_native_map_partial_sequence_qttf:
     movz x0, #0
-.Llaxis_reader_native_map_partial_list_qttj:
-    b .Llaxis_reader_native_map_partial_list_qtj
-.Llaxis_reader_native_map_partial_list_qtf:
+.Llaxis_reader_native_map_partial_sequence_qttj:
+    b .Llaxis_reader_native_map_partial_sequence_qtj
+.Llaxis_reader_native_map_partial_sequence_qtf:
     movz x0, #0
-.Llaxis_reader_native_map_partial_list_qtj:
-    b .Llaxis_reader_native_map_partial_list_qj
-.Llaxis_reader_native_map_partial_list_qf:
+.Llaxis_reader_native_map_partial_sequence_qtj:
+    b .Llaxis_reader_native_map_partial_sequence_qj
+.Llaxis_reader_native_map_partial_sequence_qf:
     movz x0, #0
-.Llaxis_reader_native_map_partial_list_qj:
-    cbz x0, .Llaxis_reader_native_map_partial_list_f
+.Llaxis_reader_native_map_partial_sequence_qj:
+    cbz x0, .Llaxis_reader_native_map_partial_sequence_f
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -22531,19 +22531,56 @@ laxis_reader_native_map_partial_list:
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_native_map_partial_list_tf
+    cbz x0, .Llaxis_reader_native_map_partial_sequence_tf
     movz x0, #65484
     movk x0, #65535, lsl #16
     movk x0, #65535, lsl #32
     movk x0, #65535, lsl #48
-    b .Llaxis_reader_native_map_partial_list_body_return
-.Llaxis_reader_native_map_partial_list_tf:
+    b .Llaxis_reader_native_map_partial_sequence_body_return
+.Llaxis_reader_native_map_partial_sequence_tf:
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
     ldr x0, [sp, #0]
     bl laxis_native_arena
     add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_arena_kind
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    movz x0, #23
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    cbz x0, .Llaxis_reader_native_map_partial_sequence_tellvf
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #23
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_indexed_checked_size
+    add sp, sp, #48
+    b .Llaxis_reader_native_map_partial_sequence_tellvj
+.Llaxis_reader_native_map_partial_sequence_tellvf:
+    sub x9, x29, #112
+    ldr x0, [x9]
     str x0, [sp, #-16]!
     sub x9, x29, #80
     ldr x0, [x9]
@@ -22555,15 +22592,16 @@ laxis_reader_native_map_partial_list:
     ldr x2, [sp, #0]
     bl laxis_reader_native_map_list_size
     add sp, sp, #48
+.Llaxis_reader_native_map_partial_sequence_tellvj:
     str x0, [sp, #-16]!
     movz x0, #0
     str x0, [sp, #-16]!
-    sub x9, x29, #112
+    sub x9, x29, #144
     ldr x0, [x9]
     ldr x9, [sp], #16
     cmp x9, x0
     cset x0, lt
-    cbz x0, .Llaxis_reader_native_map_partial_list_telf
+    cbz x0, .Llaxis_reader_native_map_partial_sequence_telllf
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -22582,7 +22620,7 @@ laxis_reader_native_map_partial_list:
     sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #112
+    sub x9, x29, #144
     ldr x0, [x9]
     str x0, [sp, #-16]!
     ldr x0, [sp, #96]
@@ -22594,22 +22632,54 @@ laxis_reader_native_map_partial_list:
     ldr x6, [sp, #0]
     bl laxis_native_map_partial_storage
     add sp, sp, #112
-    b .Llaxis_reader_native_map_partial_list_body_return
-.Llaxis_reader_native_map_partial_list_telf:
-    sub x9, x29, #112
+    b .Llaxis_reader_native_map_partial_sequence_body_return
+.Llaxis_reader_native_map_partial_sequence_telllf:
+    sub x9, x29, #128
     ldr x0, [x9]
-    b .Llaxis_reader_native_map_partial_list_body_return
-.Llaxis_reader_native_map_partial_list_f:
+    cbz x0, .Llaxis_reader_native_map_partial_sequence_tellleqf
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    b .Llaxis_reader_native_map_partial_sequence_tellleqj
+.Llaxis_reader_native_map_partial_sequence_tellleqf:
+    movz x0, #0
+.Llaxis_reader_native_map_partial_sequence_tellleqj:
+    cbz x0, .Llaxis_reader_native_map_partial_sequence_telllef
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    movz x0, #23
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_indexed_values
+    add sp, sp, #64
+    b .Llaxis_reader_native_map_partial_sequence_body_return
+.Llaxis_reader_native_map_partial_sequence_telllef:
+    sub x9, x29, #144
+    ldr x0, [x9]
+    b .Llaxis_reader_native_map_partial_sequence_body_return
+.Llaxis_reader_native_map_partial_sequence_f:
     movz x0, #65485
     movk x0, #65535, lsl #16
     movk x0, #65535, lsl #32
     movk x0, #65535, lsl #48
-    b .Llaxis_reader_native_map_partial_list_body_return
-.Llaxis_reader_native_map_partial_list_body_return:
+    b .Llaxis_reader_native_map_partial_sequence_body_return
+.Llaxis_reader_native_map_partial_sequence_body_return:
     mov sp, x29
     ldp x29, x30, [sp], #16
     ret
-.size laxis_reader_native_map_partial_list, .-laxis_reader_native_map_partial_list
+.size laxis_reader_native_map_partial_sequence, .-laxis_reader_native_map_partial_sequence
 .p2align 2
 .global laxis_reader_map_partial_fixed
 .type laxis_reader_map_partial_fixed,%function
@@ -22975,6 +23045,237 @@ laxis_reader_map_partial_items:
     ret
 .size laxis_reader_map_partial_items, .-laxis_reader_map_partial_items
 .p2align 2
+.global laxis_reader_map_partial_array_items
+.type laxis_reader_map_partial_array_items,%function
+laxis_reader_map_partial_array_items:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+    str x5, [sp, #-16]!
+    str x6, [sp, #-16]!
+    str x7, [sp, #-16]!
+.Llaxis_reader_map_partial_array_items_body:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #8
+    ldr x9, [sp], #16
+    mul x0, x9, x0
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_map_partial_array_items_lf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #23
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_indexed_values
+    add sp, sp, #64
+    b .Llaxis_reader_map_partial_array_items_body_return
+.Llaxis_reader_map_partial_array_items_lf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_native_arena
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #23
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_native_indexed_read
+    add sp, sp, #64
+    str x0, [sp, #-16]!
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_map_partial_array_items_lelf
+    sub x9, x29, #160
+    ldr x0, [x9]
+    b .Llaxis_reader_map_partial_array_items_body_return
+.Llaxis_reader_map_partial_array_items_lelf:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_map_store
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #176
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_map_partial_array_items_lelelf
+    sub x9, x29, #176
+    ldr x0, [x9]
+    b .Llaxis_reader_map_partial_array_items_body_return
+.Llaxis_reader_map_partial_array_items_lelelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #65535
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #64]
+    ldr x1, [sp, #48]
+    ldr x2, [sp, #32]
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #0]
+    bl laxis_native_call
+    add sp, sp, #80
+    str x0, [sp, #-16]!
+    sub x9, x29, #192
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_map_partial_array_items_lelelelf
+    sub x9, x29, #192
+    ldr x0, [x9]
+    b .Llaxis_reader_map_partial_array_items_body_return
+.Llaxis_reader_map_partial_array_items_lelelelf:
+    sub x9, x29, #144
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #192
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_map_store
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #208
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_map_partial_array_items_lelelelelf
+    sub x9, x29, #208
+    ldr x0, [x9]
+    b .Llaxis_reader_map_partial_array_items_body_return
+.Llaxis_reader_map_partial_array_items_lelelelelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #112]
+    ldr x1, [sp, #96]
+    ldr x2, [sp, #80]
+    ldr x3, [sp, #64]
+    ldr x4, [sp, #48]
+    ldr x5, [sp, #32]
+    ldr x6, [sp, #16]
+    ldr x7, [sp, #0]
+    stur x0, [x29, #-16]
+    stur x1, [x29, #-32]
+    stur x2, [x29, #-48]
+    stur x3, [x29, #-64]
+    stur x4, [x29, #-80]
+    stur x5, [x29, #-96]
+    stur x6, [x29, #-112]
+    stur x7, [x29, #-128]
+    sub sp, x29, #128
+    b .Llaxis_reader_map_partial_array_items_body
+.Llaxis_reader_map_partial_array_items_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_map_partial_array_items, .-laxis_reader_map_partial_array_items
+.p2align 2
 .global laxis_reader_native_map_partial_into
 .type laxis_reader_native_map_partial_into,%function
 laxis_reader_native_map_partial_into:
@@ -22987,11 +23288,12 @@ laxis_reader_native_map_partial_into:
     str x4, [sp, #-16]!
     str x5, [sp, #-16]!
     str x6, [sp, #-16]!
+    str x7, [sp, #-16]!
 .Llaxis_reader_native_map_partial_into_body:
     sub x9, x29, #48
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #112
+    sub x9, x29, #128
     ldr x0, [x9]
     str x0, [sp, #-16]!
     sub x9, x29, #64
@@ -23010,7 +23312,7 @@ laxis_reader_native_map_partial_into:
     bl laxis_reader_map_partial_fixed
     add sp, sp, #80
     str x0, [sp, #-16]!
-    sub x9, x29, #128
+    sub x9, x29, #144
     ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
@@ -23018,17 +23320,49 @@ laxis_reader_native_map_partial_into:
     cmp x9, x0
     cset x0, lt
     cbz x0, .Llaxis_reader_native_map_partial_into_lf
-    sub x9, x29, #128
+    sub x9, x29, #144
     ldr x0, [x9]
     b .Llaxis_reader_native_map_partial_into_body_return
 .Llaxis_reader_native_map_partial_into_lf:
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #8
+    ldr x9, [sp], #16
+    mul x0, x9, x0
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_native_arena
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_arena_kind
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    movz x0, #23
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_map_partial_into_lelf
     sub x9, x29, #16
     ldr x0, [x9]
     str x0, [sp, #-16]!
     sub x9, x29, #32
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #112
+    sub x9, x29, #128
     ldr x0, [x9]
     str x0, [sp, #-16]!
     sub x9, x29, #64
@@ -23040,17 +23374,43 @@ laxis_reader_native_map_partial_into:
     sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
     sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #112]
+    ldr x1, [sp, #96]
+    ldr x2, [sp, #80]
+    ldr x3, [sp, #64]
+    ldr x4, [sp, #48]
+    ldr x5, [sp, #32]
+    ldr x6, [sp, #16]
+    ldr x7, [sp, #0]
+    bl laxis_reader_map_partial_array_items
+    add sp, sp, #128
+    b .Llaxis_reader_native_map_partial_into_body_return
+.Llaxis_reader_native_map_partial_into_lelf:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
     ldr x0, [x9]
     str x0, [sp, #-16]!
     sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    movz x0, #8
-    ldr x9, [sp], #16
-    mul x0, x9, x0
-    ldr x9, [sp], #16
-    add x0, x9, x0
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #160
+    ldr x0, [x9]
     str x0, [sp, #-16]!
     movz x0, #0
     str x0, [sp, #-16]!
@@ -55596,18 +55956,22 @@ laxis_reader_higher_map_partial_storage:
     sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
     sub x9, x29, #128
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    ldr x0, [sp, #96]
-    ldr x1, [sp, #80]
-    ldr x2, [sp, #64]
-    ldr x3, [sp, #48]
-    ldr x4, [sp, #32]
-    ldr x5, [sp, #16]
-    ldr x6, [sp, #0]
+    ldr x0, [sp, #112]
+    ldr x1, [sp, #96]
+    ldr x2, [sp, #80]
+    ldr x3, [sp, #64]
+    ldr x4, [sp, #48]
+    ldr x5, [sp, #32]
+    ldr x6, [sp, #16]
+    ldr x7, [sp, #0]
     bl laxis_reader_native_map_partial_into
-    add sp, sp, #112
+    add sp, sp, #128
     str x0, [sp, #-16]!
     sub x9, x29, #128
     ldr x0, [x9]

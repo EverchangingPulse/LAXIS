@@ -50,6 +50,6 @@
     (if (if (< 0 arity) (if (< arity 9) (if (< 0 rows) (< rows 1048577) 0) 0) 0)
         (let ((scratch (higher_malloc (* (+ rows arity) 8))))
             (if (= scratch 0) -53
-                (let ((value (higher_map_partial env fn_value fixed arity source hole scratch)))
+                (let ((value (higher_map_partial env fn_value fixed arity source hole rows scratch)))
                     (let ((released (higher_free scratch))) value))))
         -53))

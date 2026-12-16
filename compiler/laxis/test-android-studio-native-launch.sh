@@ -1264,7 +1264,7 @@ if [[ ${1:-} == --native-decimal-reader-bits ]]; then
     exit 0
 fi
 
-if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionary-lookup || ${1:-} == --stock-editor-single-map || ${1:-} == --stock-editor-zip-map || ${1:-} == --stock-editor-partial-list-map ]]; then
+if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionary-lookup || ${1:-} == --stock-editor-single-map || ${1:-} == --stock-editor-zip-map || ${1:-} == --stock-editor-partial-list-map || ${1:-} == --stock-editor-partial-array-map ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --stock-editor-list-access LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
@@ -1296,6 +1296,11 @@ if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionar
         expressions=('(map (fn (a b) (- a b)) 10 _ (list 1 2 3))'
             '(map (fn (a b) (- a b)) _ 10 (list 1 2 3))'
             '(map car _ (list (list 8) (list 9)))')
+    elif [[ $1 == --stock-editor-partial-array-map ]]; then
+        verifier=verify-stock-editor-partial-array-map
+        expressions=('(let ((result (map (fn (a b) (- a b)) 10 _ (array 1 2 3)))) (list (array? result) (array->list result)))'
+            '(array? (map (fn (x) (error "not called")) _ (array)))'
+            '(array->list (map car _ (array (list 8) (list 9))))')
     else
         verifier=verify-stock-editor-list-access
         expressions=('(at (list 8 9) 1)' '(car (list 8 9))' '(cdr (list 8 9))'

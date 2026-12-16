@@ -1663,6 +1663,32 @@ if [[ ${1:-} == --verify-native-float-literal ]]; then
     printf '%s\n' 'PASS: saved ARM64 uses the exact binary64 literal and rejects stale source'
     exit 0
 fi
+if [[ ${1:-} == --verify-native-partial-array-map-cli ]]; then
+    (( $# == 3 )) || { echo 'Usage: --verify-native-partial-array-map-cli CLI QEMU' >&2; exit 2; }
+    runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/temporary"
+    export TMPDIR="$work/temporary"
+    cd "$work"
+    check_array_map() {
+        local name="$1" source="$2" expected="$3" actual
+        printf '%s\n' "$source" > "$name.lxs"
+        timeout 35 "${runner[@]}" compile-native "$name.lxs" "$name.lxc"
+        actual=$(timeout 35 "${runner[@]}" run-compiled "$name.lxs" "$name.lxc")
+        [[ $actual == "$expected" ]] || {
+            printf 'Array placeholder %s: expected %s, got %s\n' "$name" "$expected" "$actual" >&2
+            exit 1
+        }
+    }
+    check_array_map shape '(let ((result (map (fn (a b) (- a b)) 10 _ (array 1 2 3)))) (list (array? result) (array->list result)))' '[true,[9,8,7]]'
+    check_array_map empty '(array? (map (fn (x) (error "not called")) _ (array)))' true
+    check_array_map named '(array->list (map car _ (array (list 8) (list 9))))' '[8,9]'
+    check_array_map eager '(let ((n 0)) (let ((result (map (fn (a b) (+ a b)) (do (set n (+ n 1)) 10) _ (array 1 2 3)))) (list (array->list result) n)))' '[[11,12,13],1]'
+    check_array_map shadow '(let ((array (fn (x) (list x)))) (map car _ (array (list 6 7))))' '[6]'
+    printf '%s\n' 'PASS: compiled eager-array map placeholders preserve array type, empty input and evaluation order'
+    exit 0
+fi
 if [[ ${1:-} == --verify-native-partial-list-map-cli ]]; then
     (( $# == 3 )) || { echo 'Usage: --verify-native-partial-list-map-cli CLI QEMU' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")

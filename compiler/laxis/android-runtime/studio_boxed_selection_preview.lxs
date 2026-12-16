@@ -82,7 +82,7 @@
         (if (cons? form)
             (let ((head (car form)))
                 (if (eq? head 'quote) false
-                    (if (if (arm64-control-name-member? head '(bigint list cons car cdr at length null? cons? list? dictionary dictionary-get map)) true
+                    (if (if (arm64-control-name-member? head '(bigint list cons car cdr at length null? cons? list? dictionary dictionary-get map array array? array->list)) true
                             (if (eq? head 'random) (not (null? (studio-saved-random-capability))) false))
                         true
                         (if (studio-selection-boxed-data-form? head (+ depth 1)) true
@@ -92,7 +92,9 @@
 (defn studio-boxed-data-preview (form)
     (let ((listing (arm64-boxed-linked-entry-with-state
                 (list 'defn 'studio-selection-entry nil form) 1 nil
-                (cons '("%studio-closed-car-value" 12) (studio-saved-random-capability)))))
+                (append '(("%studio-closed-car-value" 12) ("%studio-closed-array-value" 12)
+                          ("%studio-closed-closure-call" 12))
+                    (studio-saved-random-capability)))))
         (if (< 65536 (text-length listing))
             (list false "ARM64 selection preview exceeds the listing limit" "")
             (list true nil (text+
