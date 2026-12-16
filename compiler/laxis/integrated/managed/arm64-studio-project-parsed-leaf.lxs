@@ -9,9 +9,12 @@
         (let ((points (text->codepoints source)) (form (at (car rows) 2)))
             (arm64-aot-owned-ascii! points)
             (let ((span (arm64-aot-direct-peer-span rows 0 points (length points))))
-                (let ((fragment (arm64-aot-direct-peer-padded source points span)))
-                    (list (list 'artifact
-                                (arm64-compile-module-forms fragment (list form)))
+                (arm64-require (if (arm64-aot-direct-declaration? form)
+                                  (arm64-aot-direct-leaf? (at form 3) (at form 2) 0) false)
+                    "Named Project parsed dependency needs an ordinary numeric leaf")
+                (let ((fragment (arm64-aot-direct-peer-padded source points span))
+                      (program (arm64-compile-ordinary-named-program form)))
+                    (list (list 'artifact (arm64-artifact fragment program true))
                           span))))))
 
 ; Called by the private named child compiler entry. The stock

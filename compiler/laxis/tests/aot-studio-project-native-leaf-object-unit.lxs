@@ -1,0 +1,74 @@
+; The linked test takes the real planner capture through the same bounded
+; dependency leaf as the named Studio compiler. It does not activate output.
+(defn named-project-native-leaf-object-capture (source)
+    (let ((entry "(load \"dep.lxs\")\n(defn local-import (x) (dependency-leaf x))"))
+        (let ((capture (arm64-aot-owned-direct-import-capture "main.lxs"
+                          (list (list "dep.lxs" source) (list "main.lxs" entry)) 1)))
+            (studio-project-named-parsed-leaf capture))))
+
+(defn named-project-native-leaf-object-case (source)
+    (at (car (named-project-native-leaf-object-capture source)) 1))
+
+(defn named-project-native-leaf-object-identity ()
+    (named-project-native-leaf-object-case "(defn dependency-leaf (x) x)"))
+
+(defn named-project-native-leaf-object-trivia ()
+    (let ((result (named-project-native-leaf-object-capture
+                      "\n  (defn dependency-leaf (renamed) renamed)\r\n")))
+        (let ((span (at result 1)))
+            (arm64-require (if (= (car span) 3)
+                (if (= (at span 1) 43) (if (= (at span 2) 2)
+                    (if (= (at span 3) 3) (= (at span 4) 0) false) false) false) false)
+                "Named Project CRLF physical form span changed")
+            (at (car result) 1))))
+
+(defn named-project-native-leaf-object-constant ()
+    (named-project-native-leaf-object-case "(defn dependency-leaf (x) 42)"))
+
+(defn named-project-native-leaf-object-arithmetic ()
+    (named-project-native-leaf-object-case "(defn dependency-leaf (x) (+ x 1))"))
+
+(defn named-project-native-leaf-object-conditional ()
+    (named-project-native-leaf-object-case "(defn dependency-leaf (x) (if (< x 0) (- 0 x) x))"))
+
+(defn emit-named-project-native-leaf-object (root base extras suite)
+    (let ((files (array-list (sorted-dictionary)))
+          (selected (read (read-text-file base)))
+          (numeric (read (read-text-file extras)))
+          (tests (read (text+ "(" (read-text-file suite) "\n)"))))
+        (let ((added
+                '((arm64-aot-direct-peer-span "managed/arm64-aot-owned-direct-peer.lxs" 4)
+                  (arm64-aot-direct-peer-padded "managed/arm64-aot-owned-direct-peer.lxs" 3)
+                  (studio-project-named-parsed-leaf "managed/arm64-studio-project-parsed-leaf.lxs" 1)))
+              (exports
+                '((named-project-native-leaf-object-identity "laxis_test_project_leaf_identity")
+                  (named-project-native-leaf-object-trivia "laxis_test_project_leaf_trivia")
+                  (named-project-native-leaf-object-constant "laxis_test_project_leaf_constant")
+                  (named-project-native-leaf-object-arithmetic "laxis_test_project_leaf_arithmetic")
+                  (named-project-native-leaf-object-conditional "laxis_test_project_leaf_conditional"))))
+            (let ((all (append
+                         (map (fn (row) (compact-owner-definition row files root))
+                              (append selected numeric added))
+                         (read (text+ "(" (read-text-file
+                                  (text+ root "/managed/arm64-aot-owned-direct-import.lxs")) "\n)"))
+                         (map (fn (name) (compact-owner-find-definition tests name))
+                              (append '(named-project-native-leaf-object-capture named-project-native-leaf-object-case)
+                                      (map car exports))))))
+                (let ((wide (filter (fn (row) (< 8 (at row 1))) (compact-owner-targets all))))
+                    (let ((forms (map (fn (form) (launch-boxed-selection-pack-definition form wide)) all)))
+                        (let ((targets (compact-owner-targets forms)))
+                            (list true (text+
+                                (apply text+ (map (fn (form)
+                                    (let ((target (arm64-boxed-target (at form 1) targets)))
+                                        (compact-owner-native-entry form (at target 2) targets))) forms))
+                                (apply text+ (map (fn (row)
+                                    (compact-owner-native-export targets (car row) (at row 1))) exports)))))))))))
+
+; Give the legacy compiler the physical fragment rather than using a
+; host stub to approximate the native reader's span. For the CRLF case the
+; fragment keeps leading trivia and ends at the closing parenthesis.
+(defn named-project-native-leaf-original-octets (fragment)
+    (let ((action (arm64-aot-form-action fragment (read fragment)
+                    (array-list (sorted-dictionary)))))
+        (list true (apply text+ (map (fn (byte) (text+ byte "\n"))
+            (arm64-aot-checked-octets (at action 1)))))))
