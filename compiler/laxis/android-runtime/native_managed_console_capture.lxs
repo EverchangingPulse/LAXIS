@@ -81,7 +81,7 @@
                     (let ((saved (word_buffer_set capture 0 2 source)))
                         (if (< saved 0) saved (word_buffer_set capture 1 2 image))))))))
 
-(defn managed_capture_pair ((root :i64) (name :i64) (size :i64) (capture :i64)) :i64
+(defn managed_capture_begin ((root :i64) (name :i64) (size :i64) (capture :i64)) :i64
     (if (word_buffer_valid capture (word_div (managed_capture_bytes) 8))
         (let ((source_length (word_buffer_set capture 0 2 0))
               (image_length (word_buffer_set capture 1 2 0)))
@@ -89,18 +89,34 @@
                     (if (if (< 4 size) (< size 241) 0)
                         (if (if (< 0 name) (< name (- 9223372036854775807 size)) 0)
                             (= (managed_capture_overlaps capture name size) 0) 0) 0) 0)
-                (if (managed_capture_path_ok capture name size)
-                    (let ((source (managed_capture_read root capture name size 0
-                                     (managed_capture_source capture) (managed_capture_source_limit))))
-                        (if (< 0 source)
-                            (let ((image (managed_capture_read root capture name size 1
-                                            (managed_capture_image capture) (managed_capture_image_limit))))
-                                (if (< 0 image) (managed_capture_commit root capture name size source image)
-                                    (if (< image 0) image -52)))
-                            (if (< source 0) source -52)))
-                    -61)
+                (if (managed_capture_path_ok capture name size) 0 -61)
                 -52))
         -52))
+
+(defn managed_capture_pair ((root :i64) (name :i64) (size :i64) (capture :i64)) :i64
+    (let ((ready (managed_capture_begin root name size capture)))
+        (if (< ready 0) ready
+            (let ((source (managed_capture_read root capture name size 0
+                             (managed_capture_source capture) (managed_capture_source_limit))))
+                (if (< 0 source)
+                    (let ((image (managed_capture_read root capture name size 1
+                                    (managed_capture_image capture) (managed_capture_image_limit))))
+                        (if (< 0 image) (managed_capture_commit root capture name size source image)
+                            (if (< image 0) image -52)))
+                    (if (< source 0) source -52))))))
+
+; A publisher takes the same rooted, canonical source identity, but the
+; output need not already exist. Never publish an image size from this lane.
+(defn managed_capture_source_only ((root :i64) (name :i64) (size :i64) (capture :i64)) :i64
+    (let ((ready (managed_capture_begin root name size capture)))
+        (if (< ready 0) ready
+            (let ((source (managed_capture_read root capture name size 0
+                             (managed_capture_source capture) (managed_capture_source_limit))))
+                (if (< 0 source)
+                    (let ((same (managed_capture_matches root capture name size 0
+                                  (managed_capture_source capture) source)))
+                        (if (< same 0) same (word_buffer_set capture 0 2 source)))
+                    (if (< source 0) source -52))))))
 
 ; Open one selected project beneath the trusted workspace dir FD. The
 ; Studio owner supplies the project name after checking the project manifest;

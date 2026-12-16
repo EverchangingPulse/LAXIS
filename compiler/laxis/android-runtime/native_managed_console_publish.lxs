@@ -1,0 +1,81 @@
+; Owner-private publisher for the same compact artifact accepted by Console.
+; The guest supplies no image bytes or descriptors. Publish only complete
+; compiler octets from a private arena and recheck saved source before write.
+(defn managed_publish_octets ((arena :i64) (words :i64) (items :i64)
+                             (out :i64) (limit :i64) (at :i64)) :i64
+    (if (= items 0) at
+        (if (if (< at limit) (= (cc_kind arena words items) 2) 0)
+            (let ((octet (cc_field arena words items 1)))
+                (if (= (cc_kind arena words octet) 3)
+                    (let ((value (cc_field arena words octet 1)))
+                        (if (if (< -1 value) (< value 256) 0)
+                            (let ((written (managed_publish_put out at value)))
+                                (if (= written 0)
+                                    (managed_publish_octets arena words (cc_field arena words items 2)
+                                        out limit (+ at 1))
+                                    -53))
+                            -66))
+                    -66))
+            (if (= at limit) -64 -66))))
+
+(defn managed_publish_encode ((env :i64) (capture :i64) (result :i64)) :i64
+    (if (< 0 result)
+        (let ((arena (circular_session_arena env)))
+            (let ((words (circular_session_words arena)))
+                (if (= (cc_count_list arena words result 0) 3)
+                    (managed_publish_octets arena words (cc_field arena words result 1)
+                        (managed_capture_image capture) 16384 0)
+                    -66)))
+        (if (< result 0) result -66)))
+
+(defn managed_publish_into_parent ((root :i64) (scratch :i64)
+                                   (bytes :i64) (size :i64)) :i64
+    (let ((clone (managed_publish_open root (managed_publish_dot) 573440 0)))
+        (if (< clone 0) -63
+            (let ((parent (managed_publish_parent clone scratch (+ scratch 464) 0)))
+                (if (< parent 0) parent
+                    (let ((reply (managed_publish_replace parent (word_buffer_get scratch 58 59)
+                                     scratch bytes size)))
+                        (let ((closed (managed_console_close parent)))
+                            (if (= closed 0) (if (< reply 0) reply 0) -63))))))))
+
+(defn managed_publish_fresh ((root :i64) (capture :i64) (scratch :i64)
+                             (name :i64) (size :i64) (length :i64)) :i64
+    (if (if (< 0 length) (if (< 16384 length) 0 (word_buffer_valid scratch 59)) 0)
+        (let ((same (managed_capture_matches root capture name size 0
+                      (managed_capture_source capture) (managed_capture_source_size capture))))
+            (if (< same 0) same
+                (let ((path (managed_capture_path capture name size 1)))
+                    (let ((copied (managed_publish_copy scratch path (+ size 1))))
+                        (managed_publish_into_parent root scratch (managed_capture_image capture) length)))))
+        -52))
+
+(defn managed_publish_compile ((root :i64) (capture :i64) (scratch :i64)
+                               (name :i64) (size :i64)) :i64
+    (let ((compiler (worker_program_bare_open)))
+        (if (< 0 compiler)
+            (let ((ready (managed_verify_prepare_env compiler)))
+                (let ((length (if (< ready 0) ready
+                                (managed_publish_encode compiler capture
+                                    (managed_verify_compiler_result compiler capture name size)))))
+                    (let ((closed (worker_program_close compiler)))
+                        (if (= closed 0)
+                            (if (< length 0) length (managed_publish_fresh root capture scratch name size length))
+                            -53))))
+            (if (< compiler 0) compiler -53))))
+
+(defn managed_console_project_publish ((workspace :i64) (project :i64) (project_size :i64)
+                                      (name :i64) (size :i64)) :i64
+    (let ((span (managed_capture_bytes)))
+        (let ((bytes (+ span 472)))
+            (let ((capture (managed_console_map 0 bytes 3 34 -1 0)))
+                (if (< 0 capture)
+                    (let ((fd (managed_capture_project_open workspace project project_size capture)))
+                        (let ((reply
+                                (if (< fd 0) fd
+                                    (let ((copied (managed_capture_source_only fd name size capture)))
+                                        (let ((result (if (< copied 0) copied
+                                                         (managed_publish_compile fd capture (+ capture span) name size))))
+                                            (if (= (managed_console_close fd) 0) result -63))))))
+                            (if (= (managed_console_unmap capture bytes) 0) reply -53)))
+                    -53)))))

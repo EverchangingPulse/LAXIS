@@ -65,8 +65,16 @@
                                 (if (if (= closed 0) valid 0) 0 97))))))
             93)))
 
+(defn managed_publish_fixture_run ((workspace :i64) (project :i64) (name :i64)
+                                     (expected :i64)) :i64
+    (let ((result (managed_console_project_publish workspace project
+                       (managed_fixture_length project) name (managed_fixture_length name))))
+        (if (= result expected)
+            (if (= expected 0) (managed_project_fixture_run workspace project name 0) 0)
+            98)))
+
 (defn managed_verify_fixture_main ((argc :i64) (argv :i64)) :i64
-    (if (if (= argc 4) 1 (if (= argc 5) 1 (= argc 6)))
+    (if (if (= argc 4) 1 (if (= argc 5) 1 (if (= argc 6) 1 (= argc 7))))
         (let ((path (word_buffer_get argv 1 argc)) (name (word_buffer_get argv 2 argc))
               (expected (managed_fixture_integer (word_buffer_get argv 3 argc) 0 10)))
             (let ((root (managed_fixture_open path 573440 0)))
@@ -74,8 +82,11 @@
                     (let ((checked (if (= argc 4)
                                       (managed_verify_fixture_run root name expected)
                                       (if (= argc 5) (managed_replay_fixture_run root name expected)
-                                          (managed_project_fixture_run root (word_buffer_get argv 5 argc)
-                                                                       name expected)))))
+                                          (if (= argc 6)
+                                              (managed_project_fixture_run root (word_buffer_get argv 5 argc)
+                                                                           name expected)
+                                              (managed_publish_fixture_run root (word_buffer_get argv 5 argc)
+                                                                           name expected))))))
                         (if (= (managed_fixture_close root) 0) checked 86))
                     87)))
         88))

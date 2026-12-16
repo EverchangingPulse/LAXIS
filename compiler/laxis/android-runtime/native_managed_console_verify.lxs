@@ -37,20 +37,24 @@
 (defn managed_verify_prepare_env ((env :i64)) :i64
     (managed_verify_private_services env (worker_program_session env) 0 64 0 64))
 
+(defn managed_verify_compiler_result ((env :i64) (capture :i64) (name :i64)
+                                      (size :i64)) :i64
+    (let ((scratch (managed_capture_path capture name size 0)))
+        (let ((key (managed_verify_text env scratch size))
+              (source (managed_verify_text env (managed_capture_source capture)
+                          (managed_capture_source_size capture))))
+            (if (if (< 0 key) (< 0 source) 0)
+                (let ((entry (word_buffer_set scratch 0 2 key))
+                      (body (word_buffer_set scratch 1 2 source)))
+                    (if (= (+ entry body) 0)
+                        (managed_console_compiler env scratch 2)
+                        -53))
+                -53))))
+
 (defn managed_verify_compile ((env :i64) (capture :i64) (name :i64)
                               (size :i64) (operands :i64)) :i64
     (if (if (word_buffer_valid operands 2)
             (if (< 0 (managed_capture_source_size capture)) (< 0 (managed_capture_image_size capture)) 0) 0)
-        (let ((scratch (managed_capture_path capture name size 0)))
-            (let ((key (managed_verify_text env scratch size))
-                  (source (managed_verify_text env (managed_capture_source capture)
-                              (managed_capture_source_size capture))))
-                (if (if (< 0 key) (< 0 source) 0)
-                    (let ((entry (word_buffer_set scratch 0 2 key))
-                          (body (word_buffer_set scratch 1 2 source)))
-                        (if (= (+ entry body) 0)
-                            (managed_verify_output env capture operands
-                                (managed_console_compiler env scratch 2))
-                            -53))
-                    -53)))
+        (let ((compiled (managed_verify_compiler_result env capture name size)))
+            (if (= compiled -53) compiled (managed_verify_output env capture operands compiled)))
         -52))

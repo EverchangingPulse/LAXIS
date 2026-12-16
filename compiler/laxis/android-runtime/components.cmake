@@ -592,6 +592,7 @@ function(laxis_generate_workspace_seed target)
                     "${managed_console_runtime}/native_managed_console_verify.lxs"
                     "${managed_console_runtime}/native_managed_console_replay.lxs"
                     "${managed_console_runtime}/native_managed_console_project.lxs"
+                    "${managed_console_runtime}/native_managed_console_publish.lxs"
                 VERBATIM)
             list(APPEND seed_sources "${managed_console_compiler}" "${managed_console_owner}")
             list(APPEND stage_policy

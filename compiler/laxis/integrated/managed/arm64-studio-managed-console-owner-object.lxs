@@ -3,7 +3,8 @@
     (read (text+ "("
         (read-text-file (text+ root "/native_managed_console_verify.lxs")) "\n"
         (read-text-file (text+ root "/native_managed_console_replay.lxs")) "\n"
-        (read-text-file (text+ root "/native_managed_console_project.lxs")) "\n)")))
+        (read-text-file (text+ root "/native_managed_console_project.lxs")) "\n"
+        (read-text-file (text+ root "/native_managed_console_publish.lxs")) "\n)")))
 
 (defn managed-console-owner-native-imports ()
     '((native_buffer_capability 0 "")
@@ -19,6 +20,14 @@
       (managed_verify_text 3 "laxis_native_startup_literal_text")
       (managed_capture_bytes 0 "laxis_reader_managed_capture_bytes")
       (managed_capture_project_open 4 "laxis_reader_managed_capture_project_open")
+      (managed_capture_source_only 4 "laxis_reader_managed_capture_source_only")
+      (managed_capture_matches 7 "laxis_reader_managed_capture_matches")
+      (managed_publish_put 3 "laxis_managed_publish_put")
+      (managed_publish_dot 0 "laxis_managed_publish_dot")
+      (managed_publish_copy 3 "memcpy")
+      (managed_publish_open 4 "laxis_reader_workspace_file_retry_open")
+      (managed_publish_parent 4 "laxis_reader_workspace_file_parent_walk")
+      (managed_publish_replace 5 "laxis_reader_workspace_file_maybe_replace")
       (managed_capture_pair 4 "laxis_reader_managed_capture_pair")
       (managed_capture_path 4 "laxis_reader_managed_capture_path")
       (managed_capture_source 1 "laxis_reader_managed_capture_source")
@@ -40,4 +49,8 @@
                 (managed-console-owner-native-imports))
             (arm64-managed-aot-add-frame
                 (read (text+ "(" (read-text-file (text+ root "/native_managed_aot_frame.lxs")) "\n)")))
-            (at (emit-managed-console-prelinked-code nil) 1))))
+            (at (emit-managed-console-prelinked-code nil) 1)
+            ".text\n.p2align 2\nlaxis_managed_publish_put:\n"
+            "    strb w2,[x0,x1]\n    mov x0,#0\n    ret\n"
+            "laxis_managed_publish_dot:\n    adrp x0,.Lmanaged_publish_dot\n    add x0,x0,:lo12:.Lmanaged_publish_dot\n    ret\n"
+            ".pushsection .rodata\n.Lmanaged_publish_dot:\n    .asciz \".\"\n.popsection\n")))
