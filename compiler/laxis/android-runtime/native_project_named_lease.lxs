@@ -51,6 +51,72 @@
                     -52)))
         -52))
 
+; These spans are data until a different, fixed native owner installs them.
+; A zero source is used only for alignment padding and for scrubbing.
+(defn project_named_copy_bytes ((source :i64) (start :i64) (dst :i64)
+                               (at :i64) (left :i64)) :i64
+    (if (= left 0) 0
+        (let ((byte (if (= source 0) 0 (literal_byte source start))))
+            (if (= (pco_store_byte dst at byte) 0)
+                (project_named_copy_bytes source (+ start 1) dst (+ at 1) (- left 1))
+                -53))))
+
+(defn project_named_link_root_offset ((leaf_bytes :i64)) :i64
+    (* 16 (word_div (+ leaf_bytes 15) 16)))
+
+(defn project_named_copy_link_plan ((image :i64) (plan :i64) (out :i64)
+                                   (root :i64) (used :i64)) :i64
+    (let ((leaf_bytes (* 4 (word_buffer_get plan 1 9))))
+        (let ((leaf (project_named_copy_bytes image (word_buffer_get plan 0 9) out 0 leaf_bytes)))
+            (if (= leaf 0)
+                (let ((padding (project_named_copy_bytes 0 0 out leaf_bytes (- root leaf_bytes))))
+                    (if (= padding 0)
+                        (project_named_copy_bytes image (word_buffer_get plan 4 9) out root (- used root))
+                        padding))
+                leaf))))
+
+(defn project_named_copy_link_current ((context :i64) (owner :i64) (generation :i64)
+                                      (out :i64) (limit :i64) (plan :i64)) :i64
+    (let ((root (project_named_link_root_offset (* 4 (word_buffer_get plan 1 9)))))
+        (let ((used (+ root (* 4 (word_buffer_get plan 5 9)))))
+            (if (< limit used) -52
+                (let ((base (word_buffer_get (project_compiler_receipt context) 4 7)))
+                    (let ((copied (project_named_copy_link_plan base plan out root used)))
+                        (if (if (= copied 0)
+                                (= (project_compiler_discoverable context owner generation) 1) 0)
+                            used
+                            (let ((scrubbed (project_named_copy_bytes 0 0 out 0 used)))
+                                (if (if (= scrubbed 0) (= copied 0) 0) -52 -53)))))))))
+
+; Borrow the sealed pair under the same runtime owner and put its exact code
+; in the future linker's private RW (not RX) storage. Capacity and result are
+; byte counts. Both entries are 16-byte aligned; the gap is zeroed, and the
+; caller must discard the buffer on any negative result. This entry does not
+; perform file freshness, resolve thunks, map executable pages, or publish a
+; callable. The caller must use it under the same lock only after freshness.
+(defn project_named_prepare_link_bytes ((context :i64) (owner :i64)
+                                       (generation :i64) (out :i64) (limit :i64)) :i64
+    (if (if (< 0 limit) (if (< limit 16385)
+            (if (= (word_rem limit 16) 0) (= (word_rem out 16) 0) 0) 0) 0)
+        (if (if (word_buffer_valid out (word_div limit 8))
+                (= (project_compiler_discoverable context owner generation) 1) 0)
+            (let ((receipt (project_compiler_receipt context)) (scratch (+ context 384)))
+                (let ((base (word_buffer_get receipt 4 7)))
+                    (if (if (pco_disjoint out limit context 16384)
+                            (if (pco_disjoint out limit owner (project_profile_extent))
+                                (if (pco_disjoint out limit base 32768)
+                                    (pco_disjoint context 16384 base 32768) 0) 0) 0)
+                        (let ((plan (project_named_link_geometry base (word_buffer_get receipt 5 7)
+                                      (+ base 16384) (word_buffer_get receipt 6 7) scratch)))
+                            (let ((result (if (= plan 0)
+                                              (project_named_copy_link_current context owner generation
+                                                  out limit scratch)
+                                              plan)))
+                                (let ((cleared (project_named_plan_clear scratch 0))) result)))
+                        -52)))
+            -52)
+        -52))
+
 ; Use only the fixed Studio snapshot reader. The snapshot is the same boxed
 ; argument that was copied to the child, not a row list supplied by a caller.
 ; A positive result is a compile-only status, not a grant to execute.

@@ -21,6 +21,21 @@
         "2:  ldr x10,[x9],#8\n    cbnz x10,.Lfail\n    subs x11,x11,#1\n    b.ne 2b\n"
         "    add x19,x19,#1\n"))
 
+(defn named-lease-test-copy (owner generation buffer capacity expected)
+    (text+
+        "    addr x9,.Lprobes\n    str xzr,[x9]\n"
+        "    addr x0,.Lcontext\n    addr x1," owner "\n    mov x2,#" generation "\n"
+        "    addr x3," buffer "\n    mov x4,#" capacity "\n"
+        "    bl laxis_reader_project_named_prepare_link_bytes\n"
+        "    mov x9,#" expected "\n    cmp x0,x9\n    b.ne .Lfail\n"
+        "    add x19,x19,#1\n"))
+
+(defn named-lease-test-copy-contents (count from to)
+    (text+
+        "    addr x9," from "\n    addr x10," to "\n    mov x11,#" count "\n"
+        "3:  ldrb w12,[x9],#1\n    ldrb w13,[x10],#1\n    cmp w12,w13\n    b.ne .Lfail\n"
+        "    subs x11,x11,#1\n    b.ne 3b\n"))
+
 (defn native-project-named-lease-fixture (unused)
     (let ((sources (direct-test-sources direct-test-leaf direct-test-root)))
         (let ((capture (named-receipt-test-capture sources named-receipt-manifests sources)))
@@ -31,6 +46,23 @@
                     ".global _start\n_start:\n    mov x19,#1\n"
                     (named-lease-test-call ".Lowner" 7 0 4)
                     (named-lease-test-link-plan ".Lowner" 7 0 91)
+                    (named-lease-test-copy ".Lowner" 7 ".Laligned+8" 160 -52)
+                    (named-lease-test-copy ".Lowner" 7 ".Laligned" 144 -52)
+                    (named-lease-test-copy ".Lforeign" 7 ".Laligned" 160 -52)
+                    (named-lease-test-copy ".Lowner" 7 ".Lcontext" 160 -52)
+                    (named-lease-test-copy ".Lowner" 7 ".Lnamed_live_image" 160 -52)
+                    "    addr x9,.Laligned\n    ldr x10,[x9]\n    cmp x10,#777\n    b.ne .Lfail\n"
+                    (named-lease-test-copy ".Lowner" 7 ".Laligned" 160 160)
+                    (named-lease-test-copy-contents 36 ".Lnamed_live_image+91" ".Laligned")
+                    (named-lease-test-copy-contents 112 ".Lnamed_live_image+254" ".Laligned+48")
+                    "    addr x9,.Laligned+36\n    mov x11,#12\n"
+                    "4:  ldrb w10,[x9],#1\n    cbnz w10,.Lfail\n    subs x11,x11,#1\n    b.ne 4b\n"
+                    "    addr x9,.Laligned+160\n    ldr x10,[x9]\n    cmp x10,#1777\n    b.ne .Lfail\n"
+                    "    addr x9,.Lbudget\n    mov x10,#2\n    str x10,[x9]\n"
+                    (named-lease-test-copy ".Lowner" 7 ".Laligned" 160 -52)
+                    "    addr x9,.Laligned\n    mov x11,#20\n"
+                    "4:  ldr x10,[x9],#8\n    cbnz x10,.Lfail\n    subs x11,x11,#1\n    b.ne 4b\n"
+                    "    addr x9,.Lbudget\n    mov x10,#8\n    str x10,[x9]\n"
                     (named-lease-test-link-plan ".Lforeign" 7 -52 777)
                     (named-lease-test-link-plan ".Lowner" 8 -52 777)
                     "    addr x9,.Lbudget\n    mov x10,#2\n    str x10,[x9]\n"
@@ -63,11 +95,15 @@
                     "    addr x9,.Lprobes\n    ldr x10,[x9]\n    add x10,x10,#1\n    str x10,[x9]\n"
                     "    addr x9,.Lbudget\n    ldr x9,[x9]\n    cmp x10,x9\n    cset x0,ls\n    ret\n"
                     ".Ldeny:\n    mov x0,#0\n    ret\n"
+                    ".global laxis_test_named_store_byte\nlaxis_test_named_store_byte:\n"
+                    "    strb w2,[x0,x1]\n    mov x0,#0\n    ret\n"
+
                     ".data\n.p2align 3\n.Lowner: .quad 0\n.Lforeign: .quad 0\n"
                     ".Llocked: .quad 1\n.Lbudget: .quad 8\n.Lprobes: .quad 0\n"
                     ".Lcontext: .quad .Lcontext,.Lowner,7,41,32\n    .skip 72\n"
                     "    .quad 2,.Lcontext,7,.Lcontext+64,.Lnamed_live_image,366,476\n"
                     "    .skip 16216\n.Lplan: .skip 72\n"
+                    "    .p2align 4\n.Laligned: .quad 777\n    .skip 152,0xaa\n    .quad 1777\n"
                     (named-native-test-bytes "live_image" image)
                     ; named-native-test-bytes pads the 366-byte image to 368.
                     "    .skip 16016\n"
