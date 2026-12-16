@@ -1,0 +1,87 @@
+; Owner-locked handoff from one boxed checkpoint to a shared receipt.
+; Parent record: [table, arena, handle, original remaining, initial, epoch].
+; The coordinator must keep this parent arena and exact handle alive and
+; inaccessible to other requests until completion or verified cancellation.
+
+(defn checkpoint_parent_storage ((record :i64) (table :i64) (arena :i64) (words :i64)) :i64
+    (if (if (word_buffer_valid record 6)
+            (if (word_buffer_valid table 8) (cc_arena_ok arena words) 0) 0)
+        (if (checkpoint_worker_receipt_disjoint record 6 table 8)
+            (if (checkpoint_worker_receipt_disjoint record 6 arena words)
+                (checkpoint_worker_receipt_disjoint table 8 arena words) 0) 0)
+        0))
+
+(defn checkpoint_parent_publish_locked ((record :i64) (table :i64) (arena :i64)
+                                        (words :i64) (handle :i64)) :i64
+    (let ((remaining (cc_field arena words handle 1))
+          (initial (cc_field arena words handle 2)))
+        (let ((epoch (checkpoint_shared_publish_locked table arena remaining)))
+            (if (< 0 epoch)
+                (let ((owner (word_buffer_set record 1 6 arena))
+                      (selected (word_buffer_set record 2 6 handle))
+                      (original (word_buffer_set record 3 6 remaining))
+                      (capacity (word_buffer_set record 4 6 initial))
+                      (generation (word_buffer_set record 5 6 epoch)))
+                    (if (= (+ (+ owner selected) (+ original (+ capacity generation))) 0)
+                        (if (= (word_buffer_set record 0 6 table) 0) epoch -53)
+                        -53))
+                epoch))))
+
+(defn checkpoint_parent_begin ((record :i64) (table :i64) (arena :i64)
+                               (words :i64) (handle :i64)) :i64
+    (if (checkpoint_parent_storage record table arena words)
+        (if (if (= (word_buffer_get record 0 6) 0)
+                (checkpoint_slot_ok arena words handle) 0)
+            (if (= (checkpoint_shared_claim table) 1)
+                (let ((published (checkpoint_parent_publish_locked record table arena words handle)))
+                    (if (= (checkpoint_shared_unlock table) 0) published -53))
+                -59)
+            -50)
+        -52))
+
+(defn checkpoint_parent_can_finish ((table :i64) (remaining :i64) (original :i64)) :i64
+    (let ((phase (word_buffer_get table 3 8)))
+        (if (= (word_buffer_get table 6 8) 0)
+            (if (= phase 1) (= remaining original)
+                (if (= phase 2)
+                    (if (= (word_buffer_get table 4 8) 0)
+                        (if (< remaining 0) 0 (= (< original remaining) 0)) 0)
+                    0))
+            0)))
+
+(defn checkpoint_parent_finish_locked ((record :i64) (table :i64) (arena :i64)
+                                       (words :i64) (handle :i64)) :i64
+    (let ((epoch (word_buffer_get record 5 6))
+          (original (word_buffer_get record 3 6))
+          (remaining (word_buffer_get table 5 8)))
+        (if (if (checkpoint_shared_auth table arena epoch)
+                (if (checkpoint_slot_ok arena words handle)
+                    (if (= (cc_field arena words handle 1) original)
+                        (= (cc_field arena words handle 2) (word_buffer_get record 4 6)) 0) 0) 0)
+            (if (checkpoint_parent_can_finish table remaining original)
+                ; An unsealed table never accepted a worker pin. Drop its
+                ; unused admissions without changing the owner countdown.
+                (let ((count (if (= remaining original) 0
+                                 (word_buffer_set arena (+ (* handle 4) 1) words remaining)))
+                      (clear (word_buffer_set table 4 8 0)))
+                    (if (= (+ count clear) 0)
+                        (if (= (checkpoint_shared_locked table arena epoch 0 6) 0)
+                            (word_buffer_set record 0 6 0)
+                            -53)
+                        -53))
+                -50)
+            -50)))
+
+(defn checkpoint_parent_finish ((record :i64) (arena :i64) (words :i64)
+                                (handle :i64)) :i64
+    (if (word_buffer_valid record 6)
+        (let ((table (word_buffer_get record 0 6)))
+            (if (if (= (word_buffer_get record 1 6) arena)
+                    (if (= (word_buffer_get record 2 6) handle)
+                        (checkpoint_parent_storage record table arena words) 0) 0)
+                (if (= (checkpoint_shared_claim table) 1)
+                    (let ((finished (checkpoint_parent_finish_locked record table arena words handle)))
+                        (if (= (checkpoint_shared_unlock table) 0) finished -53))
+                    -59)
+                -50))
+        -50))

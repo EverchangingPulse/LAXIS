@@ -22,6 +22,7 @@
                   (cc_kind 3 "laxis_reader_cc_kind")
                   (checkpoint_slot_ok 3 "laxis_reader_checkpoint_slot_ok")
                   (checkpoint_slot_make 3 "laxis_reader_checkpoint_slot_make")
+                  (checkpoint_slot_arrive 3 "laxis_reader_checkpoint_slot_arrive")
                   (ordered_store_slot 7 "laxis_reader_ordered_store_slot")
                   (worker_result_walk 8 "laxis_reader_worker_result_walk")
                   (worker_result_clear_memo 3 "laxis_reader_worker_result_clear_memo")

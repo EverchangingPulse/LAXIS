@@ -373,6 +373,7 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_checkpoint_worker_prepare.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_checkpoint_worker_collect.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_checkpoint_worker_dispatch.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_checkpoint_parent.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-worker-reservation-abi.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_checkpoint_console.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/timer_condition_literals.lxs"

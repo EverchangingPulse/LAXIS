@@ -566,7 +566,7 @@ LXS
           for unit in native_checkpoint_owned native_checkpoint_conditions native_checkpoint_dispatch \
               native_checkpoint_serial_guard native_checkpoint_shared native_checkpoint_worker_receipt \
               native_checkpoint_worker_capture native_checkpoint_worker_prepare native_checkpoint_worker_collect \
-              native_checkpoint_worker_dispatch native_checkpoint_console; do
+              native_checkpoint_worker_dispatch native_checkpoint_parent native_checkpoint_console; do
               cat "$root/android-runtime/${unit}.lxs"; printf '\n'
           done
           for unit in native_heap_mark native_heap_roots; do

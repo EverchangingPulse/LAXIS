@@ -712,6 +712,7 @@ if [[ ${1:-} == --native-checkpoint-capture || ${1:-} == --native-checkpoint-pre
                 "$root/android-runtime/native_checkpoint_worker_prepare.lxs" \
                 "$root/android-runtime/native_checkpoint_worker_collect.lxs" \
                 "$root/android-runtime/native_checkpoint_worker_dispatch.lxs" \
+                "$root/android-runtime/native_checkpoint_parent.lxs" \
                 "$root/android-runtime/native_checkpoint_console.lxs" \
                 "$root/tests/native-checkpoint-worker-launch-fixture.lxs" \
                 "$root/tests/native-checkpoint-worker-prepare-fixture.lxs"
@@ -738,7 +739,7 @@ if [[ ${1:-} == --native-checkpoint-capture || ${1:-} == --native-checkpoint-pre
     fi
     timeout 20 "$qemu" "$work/capture.lxc"
     if [[ $checkpoint == prepare ]]; then
-        printf '%s\n' 'PASS: checkpoint worker preparation, rollback, native launch, and pin retirement'
+        printf '%s\n' 'PASS: checkpoint preparation, rollback, native launch, pin retirement, and parent reconciliation'
     else
         printf '%s\n' 'PASS: selected checkpoint capture, worker alias calls, and denied result transfer'
     fi
