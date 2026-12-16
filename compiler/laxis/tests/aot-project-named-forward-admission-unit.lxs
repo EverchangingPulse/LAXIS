@@ -71,3 +71,44 @@
                 " tbnz x0,#63,fail\n mov x21,x0\n add x22,x22,#1\n b admission_loop\n"
                 "admission_done:\n cmp x22,#9\n b.eq done\n mov x0,x22\n"
                 (text-slice asm end (text-length asm)))))))
+
+; The zero-argument root loads its signed literal through the compile-time
+; literal slot, not a Studio request argument. Its pair stays byte-identical.
+(defn named-zero-admission-bundles ()
+    (list
+        (named-forward-admission-bundle "(defn dependency-leaf (x) x)"
+                                       "(defn main () (dependency-leaf 0))")
+        (named-forward-admission-bundle "(defn dependency-leaf (x) x)"
+                                       "(defn main () (dependency-leaf -52))")
+        (named-forward-admission-bundle "(defn renamed (value) value)"
+                                       "(defn main () (renamed 9223372036854775807))")
+        (named-forward-admission-bundle "(defn dependency-leaf (x) x)"
+                                       "(defn main () (dependency-leaf -9223372036854775808))")
+        (named-forward-admission-bundle "(defn dependency-leaf (x) x)"
+                                       "(defn main () (dependency-leaf (* 6 7)))")
+        (named-forward-admission-bundle "(defn dependency-leaf (x) x)"
+                                       "(defn main () (dependency-leaf (+ 40 2)))")
+        (named-forward-admission-bundle "(defn list (x) x)"
+                                       "(defn main () (list 42))")
+        (named-forward-admission-bundle "(defn dependency-leaf (x) 42)"
+                                       "(defn main () (dependency-leaf 12))")
+        (named-forward-admission-bundle "(defn dependency-leaf (x) x)"
+                                       "(defn main (x) (dependency-leaf x))")))
+
+(defn named-zero-admission-host (unused)
+    (let ((bundles (named-zero-admission-bundles)))
+        (let ((results (map studio-project-compile-copied-named-zero bundles)))
+            (assert-equal '(0 -52 9223372036854775807 -9223372036854775808)
+                (map car (list (at results 0) (at results 1) (at results 2) (at results 3))))
+            (assert-equal '(nil nil nil nil nil) (cdr (cdr (cdr (cdr results)))))
+            (let ((accepted (list (at bundles 0) (at bundles 1) (at bundles 2) (at bundles 3))))
+                (assert-equal (map studio-project-compile-copied-named-pair accepted)
+                    (map cdr (list (at results 0) (at results 1) (at results 2) (at results 3)))))
+            (list true "Zero-argument Named Project: four exact pairs and five refusals"))))
+
+(defn emit-named-zero-admission-bundles (path)
+    (let ((forms (read (text+ "(" (read-text-file path) "\n)"))))
+        (project-compiler-object-assembly
+            (list (compact-owner-find-definition forms 'named-forward-admission-bundle)
+                  (compact-owner-find-definition forms 'named-zero-admission-bundles))
+            'named-zero-admission-bundles "laxis_test_project_forward_bundles")))

@@ -28,3 +28,11 @@
         "Named Project child argument must contain root text and one capture")
     (studio-project-named-compile-with-admission
         (studio-project-named-checked-capture (car bundle) (car (cdr bundle)))))
+
+; No request supplies an operand. Only the exact compiled source capture
+; can admit this optional entry. No runtime selector calls it yet.
+(defn studio-project-compile-copied-named-zero (bundle)
+    (arm64-require (studio-project-named-compiler-bundle? bundle)
+        "Named Project child argument must contain root text and one capture")
+    (studio-project-named-compile-zero
+        (studio-project-named-checked-capture (car bundle) (car (cdr bundle)))))

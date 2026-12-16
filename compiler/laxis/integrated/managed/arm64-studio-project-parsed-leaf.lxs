@@ -34,3 +34,16 @@
         (let ((image (studio-project-named-image-from-parts captured peer leaf)))
             (cons (studio-project-named-forward-emitted? captured (at peer 3) (at leaf 2))
                   (list (car image) (studio-project-named-packet-from-image image))))))
+
+; A distinct result schema and export keep the unary and zero-argument
+; contracts separate. A refusal is nil; success is (i64 image packet).
+; The same program objects are checked and written into the sealed pair.
+(defn studio-project-named-compile-zero (captured)
+    (let ((literal (studio-project-named-zero-operand captured)))
+        (if (null? literal) nil
+            (let ((peer (arm64-aot-owned-named-peer-captured captured))
+                  (leaf (studio-project-named-parsed-leaf captured)))
+                (if (studio-project-named-zero-programs-match? (at peer 3) (at leaf 2))
+                    (let ((image (studio-project-named-image-from-parts captured peer leaf)))
+                        (list (car literal) (car image) (studio-project-named-packet-from-image image)))
+                    nil)))))

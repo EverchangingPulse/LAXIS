@@ -72,3 +72,34 @@
                     (arm64-aot-owned-named-peer-program caller (cons (at relation 4) 1))
                     (arm64-compile-ordinary-named-program leaf))))
         false))
+
+; The ordinary scoped compiler places this literal in slot 1 using the
+; authoritative reader form. The payload is returned separately since
+; native words encode the slot, not the literal value. Check the exact
+; program to distinguish an imported call from a same-named primitive.
+(defn studio-project-named-zero-operand (captured)
+    (let ((relation (car captured)))
+        (if (= (at relation 6) 1)
+            (let ((caller (at (at (at captured 2) (at relation 1)) 2))
+                  (leaf (at (at (at captured 4) (at relation 5)) 2)))
+                (if (if (null? (at caller 2)) (studio-project-named-forward-leaf? leaf) false)
+                    (let ((body (at caller 3)))
+                        (if (if (list? body) (= (length body) 2) false)
+                            (let ((operand (at body 1)))
+                                (if (eq? (car body) (at relation 4))
+                                    (if (if (integer? operand) (not (bigint? operand)) false)
+                                        (list operand) nil)
+                                    nil))
+                            nil))
+                    nil))
+            nil)))
+
+(defn studio-project-named-zero-programs-match? (caller-program leaf-program)
+    (let ((leaf (arm64-managed-code '((arg 0 0)) 1 0 0 1)))
+        (if (studio-project-named-forward-program=? leaf-program leaf)
+            (let ((caller (arm64-managed-code
+                            '((frame) (arg 1 0) (call 36) (frame) (arg 1 0)
+                              (data-octets (1)) (arg 3 1) (arg 4 2) (call 41) (arg 0 0))
+                            3 0 0 0)))
+                (studio-project-named-forward-program=? caller-program caller))
+            false)))
