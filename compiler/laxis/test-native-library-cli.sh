@@ -1598,6 +1598,35 @@ if [[ ${1:-} == --verify-call-task ]]; then
     echo 'PASS: call-task ARM64 stdout, status, bounds and isolation'
     exit
 fi
+if [[ ${1:-} == --verify-native-bigint-literal ]]; then
+    (( $# == 3 )) || { echo 'Usage: --verify-native-bigint-literal CLI QEMU' >&2; exit 2; }
+    runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/temporary"
+    export TMPDIR="$work/temporary"
+    cd "$work"
+    run_cli() { timeout 35 "${runner[@]}" "$@"; }
+    check_literal() {
+        local name="$1" source="$2" expected="$3"
+        printf '%s\n' "$source" > "$name.lxs"
+        run_cli compile-native "$name.lxs" "$name.lxc"
+        [[ $(run_cli run-compiled "$name.lxs" "$name.lxc") == "$expected" ]]
+    }
+    check_literal control "(restart-case (invoke-restart 'answer 7) (answer (n) (+ n 35)))" '42'
+    check_literal positive "(restart-case (invoke-restart 'answer 9223372036854775808n) (answer (n) (+ n 1)))" '"9223372036854775809n"'
+    check_literal negative "(restart-case (invoke-restart 'answer -9223372036854775809n) (answer (n) (+ n -1)))" '"-9223372036854775810n"'
+    check_literal zero "(restart-case (invoke-restart 'answer -0n) (answer (n) (+ n 0)))" '"0n"'
+    check_literal compare "(restart-case (invoke-restart 'answer 9223372036854775808n) (answer (n) (if (= (+ n 1) 9223372036854775809n) 42 0)))" '42'
+    # Keep the source length and artifact shape identical: only change the value.
+    sed 's/9223372036854775808n/9223372036854775809n/' positive.lxs > stale.lxs
+    if run_cli run-compiled stale.lxs positive.lxc > refused.lxd 2>&1; then
+        exit 1
+    fi
+    grep -Fq 'image differs from the native compiler output' refused.lxd
+    printf '%s\n' 'PASS: signed native BigInt literals, exact JSON result and source-bound artifacts'
+    exit 0
+fi
 if [[ ${1:-} == --verify-compile-native ]]; then
     (( $# == 6 )) || { echo 'Usage: --verify-compile-native CLI QEMU SOURCE.lxs CANONICAL.lxc EXPECTED_JSON' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")

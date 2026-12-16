@@ -3631,9 +3631,20 @@ fi
                 (map (fn (name)
                         ; Preview grants no worker, platform, or collection
                         ; service catalogue. The owner symbols above are fixed.
-                        (if (eq? name 'arm64-boxed-circular-primitive)
-                            '(defn arm64-boxed-circular-primitive (name) nil)
-                            (launch-scalar-rewrite (launch-scalar-definition forms name))))
+                        (cond
+                            ((eq? name 'arm64-boxed-circular-primitive)
+                                '(defn arm64-boxed-circular-primitive (name) nil))
+                            ; Native text+ only accepts machine integers. Preserve
+                            ; the bootstrap spelling with the native datum writer.
+                            ((eq? name 'arm64-boxed-big-bytes)
+                                (launch-scalar-rewrite
+                                    (launch-rewrite-exact (launch-scalar-definition forms name)
+                                        '(text+ raw) '(studio-data-repr raw))))
+                            ((eq? name 'arm64-boxed-big)
+                                (launch-scalar-rewrite
+                                    (launch-rewrite-exact (launch-scalar-definition forms name)
+                                        '(text+ value) '(studio-data-repr value))))
+                            (else (launch-scalar-rewrite (launch-scalar-definition forms name)))))
                     (launch-boxed-selection-names))
                 (let ((rows (read (text+ "(" (read-text-file "boxed-class-module.lxs") "\n"
                                   (read-text-file "boxed-selection.lxs") "\n)"))))

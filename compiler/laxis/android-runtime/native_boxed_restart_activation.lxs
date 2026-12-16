@@ -76,7 +76,7 @@
                 (= (word_buffer_set span 1 2 length) 0) 0)
             (boxed_run_entry child entry) -53)))
 
-(defn boxed_run_literal_text ((env :i64) (address :i64) (length :i64)) :i64
+(defn boxed_run_literal_valid ((env :i64) (address :i64) (length :i64)) :i64
     ; A guest cannot name this entry point. The canonical emitter calls
     ; it with a materialized RO relocation; still check the exact mapped
     ; literal extent rather than an executable page or import-pointer page.
@@ -91,9 +91,19 @@
                     (if (if (< address base) 0 (boxed_run_between length 0 4096))
                         (let ((offset (- address base)))
                             (if (if (< size offset) 0 (= (< (- size offset) length) 0))
-                                (boxed_run_text env address length) -52)) -52)
-                    -52)))
-        -52))
+                                1 0)) 0)
+                    0)))
+        0))
+
+(defn boxed_run_literal_text ((env :i64) (address :i64) (length :i64)) :i64
+    (if (boxed_run_literal_valid env address length)
+        (boxed_run_text env address length) -52))
+
+(defn boxed_run_literal_bigint ((env :i64) (address :i64) (length :i64)) :i64
+    ; Signed little-endian bytes, not a decimal string. The boxer checks
+    ; canonical sign extension after this owned read-only span check.
+    (if (if (< 0 length) (boxed_run_literal_valid env address length) 0)
+        (boxed_run_bigint env address length) -52))
 
 (defn boxed_run_virtual_child ((parent :i64) (entry :i64) (ro :i64) (ro_size :i64)) :i64
     (let ((child (boxed_run_virtual_open)))

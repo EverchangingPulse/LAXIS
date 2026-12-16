@@ -8,7 +8,7 @@
                     ((= id 38) '("laxis_native_condition_matches" 4 38))
                     ((arm64-control-name-member? id '(0 1 2 6 30 36)) row)
                     (true (list "laxis_condition_profile_unavailable" 0 id)))))
-        (arm64-restart-link-imports)))
+        (filter (fn (row) (< (at row 2) 42)) (arm64-restart-link-imports))))
 
 (defn arm64-condition-profile-catch? (clause)
     (if (if (arm64-phase-form? clause 'catch 4) (not (syntax-contextual? (car clause))) false)

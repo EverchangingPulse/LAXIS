@@ -41,9 +41,14 @@
                 (let ((closed (cli_close fd))) (if (= closed 0) n -1)))
             -1)))
 
-(defn compiled_cli_encode_result ((arena :i64) (value :i64) (page :i64)) :i64
-    (let ((reset (word_buffer_set page 2 3 0)))
-        (if (< (cli_json arena value page) 0) -52 0)))
+; Preserve arbitrary-precision output in JSON without relying on a
+; recipient's numeric precision. Ordinary JSON results are unchanged.
+(defn compiled_cli_encode_result ((owner :i64) (arena :i64) (value :i64)
+                                 (page :i64)) :i64
+    (let ((output (if (= (cli_kind arena value) 10) (cli_bigint_repr owner value) value)))
+        (if (< output 0) output
+            (let ((reset (word_buffer_set page 2 3 0)))
+                (if (< (cli_json arena output page) 0) -52 0)))))
 
 (defn compiled_cli_emit_result ((page :i64)) :i64
     (if (= (compiled_cli_write 1 (word_buffer_get page 0 3) (word_buffer_get page 2 3)) 0)
@@ -118,7 +123,7 @@
                     (if (= (word_buffer_get page 14 15) 1)
                         (compiled_cli_save_listing owner listing page source n image)
                         (let ((value (cli_run owner listing source n image size)))
-                            (if (< value 0) value (compiled_cli_encode_result arena value page)))))
+                            (if (< value 0) value (compiled_cli_encode_result owner arena value page)))))
                 -54))
         -54))
 

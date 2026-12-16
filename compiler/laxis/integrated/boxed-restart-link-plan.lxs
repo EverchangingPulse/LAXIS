@@ -45,7 +45,8 @@
       ("laxis_reader_native_less" 3 38)
       ("laxis_reader_native_greater" 3 39)
       ("laxis_native_cell_set" 3 40)
-      ("laxis_native_box_unit" 1 41)))
+      ("laxis_native_box_unit" 1 41)
+      ("laxis_native_box_bigint" 3 42)))
 
 (defn arm64-restart-find-import (name remaining)
     (if (null? remaining) nil
