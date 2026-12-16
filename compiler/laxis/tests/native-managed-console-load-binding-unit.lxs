@@ -1,0 +1,33 @@
+(defn managed-load-binding-failure (frame form)
+  (try (laxis-interpreter-eval form frame)
+       (catch condition failure (ex-message failure))))
+
+(defn managed-load-binding-probe ()
+  (let ((frame (%li-frame nil)) (calls 0))
+    (%li-frame-access frame 'define '+ +)
+    (assert-equal "unbound symbol: load"
+        (managed-load-binding-failure frame '(load "unit.lxc")))
+    (laxis-interpreter-install-compiled-load frame
+        (fn (path) (set calls (+ calls 1)) (assert-equal "unit.lxc" path) 42))
+    (assert-equal 42 (laxis-interpreter-eval '(load "unit.lxc") frame))
+    (assert-equal 42 (laxis-interpreter-eval '(let ((loader load)) (loader "unit.lxc")) frame))
+    (assert-equal "native load requires the original + binding"
+        (managed-load-binding-failure frame '(let ((+ (fn (a b) 99))) (load "unit.lxc"))))
+    (assert-equal "native load expects a path"
+        (managed-load-binding-failure frame '(load 1)))
+    (assert-equal "incorrect argument count"
+        (managed-load-binding-failure frame '(load "unit.lxc" "extra")))
+    (assert-equal 2 calls)
+    (raw-set-slot (%li-phase-space frame) 'parallel-branch true)
+    (assert-equal "file I/O unavailable in parallel branches"
+        (managed-load-binding-failure frame '(load "unit.lxc")))
+    (raw-set-slot (%li-phase-space frame) 'parallel-branch false)
+    (raw-set-slot (%li-phase-space frame) 'syntax-phase true)
+    (assert-equal "file I/O unavailable in module syntax execution"
+        (managed-load-binding-failure frame '(load "unit.lxc")))
+    (raw-set-slot (%li-phase-space frame) 'syntax-phase false)
+    (raw-set-slot frame 'expansion-budget (new %li-cell 128))
+    (assert-equal "file I/O unavailable during compiler expansion"
+        (managed-load-binding-failure frame '(load "unit.lxc")))
+    (assert-equal 2 calls)
+    (list true "PASS: compiled load comes only from the scoped provider and rejects rebound +")))

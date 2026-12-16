@@ -1,0 +1,60 @@
+; Private replay of the exact emitted literal-add code. The byte comparison
+; is against the compiler's prelinked text, never an address from the image.
+; The Console's lexical guard is required before entering this owner route.
+(defn managed_console_code_matches ((image :i64) (code :i64) (size :i64) (at :i64)) :i64
+    (if (= at size) 1
+        (if (= (literal_byte image at) (literal_byte code at))
+            (managed_console_code_matches image code size (+ at 1))
+            0)))
+
+(defn managed_console_exact_code ((capture :i64)) :i64
+    (let ((size (managed_console_code_size)) (image_size (managed_capture_image_size capture)))
+        (if (if (< 0 size) (if (< size 1025) (< size image_size) 0) 0)
+            (managed_console_code_matches
+                (+ (managed_capture_image capture) (- image_size size))
+                (managed_console_code_begin) size 0)
+            0)))
+
+; The replay guard is private to the immutable table and validates the
+; one-shot frame prepared after both compiler and text verification.
+(defn managed_console_replay_guard ((frame :i64) (site :i64)) :i64
+    (if (word_buffer_valid frame 9)
+        (if (if (= site 0) (if (= (word_buffer_get frame 3 9) 0)
+                (if (= (word_buffer_get frame 2 9) 1) (< 0 (word_buffer_get frame 0 9)) 0) 0) 0)
+            (if (= (word_buffer_set frame 3 9 1) 0) 0 1)
+            1)
+        1))
+
+(defn managed_console_replay_call ((owner :i64) (operands :i64) (frame :i64)) :i64
+    (let ((left (managed_console_box owner (word_buffer_get operands 0 2))))
+        (if (< left 0) left
+            (let ((right (managed_console_box owner (word_buffer_get operands 1 2))))
+                (if (< right 0) right
+                    (let ((a (word_buffer_set frame 0 9 owner))
+                          (b (word_buffer_set frame 2 9 1))
+                          (c (word_buffer_set frame 6 9 left))
+                          (d (word_buffer_set frame 7 9 right)))
+                        (if (= (+ (+ a b) (+ c d)) 0)
+                            (let ((ran (managed_console_enter_code frame)))
+                                (if (if (= ran 0) (= (word_buffer_get frame 3 9) 2) 0)
+                                    (word_buffer_get frame 8 9)
+                                    (let ((why (word_buffer_get frame 4 9)))
+                                        (if (< why 0) why -50))))
+                            -53)))))))
+
+(defn managed_console_clear_replay ((scratch :i64) (at :i64)) :i64
+    (if (= at 11) 0
+        (let ((cleared (word_buffer_set scratch at 11 0)))
+            (if (< cleared 0) cleared (managed_console_clear_replay scratch (+ at 1))))))
+
+(defn managed_console_replay_verified ((owner :i64) (compiler :i64) (capture :i64)
+                                      (name :i64) (size :i64) (scratch :i64)) :i64
+    (if (word_buffer_valid scratch 11)
+        (let ((cleared (managed_console_clear_replay scratch 0)))
+            (if (< cleared 0) cleared
+                (let ((verified (managed_verify_compile compiler capture name size scratch)))
+                    (if (< verified 0) verified
+                        (if (= (managed_console_exact_code capture) 1)
+                            (managed_console_replay_call owner scratch (+ scratch 16))
+                            -66)))))
+        -52))

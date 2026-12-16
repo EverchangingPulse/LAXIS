@@ -9,7 +9,7 @@
   %li-class-distance %li-method-ranks %li-ranks-before? %li-applicable-methods %li-choose-ranked-method
   %li-selection-applicable? %li-select-method %li-defgeneric %li-defmethod %li-function?
   laxis-interpreter-bind! laxis-interpreter-reserve-runtime! %li-data-primitives %li-keep-original %li-common-environment
-  %li-phase-denied-native-ir %li-compiler-phase-root laxis-interpreter-compiler-environment %li-file-call %li-type?
+  %li-phase-denied-native-ir %li-compiler-phase-root laxis-interpreter-compiler-environment %li-compiled-load-call %li-file-call %li-type?
   %li-check %li-parameters %li-nonempty-body %li-make-procedure %li-resolve-procedure
   %li-function-info %li-sequence %li-operands %li-bind-parameters %li-spread
   %li-event-name %li-event-register %li-event-remove %li-event-emit %li-event-dispatch

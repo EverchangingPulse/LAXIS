@@ -816,22 +816,34 @@ if [[ ${1:-} == --managed-console-verify ]]; then
     managed="$root/integrated/managed"
     {
         for unit in require bits lane 'control-name-member?' 'control-syntax-name?' \
-            'control-global-name?' closed-phase closed-source-units independent-ir-program standalone-reader-backend; do
+            'control-global-name?' closed-phase closed-source-units independent-ir-program standalone-reader-backend managed-aot-frame-emitter; do
             cat -- "$managed/arm64-$unit.lxs"; printf '\n'
         done
         cat -- "$root/tests/native-managed-console-verify-emitter.lxs"
+        printf '%s\n' '(defn emit-fixture-frame (path) (list true (arm64-managed-aot-add-frame (read (text+ "(" (read-text-file path) ")")))))'
     } > "$work/emit.lxs"
     cat -- "$root/android-runtime/native_managed_console_verify.lxs" \
+        "$root/android-runtime/native_managed_console_replay.lxs" \
         "$root/tests/native-managed-console-verify-fixture.lxs" > "$work/fixture.lxs"
     "$bootstrap" call-task "$work/emit.lxs" emit-managed-console-verify-fixture \
         "$work/fixture.lxs" > "$work/fixture.lxd"
     bash "$root/build-native-workspace-seed-assembly.sh" --managed-console-compact-compiler "$bootstrap" "$work/compiler.lxd"
     bash "$root/build-studio-source-reader-assembly.sh" --workspace-enumeration "$bootstrap" "$work/owner.lxd"
+    "$bootstrap" call-task "$work/emit.lxs" emit-fixture-frame \
+        "$root/android-runtime/native_managed_aot_frame.lxs" > "$work/frame.lxd"
+    while IFS= read -r unit; do
+        cat -- "$root/integrated/${unit%.lxc}.lxs"
+        printf '\n'
+    done < <(sed -nE 's/^\(load "([^"]+)"\)$/\1/p' "$root/integrated/load-compiler.lxs") > "$work/producer.lxs"
+    cat -- "$root/integrated/artifact-writer.lxs" "$managed/arm64-studio-scalar-tree.lxs" \
+        "$managed/arm64-aot-owned-catalog.lxs" "$root/tests/native-managed-console-verify-producer.lxs" >> "$work/producer.lxs"
+    cat -- "$managed/arm64-studio-managed-console-replay.lxs" >> "$work/producer.lxs"
+    "$bootstrap" call-task "$work/producer.lxs" emit-managed-console-prelinked-code no > "$work/replay.lxd"
     (
         cd -- "$archives"
         "$bin/aarch64-linux-android26-clang" -static -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384 \
             -Wl,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64,--wrap=laxis_studio_launch_services \
-            -x assembler "$work/owner.lxd" "$work/compiler.lxd" "$work/fixture.lxd" -x none "$root/standalone-proof/bionic-test-tls.S" \
+            -x assembler "$work/owner.lxd" "$work/compiler.lxd" "$work/fixture.lxd" "$work/frame.lxd" "$work/replay.lxd" -x none "$root/standalone-proof/bionic-test-tls.S" \
             -Wl,--start-group liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a liblaxis_studio_seed_joint_run.a \
             liblaxis_android_data_activation.a liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a \
             liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a liblaxis_studio_seed_boxed_restart_abi_relocations.a \
@@ -842,12 +854,6 @@ if [[ ${1:-} == --managed-console-verify ]]; then
         echo 'Managed verifier fixture must be statically linked' >&2
         exit 1
     fi
-    while IFS= read -r unit; do
-        cat -- "$root/integrated/${unit%.lxc}.lxs"
-        printf '\n'
-    done < <(sed -nE 's/^\(load "([^"]+)"\)$/\1/p' "$root/integrated/load-compiler.lxs") > "$work/producer.lxs"
-    cat -- "$root/integrated/artifact-writer.lxs" "$managed/arm64-studio-scalar-tree.lxs" \
-        "$managed/arm64-aot-owned-catalog.lxs" "$root/tests/native-managed-console-verify-producer.lxs" >> "$work/producer.lxs"
     image() {
         "$bootstrap" call-task "$work/producer.lxs" emit-managed-console-test-image "$1" |
             while IFS= read -r byte; do
@@ -878,6 +884,11 @@ if [[ ${1:-} == --managed-console-verify ]]; then
     verify_case unsupported -66
     verify_case missing -62
     printf '%s\n' 'PASS: compiled managed artifact verification (exact/stale/tampered/unsupported/missing)'
+    for check in "exact 0" "stale -65" "tampered -65" "unsupported -66" "missing -62"; do
+        read -r case_name expected <<< "$check"
+        timeout 12 "$qemu" "$work/verify.lxc" "$work/$case_name" unit.lxc "$expected" replay
+    done
+    printf '%s\n' 'PASS: owner runs exact compiler-emitted ARM64 code only after verification'
     exit 0
 fi
 
@@ -942,6 +953,17 @@ if [[ ${1:-} == --managed-console-capture ]]; then
     capture_case "$a" "$a/nested/unit.lxc" -61
     capture_case "$a" nested/unit.lxs -61
     printf '%s\n' 'PASS: rooted managed pair capture, raw bytes, sibling isolation, symlinks, and bounds'
+    exit 0
+fi
+
+if [[ ${1:-} == --managed-console-load-binding ]]; then
+    (( $# == 2 )) || { echo "Usage: $0 --managed-console-load-binding LAXIS_BOOTSTRAP" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/../../interpreter/laxis-interpreter.lxs" \
+        "$root/tests/native-managed-console-load-binding-unit.lxs" > "$work/frontend.lxs"
+    "$bootstrap" call-task "$work/frontend.lxs" managed-load-binding-probe
     exit 0
 fi
 

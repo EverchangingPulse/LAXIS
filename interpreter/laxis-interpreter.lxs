@@ -770,16 +770,35 @@
     (raw-set-slot (%li-phase-space root) 'files (list read-text-provider load-image-provider save-image-provider))
     root))
 
+; Only a trusted owner installs this file entry. The provider is not a
+; guest value and must recheck the project lease on every invocation.
+(defn laxis-interpreter-install-compiled-load (root provider)
+  (if (not (function? provider)) (error "expected compiled file provider function")
+      (let ((canonical (%li-frame-access root 'probe '+ nil)))
+        (if (not (eq? canonical +)) (error "native load requires the original + binding")
+            (%li-frame-access root 'define 'load
+                (new %li-file-entry (list 'compiled-load canonical provider)))))))
+
+(defn %li-compiled-load-call (grant args frame)
+  (if (not (null? (raw-slot frame 'expansion-budget)))
+      (error "file I/O unavailable during compiler expansion")
+      (if (not (string? (car args))) (error "native load expects a path")
+          (if (not (eq? (%li-frame-access frame 'probe '+ nil) (at grant 1)))
+              (error "native load requires the original + binding")
+              (funcall (at grant 2) (car args))))))
+
 (defn %li-file-call (kind args frame)
   (%li-arity args (if (eq? kind 'save-image) 2 1))
   (let ((state (%li-phase-space frame)))
     (if (raw-slot state 'syntax-phase) (error "file I/O unavailable in module syntax execution") unit)
     (if (raw-slot state 'parallel-branch) (error "file I/O unavailable in parallel branches") unit)
-    (let ((providers (raw-slot state 'files)))
-      (let ((provider (if (null? providers) nil
-          (at providers (if (eq? kind 'read-text-file) 0 (if (eq? kind 'load-image) 1 2))))))
-        (if (null? provider) (error (text+ "file capability not granted: " kind))
-            (apply provider args))))))
+    (if (cons? kind)
+        (%li-compiled-load-call kind args frame)
+        (let ((providers (raw-slot state 'files)))
+          (let ((provider (if (null? providers) nil
+              (at providers (if (eq? kind 'read-text-file) 0 (if (eq? kind 'load-image) 1 2))))))
+            (if (null? provider) (error (text+ "file capability not granted: " kind))
+                (apply provider args)))))))
 
 (defn %li-type? (tag)
   (cond ((eq? tag ':i64) true)

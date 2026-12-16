@@ -21,13 +21,44 @@
                         84))
                 (if (= read_pair expected) 0 85)))))
 
+(defn managed_replay_fixture_execute ((owner :i64) (compiler :i64) (capture :i64)
+                                        (name :i64) (size :i64) (expected :i64)) :i64
+    (let ((scratch (static_word_buffer 11)))
+        (let ((ready (managed_verify_prepare_env compiler)))
+            (let ((result (if (< ready 0) ready
+                            (managed_console_replay_verified owner compiler capture name size scratch))))
+                (if (< expected 0)
+                    (if (= result expected)
+                        (if (if (= (word_buffer_get scratch 5 11) 0)
+                                (= (word_buffer_get scratch 10 11) 0) 0) 0 89)
+                        90)
+                    (let ((arena (circular_session_arena owner)))
+                        (let ((words (circular_session_words arena)))
+                            (if (if (= (cc_kind arena words result) 3)
+                                    (= (cc_field arena words result 1) 42) 0) 0 91))))))))
+
+(defn managed_replay_fixture_run ((root :i64) (name :i64) (expected :i64)) :i64
+    (let ((capture (static_word_buffer 10292)) (size (managed_fixture_length name)))
+        (let ((snapshot (managed_capture_pair root name size capture)))
+            (if (< snapshot 0) (if (= snapshot expected) 0 92)
+                (let ((owner (worker_program_bare_open)))
+                    (if (< owner 0) 93
+                        (let ((compiler (worker_program_bare_open)))
+                            (let ((ran (if (< compiler 0) 94
+                                         (let ((checked (managed_replay_fixture_execute owner compiler capture
+                                                            name size expected)))
+                                             (if (= (worker_program_close compiler) 0) checked 95)))))
+                                (if (= (worker_program_close owner) 0) ran 96)))))))))
+
 (defn managed_verify_fixture_main ((argc :i64) (argv :i64)) :i64
-    (if (= argc 4)
+    (if (if (= argc 4) 1 (= argc 5))
         (let ((path (word_buffer_get argv 1 argc)) (name (word_buffer_get argv 2 argc))
               (expected (managed_fixture_integer (word_buffer_get argv 3 argc) 0 10)))
             (let ((root (managed_fixture_open path 573440 0)))
                 (if (< -1 root)
-                    (let ((checked (managed_verify_fixture_run root name expected)))
+                    (let ((checked (if (= argc 4)
+                                      (managed_verify_fixture_run root name expected)
+                                      (managed_replay_fixture_run root name expected))))
                         (if (= (managed_fixture_close root) 0) checked 86))
                     87)))
         88))
