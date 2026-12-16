@@ -1,0 +1,138 @@
+; Native unit: exercise the exact Studio transport and call record shape.
+; The coordinator creates the records; no guest can fabricate these words.
+(defn checkpoint_worker_fixture_diff ((actual :i64) (expected :i64)) :i64
+    (if (= actual expected) 0 1))
+
+(defn checkpoint_worker_fixture_prepare ((job :i64) (child :i64)) :i64
+    (let ((bound (word_buffer_set job 4 9 child))
+          (prepared (word_buffer_set job 7 9 1)))
+        (+ bound prepared)))
+
+(defn checkpoint_worker_fixture_bind ((table :i64) (owner :i64) (generation :i64)
+                                     (r0 :i64) (j0 :i64) (r1 :i64) (j1 :i64)) :i64
+    (let ((a (checkpoint_worker_fixture_diff (checkpoint_shared_admit table 8 owner generation 0) 0))
+          (b (checkpoint_worker_fixture_diff (checkpoint_shared_admit table 8 owner generation 1) 0))
+          (c (checkpoint_worker_fixture_diff (checkpoint_shared_seal table 8 owner generation) 0))
+          (d (checkpoint_worker_fixture_diff (checkpoint_worker_fixture_prepare j0 (+ owner 8)) 0))
+          (e (checkpoint_worker_fixture_diff (checkpoint_worker_fixture_prepare j1 (+ owner 16)) 0)))
+        (if (= (+ (+ a b) (+ c (+ d e))) 0)
+            (let ((thread (checkpoint_worker_fixture_diff
+                            (checkpoint_worker_receipt_pin r0 j0 table owner generation 0 1) 0))
+                  (inline (checkpoint_worker_fixture_diff
+                            (checkpoint_worker_receipt_pin r1 j1 table owner generation 1 2) 0)))
+                (+ thread inline))
+            1)))
+
+(defn checkpoint_worker_fixture_busy ((table :i64) (owner :i64) (generation :i64)
+                                     (receipt :i64) (job :i64) (other :i64)) :i64
+    (let ((first (checkpoint_worker_fixture_diff
+                    (checkpoint_worker_receipt_pin other (+ job 72) table owner generation 0 2) -50))
+          (second (checkpoint_worker_fixture_diff
+                    (checkpoint_shared_release table 8 owner generation 0) -50))
+          (third (checkpoint_worker_fixture_diff
+                    (checkpoint_worker_receipt_retire receipt (+ job 72)) -50))
+          (state (word_buffer_set job 0 9 7))
+          (thread (word_buffer_set job 1 9 13))
+          (transport (word_buffer_set job 2 9 owner))
+          (identity (word_buffer_set job 3 9 (+ job 32)))
+          (running (word_buffer_set job 7 9 2)))
+        (let ((retire (checkpoint_worker_fixture_diff (checkpoint_worker_receipt_retire receipt job) -50))
+              (abort (checkpoint_worker_fixture_diff (checkpoint_worker_receipt_cancel receipt job) -50))
+              (closure (checkpoint_worker_fixture_diff (checkpoint_shared_close table 8 owner generation) -50))
+              (saved (checkpoint_worker_fixture_diff (word_buffer_get receipt 0 6) job))
+              (pending (checkpoint_worker_fixture_diff (checkpoint_shared_poll table 8 owner generation 0) 0)))
+            (let ((claimed_terminal (word_buffer_set job 7 9 3)))
+                (let ((not_reaped (checkpoint_worker_fixture_diff
+                                    (checkpoint_worker_receipt_retire receipt job) -50))
+                      (restore (word_buffer_set job 7 9 2)))
+                    (+ (+ first (+ second third))
+                       (+ retire (+ abort (+ closure (+ saved (+ pending not_reaped)))))))))))
+
+(defn checkpoint_worker_fixture_joined ((table :i64) (owner :i64) (generation :i64)
+                                       (r0 :i64) (j0 :i64) (r1 :i64) (j1 :i64)) :i64
+    (let ((ticket (word_buffer_set j0 0 9 0)) (thread (word_buffer_set j0 1 9 0))
+          (transport (word_buffer_set j0 2 9 0)) (joined (word_buffer_set j0 7 9 3))
+          (inline (word_buffer_set j1 7 9 3)) (bad (word_buffer_set j0 3 9 0)))
+        (let ((wrong_mode (checkpoint_worker_fixture_diff (checkpoint_worker_receipt_retire r0 j0) -50))
+              (restored (word_buffer_set j0 3 9 (+ j0 32))))
+            (let ((first (checkpoint_worker_fixture_diff (checkpoint_worker_receipt_retire r0 j0) 0))
+                  (again (checkpoint_worker_fixture_diff (checkpoint_worker_receipt_retire r0 j0) -50))
+                  (early (checkpoint_worker_fixture_diff (checkpoint_shared_close table 8 owner generation) -50))
+                  (second (checkpoint_worker_fixture_diff (checkpoint_worker_receipt_retire r1 j1) 0))
+                  (closed (checkpoint_worker_fixture_diff (checkpoint_shared_close table 8 owner generation) 0)))
+                (+ wrong_mode (+ (+ first again) (+ early (+ second closed))))))))
+
+(defn checkpoint_worker_fixture_cancel ((table :i64) (owner :i64)
+                                       (r0 :i64) (job :i64)) :i64
+    (let ((generation (checkpoint_shared_publish table 8 owner 2)))
+        (let ((admit (checkpoint_worker_fixture_diff (checkpoint_shared_admit table 8 owner generation 0) 0))
+              (seal (checkpoint_worker_fixture_diff (checkpoint_shared_seal table 8 owner generation) 0))
+              (reset (word_buffer_set job 3 9 0))
+              (prepared (word_buffer_set job 7 9 1)))
+            (let ((pinned (checkpoint_worker_fixture_diff
+                            (checkpoint_worker_receipt_pin r0 job table owner generation 0 1) 0))
+                  (not_joined (checkpoint_worker_fixture_diff
+                                (checkpoint_worker_receipt_retire r0 job) -50))
+                  (cancelled (checkpoint_worker_fixture_diff
+                                (checkpoint_worker_receipt_cancel r0 job) 0))
+                  (closed (checkpoint_worker_fixture_diff
+                            (checkpoint_shared_close table 8 owner generation) 0)))
+                (+ (+ admit seal) (+ pinned (+ not_joined (+ cancelled closed))))))))
+
+; These two test doubles provide the platform/accounting outcome and the
+; transferred value. The worker_call_collect body itself is production source.
+(defn worker_transport_join_retry ((job_state :i64) (job :i64)) :i64
+    (if (= job_state 2) -55
+        (let ((ticket (word_buffer_set job 0 9 0)) (thread (word_buffer_set job 1 9 0))
+              (owner (word_buffer_set job 2 9 0)))
+            (if (= job_state 3) -53 7))))
+
+(defn worker_call_transfer ((record :i64) (owner :i64) (memo :i64) (mw :i64)) :i64 42)
+
+(defn checkpoint_worker_fixture_collect ((test_state :i64) (expected :i64)) :i64
+    (let ((table (static_word_buffer 8)) (receipt (static_word_buffer 6))
+          (job (static_word_buffer 9)) (owner (static_word_buffer 3)))
+        (let ((generation (checkpoint_shared_publish table 8 owner 1)))
+            (let ((admit (checkpoint_shared_admit table 8 owner generation 0))
+                  (seal (checkpoint_shared_seal table 8 owner generation))
+                  ; A joined transport leaves its returned record in word 3.
+                  ; Reset the reusable test slot before publishing a new pin.
+                  (cleared_job (word_buffer_set job 3 9 0))
+                  (prepared (checkpoint_worker_fixture_prepare job (+ owner 8))))
+                (let ((pin (checkpoint_worker_receipt_pin receipt job table owner generation 0 1))
+                      (ticket (word_buffer_set job 0 9 7)) (thread (word_buffer_set job 1 9 13))
+                      (transport (word_buffer_set job 2 9 owner))
+                      (identity (word_buffer_set job 3 9 (+ job 32)))
+                      (running (word_buffer_set job 7 9 2)))
+                    (let ((failed (checkpoint_worker_fixture_diff
+                                    (checkpoint_worker_receipt_collect receipt 2 job owner 0 0) -55))
+                          (pinned (checkpoint_worker_fixture_diff (word_buffer_get receipt 0 6) job))
+                          (closed_early (checkpoint_worker_fixture_diff
+                                          (checkpoint_shared_close table 8 owner generation) -50)))
+                        (let ((collected (checkpoint_worker_fixture_diff
+                                          (checkpoint_worker_receipt_collect receipt test_state job owner 0 0) expected))
+                              (cleared (checkpoint_worker_fixture_diff (word_buffer_get receipt 0 6) 0))
+                              (closed (checkpoint_worker_fixture_diff
+                                        (checkpoint_shared_close table 8 owner generation) 0)))
+                            (+ (+ admit (+ seal (+ prepared pin)))
+                               (+ (+ failed (+ pinned closed_early))
+                                  (+ collected (+ cleared closed)))))))))))
+
+(defn checkpoint_worker_fixture_main () :i64
+    (let ((table (static_word_buffer 8)) (r0 (static_word_buffer 6)) (r1 (static_word_buffer 6))
+          (r2 (static_word_buffer 6)) (jobs (static_word_buffer 18)) (owner (static_word_buffer 3)))
+        (let ((generation (checkpoint_shared_publish table 8 owner 2))
+              (j1 (+ jobs 72)))
+            (if (< 0 generation)
+                (if (= (checkpoint_worker_fixture_bind table owner generation r0 jobs r1 j1) 0)
+                    (if (= (checkpoint_worker_fixture_busy table owner generation r0 jobs r2) 0)
+                        (if (= (checkpoint_worker_fixture_joined table owner generation r0 jobs r1 j1) 0)
+                            (if (= (checkpoint_worker_fixture_cancel table owner r0 jobs) 0)
+                                (if (= (checkpoint_worker_fixture_collect 1 42) 0)
+                                    (if (= (checkpoint_worker_fixture_collect 3 -53) 0) 0 7)
+                                    6)
+                                5)
+                            4)
+                        3)
+                    2)
+                1))))

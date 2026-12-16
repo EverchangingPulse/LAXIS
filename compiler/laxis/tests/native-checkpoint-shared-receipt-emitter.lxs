@@ -1,13 +1,27 @@
 ; Assemble the private receipt with the existing atomic countdown and lock.
+(defn checkpoint-shared-forms (path)
+    (read (text+ "(" (read-text-file path) "\n)")))
+
+(defn checkpoint-shared-assembly (forms)
+    (text+
+        (arm64-native-checkpoint-unit)
+        (arm64-worker-reservation-abi)
+        (arm64-standalone-reader-unit forms
+            '((native_buffer_capability 0 "")
+              (checkpoint_shared_claim 1 "laxis_worker_reservation_claim")
+              (checkpoint_shared_unlock 1 "laxis_worker_reservation_unlock")
+              (checkpoint_shared_word_init 2 "laxis_native_checkpoint_init")
+              (checkpoint_shared_word_arrive 1 "laxis_native_checkpoint_arrive")
+              (checkpoint_shared_word_await 2 "laxis_native_checkpoint_await")))))
+
 (defn checkpoint-shared-build (source)
-    (let ((forms (read (text+ "(" (read-text-file source) "\n)"))))
-        (list true (text+
-            (arm64-native-checkpoint-unit)
-            (arm64-worker-reservation-abi)
-            (arm64-standalone-reader-unit forms
-                '((native_buffer_capability 0 "")
-                  (checkpoint_shared_claim 1 "laxis_worker_reservation_claim")
-                  (checkpoint_shared_unlock 1 "laxis_worker_reservation_unlock")
-                  (checkpoint_shared_word_init 2 "laxis_native_checkpoint_init")
-                  (checkpoint_shared_word_arrive 1 "laxis_native_checkpoint_arrive")
-                  (checkpoint_shared_word_await 2 "laxis_native_checkpoint_await")))))))
+    (list true (checkpoint-shared-assembly (checkpoint-shared-forms source))))
+
+(defn checkpoint-worker-receipt-build (shared receipt collect calls fixture)
+    (let ((stock (filter (fn (form) (eq? (at form 1) 'worker_call_collect))
+                         (checkpoint-shared-forms calls))))
+        (arm64-require (= (length stock) 1) "Expected exactly one stock Studio worker collector")
+        (let ((forms (append (checkpoint-shared-forms shared) (checkpoint-shared-forms receipt)
+                             (checkpoint-shared-forms collect) stock (checkpoint-shared-forms fixture))))
+            (list true (text+ (checkpoint-shared-assembly forms)
+                ".text\n.global main\nmain:\n    b laxis_reader_checkpoint_worker_fixture_main\n")))))

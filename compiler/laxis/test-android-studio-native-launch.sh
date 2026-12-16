@@ -721,7 +721,22 @@ if [[ ${1:-} == --native-checkpoint-shared ]]; then
             timeout 10 "$qemu" "$work/checkpoint-$fixture.lxc"
         done
     done
-    printf '%s\n' 'PASS: shared checkpoint receipt and real two-worker ARM64 arrival'
+    "$bootstrap" call-task "$work/emit.lxs" checkpoint-worker-receipt-build \
+        "$root/android-runtime/native_checkpoint_shared.lxs" \
+        "$root/android-runtime/native_checkpoint_worker_receipt.lxs" \
+        "$root/android-runtime/native_checkpoint_worker_collect.lxs" \
+        "$root/android-runtime/native_worker_call.lxs" \
+        "$root/tests/native-checkpoint-worker-receipt-fixture.lxs" > "$work/worker-receipt.lxd"
+    "$clang" -static -Wl,--no-undefined,-z,max-page-size=16384 -x assembler \
+        "$work/worker-receipt.lxd" "$root/standalone-proof/bionic-test-tls.S" \
+        -o "$work/checkpoint-worker-receipt.lxc"
+    if readelf -l "$work/checkpoint-worker-receipt.lxc" | grep -q INTERP ||
+       readelf -d "$work/checkpoint-worker-receipt.lxc" | grep -q NEEDED; then
+        echo 'Worker checkpoint receipt fixture must be statically linked' >&2
+        exit 1
+    fi
+    timeout 10 "$qemu" "$work/checkpoint-worker-receipt.lxc"
+    printf '%s\n' 'PASS: shared checkpoint, real two-worker arrival, and Studio collector receipt lifecycle'
     exit 0
 fi
 

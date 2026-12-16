@@ -1,5 +1,7 @@
 ; Private receipt for one checkpoint in a trusted, zeroed eight-word span.
-; [lock, generation, owner, phase, admitted-mask, countdown, reserved, reserved].
+; [lock, generation, owner, phase, admitted-mask, countdown, pinned-mask, reserved].
+; A native worker pin exclusively owns its admitted bit until verified cleanup.
+; Generic release cannot consume a pinned worker's bit.
 ; The coordinator owns the span until its threads have joined. The lock
 ; serializes metadata and immediate operations, not waits or worker joins.
 ; Guest code cannot select the owner, branch number, or storage address.
@@ -29,6 +31,20 @@
             -50)
         -52))
 
+(defn checkpoint_shared_pin_locked ((table :i64) (mask :i64) (bit :i64) (action :i64)) :i64
+    (let ((pinned (word_buffer_get table 6 8)))
+        (let ((bound (bit-and pinned bit)))
+            (if (= action 5)
+                (if (= bound 0) (word_buffer_set table 4 8 (bit-xor mask bit)) -50)
+                (if (= action 7)
+                    (if (= bound 0) (word_buffer_set table 6 8 (bit-or pinned bit)) -50)
+                    (if (= action 8)
+                        (if (= bound 0) -50
+                            (let ((worker (word_buffer_set table 6 8 (bit-xor pinned bit))))
+                                (if (= worker 0)
+                                    (word_buffer_set table 4 8 (bit-xor mask bit)) -52)))
+                        -52))))))
+
 (defn checkpoint_shared_branch_locked ((table :i64) (phase :i64) (mask :i64)
                                       (branch :i64) (action :i64)) :i64
     (if (if (< branch 0) 0 (< branch 32))
@@ -40,7 +56,7 @@
                     (if (if (= phase 2) (< 0 held) 0)
                         (if (= action 3) (checkpoint_shared_word_arrive (+ table 40))
                             (if (= action 4) (checkpoint_shared_word_await (+ table 40) 0)
-                                (if (= action 5) (word_buffer_set table 4 8 (bit-xor mask bit)) -52)))
+                                (checkpoint_shared_pin_locked table mask bit action)))
                         -50))))
         -52))
 
@@ -55,7 +71,8 @@
                     (if (= action 6)
                         ; A sealed table may close after every release, even
                         ; when work was cancelled before the countdown reached zero.
-                        (if (if (< 0 phase) (= mask 0) 0)
+                        (if (if (< 0 phase)
+                                (if (= mask 0) (= (word_buffer_get table 6 8) 0) 0) 0)
                             (let ((removed (word_buffer_set table 2 8 0)))
                                 (if (= removed 0) (word_buffer_set table 3 8 0) -52)) -50)
                         (checkpoint_shared_branch_locked table phase mask branch action))))
@@ -85,3 +102,9 @@
     (checkpoint_shared_call table words owner generation branch 5))
 (defn checkpoint_shared_close ((table :i64) (words :i64) (owner :i64) (generation :i64)) :i64
     (checkpoint_shared_call table words owner generation 0 6))
+
+; Private cleanup callers pair pin/unpin; the worker cannot substitute either.
+(defn checkpoint_shared_pin ((table :i64) (words :i64) (owner :i64) (generation :i64) (branch :i64)) :i64
+    (checkpoint_shared_call table words owner generation branch 7))
+(defn checkpoint_shared_unpin ((table :i64) (words :i64) (owner :i64) (generation :i64) (branch :i64)) :i64
+    (checkpoint_shared_call table words owner generation branch 8))
