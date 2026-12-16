@@ -32153,6 +32153,525 @@ laxis_reader_division_divisor_zero:
     ret
 .size laxis_reader_division_divisor_zero, .-laxis_reader_division_divisor_zero
 .p2align 2
+.global laxis_reader_division_word_digits
+.type laxis_reader_division_word_digits,%function
+laxis_reader_division_word_digits:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+.Llaxis_reader_division_word_digits_body:
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_division_word_digits_f
+    sub x9, x29, #64
+    ldr x0, [x9]
+    b .Llaxis_reader_division_word_digits_body_return
+.Llaxis_reader_division_word_digits_f:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #256
+    ldr x9, [sp], #16
+    mul x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_bigint_load
+    add sp, sp, #32
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sdiv x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_bigint_store
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sdiv x10, x9, x0
+    msub x0, x10, x0, x9
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    stur x0, [x29, #-16]
+    stur x1, [x29, #-32]
+    stur x2, [x29, #-48]
+    stur x3, [x29, #-64]
+    sub sp, x29, #64
+    b .Llaxis_reader_division_word_digits_body
+.Llaxis_reader_division_word_digits_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_division_word_digits, .-laxis_reader_division_word_digits
+.p2align 2
+.global laxis_reader_division_word_magnitude_bytes
+.type laxis_reader_division_word_magnitude_bytes,%function
+laxis_reader_division_word_magnitude_bytes:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+.Llaxis_reader_division_word_magnitude_bytes_body:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #8
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_division_word_magnitude_bytes_f
+    movz x0, #0
+    b .Llaxis_reader_division_word_magnitude_bytes_body_return
+.Llaxis_reader_division_word_magnitude_bytes_f:
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #255
+    ldr x9, [sp], #16
+    and x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_bigint_store
+    add sp, sp, #48
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #256
+    ldr x9, [sp], #16
+    sdiv x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    stur x0, [x29, #-16]
+    stur x1, [x29, #-32]
+    stur x2, [x29, #-48]
+    sub sp, x29, #48
+    b .Llaxis_reader_division_word_magnitude_bytes_body
+.Llaxis_reader_division_word_magnitude_bytes_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_division_word_magnitude_bytes, .-laxis_reader_division_word_magnitude_bytes
+.p2align 2
+.global laxis_reader_division_by_word
+.type laxis_reader_division_by_word,%function
+laxis_reader_division_by_word:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+    str x5, [sp, #-16]!
+.Llaxis_reader_division_by_word_body:
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    add x0, x9, x0
+    str x0, [sp, #-16]!
+    movz x0, #127
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_native_big_digit
+    add sp, sp, #64
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_native_bigint_buffer
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_division_by_word_llf
+    movz x0, #65483
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_division_by_word_body_return
+.Llaxis_reader_division_by_word_llf:
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #112]
+    ldr x1, [sp, #96]
+    ldr x2, [sp, #80]
+    ldr x3, [sp, #64]
+    ldr x4, [sp, #48]
+    ldr x5, [sp, #32]
+    ldr x6, [sp, #16]
+    ldr x7, [sp, #0]
+    bl laxis_reader_product_magnitude
+    add sp, sp, #128
+    str x0, [sp, #-16]!
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    cbz x0, .Llaxis_reader_division_by_word_llecbalvcbaf
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    b .Llaxis_reader_division_by_word_llecbalvcbaj
+.Llaxis_reader_division_by_word_llecbalvcbaf:
+    sub x9, x29, #80
+    ldr x0, [x9]
+.Llaxis_reader_division_by_word_llecbalvcbaj:
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    sub x0, x9, x0
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_division_word_digits
+    add sp, sp, #64
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    cbz x0, .Llaxis_reader_division_by_word_llecballvf
+    movz x0, #8
+    b .Llaxis_reader_division_by_word_llecballvj
+.Llaxis_reader_division_by_word_llecballvf:
+    sub x9, x29, #112
+    ldr x0, [x9]
+.Llaxis_reader_division_by_word_llecballvj:
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    cbz x0, .Llaxis_reader_division_by_word_llecballvnf
+    sub x9, x29, #128
+    ldr x0, [x9]
+    b .Llaxis_reader_division_by_word_llecballvnj
+.Llaxis_reader_division_by_word_llecballvnf:
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #144
+    ldr x0, [x9]
+    ldr x9, [sp], #16
+    eor x0, x9, x0
+.Llaxis_reader_division_by_word_llecballvnj:
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    cbz x0, .Llaxis_reader_division_by_word_llecballlvf
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #208
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_reader_division_word_magnitude_bytes
+    add sp, sp, #48
+    b .Llaxis_reader_division_by_word_llecballlvj
+.Llaxis_reader_division_by_word_llecballlvf:
+    movz x0, #0
+.Llaxis_reader_division_by_word_llecballlvj:
+    str x0, [sp, #-16]!
+    sub x9, x29, #240
+    ldr x0, [x9]
+    cbz x0, .Llaxis_reader_division_by_word_llecballllvf
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    str x0, [sp, #-16]!
+    sub x9, x29, #224
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_reader_product_negate
+    add sp, sp, #64
+    b .Llaxis_reader_division_by_word_llecballllvj
+.Llaxis_reader_division_by_word_llecballllvf:
+    movz x0, #0
+.Llaxis_reader_division_by_word_llecballllvj:
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #160
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #224
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_reader_native_big_normal_width
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #32]
+    ldr x1, [sp, #16]
+    ldr x2, [sp, #0]
+    bl laxis_native_box_bigint
+    add sp, sp, #48
+    add sp, sp, #16
+    add sp, sp, #16
+    add sp, sp, #32
+    add sp, sp, #16
+    add sp, sp, #16
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_native_bigint_release
+    add sp, sp, #32
+    b .Llaxis_reader_division_by_word_body_return
+.Llaxis_reader_division_by_word_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_division_by_word, .-laxis_reader_division_by_word
+.p2align 2
+.global laxis_reader_division_wide
+.type laxis_reader_division_wide,%function
+laxis_reader_division_wide:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    str x0, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    str x3, [sp, #-16]!
+    str x4, [sp, #-16]!
+    str x5, [sp, #-16]!
+    str x6, [sp, #-16]!
+.Llaxis_reader_division_wide_body:
+    sub x9, x29, #96
+    ldr x0, [x9]
+    cbz x0, .Llaxis_reader_division_wide_f
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #16]
+    ldr x1, [sp, #0]
+    bl laxis_arena_scalar_payload
+    add sp, sp, #32
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    movk x0, #65408, lsl #48
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+    cbz x0, .Llaxis_reader_division_wide_tlqf
+    movz x0, #0
+    b .Llaxis_reader_division_wide_tlqj
+.Llaxis_reader_division_wide_tlqf:
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    movk x0, #128, lsl #48
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, lt
+.Llaxis_reader_division_wide_tlqj:
+    cbz x0, .Llaxis_reader_division_wide_tlf
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #80]
+    ldr x1, [sp, #64]
+    ldr x2, [sp, #48]
+    ldr x3, [sp, #32]
+    ldr x4, [sp, #16]
+    ldr x5, [sp, #0]
+    bl laxis_reader_division_by_word
+    add sp, sp, #96
+    b .Llaxis_reader_division_wide_body_return
+.Llaxis_reader_division_wide_tlf:
+    movz x0, #65483
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_division_wide_body_return
+.Llaxis_reader_division_wide_f:
+    movz x0, #65483
+    movk x0, #65535, lsl #16
+    movk x0, #65535, lsl #32
+    movk x0, #65535, lsl #48
+    b .Llaxis_reader_division_wide_body_return
+.Llaxis_reader_division_wide_body_return:
+    mov sp, x29
+    ldp x29, x30, [sp], #16
+    ret
+.size laxis_reader_division_wide, .-laxis_reader_division_wide
+.p2align 2
 .global laxis_reader_division_big
 .type laxis_reader_division_big,%function
 laxis_reader_division_big:
@@ -32326,10 +32845,36 @@ laxis_reader_division_big:
     add sp, sp, #128
     b .Llaxis_reader_division_big_body_return
 .Llaxis_reader_division_big_ltelf:
-    movz x0, #65483
-    movk x0, #65535, lsl #16
-    movk x0, #65535, lsl #32
-    movk x0, #65535, lsl #48
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #64
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #96]
+    ldr x1, [sp, #80]
+    ldr x2, [sp, #64]
+    ldr x3, [sp, #48]
+    ldr x4, [sp, #32]
+    ldr x5, [sp, #16]
+    ldr x6, [sp, #0]
+    bl laxis_reader_division_wide
+    add sp, sp, #112
     b .Llaxis_reader_division_big_body_return
 .Llaxis_reader_division_big_lf:
     movz x0, #65483

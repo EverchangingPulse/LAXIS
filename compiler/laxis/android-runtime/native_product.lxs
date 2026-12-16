@@ -180,6 +180,45 @@
     (if right_word (= (native_bool_payload arena right) 0)
         (if (= width 1) (= (native_big_digit arena right 0 0) 0) 0)))
 
+; Divide from the most significant octet, carrying only the word remainder.
+; With divisor at most 2^55, remainder*256+octet is at most i64 max.
+(defn division_word_digits ((buffer :i64) (divisor :i64) (index :i64)
+                             (remainder :i64)) :i64
+    (if (< index 0) remainder
+        (let ((value (+ (* remainder 256) (native_big_load buffer index))))
+            (let ((saved (native_big_store buffer index (word_div value divisor))))
+                (division_word_digits buffer divisor (- index 1) (word_rem value divisor))))))
+
+(defn division_word_magnitude_bytes ((buffer :i64) (index :i64) (value :i64)) :i64
+    (if (= index 8) 0
+        (let ((saved (native_big_store buffer index (bit-and value 255))))
+            (division_word_magnitude_bytes buffer (+ index 1) (word_div value 256)))))
+
+(defn division_by_word ((env :i64) (arena :i64) (left :i64) (lw :i64)
+                         (divisor :i64) (mode :i64)) :i64
+    (let ((width (+ lw 1)) (negative_a (< 127 (native_big_digit arena left 0 (- lw 1))))
+          (negative_b (< divisor 0)))
+        (let ((buffer (native_big_buffer width)))
+            (if (= buffer 0) -53
+                (native_big_release buffer
+                    (let ((loaded (product_magnitude arena left 0 buffer 0 width negative_a negative_a)))
+                        (let ((rest (division_word_digits buffer
+                                          (if negative_b (- 0 divisor) divisor) (- width 1) 0)))
+                            (let ((used (if mode 8 width))
+                                  (negative (if mode negative_a (bit-xor negative_a negative_b))))
+                                (let ((stored (if mode (division_word_magnitude_bytes buffer 0 rest) 0)))
+                                    (let ((signed (if negative (product_negate buffer 0 used 1) 0)))
+                                        (native_big_box env buffer (native_big_normal_width buffer used))))))))))))
+
+(defn division_wide ((env :i64) (arena :i64) (left :i64) (right :i64)
+                      (lw :i64) (right_word :i64) (mode :i64)) :i64
+    (if right_word
+        (let ((divisor (native_bool_payload arena right)))
+            (if (if (< divisor -36028797018963968) 0 (< divisor 36028797018963969))
+                (division_by_word env arena left lw divisor mode)
+                -53))
+        -53))
+
 (defn division_big ((env :i64) (arena :i64) (left :i64) (right :i64)
                      (left_word :i64) (right_word :i64) (mode :i64)) :i64
     (let ((lw (if left_word 8 (native_big_width arena left)))
@@ -191,7 +230,7 @@
                     ; Bound quadratic nonzero work and native stack use.
                     (if (< width 513)
                         (division_load env left right lw rw (+ left_word (* right_word 2)) width mode)
-                        -53)))
+                        (division_wide env arena left right lw right_word mode))))
             -53)))
 
 (defn native_divide_or_remainder ((env :i64) (left :i64) (right :i64) (mode :i64)) :i64

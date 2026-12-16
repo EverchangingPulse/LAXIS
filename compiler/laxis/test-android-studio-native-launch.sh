@@ -1242,6 +1242,37 @@ if [[ ${1:-} == --production-console-checkpoints ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --production-console-bigint-division ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --production-console-bigint-division LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    printf -v wide '1%04095d' 0
+    printf -v negative '%s' "-${wide:0:4095}"
+    printf -v quotient '1%04094d' 0
+    # Small markers isolate the arithmetic from the large-value display.
+    args=(studio-request "$work" panel Console '')
+    args+=(eval "(if (= (% ${wide}n 3) 1n) 941 0)" '')
+    args+=(eval "(if (= (/ ${wide}n 10) ${quotient}n) 942 0)" '')
+    args+=(eval "(if (= (% ${negative}n -3) -1n) 943 0)" '')
+    args+=(eval "(if (= (/ ${negative}n -1) ${negative:1}n) 944 0)" '')
+    args+=(eval "(if (= (% ${negative}n 10) 0n) 945 0)" '')
+    args+=(eval "(try (% ${wide}n 0) (catch division-by-zero failure 946))" '')
+    args+=(eval '(if (= (% -100n 3) -1n) 947 0)' '')
+    args+=(eval "(if (= (% ${wide}n 36028797018963968) 0n) 948 0)" '')
+    args+=(eval "(if (= (/ ${wide}n -10) -${quotient}n) 949 0)" '')
+    args+=(eval "(if (= (% (+ ${wide}n 9223372036854775807) 36028797018963968) 36028797018963967n) 950 0)" '')
+    args+=(eval "(if (= (% (- ${negative}n 9223372036854775807) -36028797018963968) -36028797018963967n) 951 0)" '')
+    timeout 110 "$qemu" "$cli" "${args[@]}" > "$work/reply.lxd"
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" \
+        "$root/tests/native-named-project-workspace-unit.lxs" \
+        "$root/tests/native-condition-editor-run.lxs" \
+        "$root/tests/native-stock-console-bigint-division.lxs" > "$work/verify.lxs"
+    "$bootstrap" call-task "$work/verify.lxs" verify-stock-console-bigint-division "$work/reply.lxd"
+    exit 0
+fi
+
 if [[ ${1:-} == --production-console-retirement ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-console-retirement LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; }
     python3 - "$(realpath -- "$3")" "$(realpath -- "$2")" <<'PYTHON'
