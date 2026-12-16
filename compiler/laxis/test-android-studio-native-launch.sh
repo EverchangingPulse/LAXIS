@@ -1263,6 +1263,13 @@ if [[ ${1:-} == --production-console-bigint-division ]]; then
     args+=(eval "(if (= (/ ${wide}n -10) -${quotient}n) 949 0)" '')
     args+=(eval "(if (= (% (+ ${wide}n 9223372036854775807) 36028797018963968) 36028797018963967n) 950 0)" '')
     args+=(eval "(if (= (% (- ${negative}n 9223372036854775807) -36028797018963968) -36028797018963967n) 951 0)" '')
+    printf -v medium '1%01535d' 0
+    args+=(eval "(if (= (% ${wide}n 3n) 1n) 952 0)" '')
+    args+=(eval "(if (= (/ ${wide}n 10n) ${quotient}n) 953 0)" '')
+    args+=(eval "(if (= (% ${negative}n -3n) -1n) 954 0)" '')
+    args+=(eval "(let ((n ${medium}n)) (if (= (/ (* n 9223372036854775808n) -9223372036854775808) (- 0n n)) 955 0))" '')
+    args+=(eval "(try (% ${medium}n 0n) (catch division-by-zero failure 956))" '')
+    args+=(eval '(if (= (% 100n -32768n) 100n) 957 0)' '')
     timeout 110 "$qemu" "$cli" "${args[@]}" > "$work/reply.lxd"
     cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
         "$root/../../scripts/linked-standalone-manifest.lxs" \
@@ -1270,6 +1277,12 @@ if [[ ${1:-} == --production-console-bigint-division ]]; then
         "$root/tests/native-condition-editor-run.lxs" \
         "$root/tests/native-stock-console-bigint-division.lxs" > "$work/verify.lxs"
     "$bootstrap" call-task "$work/verify.lxs" verify-stock-console-bigint-division "$work/reply.lxd"
+    mkdir "$work/limit-workspace"
+    limit_status=0
+    timeout 20 "$qemu" "$cli" studio-request "$work/limit-workspace" panel Console '' \
+        eval "(% ${medium}n ${medium}n)" '' > "$work/limit.lxd" 2>&1 || limit_status=$?
+    [[ $limit_status == 1 ]]
+    grep -Fq 'Compiled Studio request failed (phase 0, status -53)' "$work/limit.lxd"
     exit 0
 fi
 

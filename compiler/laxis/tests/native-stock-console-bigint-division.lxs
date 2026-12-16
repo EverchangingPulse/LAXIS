@@ -2,9 +2,9 @@
 ; with that case's value, not just echo a marker from its source form.
 (defn verify-stock-console-bigint-division (reply)
     (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
-        (assert-equal 12 (length rows))
+        (assert-equal 18 (length rows))
         (let ((position 1))
-            (loop (< position 12)
+            (loop (< position 18)
                 (do
                     (let ((console (condition-editor-console (at rows position)))
                           (marker (+ position 940)))
@@ -12,4 +12,4 @@
                             unit
                             (error (text+ "BigInt division case " marker " did not return its marker"))))
                     (set position (+ position 1)))))
-        (list true "Stock ARM64 Console: full-width BigInt small-word division")))
+        (list true "Stock ARM64 Console: full-width BigInt division by short BigInt and machine-word divisors")))
