@@ -1618,6 +1618,14 @@ if [[ ${1:-} == --verify-native-bigint-literal ]]; then
     check_literal negative "(restart-case (invoke-restart 'answer -9223372036854775809n) (answer (n) (+ n -1)))" '"-9223372036854775810n"'
     check_literal zero "(restart-case (invoke-restart 'answer -0n) (answer (n) (+ n 0)))" '"0n"'
     check_literal compare "(restart-case (invoke-restart 'answer 9223372036854775808n) (answer (n) (if (= (+ n 1) 9223372036854775809n) 42 0)))" '42'
+    check_literal quotient "(restart-case (invoke-restart 'answer -9223372036854775808n) (answer (n) (/ n 3)))" '"-3074457345618258602n"'
+    check_literal remainder "(restart-case (invoke-restart 'answer 9223372036854775808n) (answer (n) (% n -3)))" '"2n"'
+    # Visit the higher import first, then the lower slots: reservation must
+    # retain the maximum import reached, regardless of record ordering.
+    check_literal combined "(restart-case (invoke-restart 'answer 9223372036854775808n) (answer (n) (+ (% n 3) (/ n 3))))" '"3074457345618258604n"'
+    check_literal zero-result "(restart-case (invoke-restart 'answer -9223372036854775808n) (answer (n) (% n 2)))" '"0n"'
+    printf -v wide '1%01535d' 0
+    check_literal wide-remainder "(restart-case (invoke-restart 'answer ${wide}n) (answer (n) (% n 3n)))" '"1n"'
     # Keep the source length and artifact shape identical: only change the value.
     sed 's/9223372036854775808n/9223372036854775809n/' positive.lxs > stale.lxs
     if run_cli run-compiled stale.lxs positive.lxc > refused.lxd 2>&1; then
