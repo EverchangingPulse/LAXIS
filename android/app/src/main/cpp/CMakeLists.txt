@@ -58,6 +58,14 @@ if((LAXIS_ENABLE_STUDIO_NAMED_PROJECT_COMPILE_ONLY OR LAXIS_ENABLE_STUDIO_NAMED_
     message(FATAL_ERROR "Named Project profiles require joint Run without joint call-task or Console assets")
 endif()
 
+option(LAXIS_ENABLE_STUDIO_CONDITION_SELECTED_RUN "Run bounded native Conditions in the retained Editor" OFF)
+if(LAXIS_ENABLE_STUDIO_CONDITION_SELECTED_RUN AND
+        (LAXIS_VERIFY_STUDIO_JNI OR NOT LAXIS_ENABLE_STUDIO_JOINT_RUN
+            OR LAXIS_ENABLE_STUDIO_JOINT_CALL_TASK OR LAXIS_ENABLE_STUDIO_CONSOLE_ASSETS
+            OR LAXIS_ENABLE_STUDIO_NAMED_PROJECT_COMPILE_ONLY OR LAXIS_ENABLE_STUDIO_NAMED_PROJECT_NATIVE_RUN))
+    message(FATAL_ERROR "Selected Conditions requires the regular joint Run profile alone")
+endif()
+
 set(LAXIS_RELEASE_STANDALONE_SOURCES "" CACHE STRING "Ordered absolute build-owned .lxs release launcher sources (entry last)")
 include("${laxis_runtime}/components.cmake")
 if(LAXIS_VERIFY_STUDIO_JNI)
@@ -93,6 +101,9 @@ else()
         list(APPEND laxis_release_profile PROJECT_NAMED_COMPILE_ONLY)
     elseif(LAXIS_ENABLE_STUDIO_NAMED_PROJECT_NATIVE_RUN)
         list(APPEND laxis_release_profile PROJECT_NAMED_NATIVE_RUN)
+    endif()
+    if(LAXIS_ENABLE_STUDIO_CONDITION_SELECTED_RUN)
+        list(APPEND laxis_release_profile CONDITION_SELECTED_RUN)
     endif()
     laxis_add_android_release_targets(${laxis_release_profile}
         BOOTSTRAP "${LAXIS_STUDIO_BOOTSTRAP}"

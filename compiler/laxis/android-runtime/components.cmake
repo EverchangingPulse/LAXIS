@@ -210,7 +210,7 @@ endfunction()
 # Separate build-owned seed routine. Call only during authoritative startup
 # with the Android-owned workspace descriptor, never during source preview.
 function(laxis_generate_workspace_seed target)
-    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;OWNED_SERVICES;MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;SPARSE_QUEUE;SPARSE_QUEUE_AUDIT;SPARSE_QUEUE_RETIRE;SPARSE_QUEUE_SILENT;PROJECT_COMPILE_ONLY;PROJECT_NAMED_COMPILE_ONLY;PROJECT_NAMED_NATIVE_RUN;WINDOW_PREVIEW_OWNER" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
+    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;OWNED_SERVICES;MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;SPARSE_QUEUE;SPARSE_QUEUE_AUDIT;SPARSE_QUEUE_RETIRE;SPARSE_QUEUE_SILENT;PROJECT_COMPILE_ONLY;PROJECT_NAMED_COMPILE_ONLY;PROJECT_NAMED_NATIVE_RUN;CONDITION_SELECTED_RUN;WINDOW_PREVIEW_OWNER" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
     if(seed_UNPARSED_ARGUMENTS OR seed_KEYWORDS_MISSING_VALUES OR
             NOT IS_ABSOLUTE "${seed_BOOTSTRAP}" OR NOT IS_ABSOLUTE "${seed_STUDIO_SOURCE}")
         message(FATAL_ERROR "Workspace seed requires absolute build-owned BOOTSTRAP and STUDIO_SOURCE paths")
@@ -227,6 +227,13 @@ function(laxis_generate_workspace_seed target)
             AND (NOT seed_JOINT_RUN OR seed_JOINT_CALL_TASK
             OR seed_CONSOLE_ASSETS OR seed_SPARSE_QUEUE))
         message(FATAL_ERROR "Project profiles require the regular joint owner alone")
+    endif()
+    if(seed_CONDITION_SELECTED_RUN AND (NOT seed_FIRST_STAGE OR NOT seed_PRODUCTION
+            OR NOT seed_OWNED_SERVICES OR NOT seed_JOINT_RUN OR seed_JOINT_CALL_TASK
+            OR seed_CONSOLE_ASSETS OR seed_SPARSE_QUEUE OR seed_NATIVE_ENTRY
+            OR seed_PROJECT_COMPILE_ONLY OR seed_PROJECT_NAMED_COMPILE_ONLY
+            OR seed_PROJECT_NAMED_NATIVE_RUN OR seed_WINDOW_PREVIEW_OWNER))
+        message(FATAL_ERROR "Selected Conditions requires the regular joint Run profile alone")
     endif()
     if(seed_WINDOW_PREVIEW_OWNER AND (NOT seed_JOINT_CALL_TASK OR NOT seed_JOINT_RUN
             OR NOT seed_FIRST_STAGE OR NOT seed_PRODUCTION OR NOT seed_OWNED_SERVICES OR NOT seed_MIXED_RETENTION
@@ -531,6 +538,37 @@ function(laxis_generate_workspace_seed target)
                 list(APPEND seed_sources "${project_assembly}")
             endforeach()
         endif()
+        set(condition_owner_inputs "")
+        if(seed_CONDITION_SELECTED_RUN)
+            set(studio_owner_mode --joint-condition-session-owner)
+            list(APPEND profile --with-condition-selected-run)
+            set(condition_runtime "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
+            set(condition_compiler "${condition_runtime}/../integrated")
+            set(condition_owner_inputs
+                "${condition_runtime}/studio_session_condition_selected.lxs")
+            file(GLOB_RECURSE condition_compiler_inputs CONFIGURE_DEPENDS
+                "${condition_compiler}/*.lxs")
+            file(GLOB condition_runtime_inputs CONFIGURE_DEPENDS
+                "${condition_runtime}/native_boxed_condition_*.lxs")
+            list(APPEND condition_runtime_inputs
+                "${condition_runtime}/studio_boxed_selection_catalogue.lxd"
+                "${condition_runtime}/native_boxed_restart_image.lxs"
+                "${condition_runtime}/native_boxed_restart_imports.lxs"
+                "${condition_runtime}/native_owner_sealed_resource.lxs")
+            list(APPEND stage_policy
+                "${condition_runtime}/studio_condition_selected_source.lxs"
+                "${condition_compiler}/boxed-condition-profile.lxs")
+            foreach(unit compiler metadata activation runtime)
+                set(condition_assembly "${CMAKE_CURRENT_BINARY_DIR}/${target}-condition-${unit}.S")
+                add_custom_command(
+                    OUTPUT "${condition_assembly}"
+                    COMMAND "${laxis_seed_bash}" "${driver}" "--condition-${unit}-object"
+                            "${seed_BOOTSTRAP}" "${condition_assembly}"
+                    DEPENDS "${driver}" "${seed_BOOTSTRAP}" ${condition_compiler_inputs} ${condition_runtime_inputs}
+                    VERBATIM)
+                list(APPEND seed_sources "${condition_assembly}")
+            endforeach()
+        endif()
         set(preview_seed_profile ordinary)
         set(preview_owner_inputs "")
         if(seed_WINDOW_PREVIEW_OWNER)
@@ -572,7 +610,7 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_session_owner.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-console-transcript-owner.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-console-transcript-wire-lease.lxs"
-                ${joint_session_owner_input} ${preview_owner_inputs}
+                ${joint_session_owner_input} ${preview_owner_inputs} ${condition_owner_inputs}
             VERBATIM)
         list(APPEND seed_sources "${owner_assembly}")
         list(APPEND stage_policy "${seed_NATIVE_ENTRY}"
@@ -1283,7 +1321,7 @@ endfunction()
 # The build driver must choose real, ordered .lxs launcher sources explicitly;
 # no fixture or legacy implementation is selected as a default.
 function(laxis_add_android_release_targets)
-    cmake_parse_arguments(PARSE_ARGV 0 release "MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;WINDOW_PREVIEW_OWNER;PROJECT_NAMED_COMPILE_ONLY;PROJECT_NAMED_NATIVE_RUN" "BOOTSTRAP;STUDIO_SOURCE" "APP_SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 0 release "MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;WINDOW_PREVIEW_OWNER;PROJECT_NAMED_COMPILE_ONLY;PROJECT_NAMED_NATIVE_RUN;CONDITION_SELECTED_RUN" "BOOTSTRAP;STUDIO_SOURCE" "APP_SOURCES")
     if(release_UNPARSED_ARGUMENTS OR
             NOT IS_ABSOLUTE "${release_BOOTSTRAP}" OR NOT EXISTS "${release_BOOTSTRAP}" OR
             IS_DIRECTORY "${release_BOOTSTRAP}" OR IS_SYMLINK "${release_BOOTSTRAP}")
@@ -1327,6 +1365,9 @@ function(laxis_add_android_release_targets)
         list(APPEND seed_profile PROJECT_NAMED_COMPILE_ONLY)
     elseif(release_PROJECT_NAMED_NATIVE_RUN)
         list(APPEND seed_profile PROJECT_NAMED_NATIVE_RUN)
+    endif()
+    if(release_CONDITION_SELECTED_RUN)
+        list(APPEND seed_profile CONDITION_SELECTED_RUN)
     endif()
     laxis_generate_workspace_seed(laxis_studio_seed ${seed_profile}
         BOOTSTRAP "${release_BOOTSTRAP}" STUDIO_SOURCE "${release_STUDIO_SOURCE}")

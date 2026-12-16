@@ -2,6 +2,33 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
+if [[ ${1:-} == --condition-editor-run-cli ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --condition-editor-run-cli LAXIS_BOOTSTRAP QEMU_AARCH64 SELECTED_CLI STOCK_CLI" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3")
+    selected=$(realpath -- "$4"); stock=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" \
+        "$root/tests/native-named-project-workspace-unit.lxs" \
+        "$root/tests/native-condition-editor-run.lxs" > "$work/verify.lxs"
+    admitted='(try (error "editor") (catch :error c 73))'
+    scalar='(* 6 7)'
+    refused='(try (error "editor") (catch :warning c 99))'
+    retry='(try (error "editor") (catch :error c 81))'
+    for mode in stock selected; do
+        mkdir -- "$work/$mode"
+        cli=$stock
+        if [[ $mode == selected ]]; then cli=$selected; fi
+        timeout 120 "$qemu" "$cli" studio-request "$work/$mode" \
+            run-mode '' "$admitted" panel Console "$admitted" \
+            run-mode '' "$scalar" panel Console "$scalar" \
+            run-mode '' "$refused" panel Console "$refused" \
+            run-mode '' "$retry" panel Console "$retry" > "$work/reply.lxd"
+        "$bootstrap" call-task "$work/verify.lxs" verify-native-condition-editor-run "$work/reply.lxd" "$mode"
+    done
+    exit 0
+fi
 if [[ ${1:-} == --condition-product-run ]]; then
     (( $# == 5 )) || { echo "Usage: $0 --condition-product-run JOINT_STUDIO_BUILD LLVM_BIN QEMU_AARCH64 LAXIS_BOOTSTRAP" >&2; exit 2; }
     build=$(realpath -- "$2"); llvm=$(realpath -- "$3")

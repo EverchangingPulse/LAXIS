@@ -313,6 +313,7 @@ fi
 profile=0
 project_compile_only=false
 project_named_native_run=false
+condition_selected_run=false
 assets=false
 owned_console_assets=false
 sparse_queue=false
@@ -375,9 +376,14 @@ elif [[ ${1:-} == --production-joint-run || ${1:-} == --production-joint-run-and
             { echo "Named Project native Run requires the regular joint profile alone" >&2; exit 2; }
         project_named_native_run=true
         shift
+    elif [[ ${1:-} == --with-condition-selected-run ]]; then
+        [[ $joint_call_task == false && $assets == false ]] ||
+            { echo "Selected Conditions requires the regular joint profile alone" >&2; exit 2; }
+        condition_selected_run=true
+        shift
     fi
-    if [[ ${1:-} == --with-project-compile-only || ${1:-} == --with-project-named-native-run ]]; then
-        echo "Choose one Project profile" >&2
+    if [[ ${1:-} == --with-project-compile-only || ${1:-} == --with-project-named-native-run || ${1:-} == --with-condition-selected-run ]]; then
+        echo "Choose one Project or Conditions profile" >&2
         exit 2
     fi
 elif [[ ${1:-} == --production-mixed-retention || ${1:-} == --production-mixed-retention-worker-assembly ]]; then
@@ -399,7 +405,7 @@ elif [[ ${1:-} == --first-stage ]]; then
 fi
 window_preview_owner=false
 if [[ ${1:-} == --with-window-preview-owner ]]; then
-    if [[ $joint_call_task != true || $assets == true || $project_compile_only == true || $project_named_native_run == true ]]; then
+    if [[ $joint_call_task != true || $assets == true || $project_compile_only == true || $project_named_native_run == true || $condition_selected_run == true ]]; then
         echo "Window Preview owner requires the separate plain retained joint/tasks profile" >&2
         exit 2
     fi
@@ -415,7 +421,7 @@ if [[ ${1:-} == --with-native-random ]]; then
     native_random=true
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only | --with-project-named-native-run] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-window-preview-owner] [--with-native-random] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only | --with-project-named-native-run | --with-condition-selected-run] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-window-preview-owner] [--with-native-random] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 # The stock retained Console owns Window resources. Borrowed and
 # asset-enabled session families keep their existing interpreter layout.
 window_console=false
@@ -646,6 +652,13 @@ fi
         printf '%s\n' '(defn launch-project-named-native-run? () true)'
     else
         printf '%s\n' '(defn launch-project-named-native-run? () false)'
+    fi
+    if [[ $condition_selected_run == true ]]; then
+        cp "$root/integrated/boxed-condition-profile.lxs" condition-profile.lxs
+        cp "$root/android-runtime/studio_condition_selected_source.lxs" condition-selected-source.lxs
+        printf '%s\n' '(defn launch-condition-selected-run? () true)'
+    else
+        printf '%s\n' '(defn launch-condition-selected-run? () false)'
     fi
     cat "$root/android-runtime/arm64_real_power_kernel.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_worker_platform.lxs"; printf '\n'
@@ -1445,6 +1458,9 @@ fi
                                                     ((if (launch-project-named-native-run?)
                                                          (eq? name 'studio-project-named-native-run-result) false)
                                                         (list (project-named-native-run-bridge-target)))
+                                                    ((if (launch-condition-selected-run?)
+                                                         (eq? name 'studio-condition-selected-source) false)
+                                                        '((studio-condition-selected-native 0 2162)))
                                                     ((eq? name 'studio-console-native-load-asset)
                                                         '((studio-console-raw-load-asset 2 2099)))
                                                     ((eq? name 'studio-console-native-save-asset)
@@ -3562,7 +3578,45 @@ fi
           studio-selection-public-restart-form? studio-boxed-restart-profile-preview studio-boxed-restart-preview
           studio-selection-virtual-timer-form? studio-selection-service-form?
           studio-boxed-virtual-timer-preview studio-selection-native-preview)
-        (if (launch-joint-call-task?) '(studio-closed-task-joint-preview) nil)))
+        (if (launch-joint-call-task?) '(studio-closed-task-joint-preview) nil)
+        (if (launch-condition-selected-run?)
+            '(studio-scalar-run-selected studio-condition-selected-form? studio-condition-selected-source
+              arm64-condition-profile-catch? arm64-condition-profile-catches?
+              arm64-condition-profile-source?)
+            nil)))
+
+(defn launch-condition-selected-helpers ()
+    (if (launch-condition-selected-run?)
+        (append (map (fn (name)
+            (launch-scalar-definition (read (text+ "(" (read-text-file "condition-profile.lxs") "\n)")) name))
+            '(arm64-condition-profile-catch? arm64-condition-profile-catches? arm64-condition-profile-source?))
+            (read (text+ "(" (read-text-file "condition-selected-source.lxs") "\n)")))
+        nil))
+
+(defn launch-condition-selected-run-form (form)
+    (let ((selected (cons 'defn (cons 'studio-scalar-run-selected (cdr (cdr form))))))
+        (if (launch-condition-selected-run?)
+            (let ((routed (launch-rewrite-exact selected
+                            '(studio-scalar-run-source buffer) '(studio-condition-selected-source buffer))))
+                (arm64-require (not (= selected routed))
+                    "Conditions expected the exact committed Editor Run source invocation")
+                routed)
+            selected)))
+
+(defn launch-condition-selected-run-alias (targets)
+    (if (launch-condition-selected-run?)
+        (do
+            (arm64-require (null? (filter (fn (row) (= (at row 2) 2162)) targets))
+                "Conditions selected Run label overlaps another helper")
+            (text+ ".text\n.Llinked_boxed_2162:\n"
+                "    stp x29,x30,[sp,#-16]!\n"
+                "    bl laxis_reader_session_condition_selected_run\n"
+                "    ldp x29,x30,[sp],#16\n"
+                "    cmn x0,#50\n    b.eq 1f\n"
+                "    cmn x0,#52\n    b.eq 1f\n"
+                "    cmn x0,#53\n    b.ne 2f\n"
+                "1:  mov x0,#0\n2:  ret\n"))
+        ""))
 
 (defn launch-macro-declarations (forms)
     (append (launch-macro-root-setup forms)
@@ -4479,7 +4533,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                            (if production?
                                (map (fn (form)
                                    (if (eq? (at form 1) 'run-selected-mode)
-                                       (cons 'defn (cons 'studio-scalar-run-selected (cdr (cdr form))))
+                                       (launch-condition-selected-run-form form)
                                        (if (null? (launch-joint-run-bindings)) form
                                            (launch-joint-run-route form))))
                                    scalar)
@@ -4509,6 +4563,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                            nil)
                        (if production?
                            (append (launch-boxed-selection-declarations)
+                               (launch-condition-selected-helpers)
                                (launch-macro-declarations macro-forms)
                                (launch-renderer-declarations
                                    (read (text+ "(" (read-text-file "studio-runtime-worker.lxs") "\n)"))
@@ -4617,6 +4672,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
               (launch-chat-settings-assembly forms bindings)
               (launch-agent-startup-assembly forms bindings targets)
               (launch-project-profile-assembly forms bindings targets)
+              (launch-condition-selected-run-alias targets)
               (launch-explorer-root-assembly forms bindings 'expanded-folders 2060 "laxis_aot_studio_expanded_folders_value")
               (launch-explorer-root-assembly forms bindings 'adaptive-destinations 2061 "laxis_aot_studio_adaptive_destinations_value")
               (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "launch.lxs") "\n)"))

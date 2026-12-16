@@ -13,5 +13,8 @@
     (if (studio-condition-selected-form? source)
         ; A refusal after admission is terminal. Do not retry compilation
         ; or evaluate the same expression through the stock scalar route.
-        (studio-condition-selected-native)
+        (let ((result (studio-condition-selected-native)))
+            (if (null? result)
+                (list false "Native Conditions Run could not capture or execute the committed source.")
+                result))
         (studio-scalar-run-source source)))
