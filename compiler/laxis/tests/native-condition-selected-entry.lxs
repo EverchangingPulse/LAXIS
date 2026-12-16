@@ -1,0 +1,63 @@
+; Build-only fixture for the retained owner's fixed zero-argument entry.
+(defn condition_entry_fixture_live ((owner :i64)) :i64
+    (if (= owner (condition_entry_fixture_owner))
+        (word_buffer_get (+ owner 8) 0 1) 0))
+
+(defn condition_entry_fixture_joint_record ((owner :i64)) :i64 (+ owner 16))
+
+(defn condition_entry_fixture_reply ((context :i64) (owner :i64)) :i64
+    (let ((calls (word_buffer_get owner 0 1)))
+        (let ((updated (word_buffer_set owner 0 1 (+ calls 1))))
+            (if (= context (condition_entry_fixture_context))
+                (word_buffer_get (+ owner 16) 0 1) -52))))
+
+(defn condition_entry_fixture_diff ((a :i64) (b :i64)) :i64 (if (= a b) 0 1))
+
+(defn condition_entry_fixture_unit ((owner :i64) (context :i64)) :i64
+    (let ((slot (session_condition_slot owner))
+          (locked (word_buffer_set (+ owner 8) 0 1 1))
+          (expected (word_buffer_set (+ owner 16) 0 1 153)))
+        (if (condition_entry_fixture_diff (session_condition_selected_run owner 0 0) -52) 1
+        (if (condition_entry_fixture_diff (word_buffer_get owner 0 1) 0) 2
+        (let ((unpaired (word_buffer_set slot 0 1 (- 0 context))))
+            (if (condition_entry_fixture_diff (session_condition_selected_run owner 0 0) -52) 3
+        (let ((paired (word_buffer_set slot 0 1 context)))
+            (if (condition_entry_fixture_diff (session_condition_selected_run owner context 0) -52) 4
+            (if (condition_entry_fixture_diff (session_condition_selected_run owner 0 1) -52) 5
+            (if (condition_entry_fixture_diff (session_condition_selected_run 0 0 0) -52) 6
+            (if (condition_entry_fixture_diff (session_condition_selected_run (+ owner 8) 0 0) -52) 7
+            (if (condition_entry_fixture_diff (word_buffer_get owner 0 1) 0) 8
+            (if (condition_entry_fixture_diff (session_condition_selected_run owner 0 0) 153) 9
+            (if (condition_entry_fixture_diff (word_buffer_get owner 0 1) 1) 10
+        (let ((busy (word_buffer_set (+ owner 16) 0 1 -50)))
+            (if (condition_entry_fixture_diff (session_condition_selected_run owner 0 0) -50) 11
+        (let ((unlocked (word_buffer_set (+ owner 8) 0 1 0)))
+            (if (condition_entry_fixture_diff (session_condition_selected_run owner 0 0) -52) 12
+            (if (condition_entry_fixture_diff (word_buffer_get owner 0 1) 2) 13 0)))))))))))))))))))
+
+(defn emit-condition-selected-entry-unit (runtime fixture)
+    (let ((selected (filter (fn (form) (if (= (at form 1) 'session_condition_slot) true
+                                           (= (at form 1) 'session_condition_selected_run)))
+                        (read (text+ "(" (read-text-file runtime) "\n)"))))
+          (doubles (filter (fn (form) (not (= (at form 1) 'emit-condition-selected-entry-unit)))
+                      (read (text+ "(" (read-text-file fixture) "\n)")))))
+        (list true (text+
+            (arm64-standalone-reader-unit selected
+                '((native_buffer_capability 0 "")
+                  (session_joint_record 1 "laxis_reader_condition_entry_fixture_joint_record")
+                  (session_joint_live 1 "laxis_reader_condition_entry_fixture_live")
+                  (condition_selected_locked_reply 2 "laxis_reader_condition_entry_fixture_reply")))
+            (arm64-standalone-reader-unit doubles
+                '((native_buffer_capability 0 "")
+                  (session_condition_slot 1 "laxis_reader_session_condition_slot")
+                  (session_condition_selected_run 3 "laxis_reader_session_condition_selected_run")
+                  (condition_entry_fixture_owner 0 ".Lentry_owner")
+                  (condition_entry_fixture_context 0 ".Lentry_context")))
+            ".text\n.global _start\n_start:\n"
+            "    bl .Lentry_owner\n    mov x19,x0\n    bl .Lentry_context\n"
+            "    mov x1,x0\n    mov x0,x19\n    bl laxis_reader_condition_entry_fixture_unit\n"
+            "    mov x8,#93\n    svc #0\n"
+            ".Lentry_owner:\n    adr x0,.Lowner_memory\n    ret\n"
+            ".Lentry_context:\n    adr x0,.Lcontext_memory\n    ret\n"
+            ".data\n.balign 16\n.Lowner_memory: .skip 256\n.Lcontext_memory: .skip 64\n"
+            ".section .note.GNU-stack,\"\",%progbits\n"))))

@@ -4,6 +4,18 @@
     (+ (session_joint_record owner) 224))
 (defn session_condition_bytes () :i64 (+ (session_condition_slot 0) 8))
 
+; The future selected boxed call passes the retained environment in x0
+; and no guest arguments. Only the Condition owner profile allocates this
+; trailer. The locked reply verifies the outer gate and pairing again
+; before admitting a generation or copying the committed buffer.
+(defn session_condition_selected_run ((owner :i64) (argv :i64) (arity :i64)) :i64
+    (if (if (= arity 0) (= argv 0) 0)
+        (if (if (< 0 owner) (session_joint_live owner) 0)
+            (let ((context (word_buffer_get (session_condition_slot owner) 0 1)))
+                (if (< 0 context) (condition_selected_locked_reply context owner) -52))
+            -52)
+        -52))
+
 (defn session_condition_attach ((owner :i64)) :i64
     (let ((slot (session_condition_slot owner)))
         (if (if (session_joint_root_p owner)

@@ -2,6 +2,29 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
+if [[ ${1:-} == --condition-selected-entry ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --condition-selected-entry LLVM_BIN QEMU_AARCH64 LAXIS_BOOTSTRAP" >&2; exit 2; }
+    llvm=$(realpath -- "$2"); qemu=$(realpath -- "$3"); bootstrap=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    managed="$root/integrated/managed"
+    fixture="$root/tests/native-condition-selected-entry.lxs"
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
+            standalone-reader-backend; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$fixture"
+    } > "$work/driver.lxs"
+    "$bootstrap" call-task "$work/driver.lxs" emit-condition-selected-entry-unit \
+        "$root/android-runtime/studio_session_condition_selected.lxs" "$fixture" > "$work/entry.lxd"
+    "$llvm/aarch64-linux-android26-clang" -static -nostdlib -Wl,--no-undefined \
+        -x assembler "$work/entry.lxd" -o "$work/entry.lxc"
+    timeout 10 "$qemu" "$work/entry.lxc"
+    echo "PASS: Selected Condition entry uses only the locked owner's paired sidecar"
+    exit 0
+fi
 # Focused workspace replay through an already-linked ARM64 Studio CLI.
 # The stale mode takes the matching test-only freshness-wrap executable.
 if [[ ${1:-} == --named-project-workspace-cli ]]; then
