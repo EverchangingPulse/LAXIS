@@ -95,7 +95,7 @@
 
 (defn arm64-restart-abi-import-table-named (indexed address-name arity-name)
     (let ((imports (arm64-restart-link-imports)) (i 0))
-        (arm64-require (if (= (length imports) 42) true (= (length imports) 46))
+        (arm64-require (if (= (length imports) 42) true (= (length imports) 47))
             "Incompatible boxed restart import count")
         (text+ ".pushsection .data.rel.ro.laxis_restart_imports,\"aw\",%progbits\n"
              ".p2align 3\n.Lboxed_restart_runtime_imports:\n"

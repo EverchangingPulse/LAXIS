@@ -1663,6 +1663,32 @@ if [[ ${1:-} == --verify-native-float-literal ]]; then
     printf '%s\n' 'PASS: saved ARM64 uses the exact binary64 literal and rejects stale source'
     exit 0
 fi
+if [[ ${1:-} == --verify-native-bigint-conversion ]]; then
+    (( $# == 3 )) || { echo 'Usage: --verify-native-bigint-conversion CLI QEMU' >&2; exit 2; }
+    runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/temporary"
+    export TMPDIR="$work/temporary"
+    cd "$work"
+    check_conversion() {
+        local name="$1" source="$2" expected="$3"
+        printf '%s\n' "$source" > "$name.lxs"
+        timeout 35 "${runner[@]}" compile-native "$name.lxs" "$name.lxc"
+        [[ $(timeout 35 "${runner[@]}" run-compiled "$name.lxs" "$name.lxc") == "$expected" ]]
+    }
+    check_conversion word "(restart-case (invoke-restart 'answer -9223372036854775808) (answer (n) (bigint n)))" '"-9223372036854775808n"'
+    check_conversion decimal "(restart-case (invoke-restart 'answer \"+000\") (answer (s) (bigint s)))" '"0n"'
+    check_conversion identity "(restart-case (invoke-restart 'answer 9223372036854775808n) (answer (n) (bigint n)))" '"9223372036854775808n"'
+    check_conversion arithmetic "(restart-case (invoke-restart 'answer \"215\") (answer (s) (% (bigint s) 9n)))" '"8n"'
+    printf '%s\n' "(restart-case (invoke-restart 'answer \"x0\") (answer (s) (bigint s)))" > invalid.lxs
+    timeout 35 "${runner[@]}" compile-native invalid.lxs invalid.lxc
+    status=0
+    timeout 35 "${runner[@]}" run-compiled invalid.lxs invalid.lxc > refused.out 2> refused.err || status=$?
+    [[ $status == 1 && ! -s refused.out && -s refused.err ]]
+    printf '%s\n' 'PASS: saved code uses the native BigInt constructor and rejects invalid decimal text'
+    exit 0
+fi
 if [[ ${1:-} == --verify-native-bigint-literal ]]; then
     (( $# == 3 )) || { echo 'Usage: --verify-native-bigint-literal CLI QEMU' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
