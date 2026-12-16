@@ -563,6 +563,10 @@ LXS
           if [[ $owned_services == false ]]; then
               cat "$root/android-runtime/native_timer_event_layout.lxs"; printf '\n'
           fi
+          for unit in native_checkpoint_owned native_checkpoint_conditions native_checkpoint_dispatch \
+              native_checkpoint_serial_guard native_checkpoint_console; do
+              cat "$root/android-runtime/${unit}.lxs"; printf '\n'
+          done
           for unit in native_heap_mark native_heap_roots; do
               cat "$root/android-runtime/${unit}.lxs"; printf '\n'
           done
@@ -682,6 +686,14 @@ fi
     fi
     cat "$root/android-runtime/arm64_real_power_kernel.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_worker_platform.lxs"; printf '\n'
+    if (( profile == 3 )); then
+        cat -- "$managed/arm64-studio-console-window-emitter.lxs"; printf '\n'
+        for unit in native-checkpoint-emitter checkpoint-mark-profile; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$root/android-runtime/timer_condition_literals.lxs" \
+            "$root/android-runtime/checkpoint_condition_literals.lxs"; printf '\n'
+    fi
     if [[ $window_preview_owner == true ]]; then
         for unit in layout lifecycle selected ingress-shims; do
             cat -- "$managed/arm64-studio-window-preview-$unit.lxs"; printf '\n'
@@ -691,7 +703,6 @@ fi
         printf '%s\n' '(defn launch-window-preview-owner? () false)'
     fi
     if [[ $window_console == true ]]; then
-        cat -- "$managed/arm64-studio-console-window-emitter.lxs"; printf '\n'
         { cat "$root/android-runtime/studio_console_window_bindings.lxs"; printf '\n'
           cat "$root/android-runtime/studio_console_window_fifo.lxs"; printf '\n'
           cat "$root/android-runtime/studio_console_window_buttons.lxs"; printf '\n'
@@ -3745,6 +3756,7 @@ fi
                 (let ((runtime (read (text+ "(" (read-text-file "studio-runtime-output.lxs") "\n"
                                (read-text-file "studio-runtime-worker.lxs") "\n)"))))
                     (append (launch-random-runtime-forms runtime)
+                        (studio-checkpoint-runtime-forms runtime)
                         (if (launch-window-console?)
                             (let ((window (read (text+ "(" (read-text-file "console-window-bindings.lxs") "\n)"))))
                                 (append (window-console-runtime-forms runtime window)
@@ -3763,6 +3775,7 @@ fi
 (defn launch-runtime-assembly (studio macro-forms assets?)
     (let ((catalogue (append (read (read-text-file "studio-runtime-worker.lxd"))
                 (if (launch-native-random?) '(studio-runtime-random-binding) nil)
+                '(studio-runtime-open-checkpoint-session)
                 (if (launch-window-console?) (window-console-runtime-names) nil)
                 (if (launch-window-preview-owner?) (window-preview-ingress-runtime-names) nil)
                 (if assets? '(%li-console-copy-common-root %li-console-writable-cell?
@@ -3784,7 +3797,7 @@ fi
                             "laxis_aot_studio_runtime_run" (car emitted))
                         (launch-runtime-export 'studio-runtime-execute
                             "laxis_aot_studio_runtime_execute" (car emitted))
-                        (launch-runtime-export 'studio-runtime-open-session
+                        (launch-runtime-export 'studio-runtime-open-checkpoint-session
                             "laxis_aot_studio_console_open" (car emitted))
                         (if (launch-window-console?)
                             (text+ (launch-runtime-export 'studio-runtime-open-window-session
@@ -4302,6 +4315,29 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
           (native_arena 1 "laxis_native_arena") (native_text_size 2 "laxis_native_text_size"))
         nil))
 
+; Preserve both real evaluator paths; bracket only the retained Console.
+(defn launch-worker-checkpoint-scope (forms)
+    (let ((scoped (map (fn (form)
+        (if (eq? (at form 1) 'worker_console_eval)
+            (let ((anchor '(worker_console_eval_session child session copied))
+                  (window '(console_window_eval_original child session copied)))
+                (let ((bracket (fn (call)
+                    `(let ((scope (worker_program_checkpoint_scope_slot child)))
+                        (let ((opened (checkpoint_serial_scope_begin scope ui child session)))
+                            (if (< opened 0) opened
+                                (let ((outcome ,call))
+                                    (let ((closed (checkpoint_serial_scope_end scope ui)))
+                                        (if (< closed 0) closed outcome)))))))))
+                    (let ((stock (launch-rewrite-exact form anchor (bracket anchor))))
+                        (if (= stock form)
+                            (let ((selected (launch-rewrite-exact form window (bracket window))))
+                                (arm64-require (not (= selected form)) "Stock Console checkpoint scope lost its evaluator")
+                                selected)
+                            stock))))
+            form)) forms)))
+        (arm64-require (not (= scoped forms)) "Stock Console checkpoint scope needs the retained worker")
+        scoped))
+
 (defn launch-worker-runtime (sparse? audit?)
     (text+
         (apply text+ (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
@@ -4309,7 +4345,10 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
               %studio-worker-stats %studio-worker-run-batch %studio-program-run %studio-owned-console-eval
               %studio-owned-console-retire
               %studio-console-open %studio-console-eval
-              %studio-debug-watch-frame %studio-debug-expand-frame)))
+              %studio-debug-watch-frame %studio-debug-expand-frame
+              %studio-native-checkpoint-make %studio-native-checkpoint-arrive %studio-native-checkpoint-await)))
+        (arm64-native-checkpoint-unit)
+        (checkpoint-condition-assembly)
         (if (launch-window-console?)
             (text+ (apply text+ (map (fn (name)
                 (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
@@ -4328,12 +4367,15 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
             (let ((stock (launch-worker-console-asset-layout
                     (read (text+ "(" (read-text-file "worker-runtime.lxs") "\n)")))))
                 (launch-mixed-worker-forms
-                    (if (launch-window-console?)
-                        (let ((active (read (text+ "(" (read-text-file "console-window-worker.lxs") "\n)"))))
-                            (if (launch-window-preview-owner?)
-                                (window-preview-selected-worker-forms stock active 'plain-joint-tasks)
-                                (window-console-worker-forms stock active)))
-                        stock))) nil
+                    (launch-worker-checkpoint-scope
+                        (arm64-checkpoint-mark-profile
+                            (if (launch-window-console?)
+                                (let ((active (read (text+ "(" (read-text-file "console-window-worker.lxs") "\n)"))))
+                                    (if (launch-window-preview-owner?)
+                                        (window-preview-selected-worker-forms stock active 'plain-joint-tasks)
+                                        (window-console-worker-forms stock active)))
+                                stock)
+                            'retained-console-checkpoints)))) nil
             (append (launch-mixed-worker-imports) (if audit? (launch-worker-audit-imports) nil)
                     (if sparse? (launch-worker-sparse-imports (eq? audit? 3)) nil)
                     (launch-worker-service-imports)
@@ -4355,6 +4397,13 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
               (worker_console_get_roots 2 "laxis_worker_console_roots")
               (worker_console_open_session 3 "laxis_worker_console_open")
               (worker_console_eval_session 3 "laxis_worker_console_eval")
+              (session_owner_console_gate 1 "laxis_reader_session_owner_console_gate")
+              (checkpoint_word_arrive 1 "laxis_native_checkpoint_arrive")
+              (checkpoint_word_await 2 "laxis_native_checkpoint_await")
+              (checkpoint_condition_text 2 "laxis_checkpoint_condition_message")
+              (checkpoint_condition_type 2 "laxis_checkpoint_condition_type")
+              (checkpoint_condition_raise 3 "laxis_reader_native_raise_error_value")
+              (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
               (worker_console_dense_pair 3 "laxis_reader_startup_storage_pair")
               (worker_console_dense_cell 2 "laxis_reader_cr_cell_new")
               (worker_console_dense_integer 2 "laxis_reader_scalar_cache_box_i64")

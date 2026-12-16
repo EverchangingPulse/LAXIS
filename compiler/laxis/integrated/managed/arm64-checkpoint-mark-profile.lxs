@@ -1,5 +1,5 @@
-; The serial checkpoint proof deliberately has its own selector. Do not
-; admit tag 56 to the stock marker or either worker-transfer direction.
+; Checkpoints are opaque leaves only under the retained Console owner.
+; Other markers and both worker-transfer directions remain unchanged.
 (defn arm64-checkpoint-mark-edges (form)
     (arm64-require
         (= (at form 2) '((arena :i64) (aw :i64) (scratch :i64) (sw :i64)
@@ -20,7 +20,8 @@
                     (at body 2))))))
 
 (defn arm64-checkpoint-mark-profile (forms selected)
-    (if (eq? selected 'serial-checkpoint-proof)
+    (if (if (eq? selected 'serial-checkpoint-proof) true
+            (eq? selected 'retained-console-checkpoints))
         (let ((edges (filter (fn (row) (eq? (at row 1) 'heap_mark_edges)) forms)))
             (arm64-require (= (length edges) 1) "Checkpoint mark expected one edge reader")
             (map (fn (row) (if (eq? (at row 1) 'heap_mark_edges)

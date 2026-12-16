@@ -17,8 +17,12 @@
     (+ (worker_program_service_ledger env) 24))
 (defn worker_program_console_range_words () :i64
     (+ (worker_program_slots) 1))
+; Private native owner word. Only a locked retained Console evaluation
+; publishes it, and clears it before moving the guest result.
+(defn worker_program_checkpoint_scope_slot ((env :i64)) :i64
+    (+ (worker_program_console_ranges env) (* 8 (worker_program_console_range_words))))
 (defn worker_program_span () :i64
-    (+ (worker_program_console_ranges 0) (* 8 (worker_program_console_range_words))))
+    (+ (worker_program_checkpoint_scope_slot 0) 8))
 
 (defn worker_program_allocate () :i64
     (let ((env (worker_platform_map 0 (worker_program_span) 3 34 -1 0)))

@@ -45,3 +45,26 @@
             -50
             (checkpoint_dispatch_owned env operation args argc))
         -50))
+
+; The retained worker receives this private word from its native evaluation
+; boundary. It is not a boxed value, and no guest or worker transfer owns it.
+(defn checkpoint_serial_scope_owner ((slot :i64)) :i64
+    (if (if (< 0 slot) (word_buffer_valid slot 1) 0)
+        (word_buffer_get slot 0 1) -50))
+
+(defn checkpoint_serial_scope_begin ((slot :i64) (owner :i64) (env :i64)
+                                     (root :i64)) :i64
+    (if (if (= (checkpoint_serial_scope_owner slot) 0)
+            (checkpoint_serial_console_current owner env root) 0)
+        (word_buffer_set slot 0 1 owner) -50))
+
+(defn checkpoint_serial_scope_end ((slot :i64) (owner :i64)) :i64
+    (if (if (< 0 owner) (= (checkpoint_serial_scope_owner slot) owner) 0)
+        (word_buffer_set slot 0 1 0) -50))
+
+(defn checkpoint_serial_scope_call ((slot :i64) (env :i64) (root :i64)
+                                     (operation :i64) (args :i64) (argc :i64)) :i64
+    (let ((owner (checkpoint_serial_scope_owner slot)))
+        (if (< 0 owner)
+            (checkpoint_dispatch_serial_locked owner env root operation args argc)
+            -50)))

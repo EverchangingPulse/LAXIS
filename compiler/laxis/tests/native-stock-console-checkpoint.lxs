@@ -1,0 +1,24 @@
+; The first evaluation exercises poll/arrival order without a parked wait.
+; The second stores the checkpoint in a Console root, then allocations
+; cross the existing retirement threshold before the next arrival.
+(defn checkpoint-test-assert-reply (rows position value)
+    (let ((console (condition-editor-console (at rows position))))
+        (if (condition-editor-ends-with? console (text+ "\n" value "\n"))
+            unit
+            (error (text+ "Console checkpoint case " position " expected " value
+                "; Console returned: " (if (string? console) console "(no Console response)"))))))
+
+(defn verify-stock-console-checkpoint (reply)
+    (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
+        (assert-equal 33 (length rows))
+        (checkpoint-test-assert-reply rows 1 42)
+        (checkpoint-test-assert-reply rows 2 17)
+        (let ((position 3))
+            (loop (< position 30)
+                (do
+                    (checkpoint-test-assert-reply rows position 42)
+                    (set position (+ position 1)))))
+        (checkpoint-test-assert-reply rows 30 29)
+        (checkpoint-test-assert-reply rows 31 101)
+        (checkpoint-test-assert-reply rows 32 102)
+        (list true "Stock Console checkpoints: ownership, retirement and typed errors")))

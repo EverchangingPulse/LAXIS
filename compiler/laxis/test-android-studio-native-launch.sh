@@ -684,6 +684,31 @@ LAXIS
 fi
 
 
+if [[ ${1:-} == --production-console-checkpoints ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --production-console-checkpoints LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" \
+        "$root/tests/native-named-project-workspace-unit.lxs" \
+        "$root/tests/native-condition-editor-run.lxs" \
+        "$root/tests/native-stock-console-checkpoint.lxs" > "$work/verify.lxs"
+    args=(studio-request "$work" panel Console '')
+    args+=(eval '(let ((c (checkpoint 2))) (if (checkpoint-await c 0) 0 (if (checkpoint-arrive! c) 0 (if (checkpoint-arrive! c) (if (checkpoint-await c 0) 42 0) 0))))' '')
+    args+=(eval '(do (def held-checkpoint (checkpoint 1)) 17)' '')
+    heavy='(do'
+    for ((j=0; j<35; j++)); do heavy+=' (* 6 7)'; done
+    heavy+=')'
+    for ((j=0; j<27; j++)); do args+=(eval "$heavy" ''); done
+    args+=(eval '(if (checkpoint-arrive! held-checkpoint) (if (checkpoint-await held-checkpoint 0) 29 0) 0)' '')
+    args+=(eval '(try (checkpoint-arrive! held-checkpoint) (catch condition failure (if (eq? (ex-message failure) "checkpoint already complete") 101 0)))' '')
+    args+=(eval '(try (checkpoint-await 13 0) (catch condition failure (if (eq? (ex-message failure) "expected checkpoint") 102 0)))' '')
+    timeout 120 "$qemu" "$cli" "${args[@]}" > "$work/reply.lxd"
+    "$bootstrap" call-task "$work/verify.lxs" verify-stock-console-checkpoint "$work/reply.lxd"
+    exit 0
+fi
+
 if [[ ${1:-} == --production-console-retirement ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-console-retirement LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; }
     python3 - "$(realpath -- "$3")" "$(realpath -- "$2")" <<'PYTHON'

@@ -9,12 +9,46 @@
       window-input-fifo window-input-buttons window-input-pressed window-input-button window-input-pop
       studio-runtime-open-window-session))
 
+; Build-time AST for the three checked guest entry points. Keep the LAXIS
+; lambdas in the retained interpreter frame; their private native leaves
+; revalidate the active Console owner/root scope on every operation.
+(defn studio-checkpoint-bindings-expression ()
+    '(list
+        (list 'checkpoint (fn (arguments branch)
+            (if branch (error "checkpoint unavailable inside a parallel branch") unit)
+            (%li-arity arguments 1)
+            (%studio-native-checkpoint-make (car arguments))))
+        (list 'checkpoint-arrive! (fn (arguments branch)
+            (if branch (error "checkpoint unavailable inside a parallel branch") unit)
+            (%li-arity arguments 1)
+            (%studio-native-checkpoint-arrive (car arguments))))
+        (list 'checkpoint-await (fn (arguments branch)
+            (if branch (error "checkpoint unavailable inside a parallel branch") unit)
+            (%li-arity arguments 2)
+            (%studio-native-checkpoint-await (car arguments) (at arguments 1))))))
+
+; Clone the build-owned opener rather than altering the shared runtime used by
+; Mixed Run and Debug. Root build wiring should install this form only for the
+; retained Console path; Window Console composes the same bindings below.
+(defn studio-checkpoint-runtime-forms (runtime)
+    (let ((stock (launch-scalar-definition runtime 'studio-runtime-open-session)))
+        (let ((body (launch-rewrite-exact (at stock 3)
+                        '(studio-runtime-worker-bindings owner)
+                        (list 'append '(studio-runtime-worker-bindings owner)
+                            (studio-checkpoint-bindings-expression)))))
+            (arm64-require (not (= body (at stock 3)))
+                "Retained Console checkpoint opener anchor changed")
+            (list (list 'defn 'studio-runtime-open-checkpoint-session
+                        (at stock 2) body)))))
+
 (defn window-console-runtime-forms (runtime additions)
     (let ((stock (launch-scalar-definition runtime 'studio-runtime-open-session)))
         (let ((body (launch-rewrite-exact (at stock 3)
                         '(studio-runtime-worker-bindings owner)
-                        '(append (studio-runtime-worker-bindings owner)
-                            (studio-console-window-bindings)))))
+                        (list 'append
+                            (list 'append '(studio-runtime-worker-bindings owner)
+                                '(studio-console-window-bindings))
+                            (studio-checkpoint-bindings-expression)))))
             (arm64-require (not (= body (at stock 3))) "Retained Window Console opener anchor changed")
             (append
                 ; Fixed button and poll operations only; no platform ingress.

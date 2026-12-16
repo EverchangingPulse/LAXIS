@@ -1,0 +1,25 @@
+; Typed adapters from the real retained Console only. The role verifies
+; layout, not authority; the scoped role-3 owner gate supplies authority.
+(defn checkpoint_owner_role ((env :i64)) :i64
+    (if (word_buffer_valid env 2311)
+        (let ((prefix (word_buffer_get env 14 2311)))
+            (if (if (= prefix (worker_program_session env)) (word_buffer_valid prefix 25) 0)
+                (if (= (word_buffer_get prefix 15 25) 4)
+                    (= (word_buffer_get prefix 2 25) env) 0)
+                0))
+        0))
+
+(defn checkpoint_guest_call ((env :i64) (args :i64) (argc :i64)
+                             (operation :i64)) :i64
+    (if (checkpoint_owner_role env)
+        (let ((scope (worker_program_checkpoint_scope_slot env))
+              (root (word_buffer_get (worker_console_session_slot env) 0 1)))
+            (checkpoint_serial_scope_call scope env root operation args argc))
+        -50))
+
+(defn checkpoint_guest_make ((env :i64) (args :i64) (argc :i64)) :i64
+    (checkpoint_guest_call env args argc 0))
+(defn checkpoint_guest_arrive ((env :i64) (args :i64) (argc :i64)) :i64
+    (checkpoint_guest_call env args argc 1))
+(defn checkpoint_guest_await ((env :i64) (args :i64) (argc :i64)) :i64
+    (checkpoint_guest_call env args argc 2))
