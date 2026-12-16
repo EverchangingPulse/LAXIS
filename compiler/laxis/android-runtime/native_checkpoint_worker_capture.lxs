@@ -71,7 +71,8 @@
             (if (= (word_buffer_get grant 0 5) src) (= (word_buffer_get grant 4 5) 0) 0) 0)
         (let ((pin (word_buffer_get grant 3 5)))
             (if (checkpoint_worker_capture_spans src sw dst dw memo mw grant pin)
-                (if (if (checkpoint_worker_receipt_prepared (word_buffer_get pin 0 6))
+                (if (if (checkpoint_worker_receipt_prelaunch (word_buffer_get pin 0 6)
+                            (word_buffer_get pin 1 6))
                         (checkpoint_slot_ok src sw (word_buffer_get grant 1 5)) 0)
                     (let ((ready (checkpoint_shared_poll (word_buffer_get pin 2 6) 8
                                    (word_buffer_get pin 3 6) (word_buffer_get pin 4 6)

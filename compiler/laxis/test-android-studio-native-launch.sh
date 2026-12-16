@@ -684,8 +684,9 @@ LAXIS
 fi
 
 
-if [[ ${1:-} == --native-checkpoint-capture ]]; then
-    (( $# == 5 )) || { echo "Usage: $0 --native-checkpoint-capture LAXIS_BOOTSTRAP NDK_LLVM_BIN QEMU_AARCH64 STOCK_STUDIO_ARCHIVE_DIR" >&2; exit 2; }
+if [[ ${1:-} == --native-checkpoint-capture || ${1:-} == --native-checkpoint-prepare ]]; then
+    checkpoint=${1#--native-checkpoint-}
+    (( $# == 5 )) || { echo "Usage: $0 --native-checkpoint-$checkpoint LAXIS_BOOTSTRAP NDK_LLVM_BIN QEMU_AARCH64 STOCK_STUDIO_ARCHIVE_DIR" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); bin=$(realpath -- "$3"); qemu=$(realpath -- "$4"); archives=$(realpath -- "$5")
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
@@ -695,15 +696,20 @@ if [[ ${1:-} == --native-checkpoint-capture ]]; then
             'control-global-name?' closed-phase closed-source-units independent-ir-program standalone-reader-backend; do
             cat -- "$managed/arm64-$unit.lxs"; printf '\n'
         done
-        cat -- "$root/tests/native-checkpoint-worker-capture-emitter.lxs"
+        cat -- "$root/tests/native-checkpoint-worker-$checkpoint-emitter.lxs"
     } > "$work/emit.lxs"
     {
         for unit in native_checkpoint_shared native_checkpoint_worker_receipt native_checkpoint_worker_capture; do
             cat -- "$root/android-runtime/$unit.lxs"; printf '\n'
         done
-        cat -- "$root/tests/native-checkpoint-worker-capture-fixture.lxs"
+        if [[ $checkpoint == prepare ]]; then
+            cat -- "$root/android-runtime/native_checkpoint_worker_prepare.lxs" \
+                "$root/android-runtime/native_checkpoint_worker_collect.lxs" \
+                "$root/tests/native-checkpoint-worker-launch-fixture.lxs"
+        fi
+        cat -- "$root/tests/native-checkpoint-worker-$checkpoint-fixture.lxs"
     } > "$work/capture.lxs"
-    "$bootstrap" call-task "$work/emit.lxs" checkpoint_capture_emit "$work/capture.lxs" > "$work/fixture.lxd"
+    "$bootstrap" call-task "$work/emit.lxs" "checkpoint_${checkpoint}_emit" "$work/capture.lxs" > "$work/fixture.lxd"
     "$bin/aarch64-linux-android26-clang" -x assembler -c "$work/fixture.lxd" -o "$work/fixture-object.lxc"
     (
         cd -- "$archives"
@@ -717,11 +723,15 @@ if [[ ${1:-} == --native-checkpoint-capture ]]; then
     )
     if readelf -l "$work/capture.lxc" | grep -q INTERP ||
        readelf -d "$work/capture.lxc" | grep -q NEEDED; then
-        echo 'Checkpoint capture fixture must be statically linked' >&2
+        echo "Checkpoint $checkpoint fixture must be statically linked" >&2
         exit 1
     fi
     timeout 20 "$qemu" "$work/capture.lxc"
-    printf '%s\n' 'PASS: selected checkpoint capture, worker alias calls, and denied result transfer'
+    if [[ $checkpoint == prepare ]]; then
+        printf '%s\n' 'PASS: checkpoint worker preparation, rollback, native launch, and pin retirement'
+    else
+        printf '%s\n' 'PASS: selected checkpoint capture, worker alias calls, and denied result transfer'
+    fi
     exit 0
 fi
 

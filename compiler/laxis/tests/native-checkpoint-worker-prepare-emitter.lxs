@@ -1,0 +1,82 @@
+; Compile the selected worker transaction and link it to the real Studio
+; snapshot, bindings, pthread launcher and result collector.
+(defn checkpoint_prepare_emit (path)
+    (let ((forms (read (text+ "(" (read-text-file path) "
+"
+                  "(defn checkpoint_prepare_all_fixture_main () :i64
+"
+                  "  (let ((status (checkpoint_worker_prepare_fixture_main)))
+"
+                  "    (if (= status 0) (checkpoint_prepare_launch_test) status)))
+)"))))
+        (list true (text+
+            (arm64-standalone-reader-unit forms
+                '((native_buffer_capability 0 "")
+                  (cc_init 3 "laxis_reader_cc_init")
+                  (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+                  (circular_session_arena 1 "laxis_reader_circular_session_arena")
+                  (circular_session_words 1 "laxis_reader_circular_session_words")
+                  (cc_box_scalar 4 "laxis_reader_cc_box_scalar")
+                  (cc_cons 4 "laxis_reader_cc_cons")
+                  (cc_field 4 "laxis_reader_cc_field")
+                  (cc_kind 3 "laxis_reader_cc_kind")
+                  (checkpoint_slot_ok 3 "laxis_reader_checkpoint_slot_ok")
+                  (checkpoint_slot_make 3 "laxis_reader_checkpoint_slot_make")
+                  (ordered_store_slot 7 "laxis_reader_ordered_store_slot")
+                  (worker_result_walk 8 "laxis_reader_worker_result_walk")
+                  (worker_result_clear_memo 3 "laxis_reader_worker_result_clear_memo")
+                  (worker_result_restore 5 "laxis_reader_worker_result_restore")
+                  (worker_bindings_begin 1 "laxis_reader_bindings_begin")
+                  (worker_bindings_commit 1 "laxis_reader_bindings_commit")
+                  (worker_bindings_rollback 1 "laxis_reader_bindings_rollback")
+                  (worker_bindings_intern 3 "laxis_reader_bindings_intern")
+                  (worker_runtime_root_read 3 "laxis_reader_worker_runtime_root_read")
+                  (worker_scope_prepare_copied 3 "laxis_reader_worker_scope_prepare_copied")
+                  (worker_child_open 0 "laxis_reader_worker_child_open")
+                  (worker_child_unmap 1 "laxis_reader_worker_child_unmap")
+                  (worker_child_close_retry 2 "laxis_reader_worker_child_close_retry")
+                  (worker_call_start 3 "laxis_reader_worker_call_start")
+                  (worker_call_collect 6 "laxis_reader_worker_call_collect")
+                  (worker_state_init 1 "laxis_reader_worker_state_init")
+                  (worker_state_configure 3 "laxis_reader_worker_state_configure")
+                  (worker_state_counter 2 "laxis_reader_worker_state_counter")
+                  (checkpoint_shared_claim 1 "laxis_worker_reservation_claim")
+                  (checkpoint_shared_unlock 1 "laxis_worker_reservation_unlock")
+                  (checkpoint_shared_word_init 2 "laxis_native_checkpoint_init")
+                  (checkpoint_shared_word_arrive 1 "laxis_native_checkpoint_arrive")
+                  (checkpoint_shared_word_await 2 "laxis_native_checkpoint_await")
+                  (checkpoint_prepare_test_symbol 0 "laxis_test_checkpoint_prepare_symbol")
+                  (checkpoint_prepare_launch_grant 0 "laxis_test_checkpoint_launch_grant")
+                  (checkpoint_prepare_launch_descriptor 0 "laxis_test_checkpoint_launch_descriptor")))
+            ".section .rodata\n.Lcheckpoint_prepare_symbol:\n    .byte 120\n"
+            ".section .bss
+.p2align 3
+.Lcheckpoint_launch_grant:
+    .skip 40
+"
+            ".section .data.rel.ro,\"aw\"
+.p2align 3
+.Lcheckpoint_launch_descriptor:
+"
+            "    .quad 1, 1, laxis_reader_checkpoint_prepare_launch_callback
+"
+            ".text
+.p2align 2
+laxis_test_checkpoint_launch_grant:
+"
+            "    adrp x0, .Lcheckpoint_launch_grant
+    add x0, x0, :lo12:.Lcheckpoint_launch_grant
+    ret
+"
+            "laxis_test_checkpoint_launch_descriptor:
+"
+            "    adrp x0, .Lcheckpoint_launch_descriptor
+    add x0, x0, :lo12:.Lcheckpoint_launch_descriptor
+    ret
+"
+            "laxis_test_checkpoint_prepare_symbol:\n"
+            "    adrp x0, .Lcheckpoint_prepare_symbol\n    add x0, x0, :lo12:.Lcheckpoint_prepare_symbol\n    ret\n"
+            ".global main
+main:
+    b laxis_reader_checkpoint_prepare_all_fixture_main
+"))))

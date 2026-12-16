@@ -1,0 +1,63 @@
+; Prepare one explicitly selected, pinned worker without launching it.
+; On failure the coordinator still owns the pin and must cancel it before
+; clearing the staged child word and disposing of the child environment.
+
+(defn checkpoint_worker_scope_reset ((job :i64) (grant :i64)) :i64
+    (let ((phase (word_buffer_set job 7 9 0)))
+        (if (< phase 0) phase
+            (let ((callable (word_buffer_set job 5 9 0))
+                  (argument (word_buffer_set job 6 9 0))
+                  (result (word_buffer_set job 8 9 0))
+                  (alias (word_buffer_set grant 4 5 0)))
+                (+ (+ callable argument) (+ result alias))))))
+
+(defn checkpoint_worker_scope_abort ((child :i64) (job :i64) (grant :i64)
+                                    (dst :i64) (dw :i64) (slots :i64)
+                                    (bytes :i64) (status :i64)) :i64
+    (let ((reset (checkpoint_worker_scope_reset job grant)))
+        (let ((rolled (worker_bindings_rollback child)))
+            ; If row restoration failed, never expose the child for launch,
+            ; but also don't rewind its arena underneath retained bindings.
+            (if (if (= reset 0) (= rolled 0) 0)
+                (worker_result_restore dst dw slots bytes status)
+                -53))))
+
+(defn checkpoint_worker_scope_install ((child :i64) (job :i64) (bundle :i64)
+                                      (memo :i64) (mw :i64) (grant :i64)
+                                      (src :i64) (dst :i64)) :i64
+    (let ((sw (circular_session_words src)) (dw (circular_session_words dst)))
+        (let ((slots (word_buffer_get dst 0 dw)) (bytes (word_buffer_get dst 2 dw)))
+            (let ((opened (worker_bindings_begin child)))
+                (if (< opened 0) opened
+                    (let ((copied (checkpoint_worker_snapshot_copy src sw dst dw bundle memo mw grant)))
+                        (let ((prepared (if (< copied 0) copied
+                                          (worker_scope_prepare_copied child (+ job 32) copied))))
+                            (if (< prepared 0)
+                                (checkpoint_worker_scope_abort child job grant dst dw slots bytes prepared)
+                                (let ((committed (worker_bindings_commit child)))
+                                    (if (< committed 0)
+                                        (checkpoint_worker_scope_abort child job grant dst dw slots bytes committed)
+                                        prepared))))))))))
+
+(defn checkpoint_worker_scope_selected ((child :i64) (job :i64) (grant :i64)
+                                       (pin :i64)) :i64
+    (if (if (word_buffer_valid pin 6)
+            (if (= (word_buffer_get pin 0 6) job) (= (word_buffer_get pin 1 6) 1) 0) 0)
+        (if (checkpoint_worker_receipt_provisional job)
+            (if (= (word_buffer_get job 4 9) child) (= (word_buffer_get grant 4 5) 0) 0)
+            0)
+        0))
+
+(defn checkpoint_worker_scope_prepare ((owner :i64) (child :i64) (job :i64)
+                                     (bundle :i64) (memo :i64) (mw :i64)
+                                     (grant :i64)) :i64
+    (if (if (word_buffer_valid grant 5)
+            (checkpoint_worker_scope_selected child job grant (word_buffer_get grant 3 5)) 0)
+        (let ((src (circular_session_arena owner)) (dst (circular_session_arena child)))
+            (let ((sw (circular_session_words src)) (dw (circular_session_words dst)))
+                (if (if (= (word_buffer_get grant 0 5) src)
+                        (checkpoint_worker_capture_spans src sw dst dw memo mw grant
+                            (word_buffer_get grant 3 5)) 0)
+                    (checkpoint_worker_scope_install child job bundle memo mw grant src dst)
+                    -52)))
+        -50))

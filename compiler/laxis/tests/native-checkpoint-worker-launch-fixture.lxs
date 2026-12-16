@@ -1,0 +1,104 @@
+; A real stock worker receives a selected checkpoint in its copied
+; closure and arrives from the new thread. The test-local descriptor
+; and grant getter are fixtures, not a Studio guest binding.
+
+(defn checkpoint_prepare_launch_callback ((env :i64) (args :i64) (count :i64)) :i64
+    (if (= count 2)
+        (let ((arena (circular_session_arena env)))
+            (let ((words (circular_session_words arena))
+                  (arg (word_buffer_get args 0 2))
+                  (cell (word_buffer_get args 1 2)))
+                (if (= (cc_kind arena words cell) 12)
+                    (let ((alias (cc_field arena words cell 1)))
+                        (if (= (checkpoint_worker_alias_call arena words alias
+                                (checkpoint_prepare_launch_grant) 1) 1)
+                            arg -52))
+                    -52)))
+        -51))
+
+(defn checkpoint_prepare_launch_bundle ((src :i64) (sw :i64) (checkpoint :i64)) :i64
+    (let ((payload (cc_box_scalar src sw 3 42))
+          (cell (cc_box_scalar src sw 12 checkpoint)))
+        (let ((cells (cc_cons src sw cell 0)))
+            (let ((callable (cc_box_scalar src sw 11 (checkpoint_prepare_launch_descriptor))))
+                (let ((attached (word_buffer_set src (+ (* callable 4) 2) sw cells))
+                      (roots (cc_cons src sw 0 0)))
+                    (if (= attached 0)
+                        (let ((inputs (cc_cons src sw payload roots)))
+                            (cc_cons src sw callable inputs))
+                        -52))))))
+
+(defn checkpoint_prepare_launch_join ((owner :i64) (child :i64) (job :i64)
+                                     (memo :i64) (table :i64) (pin :i64)
+                                     (generation :i64) (state :i64)) :i64
+    (let ((result (checkpoint_worker_receipt_collect pin state job owner memo 33))
+          (src (circular_session_arena owner)))
+        (if (if (= (word_buffer_get pin 0 6) 0)
+                (if (= (word_buffer_get table 6 8) 0)
+                    (if (= (word_buffer_get table 5 8) 0)
+                        (if (= (cc_kind src 132 result) 3)
+                            (= (cc_field src 132 result 1) 42) 0) 0) 0) 0)
+            (let ((closed (checkpoint_shared_close table 8 src generation))
+                  (disposed (worker_child_close_retry child (+ job 32))))
+                (if (if (= (+ closed disposed) 0)
+                        (if (= (worker_state_counter state 1) 1)
+                            (= (worker_state_counter state 3) 1) 0) 0) 0 61))
+            60)))
+
+(defn checkpoint_prepare_launch_run ((owner :i64) (child :i64) (job :i64)
+                                    (memo :i64) (table :i64) (pin :i64)
+                                    (state :i64) (bundle :i64)) :i64
+    ; A provisional record cannot be launched. A capacity refusal on a
+    ; prepared record restores phase 1 and preserves the pin for retry.
+    (if (= (worker_call_start state job (+ job 32)) -52)
+        (if (= (checkpoint_worker_scope_prepare owner child job bundle memo 33
+                (checkpoint_prepare_launch_grant)) 0)
+            (if (= (worker_call_start state job (+ job 32)) 0)
+                (if (if (= (word_buffer_get pin 0 6) job)
+                        (= (word_buffer_get job 7 9) 1) 0)
+                    (if (= (worker_state_configure state 2 0) 2)
+                        (if (< 0 (worker_call_start state job (+ job 32)))
+                            (checkpoint_prepare_launch_join owner child job memo table pin
+                                (word_buffer_get table 1 8) state)
+                            57)
+                        56)
+                    55)
+                54)
+            53)
+        52))
+
+(defn checkpoint_prepare_launch_seed ((owner :i64) (src :i64) (child :i64)
+                                     (checkpoint :i64) (bundle :i64)) :i64
+    (let ((job (static_word_buffer 9)) (memo (static_word_buffer 33))
+          (table (static_word_buffer 8)) (pin (static_word_buffer 6))
+          (state (static_word_buffer 40)) (grant (checkpoint_prepare_launch_grant)))
+        (let ((generation (checkpoint_shared_publish table 8 src 1)))
+            (if (< 0 generation)
+                (let ((admit (checkpoint_shared_admit table 8 src generation 0))
+                      (seal (checkpoint_shared_seal table 8 src generation))
+                      (stage (word_buffer_set job 4 9 child))
+                      (pool (worker_state_init state)))
+                    (if (= (+ (+ admit seal) (+ stage pool)) 0)
+                        (let ((pinned (checkpoint_worker_receipt_pin pin job table src generation 0 1))
+                              (source (word_buffer_set grant 0 5 src))
+                              (selected (word_buffer_set grant 1 5 checkpoint))
+                              (target (word_buffer_set grant 2 5 (circular_session_arena child)))
+                              (receipt (word_buffer_set grant 3 5 pin)))
+                            (if (= (+ (+ pinned source) (+ selected (+ target receipt))) 0)
+                                (checkpoint_prepare_launch_run owner child job memo table pin state bundle)
+                                51))
+                        50))
+                49))))
+
+(defn checkpoint_prepare_launch_test () :i64
+    (let ((src (static_word_buffer 132)) (owner (static_word_buffer 1)))
+        (if (= (cc_init src 132 32) 0)
+            (let ((attached (word_buffer_set owner 0 1 src))
+                  (child (worker_child_open))
+                  (count (cc_box_scalar src 132 3 1)))
+                (let ((checkpoint (checkpoint_slot_make src 132 count)))
+                    (if (if (< 0 child) (< 0 checkpoint) 0)
+                        (let ((bundle (checkpoint_prepare_launch_bundle src 132 checkpoint)))
+                            (if (< 0 bundle) (checkpoint_prepare_launch_seed owner src child checkpoint bundle) 48))
+                        47)))
+            46)))
