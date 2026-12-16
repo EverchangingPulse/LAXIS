@@ -176,7 +176,8 @@
           (%li-slot-policy-at kind index (cdr rows)))))
 
 (defn %li-inherited-slot-policy (kind index classes rows)
-  (if (null? kind) nil
+  ; Without registered hooks neither this class nor any parent can match.
+  (if (if (null? rows) true (null? kind)) nil
       (let ((hook (%li-slot-policy-at kind index rows)))
         (if (null? hook)
             (%li-inherited-slot-policy (%li-class-parent kind classes) index classes rows)

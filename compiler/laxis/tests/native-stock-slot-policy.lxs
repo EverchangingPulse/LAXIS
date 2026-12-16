@@ -1,0 +1,19 @@
+; Use the stock retained Console, not a direct call with an injected policy.
+(defn stock-slot-policy-form (kind)
+    (list true
+        (cond
+            ((eq? kind "inherit") "(do\n  (def %slot-parent\n    (class '%slot-parent nil '(value)))\n  (def %slot-child\n    (class '%slot-child %slot-parent nil))\n  (def %slot-probe\n    (new %slot-child 7))\n\n  (register-slot-policy %slot-parent\n    (fn (object key raw) (+ raw 100))\n    nil)\n\n  (register-slot-policy %slot-child\n    nil\n    (fn (object key old replacement) (+ replacement 1)))\n\n  (list\n    (= (slot %slot-probe 'value) 107)\n    (= (set-slot %slot-probe 'value 9) 10)\n    (= (slot %slot-probe 'value) 110)))")
+            ((eq? kind "promise") "(do\n  (def %promise-read-count 0)\n  (def %promise-holder-class\n    (class '%promise-holder-class nil '(value)))\n  (def %promise-held\n    (make-promise\n      (fn ()\n        (set %promise-read-count (+ %promise-read-count 1))\n        'ready)))\n  (def %promise-holder\n    (new %promise-holder-class %promise-held))\n\n  (register-slot-policy %promise-holder-class\n    (fn (object key raw) 'masked)\n    nil)\n\n  (def %masked-result\n    (slot %promise-holder 'value))\n  (def %count-after-mask %promise-read-count)\n\n  (register-slot-policy %promise-holder-class nil nil)\n\n  (def %unmasked-first\n    (slot %promise-holder 'value))\n  (def %count-after-first %promise-read-count)\n  (def %unmasked-second\n    (slot %promise-holder 'value))\n\n  (list %masked-result\n        %count-after-mask\n        %unmasked-first\n        %count-after-first\n        %unmasked-second\n        %promise-read-count))")
+            ((eq? kind "dispatch") "(do\n  (def %dispatch-parent (class '%dispatch-parent nil nil))\n  (def %dispatch-child (class '%dispatch-child %dispatch-parent nil))\n  (def %dispatch-object (new %dispatch-child))\n  (def %dispatch-generic (generic 1))\n\n  (add-method %dispatch-generic\n    (list %dispatch-parent)\n    (fn (value) 'parent))\n  (add-method %dispatch-generic\n    (list %dispatch-child)\n    (fn (value) 'child))\n\n  ;; Pick the parent method by its distance rank, regardless of candidate order.\n  (register-dispatch-policy %dispatch-generic\n    (fn (arguments candidates)\n      (car\n        (car\n          (filter\n            (fn (candidate)\n              (= (car (at candidate 1)) 1))\n            candidates)))))\n\n  (def %dispatch-policy-result\n    (%dispatch-generic %dispatch-object))\n\n  ;; A fresh callable has matching arity but is not one of the candidates.\n  (register-dispatch-policy %dispatch-generic\n    (fn (arguments candidates)\n      (fn (value) 'fresh)))\n  (def %dispatch-invalid-result\n    (try\n      (%dispatch-generic %dispatch-object)\n      (catch condition failure (ex-message failure))))\n\n  (register-dispatch-policy %dispatch-generic nil)\n  (list %dispatch-policy-result\n        %dispatch-invalid-result\n        (%dispatch-generic %dispatch-object)))")
+            (else (error "unknown slot policy fixture")))))
+
+(defn verify-stock-slot-policy (reply kind)
+    (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
+        (assert-equal 2 (length rows))
+        (let ((expected (cond
+                          ((eq? kind "inherit") "(true true true)")
+                          ((eq? kind "promise") "(masked 0 ready 1 ready 1)")
+                          (else "(parent \"dispatch policy selected an inapplicable method\" child)"))))
+            (assert-equal true (condition-editor-ends-with?
+                (condition-editor-console (at rows 1)) (text+ "\n" expected "\n"))))
+        (list true (text+ "PASS: stock slot-policy " kind))))

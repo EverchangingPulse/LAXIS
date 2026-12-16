@@ -1,0 +1,20 @@
+; Test-only replacement loaded after the interpreter to count ancestry visits.
+(def %slot-probe-parents 0)
+(defn %li-class-parent (kind classes)
+  (set %slot-probe-parents (+ %slot-probe-parents 1))
+  (if (eq? kind 'Child) 'Parent nil))
+
+(defn probe-stock-slot-policy ()
+  (set %slot-probe-parents 0)
+  (assert-equal nil (%li-inherited-slot-policy 'Child 2 nil nil))
+  (assert-equal 0 %slot-probe-parents)
+  (assert-equal 'write-child
+    (%li-inherited-slot-policy 'Child 2 nil '((Child read-child write-child) (Parent read-parent write-parent))))
+  (assert-equal 0 %slot-probe-parents)
+  (assert-equal 'write-parent
+    (%li-inherited-slot-policy 'Child 2 nil '((Child read-child nil) (Parent read-parent write-parent))))
+  (assert-equal 1 %slot-probe-parents)
+  (assert-equal 'read-child
+    (%li-inherited-slot-policy 'Child 1 nil '((Child read-child nil) (Parent read-parent write-parent))))
+  (assert-equal 1 %slot-probe-parents)
+  (list true "PASS: empty policy skips ancestry; local and inherited hooks remain"))

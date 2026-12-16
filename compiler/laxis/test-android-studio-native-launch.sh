@@ -2,6 +2,35 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
+if [[ ${1:-} == --stock-slot-policy ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-slot-policy LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" \
+        "$root/tests/native-named-project-workspace-unit.lxs" \
+        "$root/tests/native-condition-editor-run.lxs" \
+        "$root/tests/native-stock-slot-policy.lxs" > "$work/verify.lxs"
+    for variant in inherit promise dispatch; do
+        source=$("$bootstrap" call-task "$work/verify.lxs" stock-slot-policy-form "$variant")
+        mkdir -- "$work/$variant"
+        timeout 55 "$qemu" "$cli" studio-request "$work/$variant" panel Console '' \
+            eval "$source" '' > "$work/reply.lxd"
+        "$bootstrap" call-task "$work/verify.lxs" verify-stock-slot-policy "$work/reply.lxd" "$variant"
+    done
+    exit 0
+fi
+if [[ ${1:-} == --empty-slot-policy ]]; then
+    (( $# == 2 )) || { echo "Usage: $0 --empty-slot-policy LAXIS_BOOTSTRAP" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/../../interpreter/laxis-interpreter.lxs" \
+        "$root/tests/native-empty-slot-policy-unit.lxs" > "$work/probe.lxs"
+    "$bootstrap" call-task "$work/probe.lxs" probe-stock-slot-policy
+    exit 0
+fi
 if [[ ${1:-} == --native-record-lifetime ]]; then
     (( $# == 5 )) || { echo "Usage: $0 --native-record-lifetime LAXIS_BOOTSTRAP NDK_LLVM_BIN QEMU_AARCH64 STOCK_STUDIO_ARCHIVE_DIR" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); bin=$(realpath -- "$3")
