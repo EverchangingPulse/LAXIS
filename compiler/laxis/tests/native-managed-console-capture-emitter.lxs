@@ -1,0 +1,15 @@
+(defn emit-managed-console-capture-fixture (path)
+    (list true
+        (text+ (arm64-standalone-reader-unit
+                    (read (text+ "(" (read-text-file path) "\n)"))
+                    '((native_buffer_capability 0 "")
+                      (capture_fixture_open 3 "open")
+                      (capture_fixture_close 1 "close")
+                      (capture_fixture_integer 3 "strtol")
+                      (capture_fixture_length 1 "strlen")
+                      (managed_capture_pair 4 "laxis_reader_managed_capture_pair")
+                      (managed_capture_source 1 "laxis_reader_managed_capture_source")
+                      (managed_capture_image 1 "laxis_reader_managed_capture_image")
+                      (managed_capture_source_size 1 "laxis_reader_managed_capture_source_size")
+                      (managed_capture_image_size 1 "laxis_reader_managed_capture_image_size")))
+            ".text\n.global main\nmain:\n    b laxis_reader_capture_fixture_main\n")))

@@ -438,6 +438,7 @@ function(laxis_generate_workspace_seed target)
             DEPENDS "${workspace_enum_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-workspace-enumeration.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-workspace-read-owner.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_managed_console_capture.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-studio-workspace-read-owner-emitter.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-workspace-write-owner.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-studio-workspace-write-owner-emitter.lxs"

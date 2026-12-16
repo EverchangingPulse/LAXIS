@@ -1,0 +1,13 @@
+; The fixture is one complete ASCII form. This adapter supplies the span
+; expected by the owned compiler, not any of the persisted artifact bytes.
+(defn studio-source-forms (text)
+    (if (if (eq? text "(+ 20 22)") true (eq? text "(+ 20 23)"))
+        (list true (list (list 0 (text-length text) (read text))))
+        (list false 0)))
+
+(defn emit-managed-console-test-image (source)
+    (let ((sources (list (list "unit.lxs" source))))
+        (let ((artifact (arm64-aot-owned-canonical "unit.lxs" sources 1)))
+            (arm64-require (arm64-aot-owned-authenticate "unit.lxs" sources 1 1 artifact)
+                "Canonical compiler generated unauthenticated fixture")
+            (list true (apply text+ (map (fn (byte) (text+ byte "\n")) artifact))))))

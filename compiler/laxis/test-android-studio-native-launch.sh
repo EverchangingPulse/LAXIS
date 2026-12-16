@@ -588,6 +588,7 @@ LAXIS
             > "$work/native-transfer-result.lxd"
         cmp "$work/host-set-reference.lxd" "$work/native-transfer-result.lxd"
         while IFS= read -r byte; do
+                [[ -n "$byte" ]] || continue
             printf -v escaped '\\x%02x' "$byte"
             printf '%b' "$escaped"
         done < "$work/native-transfer-result.lxd" | sha256sum | awk '{ print "Raw artifact SHA-256: " $1 }'
@@ -803,6 +804,144 @@ if [[ ${1:-} == --native-checkpoint-shared ]]; then
     fi
     timeout 10 "$qemu" "$work/checkpoint-worker-receipt.lxc"
     printf '%s\n' 'PASS: shared checkpoint, real two-worker arrival, and Studio collector receipt lifecycle'
+    exit 0
+fi
+
+if [[ ${1:-} == --managed-console-verify ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --managed-console-verify LAXIS_BOOTSTRAP NDK_LLVM_BIN QEMU_AARCH64 STOCK_STUDIO_ARCHIVE_DIR" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); bin=$(realpath -- "$3")
+    qemu=$(realpath -- "$4"); archives=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    managed="$root/integrated/managed"
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' \
+            'control-global-name?' closed-phase closed-source-units independent-ir-program standalone-reader-backend; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$root/tests/native-managed-console-verify-emitter.lxs"
+    } > "$work/emit.lxs"
+    cat -- "$root/android-runtime/native_managed_console_verify.lxs" \
+        "$root/tests/native-managed-console-verify-fixture.lxs" > "$work/fixture.lxs"
+    "$bootstrap" call-task "$work/emit.lxs" emit-managed-console-verify-fixture \
+        "$work/fixture.lxs" > "$work/fixture.lxd"
+    bash "$root/build-native-workspace-seed-assembly.sh" --managed-console-compact-compiler "$bootstrap" "$work/compiler.lxd"
+    bash "$root/build-studio-source-reader-assembly.sh" --workspace-enumeration "$bootstrap" "$work/owner.lxd"
+    (
+        cd -- "$archives"
+        "$bin/aarch64-linux-android26-clang" -static -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384 \
+            -Wl,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64,--wrap=laxis_studio_launch_services \
+            -x assembler "$work/owner.lxd" "$work/compiler.lxd" "$work/fixture.lxd" -x none "$root/standalone-proof/bionic-test-tls.S" \
+            -Wl,--start-group liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a liblaxis_studio_seed_joint_run.a \
+            liblaxis_android_data_activation.a liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a \
+            liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a liblaxis_studio_seed_boxed_restart_abi_relocations.a \
+            liblaxis_android_loader_frames.a -Wl,--end-group -lz -lm -o "$work/verify.lxc"
+    )
+    if readelf -l "$work/verify.lxc" | grep -q INTERP ||
+       readelf -d "$work/verify.lxc" | grep -q NEEDED; then
+        echo 'Managed verifier fixture must be statically linked' >&2
+        exit 1
+    fi
+    while IFS= read -r unit; do
+        cat -- "$root/integrated/${unit%.lxc}.lxs"
+        printf '\n'
+    done < <(sed -nE 's/^\(load "([^"]+)"\)$/\1/p' "$root/integrated/load-compiler.lxs") > "$work/producer.lxs"
+    cat -- "$root/integrated/artifact-writer.lxs" "$managed/arm64-studio-scalar-tree.lxs" \
+        "$managed/arm64-aot-owned-catalog.lxs" "$root/tests/native-managed-console-verify-producer.lxs" >> "$work/producer.lxs"
+    image() {
+        "$bootstrap" call-task "$work/producer.lxs" emit-managed-console-test-image "$1" |
+            while IFS= read -r byte; do
+                [[ -n "$byte" ]] || continue
+                [[ "$byte" =~ ^[0-9]{1,3}$ ]] && (( 10#$byte < 256 )) || return 1
+                printf -v octal '\\%03o' "$byte"
+                printf '%b' "$octal"
+            done
+    }
+    for case_name in exact stale tampered unsupported missing; do
+        mkdir -- "$work/$case_name"
+    done
+    printf '(+ 20 22)' > "$work/exact/unit.lxs"
+    image '(+ 20 22)' > "$work/exact/unit.lxc"
+    image '(+ 20 23)' > "$work/stale/unit.lxc"
+    for case_name in stale tampered; do cp -- "$work/exact/unit.lxs" "$work/$case_name/unit.lxs"; done
+    for case_name in tampered unsupported missing; do cp -- "$work/exact/unit.lxc" "$work/$case_name/unit.lxc"; done
+    size=$(wc -c < "$work/tampered/unit.lxc")
+    (( size > 1 ))
+    old=$(od -An -tu1 -j "$((size - 1))" -N1 "$work/tampered/unit.lxc")
+    printf -v flipped '\\%03o' "$((old ^ 1))"
+    printf '%b' "$flipped" | dd of="$work/tampered/unit.lxc" bs=1 seek="$((size - 1))" conv=notrunc status=none
+    printf '(* 6 7)' > "$work/unsupported/unit.lxs"
+    verify_case() { timeout 12 "$qemu" "$work/verify.lxc" "$work/$1" unit.lxc "$2"; }
+    verify_case exact 0
+    verify_case stale -65
+    verify_case tampered -65
+    verify_case unsupported -66
+    verify_case missing -62
+    printf '%s\n' 'PASS: compiled managed artifact verification (exact/stale/tampered/unsupported/missing)'
+    exit 0
+fi
+
+if [[ ${1:-} == --managed-console-capture ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --managed-console-capture LAXIS_BOOTSTRAP NDK_LLVM_BIN QEMU_AARCH64 STOCK_STUDIO_ARCHIVE_DIR" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); bin=$(realpath -- "$3")
+    qemu=$(realpath -- "$4"); archives=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    managed="$root/integrated/managed"
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' \
+            'control-global-name?' closed-phase closed-source-units independent-ir-program standalone-reader-backend; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$root/tests/native-managed-console-capture-emitter.lxs"
+    } > "$work/emit.lxs"
+    "$bootstrap" call-task "$work/emit.lxs" emit-managed-console-capture-fixture \
+        "$root/tests/native-managed-console-capture-fixture.lxs" > "$work/fixture.lxd"
+    bash "$root/build-studio-source-reader-assembly.sh" --workspace-enumeration "$bootstrap" "$work/owner.lxd"
+    (
+        cd -- "$archives"
+        "$bin/aarch64-linux-android26-clang" -static -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384 \
+            -Wl,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64,--wrap=laxis_studio_launch_services \
+            -x assembler "$work/owner.lxd" "$work/fixture.lxd" -x none "$root/standalone-proof/bionic-test-tls.S" \
+            -Wl,--start-group liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a liblaxis_studio_seed_joint_run.a \
+            liblaxis_android_data_activation.a liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a \
+            liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a liblaxis_studio_seed_boxed_restart_abi_relocations.a \
+            liblaxis_android_loader_frames.a -Wl,--end-group -lz -lm -o "$work/capture.lxc"
+    )
+    if readelf -l "$work/capture.lxc" | grep -q INTERP ||
+       readelf -d "$work/capture.lxc" | grep -q NEEDED; then
+        echo 'Managed capture fixture must be statically linked' >&2
+        exit 1
+    fi
+    a="$work/selected"; b="$work/sibling"
+    mkdir -p -- "$a/nested" "$b"
+    printf '(+ 20 22)' > "$a/nested/unit.lxs"
+    printf '\000\377A\000' > "$a/nested/unit.lxc"
+    printf '(+ 20 22)' > "$b/unit.lxs"
+    ln -s "$a/nested" "$b/escape"
+    ln -s "$a/nested/unit.lxc" "$b/linked.lxc"
+    ln -s "$a/nested/unit.lxs" "$b/linked-source.lxs"
+    cp -- "$a/nested/unit.lxs" "$b/linked.lxs"
+    cp -- "$a/nested/unit.lxc" "$b/linked-source.lxc"
+    cp -- "$a/nested/unit.lxs" "$b/fifo.lxs"
+    mkfifo -- "$b/fifo.lxc"
+    cp -- "$a/nested/unit.lxs" "$b/large.lxs"
+    truncate -s 16385 -- "$b/large.lxc"
+    truncate -s 65537 -- "$b/large-source.lxs"
+    cp -- "$a/nested/unit.lxc" "$b/large-source.lxc"
+    capture_case() { timeout 12 "$qemu" "$work/capture.lxc" "$@"; }
+    capture_case "$a" nested/unit.lxc 0
+    capture_case "$b" unit.lxc -62
+    capture_case "$b" escape/unit.lxc -63
+    capture_case "$b" linked.lxc -63
+    capture_case "$b" linked-source.lxc -63
+    capture_case "$b" fifo.lxc -63
+    capture_case "$b" large.lxc -64
+    capture_case "$b" large-source.lxc -64
+    capture_case "$b" ../selected/nested/unit.lxc -61
+    capture_case "$a" "$a/nested/unit.lxc" -61
+    capture_case "$a" nested/unit.lxs -61
+    printf '%s\n' 'PASS: rooted managed pair capture, raw bytes, sibling isolation, symlinks, and bounds'
     exit 0
 fi
 

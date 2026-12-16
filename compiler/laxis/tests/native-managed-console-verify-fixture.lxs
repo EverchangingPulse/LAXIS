@@ -1,0 +1,33 @@
+; Use the real root-confined saved pair and exact AOT compiler output.
+; A forged or stale .lxc must not publish the trusted operands.
+(defn managed_verify_fixture_run ((root :i64) (name :i64) (expected :i64)) :i64
+    (let ((capture (static_word_buffer 10292)) (output (static_word_buffer 2))
+          (size (managed_fixture_length name)))
+        (let ((read_pair (managed_capture_pair root name size capture)))
+            (if (= read_pair 0)
+                (let ((env (worker_program_bare_open)))
+                    (if (< 0 env)
+                        (let ((ready (managed_verify_prepare_env env)))
+                            (let ((verified (if (< ready 0) ready
+                                               (managed_verify_compile env capture name size output))))
+                            (let ((closed (worker_program_close env)))
+                                (if (if (= verified expected) (= closed 0) 0)
+                                    (if (= verified 0)
+                                        (if (if (= (word_buffer_get output 0 2) 20)
+                                                (= (word_buffer_get output 1 2) 22) 0) 0 82)
+                                        (if (if (= (word_buffer_get output 0 2) 0)
+                                                (= (word_buffer_get output 1 2) 0) 0) 0 83))
+                                    (if (= verified 0) 81 (- 0 verified))))))
+                        84))
+                (if (= read_pair expected) 0 85)))))
+
+(defn managed_verify_fixture_main ((argc :i64) (argv :i64)) :i64
+    (if (= argc 4)
+        (let ((path (word_buffer_get argv 1 argc)) (name (word_buffer_get argv 2 argc))
+              (expected (managed_fixture_integer (word_buffer_get argv 3 argc) 0 10)))
+            (let ((root (managed_fixture_open path 573440 0)))
+                (if (< -1 root)
+                    (let ((checked (managed_verify_fixture_run root name expected)))
+                        (if (= (managed_fixture_close root) 0) checked 86))
+                    87)))
+        88))

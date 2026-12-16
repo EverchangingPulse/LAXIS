@@ -10,7 +10,10 @@
     (list true
         (text+
             (arm64-standalone-reader-unit (read src)
-                '((workspace_owner_word 2 "laxis_workspace_owner_word")
+                '((native_buffer_capability 0 "")
+                  (workspace_owner_word 2 "laxis_workspace_owner_word")
+                  (workspace_capture_copy 3 "memcpy")
+                  (workspace_capture_source_path 7 "laxis_reader_workspace_path_scan")
 
                   (workspace_owner_entry_fd 1 "laxis_workspace_listing_fd")
                   (workspace_owner_get_mode 1 "laxis_workspace_listing_mode")

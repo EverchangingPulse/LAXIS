@@ -1246,7 +1246,7 @@ elif [[ $profile == scalar-owner ]]; then
 elif [[ $profile == workspace-enumeration ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-workspace-enumeration "($(cat "$root/android-runtime/studio-workspace-enumeration.lxs")
 )" > generated.S
-    "$bootstrap" call-task "$work/compiler.lxs" emit-workspace-read-owner "($(cat "$root/android-runtime/studio-workspace-read-owner.lxs")
+    "$bootstrap" call-task "$work/compiler.lxs" emit-workspace-read-owner "($(cat "$root/android-runtime/studio-workspace-read-owner.lxs" "$root/android-runtime/native_managed_console_capture.lxs")
 )" >> generated.S
     "$bootstrap" call-task "$work/compiler.lxs" emit-workspace-write-owner "($(cat "$root/android-runtime/studio-workspace-write-owner.lxs")
 )" >> generated.S

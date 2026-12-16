@@ -1,0 +1,37 @@
+; ARM64 test driver for the production rooted file ownership object.
+; Other than the caller-owned project directory FD, the capture receives
+; no file handles and opens both siblings itself.
+
+(defn capture_fixture_octets ((capture :i64)) :i64
+    (let ((source (managed_capture_source capture)) (image (managed_capture_image capture)))
+        (if (if (= (managed_capture_source_size capture) 9)
+                (= (managed_capture_image_size capture) 4) 0)
+            (if (if (= (literal_byte source 0) 40) (= (literal_byte source 8) 41) 0)
+                (if (if (= (literal_byte image 0) 0) (= (literal_byte image 1) 255) 0)
+                    (if (= (literal_byte image 2) 65) (= (literal_byte image 3) 0) 0)
+                    0)
+                0)
+            0)))
+
+(defn capture_fixture_check ((root :i64) (name :i64) (expected :i64)) :i64
+    (let ((capture (static_word_buffer 10292)) (size (capture_fixture_length name)))
+        (let ((source_dirty (word_buffer_set capture 0 2 7))
+              (image_dirty (word_buffer_set capture 1 2 9)))
+            (let ((status (managed_capture_pair root name size capture)))
+                (if (= status expected)
+                    (if (= status 0)
+                        (if (capture_fixture_octets capture) 0 3)
+                        (if (if (= (managed_capture_source_size capture) 0)
+                                (= (managed_capture_image_size capture) 0) 0) 0 4))
+                    2)))))
+
+(defn capture_fixture_main ((argc :i64) (argv :i64)) :i64
+    (if (= argc 4)
+        (let ((path (word_buffer_get argv 1 argc)) (name (word_buffer_get argv 2 argc))
+              (expected (capture_fixture_integer (word_buffer_get argv 3 argc) 0 10)))
+            (let ((root (capture_fixture_open path 573440 0)))
+                (if (< -1 root)
+                    (let ((checked (capture_fixture_check root name expected)))
+                        (if (= (capture_fixture_close root) 0) checked 6))
+                    5)))
+        1))

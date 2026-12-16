@@ -248,7 +248,7 @@ fi
 # these commands. The canonical selection and all inputs are build-owned.
 if [[ ${1:-} == --project-compile-only-compiler || ${1:-} == --project-named-compile-only-compiler ||
       ${1:-} == --project-compile-only-stage || ${1:-} == --project-named-compile-only-stage ||
-      ${1:-} == --project-module-set-compiler ]]; then
+      ${1:-} == --project-module-set-compiler || ${1:-} == --managed-console-compact-compiler ]]; then
     (( $# == 3 )) || { echo "Expected optional Project mode, bootstrap and output" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)
     managed="$root/integrated/managed"
@@ -283,6 +283,10 @@ if [[ ${1:-} == --project-compile-only-compiler || ${1:-} == --project-named-com
     pending=$(mktemp --tmpdir="$(dirname -- "$output")" .laxis-project-XXXXXXXX)
     if [[ $1 == --project-module-set-compiler ]]; then
         "$bootstrap" call-task "$work/compiler.lxs" emit-project-module-set-compiler-object "$managed" | cat > "$pending"
+    elif [[ $1 == --managed-console-compact-compiler ]]; then
+        "$bootstrap" call-task "$work/compiler.lxs" emit-managed-console-compiler-object \
+            "$root/tests/aot-compact-owner-catalogue.lxd" "$root/integrated" \
+            "$managed/arm64-aot-owned-event-packet.lxs" "$managed/arm64-studio-managed-console-compile.lxs" | cat > "$pending"
     elif [[ $1 == --project-compile-only-compiler ]]; then
         "$bootstrap" call-task "$work/compiler.lxs" emit-project-compiler-object \
             "$root/tests/aot-compact-owner-catalogue.lxd" "$root/integrated" \

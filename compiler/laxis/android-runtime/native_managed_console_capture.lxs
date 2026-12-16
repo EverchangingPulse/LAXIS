@@ -1,0 +1,103 @@
+; Private saved-artifact capture. The retained Console caller supplies a
+; borrowed, authorized project directory FD. No guest can supply that FD.
+; Both buffers remain data; the compiler's authentication runs separately.
+; Workspace: [source length, artifact length], two aligned bounded buffers,
+; then the existing 256-byte path and 128-byte native stat scratch.
+(defn managed_capture_source_limit () :i64 65536)
+(defn managed_capture_image_limit () :i64 16384)
+(defn managed_capture_source ((capture :i64)) :i64 (+ capture 16))
+(defn managed_capture_image ((capture :i64)) :i64 (+ (managed_capture_source capture) (+ (managed_capture_source_limit) 8)))
+(defn managed_capture_scratch ((capture :i64)) :i64 (+ (managed_capture_image capture) (+ (managed_capture_image_limit) 8)))
+(defn managed_capture_bytes () :i64 (+ (managed_capture_scratch 0) 384))
+(defn managed_capture_source_size ((capture :i64)) :i64 (word_buffer_get capture 0 2))
+(defn managed_capture_image_size ((capture :i64)) :i64 (word_buffer_get capture 1 2))
+
+(defn managed_capture_overlaps ((capture :i64) (name :i64) (size :i64)) :i64
+    (if (< name capture)
+        (< capture (+ name size))
+        (< name (+ capture (managed_capture_bytes)))))
+
+(defn managed_capture_path ((capture :i64) (name :i64) (size :i64) (image :i64)) :i64
+    (let ((scratch (managed_capture_scratch capture)))
+        (let ((copied (workspace_capture_copy scratch name size))
+              (terminated (workspace_owner_byte_store scratch size 0))
+              (suffix (workspace_owner_byte_store scratch (- size 1) (if image 99 115))))
+            scratch)))
+
+; Apply the existing source policy to the exact sibling. The original
+; artifact name has identical components and only the final c differs.
+(defn managed_capture_path_ok ((capture :i64) (name :i64) (size :i64)) :i64
+    (if (if (< 4 size) (< size 241) 0)
+        (if (if (= (literal_byte name (- size 4)) 46)
+                (if (= (literal_byte name (- size 3)) 108)
+                    (if (= (literal_byte name (- size 2)) 120)
+                        (= (literal_byte name (- size 1)) 99) 0) 0) 0)
+            (workspace_capture_source_path (managed_capture_path capture name size 0) size 0 0 -1 -1 0)
+            0)
+        0))
+
+(defn managed_capture_read_body ((fd :i64) (data :i64) (offset :i64) (limit :i64)) :i64
+    (if (< offset limit)
+        (let ((count (workspace_owner_read_retry fd (+ data offset) (- limit offset))))
+            (if (< count 0) count
+                (if (= count 0) offset
+                    (managed_capture_read_body fd data (+ offset count) limit))))
+        -64))
+
+(defn managed_capture_open ((root :i64) (capture :i64) (name :i64)
+                           (size :i64) (image :i64)) :i64
+    (let ((scratch (managed_capture_path capture name size image)))
+        (workspace_owner_walk_open root root scratch (+ scratch 256))))
+
+(defn managed_capture_read ((root :i64) (capture :i64) (name :i64)
+                           (size :i64) (image :i64) (data :i64) (limit :i64)) :i64
+    (let ((fd (managed_capture_open root capture name size image)))
+        (if (< fd 0) fd
+            (let ((length (managed_capture_read_body fd data 0 (+ limit 1))))
+                (let ((closed (workspace_owner_close fd)))
+                    (if (= closed 0) length -63))))))
+
+; Reopen the exact rooted siblings after reading both. Require byte-for-byte
+; equality and exact EOF, not timestamp/size alone. The returned bytes
+; are immutable under the owning caller's synchronous borrow.
+(defn managed_capture_matches ((root :i64) (capture :i64) (name :i64)
+                              (size :i64) (image :i64) (data :i64) (length :i64)) :i64
+    (let ((fd (managed_capture_open root capture name size image)))
+        (if (< fd 0) fd
+            (let ((matched (workspace_owner_compare_bytes fd data length)))
+                (let ((closed (workspace_owner_close fd)))
+                    (if (= closed 0)
+                        (if (= matched 1) 0 (if (< matched 0) matched -65))
+                        -63))))))
+
+(defn managed_capture_commit ((root :i64) (capture :i64) (name :i64)
+                             (size :i64) (source :i64) (image :i64)) :i64
+    (let ((source_same (managed_capture_matches root capture name size 0
+                          (managed_capture_source capture) source)))
+        (if (< source_same 0) source_same
+            (let ((image_same (managed_capture_matches root capture name size 1
+                              (managed_capture_image capture) image)))
+                (if (< image_same 0) image_same
+                    (let ((saved (word_buffer_set capture 0 2 source)))
+                        (if (< saved 0) saved (word_buffer_set capture 1 2 image))))))))
+
+(defn managed_capture_pair ((root :i64) (name :i64) (size :i64) (capture :i64)) :i64
+    (if (word_buffer_valid capture (word_div (managed_capture_bytes) 8))
+        (let ((source_length (word_buffer_set capture 0 2 0))
+              (image_length (word_buffer_set capture 1 2 0)))
+            (if (if (if (< -1 root) (< root 2147483648) 0)
+                    (if (if (< 4 size) (< size 241) 0)
+                        (if (if (< 0 name) (< name (- 9223372036854775807 size)) 0)
+                            (= (managed_capture_overlaps capture name size) 0) 0) 0) 0)
+                (if (managed_capture_path_ok capture name size)
+                    (let ((source (managed_capture_read root capture name size 0
+                                     (managed_capture_source capture) (managed_capture_source_limit))))
+                        (if (< 0 source)
+                            (let ((image (managed_capture_read root capture name size 1
+                                            (managed_capture_image capture) (managed_capture_image_limit))))
+                                (if (< 0 image) (managed_capture_commit root capture name size source image)
+                                    (if (< image 0) image -52)))
+                            (if (< source 0) source -52)))
+                    -61)
+                -52))
+        -52))

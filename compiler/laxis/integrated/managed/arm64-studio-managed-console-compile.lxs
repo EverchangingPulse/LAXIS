@@ -1,0 +1,26 @@
+; Owner-private entry. The root has already captured the saved bytes.
+; Accept exactly one full-span literal addition so the artifact covers
+; every saved source byte. Return fresh canonical octets and operands;
+; neither the submitted artifact nor any executable address is input.
+(defn studio-managed-console-compile (entry source)
+    (if (if (string? entry) (string? source) false)
+        (let ((size (text-length source)))
+            (if (if (< 0 size) (< size 1025) false)
+                (let ((parsed (studio-source-forms source)))
+                    (if (car parsed)
+                        (let ((spans (at parsed 1)))
+                            (if (if (cons? spans) (null? (cdr spans)) false)
+                                (let ((span (car spans)))
+                                    (let ((form (at span 2)))
+                                        (if (if (= (car span) 0)
+                                                (if (= (at span 1) size)
+                                                    (arm64-aot-owned-add-form? form) false)
+                                                false)
+                                            (list (arm64-aot-owned-compile-compact-set entry
+                                                      (list (list entry source)))
+                                                (at form 1) (at form 2))
+                                            nil)))
+                                nil))
+                        nil))
+                nil))
+        nil))
