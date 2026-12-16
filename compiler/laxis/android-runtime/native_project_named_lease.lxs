@@ -117,6 +117,46 @@
             -52)
         -52))
 
+; The linker, not the snapshot or a runtime caller, owns this map. The
+; ledger follows the temporary nine-word plan at byte 456 of the sidecar.
+; Its generation and mapping survive failed retirement, but its used byte
+; count (publication) is revoked before the first unmap attempt.
+(defn project_named_link_buffer ((context :i64)) :i64 (+ context 456))
+
+(defn project_named_close_link_buffer ((context :i64) (generation :i64)) :i64
+    (let ((ledger (project_named_link_buffer context)))
+        (let ((saved (word_buffer_get ledger 0 3))
+              (base (word_buffer_get ledger 1 3))
+              (used (word_buffer_get ledger 2 3)))
+            (if (= base 0)
+                (if (if (= saved 0) (= used 0) 0) 0 -52)
+                (if (if (< 0 base) (if (< 0 saved) (= saved generation) 0) 0)
+                    (let ((revoked (word_buffer_set ledger 2 3 0)))
+                        (if (= (project_stage_unmap base 16384) 0)
+                            (let ((released (word_buffer_set ledger 1 3 0)))
+                                (word_buffer_set ledger 0 3 0))
+                            -53))
+                    -52)))))
+
+(defn project_named_open_link_buffer ((context :i64) (owner :i64) (generation :i64)) :i64
+    (if (= (project_compiler_discoverable context owner generation) 1)
+        (let ((ledger (project_named_link_buffer context)))
+            (if (if (= (word_buffer_get ledger 0 3) 0)
+                    (if (= (word_buffer_get ledger 1 3) 0) (= (word_buffer_get ledger 2 3) 0) 0) 0)
+                ; Anonymous private RW only. No fixed address, no execute.
+                (let ((base (project_stage_map 0 16384 3 34 -1 0)))
+                    (if (< 0 base)
+                        (let ((epoch (word_buffer_set ledger 0 3 generation))
+                              (borrowed (word_buffer_set ledger 1 3 base)))
+                            (let ((used (project_named_prepare_link_bytes context owner generation base 16384)))
+                                (if (< 0 used)
+                                    (let ((ready (word_buffer_set ledger 2 3 used))) used)
+                                    (let ((closed (project_named_close_link_buffer context generation)))
+                                        (if (= closed 0) used closed)))))
+                        -53))
+                -52))
+        -52))
+
 ; Use only the fixed Studio snapshot reader. The snapshot is the same boxed
 ; argument that was copied to the child, not a row list supplied by a caller.
 ; A positive result is a compile-only status, not a grant to execute.
@@ -129,6 +169,16 @@
                     (if (= fresh 1) 2 (if (= fresh 0) 3 -52))
                     -52))
             verified)))
+
+; Fixed preparation entry for a future linker, not the compile-only
+; response path. Never let a change to activation requirements turn a
+; successful compile-only verification into a refusal.
+(defn project_named_prepare_fresh_link_buffer ((context :i64) (owner :i64)
+                                              (generation :i64) (capture :i64)) :i64
+    (let ((fresh (project_named_fresh_status context owner generation capture)))
+        (if (= fresh 2)
+            (project_named_open_link_buffer context owner generation)
+            (if (< fresh 0) fresh -52))))
 
 ; Still inside project_profile_enter, before that function revokes the
 ; request nonce. Always drain once a retained context has been acquired.

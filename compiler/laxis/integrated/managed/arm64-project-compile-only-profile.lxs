@@ -165,12 +165,12 @@
                                                        (generation :i64) (capture :i64) (stat :i64)) :i64
                         (project_named_stage_compile_only owner fd project generation capture stat))))
                 ((eq? name 'project_stage_scratch_close)
-                    ; The named verifier borrows the sealed pair in place. It
-                    ; never allocates a scalar scratch map.
+                    ; Named uses its own linker ledger, never scalar scratch.
                     '((defn project_stage_scratch_close ((context :i64) (generation :i64)) :i64
                         (let ((ledger (project_stage_scratch context)))
                             (if (if (= (word_buffer_get ledger 0 2) 0)
-                                    (= (word_buffer_get ledger 1 2) 0) 0) 0 -52)))))
+                                    (= (word_buffer_get ledger 1 2) 0) 0)
+                                (project_named_close_link_buffer context generation) -52)))))
                 ((eq? name 'project_stage_verify)
                     '((defn project_stage_verify ((context :i64) (owner :i64) (generation :i64)) :i64
                         (project_named_verify_current context owner generation))))

@@ -36,6 +36,21 @@
         "3:  ldrb w12,[x9],#1\n    ldrb w13,[x10],#1\n    cmp w12,w13\n    b.ne .Lfail\n"
         "    subs x11,x11,#1\n    b.ne 3b\n"))
 
+(defn named-lease-test-owned-buffer (expected)
+    (text+
+        "    addr x9,.Lprobes\n    str xzr,[x9]\n"
+        "    addr x0,.Lcontext\n    addr x1,.Lowner\n    mov x2,#7\n"
+        "    bl laxis_reader_project_named_open_link_buffer\n"
+        "    mov x9,#" expected "\n    cmp x0,x9\n    b.ne .Lfail\n"
+        "    add x19,x19,#1\n"))
+
+(defn named-lease-test-retire-buffer (generation expected)
+    (text+
+        "    addr x0,.Lcontext\n    mov x1,#" generation "\n"
+        "    bl laxis_reader_project_named_close_link_buffer\n"
+        "    mov x9,#" expected "\n    cmp x0,x9\n    b.ne .Lfail\n"
+        "    add x19,x19,#1\n"))
+
 (defn native-project-named-lease-fixture (unused)
     (let ((sources (direct-test-sources direct-test-leaf direct-test-root)))
         (let ((capture (named-receipt-test-capture sources named-receipt-manifests sources)))
@@ -62,6 +77,28 @@
                     (named-lease-test-copy ".Lowner" 7 ".Laligned" 160 -52)
                     "    addr x9,.Laligned\n    mov x11,#20\n"
                     "4:  ldr x10,[x9],#8\n    cbnz x10,.Lfail\n    subs x11,x11,#1\n    b.ne 4b\n"
+                    "    addr x9,.Lbudget\n    mov x10,#8\n    str x10,[x9]\n"
+                    (named-lease-test-owned-buffer 160)
+                    "    addr x9,.Lcontext+456\n    ldp x10,x11,[x9]\n    ldr x12,[x9,#16]\n"
+                    "    cmp x10,#7\n    b.ne .Lfail\n    cmp x12,#160\n    b.ne .Lfail\n"
+                    "    addr x9,.Lmapped\n    ldr x10,[x9]\n    cmp x10,x11\n    b.ne .Lfail\n"
+                    "    addr x9,.Lnamed_live_image+254\n    ldr w10,[x9]\n"
+                    "    ldr w12,[x11,#48]\n    cmp w10,w12\n    b.ne .Lfail\n"
+                    (named-lease-test-owned-buffer -52)
+                    (named-lease-test-retire-buffer 8 -52)
+                    "    addr x9,.Lunmap_fail\n    mov x10,#1\n    str x10,[x9]\n"
+                    (named-lease-test-retire-buffer 7 -53)
+                    "    addr x9,.Lcontext+456\n    ldp x10,x11,[x9]\n    ldr x12,[x9,#16]\n"
+                    "    cmp x10,#7\n    b.ne .Lfail\n    cbz x11,.Lfail\n    cbnz x12,.Lfail\n"
+                    "    addr x9,.Lunmap_fail\n    str xzr,[x9]\n"
+                    (named-lease-test-retire-buffer 7 0)
+                    (named-lease-test-retire-buffer 7 0)
+                    "    addr x9,.Lcontext+456\n    ldp x10,x11,[x9]\n    ldr x12,[x9,#16]\n"
+                    "    orr x10,x10,x11\n    orr x10,x10,x12\n    cbnz x10,.Lfail\n"
+                    "    addr x9,.Lmapped\n    ldr x10,[x9]\n    cbnz x10,.Lfail\n"
+                    "    addr x9,.Lbudget\n    mov x10,#4\n    str x10,[x9]\n"
+                    (named-lease-test-owned-buffer -52)
+                    "    addr x9,.Lmapped\n    ldr x10,[x9]\n    cbnz x10,.Lfail\n"
                     "    addr x9,.Lbudget\n    mov x10,#8\n    str x10,[x9]\n"
                     (named-lease-test-link-plan ".Lforeign" 7 -52 777)
                     (named-lease-test-link-plan ".Lowner" 8 -52 777)
@@ -98,8 +135,26 @@
                     ".global laxis_test_named_store_byte\nlaxis_test_named_store_byte:\n"
                     "    strb w2,[x0,x1]\n    mov x0,#0\n    ret\n"
 
+                    ; Actual Linux RW anonymous map under QEMU: reject any
+                    ; broader protection or flags at the syscall boundary.
+                    ".global laxis_test_named_map\nlaxis_test_named_map:\n"
+                    "    cbnz x0,.Lmap_bad\n    cmp x1,#16384\n    b.ne .Lmap_bad\n"
+                    "    cmp x2,#3\n    b.ne .Lmap_bad\n    cmp x3,#34\n    b.ne .Lmap_bad\n"
+                    "    cmn x4,#1\n    b.ne .Lmap_bad\n    cbnz x5,.Lmap_bad\n"
+                    "    addr x9,.Lmapped\n    ldr x10,[x9]\n    cbnz x10,.Lmap_bad\n"
+                    "    mov x8,#222\n    svc #0\n    tbnz x0,#63,.Lmap_bad\n"
+                    "    addr x9,.Lmapped\n    str x0,[x9]\n    ret\n"
+                    ".global laxis_test_named_unmap\nlaxis_test_named_unmap:\n"
+                    "    addr x9,.Lmapped\n    ldr x10,[x9]\n    cmp x10,x0\n    b.ne .Lmap_bad\n"
+                    "    cmp x1,#16384\n    b.ne .Lmap_bad\n"
+                    "    addr x9,.Lcontext+472\n    ldr x10,[x9]\n    cbnz x10,.Lmap_bad\n"
+                    "    addr x9,.Lunmap_fail\n    ldr x10,[x9]\n    cbnz x10,.Lmap_bad\n"
+                    "    mov x8,#215\n    svc #0\n    cbnz x0,.Lmap_bad\n"
+                    "    addr x9,.Lmapped\n    str xzr,[x9]\n    ret\n"
+                    ".Lmap_bad: mov x0,#-1\n    ret\n"
                     ".data\n.p2align 3\n.Lowner: .quad 0\n.Lforeign: .quad 0\n"
                     ".Llocked: .quad 1\n.Lbudget: .quad 8\n.Lprobes: .quad 0\n"
+                    ".Lmapped: .quad 0\n.Lunmap_fail: .quad 0\n"
                     ".Lcontext: .quad .Lcontext,.Lowner,7,41,32\n    .skip 72\n"
                     "    .quad 2,.Lcontext,7,.Lcontext+64,.Lnamed_live_image,366,476\n"
                     "    .skip 16216\n.Lplan: .skip 72\n"
