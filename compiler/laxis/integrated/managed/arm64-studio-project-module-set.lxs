@@ -1,0 +1,127 @@
+; Saved native Project Run, with an explicit load graph and pure named
+; i64 functions. This compiler never reads the workspace or runs load.
+; The retained owner must revalidate the captured source before activation.
+(defn studio-project-module-rows? (rows budget)
+    (if (null? rows) true
+        (if (studio-project-named-source? (car rows))
+            (let ((remaining (- budget (text-length (at (car rows) 1)))))
+                (if (< remaining 0) false
+                    (studio-project-module-rows? (cdr rows) remaining)))
+            false)))
+
+(defn studio-project-module-capture? (root capture)
+    (if (if (string? root) (studio-project-named-suffix? root ".lxp") false)
+        (if (if (list? capture) (= (length capture) 4) false)
+            (if (eq? (car capture) true)
+                (let ((sources (at capture 2)) (entry (at capture 1)))
+                    (if (if (list? sources) (if (< 0 (length sources)) (< (length sources) 33) false) false)
+                        (if (studio-project-module-rows? sources 262144)
+                            (if (arm64-control-name-member? entry (map car sources))
+                                (studio-project-named-manifest-prefix? root (at capture 3) sources 32 nil)
+                                false)
+                            false)
+                        false))
+                false)
+            false)
+        false))
+
+(defn studio-project-module-identifier? (name)
+    (if (symbol? name)
+        (if (syntax-contextual? name) false
+            (if (arm64-startup-name? name)
+                (not (if (arm64-boxed-primitive-name? name) true
+                    (arm64-control-name-member? name
+                        '(if do let fn set def defn load quote apply eval host-read host-write))))
+                false))
+        false))
+
+(defn studio-project-module-params? (params seen)
+    (if (null? params) true
+        (if (studio-project-module-identifier? (car params))
+            (if (arm64-control-name-member? (car params) seen) false
+                (studio-project-module-params? (cdr params) (cons (car params) seen)))
+            false)))
+
+(defn studio-project-module-operands? (args params targets depth)
+    (if (null? args) true
+        (if (studio-project-module-expression? (car args) params targets depth)
+            (studio-project-module-operands? (cdr args) params targets depth)
+            false)))
+
+(defn studio-project-module-expression? (form params targets depth)
+    (if (< 48 depth) false
+        (cond
+            ((integer? form) (arm64-phase-i64? form))
+            ((symbol? form) (arm64-control-name-member? form params))
+            ((if (list? form) (cons? form) false)
+                (let ((name (car form)) (args (cdr form)))
+                    (if (if (symbol? name) (not (syntax-contextual? name)) false)
+                        (let ((target (arm64-boxed-target name targets)))
+                            (if (cond
+                                  ((eq? name 'if) (= (length args) 3))
+                                  ((arm64-control-name-member? name '(+ - * = < <= > >=))
+                                      (= (length args) 2))
+                                  ((not (null? target)) (= (length args) (at target 1)))
+                                  (else false))
+                                (studio-project-module-operands? args params targets (+ depth 1))
+                                false))
+                        false)))
+            (else false))))
+
+(defn studio-project-module-merge-targets (base added)
+    (if (null? added) base
+        (let ((row (car added)))
+            (studio-project-module-merge-targets
+                (if (null? (arm64-boxed-target (car row) base)) (cons row base) base)
+                (cdr added)))))
+
+(defn studio-project-module-set-listing (root capture)
+    (arm64-require (studio-project-module-capture? root capture)
+        "Linked Project sources lack exact freshness coverage")
+    (let ((entry (at capture 1)) (sources (at capture 2)))
+        (let ((units (arm64-plan-module-set entry sources))
+              (published (sorted-dictionary)) (names nil)
+              (chunks (array-list)) (index 2) (root-main nil))
+            (arm64-require (= (length units) (length sources)) "Linked Project has an unreachable source")
+            (for/list ((unit-record units))
+                (let ((path (car unit-record)) (targets nil) (locals nil))
+                    (for/list ((action (at unit-record 3)))
+                        (if (eq? (car action) 'load)
+                            (let ((imported (sorted-dictionary-get published (at action 2) nil)))
+                                (arm64-require (not (null? imported)) "Linked Project dependency has no functions")
+                                (set targets (studio-project-module-merge-targets targets imported)))
+                            (let ((definition (at action 2)))
+                                (arm64-require (arm64-phase-form? definition 'defn 4)
+                                    "Linked Project supports named functions, not top-level effects")
+                                (let ((name (at definition 1)) (params (at definition 2)))
+                                    (arm64-require (if (studio-project-module-identifier? name)
+                                            (not (arm64-control-name-member? name names)) false)
+                                        "Invalid or duplicate Linked Project function")
+                                    (arm64-require (if (list? params) (if (< (length params) 8)
+                                            (studio-project-module-params? params nil) false) false)
+                                        "Invalid Linked Project parameters")
+                                    (arm64-require (< index 130) "Linked Project has too many functions")
+                                    (arm64-require (studio-project-module-expression?
+                                            (at definition 3) params targets 0)
+                                        (text+ "Unsupported expression or unresolved local import in " name))
+                                    (array-list-add! chunks
+                                        (arm64-boxed-linked-entry-with-policy definition index targets nil false))
+                                    (let ((target (list name (length params) index nil)))
+                                        (set targets (cons target targets))
+                                        (set locals (cons target locals)))
+                                    (set names (cons name names))
+                                    (set index (+ index 1))))))
+                    (set published (sorted-dictionary-set published path targets))
+                    (if (eq? entry path)
+                        (set root-main (arm64-boxed-target 'main locals)) unit)))
+            (arm64-require (if (null? root-main) false (= (at root-main 1) 0))
+                "Linked Project requires an entry-owned zero-argument main")
+            (let ((listing (text+
+                    "// LAXIS unlinked boxed Project assembly\n"
+                    (apply text+ (array-list->list chunks))
+                    (arm64-boxed-linked-entry-with-state '(defn linked-project-entry () (main))
+                        1 (list root-main) nil)
+                    "\n.text\n.global laxis_studio_selection_entry\n"
+                    ".set laxis_studio_selection_entry,.Llinked_boxed_1\n")))
+                (arm64-require (< (text-length listing) 65537) "Linked Project assembly exceeds 64 KiB")
+                listing))))

@@ -1,0 +1,116 @@
+; Three saved sources. The root and transform both name the math unit;
+; its definitions must be linked once, without sharing unrelated symbols.
+(defn linked-project-test-capture (mode)
+    (let ((math (if (eq? mode "updated")
+                   "(defn scale (x) (* x 4))\n(defn offset (x) (+ x 2))"
+                   (if (eq? mode "missing")
+                       "(defn scale (x) (* x 3))"
+                       (if (eq? mode "cycle")
+                           "(load \"transform.lxs\")\n(defn scale (x) (* x 3))"
+                           "(defn scale (x) (* x 3))\n(defn offset (x) (+ x 2))"))))
+          (transform (if (eq? mode "not-imported")
+                         "(defn transform (x) (- (scale x) (offset x)))"
+                         "(load \"math.lxs\")\n(defn transform (x) (- (scale x) (offset x)))"))
+          (entry "(load \"math.lxs\")\n(load \"transform.lxs\")\n(defn main () (+ (transform 10) (scale 8)))"))
+        (let ((rows (list (list "math.lxs" math) (list "transform.lxs" transform) (list "main.lxs" entry))))
+            (let ((receipts (if (eq? mode "stale")
+                                (cons '("math.lxs" "(defn scale (x) (* x 4))") (cdr rows)) rows)))
+                (list true "main.lxs" rows
+                    (cons '("main.lxp" "(project (name \"linked\"))") receipts))))))
+
+(defn linked-project-test-refused? (mode)
+    (try (do (studio-project-module-set-listing "main.lxp" (linked-project-test-capture mode)) false)
+        (catch condition failure true)))
+
+(defn emit-linked-project-test-listing (mode)
+    (arm64-require (not (linked-project-test-refused? "base")) "Expected genuine linked code")
+    (for/list ((bad '("missing" "cycle" "not-imported" "stale")))
+        (arm64-require (linked-project-test-refused? bad) (text+ "Unexpected linked Project admission: " bad)))
+    (list true (studio-project-module-set-listing "main.lxp" (linked-project-test-capture mode))))
+
+; Run the listing through the real Studio boxed image loader. Only source
+; fixture bytes and the workspace-launch transport below are test-owned.
+(defn linked_project_fixture_value ((owner :i64) (reply :i64) (expected :i64)) :i64
+    (if (< 0 reply)
+        (let ((flag (linked_project_fixture_car owner reply))
+              (tail (linked_project_fixture_cdr owner reply))
+              (arena (linked_project_fixture_arena owner)))
+            (if (if (= (linked_project_fixture_truth owner flag) 1) (< 0 tail) 0)
+                (let ((word (linked_project_fixture_car owner tail)))
+                    (if (= (linked_project_fixture_kind arena word) 3)
+                        (if (= (linked_project_fixture_payload arena word) expected)
+                            (= (linked_project_fixture_cdr owner tail) 0) 0) 0))
+                0))
+        0))
+
+(defn linked_project_fixture_run ((owner :i64)) :i64
+    (let ((lock (linked_project_fixture_lock owner)))
+        (if (= (linked_project_fixture_claim lock) 1)
+            (let ((listing (linked_project_fixture_listing owner)))
+                (let ((reply (if (< 0 listing) (linked_project_fixture_activate owner listing) listing)))
+                    (let ((result (if (linked_project_fixture_value owner reply
+                                          (linked_project_fixture_expected)) 0
+                                      (let ((reported (linked_project_fixture_debug reply))) 4))))
+                        (let ((released (linked_project_fixture_unlock lock)))
+                            (if (= released 0) result 5)))))
+            3)))
+
+(defn linked_project_fixture_workspace ((page :i64) (path :i64)) :i64
+    (let ((fd (linked_project_fixture_open path 16384 0)))
+        (if (< -1 fd)
+            (let ((base (word_buffer_set page 0 3 (+ page 4096)))
+                  (bound (word_buffer_set page 1 3 1048576)))
+                (let ((started (linked_project_fixture_start fd 0 0 0 0 page (+ page 24) 0))
+                      (closed (linked_project_fixture_close fd)))
+                    (if (< started 0) 6
+                        (let ((owner (word_buffer_get page 3 4)))
+                            (let ((result (linked_project_fixture_run owner)))
+                                (let ((retired (linked_project_fixture_destroy owner)))
+                                    (if (= retired 0) result 7)))))))
+            2)))
+
+(defn linked_project_fixture_main ((argc :i64) (argv :i64)) :i64
+    (if (= argc 2)
+        (let ((page (linked_project_fixture_map 0 1052672 3 34 -1 0)))
+            (if (< 0 page)
+                (let ((status (linked_project_fixture_workspace page (word_buffer_get argv 1 2))))
+                    (let ((closed (linked_project_fixture_unmap page 1052672))) status))
+                8))
+        1))
+
+(defn emit-linked-project-test-runner (fixture listing mode)
+    (arm64-require (if (eq? mode "base") true (eq? mode "updated"))
+        "Unsupported native linked Project test mode")
+    (let ((forms (filter (fn (form) (text-prefix? (text+ (at form 1)) "linked_project_fixture_"))
+                      (read (text+ "(" (read-text-file fixture) "\n)")))))
+        (list true (text+
+            (arm64-standalone-reader-unit forms
+                '((native_buffer_capability 0 "")
+                  (linked_project_fixture_car 2 "laxis_reader_native_read_car")
+                  (linked_project_fixture_cdr 2 "laxis_reader_native_read_cdr")
+                  (linked_project_fixture_truth 2 "laxis_reader_native_value_truth")
+                  (linked_project_fixture_arena 1 "laxis_reader_session_owner_arena")
+                  (linked_project_fixture_kind 2 "laxis_arena_kind")
+                  (linked_project_fixture_payload 2 "laxis_arena_scalar_payload")
+                  (linked_project_fixture_lock 1 "laxis_reader_session_owner_lock")
+                  (linked_project_fixture_claim 1 "laxis_worker_reservation_claim")
+                  (linked_project_fixture_unlock 1 "laxis_worker_reservation_unlock")
+                  (linked_project_fixture_activate 2 "laxis_reader_boxed_producer_studio_listing")
+                  (linked_project_fixture_start 8 "laxis_studio_owner_start_json")
+                  (linked_project_fixture_destroy 1 "laxis_studio_owner_destroy")
+                  (linked_project_fixture_listing 1 ".Llinked_project_listing")
+                  (linked_project_fixture_expected 0 ".Llinked_project_expected")
+                  (linked_project_fixture_debug 1 ".Llinked_project_debug")
+                  (linked_project_fixture_open 3 "open") (linked_project_fixture_close 1 "close")
+                  (linked_project_fixture_map 6 "mmap") (linked_project_fixture_unmap 2 "munmap")))
+            ".text\n.global main\n.set main,laxis_reader_linked_project_fixture_main\n"
+            ".Llinked_project_listing:\n    adrp x1,.Llinked_project_bytes\n"
+            "    add x1,x1,:lo12:.Llinked_project_bytes\n"
+            "    ldr x2,=.Llinked_project_bytes_end-.Llinked_project_bytes\n"
+            "    b laxis_native_startup_literal_text\n"
+            ".Llinked_project_expected:\n    mov x0,#" (if (eq? mode "base") 42 60) "\n    ret\n"
+            ".Llinked_project_debug:\n    mov x1,x0\n    adr x0,.Llinked_project_failure\n    b printf\n"
+            ".Llinked_project_failure: .asciz \"Unexpected linked Project reply: %ld\\n\"\n"
+            ".pushsection .rodata\n.Llinked_project_bytes:\n"
+            (apply text+ (map (fn (byte) (text+ "    .byte " byte "\n")) (text->codepoints (read-text-file listing))))
+            ".Llinked_project_bytes_end:\n.popsection\n.section .note.GNU-stack,\"\",%progbits\n"))))
