@@ -9,6 +9,18 @@
         "    addr x9,.Lprobes\n    ldr x10,[x9]\n    cmp x10,#" probes "\n    b.ne .Lfail\n"
         "    add x19,x19,#1\n"))
 
+(defn named-lease-test-link-plan (owner generation expected word)
+    (text+
+        "    addr x9,.Lprobes\n    str xzr,[x9]\n"
+        "    addr x4,.Lplan\n    mov x10,#777\n    str x10,[x4]\n"
+        "    addr x0,.Lcontext\n    addr x1," owner "\n    mov x2,#" generation "\n"
+        "    mov x3,x4\n    bl laxis_reader_project_named_read_link_plan\n"
+        "    mov x9,#" expected "\n    cmp x0,x9\n    b.ne .Lfail\n"
+        "    addr x9,.Lplan\n    ldr x10,[x9]\n    cmp x10,#" word "\n    b.ne .Lfail\n"
+        "    addr x9,.Lcontext\n    add x9,x9,#384\n    mov x11,#9\n"
+        "2:  ldr x10,[x9],#8\n    cbnz x10,.Lfail\n    subs x11,x11,#1\n    b.ne 2b\n"
+        "    add x19,x19,#1\n"))
+
 (defn native-project-named-lease-fixture (unused)
     (let ((sources (direct-test-sources direct-test-leaf direct-test-root)))
         (let ((capture (named-receipt-test-capture sources named-receipt-manifests sources)))
@@ -18,6 +30,15 @@
                     ".text\n.macro addr reg,sym\nadrp \\reg,\\sym\nadd \\reg,\\reg,:lo12:\\sym\n.endm\n"
                     ".global _start\n_start:\n    mov x19,#1\n"
                     (named-lease-test-call ".Lowner" 7 0 4)
+                    (named-lease-test-link-plan ".Lowner" 7 0 91)
+                    (named-lease-test-link-plan ".Lforeign" 7 -52 777)
+                    (named-lease-test-link-plan ".Lowner" 8 -52 777)
+                    "    addr x9,.Lbudget\n    mov x10,#2\n    str x10,[x9]\n"
+                    (named-lease-test-link-plan ".Lowner" 7 -52 777)
+                    "    addr x9,.Lbudget\n    mov x10,#8\n    str x10,[x9]\n"
+                    "    addr x9,.Lcontext\n    mov x10,#1\n    str x10,[x9,#112]\n"
+                    (named-lease-test-link-plan ".Lowner" 7 -52 777)
+                    "    addr x9,.Lcontext\n    mov x10,#2\n    str x10,[x9,#112]\n"
                     (named-lease-test-call ".Lforeign" 7 -52 0)
                     (named-lease-test-call ".Lowner" 8 -52 0)
                     "    addr x9,.Llocked\n    str xzr,[x9]\n"
@@ -46,6 +67,7 @@
                     ".Llocked: .quad 1\n.Lbudget: .quad 8\n.Lprobes: .quad 0\n"
                     ".Lcontext: .quad .Lcontext,.Lowner,7,41,32\n    .skip 72\n"
                     "    .quad 2,.Lcontext,7,.Lcontext+64,.Lnamed_live_image,366,476\n"
+                    "    .skip 16216\n.Lplan: .skip 72\n"
                     (named-native-test-bytes "live_image" image)
                     ; named-native-test-bytes pads the 366-byte image to 368.
                     "    .skip 16016\n"

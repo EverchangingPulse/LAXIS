@@ -14,3 +14,39 @@
                             matched -52))
                     -52)))
         -52))
+
+; The Project sidecar owns 16 KiB. Its existing verifier storage ends at
+; byte 384. This nine-word scratch holds no pointer or durable receipt.
+(defn project_named_plan_copy ((scratch :i64) (out :i64) (index :i64)) :i64
+    (if (= index 9) 0
+        (let ((saved (word_buffer_set out index 9 (word_buffer_get scratch index 9))))
+            (if (= saved 0) (project_named_plan_copy scratch out (+ index 1)) -53))))
+
+(defn project_named_plan_clear ((scratch :i64) (index :i64)) :i64
+    (if (= index 9) 0
+        (let ((cleared (word_buffer_set scratch index 9 0)))
+            (project_named_plan_clear scratch (+ index 1)))))
+
+; This private borrower still holds the same Studio owner lock. It returns
+; only data-relative offsets, never a view or permission to activate. The
+; consumer must prove source freshness on the exact retained capture.
+(defn project_named_read_link_plan ((context :i64) (owner :i64)
+                                   (generation :i64) (out :i64)) :i64
+    (if (= (project_compiler_discoverable context owner generation) 1)
+        (let ((receipt (project_compiler_receipt context)) (scratch (+ context 384)))
+            (let ((base (word_buffer_get receipt 4 7))
+                  (image_size (word_buffer_get receipt 5 7))
+                  (packet_size (word_buffer_get receipt 6 7)))
+                (if (if (word_buffer_valid out 9)
+                        (if (pco_disjoint out 72 context 16384)
+                            (if (pco_disjoint out 72 owner (project_profile_extent))
+                                (if (pco_disjoint out 72 base 32768)
+                                    (pco_disjoint context 16384 base 32768) 0) 0) 0) 0)
+                    (let ((plan (project_named_link_geometry base image_size
+                                  (+ base 16384) packet_size scratch)))
+                        (let ((result (if (if (= plan 0)
+                                               (= (project_compiler_discoverable context owner generation) 1) 0)
+                                          (project_named_plan_copy scratch out 0) -52)))
+                            (let ((cleared (project_named_plan_clear scratch 0))) result)))
+                    -52)))
+        -52))
