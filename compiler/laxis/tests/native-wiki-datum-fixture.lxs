@@ -1,0 +1,192 @@
+(defn wd_assert ((test :i64) (code :i64)) :i64
+    (if test 0 (wd_exit code)))
+
+(defn wd_nth ((arena :i64) (list :i64) (index :i64)) :i64
+    (if (= index 0) (wd_car arena list)
+        (wd_nth arena (wd_cdr arena list) (- index 1))))
+
+(defn wd_pair_count ((arena :i64) (value :i64)) :i64
+    (if (= (wd_kind arena value) 2)
+        (+ 1 (+ (wd_pair_count arena (wd_car arena value))
+                (wd_pair_count arena (wd_cdr arena value)))) 0))
+
+(defn wd_payload_at ((arena :i64) (list :i64) (index :i64)) :i64
+    (wd_payload arena (wd_nth arena list index)))
+
+(defn wd_status ((arena :i64) (reply :i64) (valid :i64) (code :i64)) :i64
+    (wd_assert (if (< 0 reply) (= (wd_payload_at arena reply 0) valid) 0) code))
+
+(defn wd_span ((arena :i64) (rows :i64) (start :i64) (end :i64)) :i64
+    (let ((span (wd_car arena rows)))
+        (if (= (wd_payload_at arena span 0) start)
+            (= (wd_payload_at arena span 1) end) 0)))
+
+(defn wd_bad_spans ((env :i64) (arena :i64) (fixture :i64) (end :i64)) :i64
+    (if (= fixture end) 0
+        (let ((result (wd_spans env (wd_source arena fixture)))
+              (offset (if (= fixture 11) 10 (if (= fixture 12) 9 7))))
+            (let ((status (wd_status arena result 0 11))
+                  (position (wd_assert (= (wd_payload_at arena result 1) offset) 12)))
+                (wd_bad_spans env arena (+ fixture 1) end)))))
+
+(defn wd_spans_test ((env :i64) (arena :i64)) :i64
+    (let ((reply (wd_spans env (wd_source arena 0)))
+          (empty (wd_spans env (wd_source arena 1)))
+          (overflow (wd_spans env (wd_source arena 2))))
+        (let ((ok (wd_status arena reply 1 13))
+              (empty_ok (wd_status arena empty 1 14))
+              (empty_list (wd_assert (= (wd_nth arena empty 1) 0) 15))
+              (capacity (wd_assert (= overflow -53) 16)))
+            (let ((rows (wd_nth arena reply 1)))
+                (let ((a (wd_assert (wd_span arena rows 12 27) 17))
+                      (b (wd_assert (wd_span arena (wd_cdr arena rows) 28 38) 18))
+                      (c (wd_assert (wd_span arena (wd_cdr arena (wd_cdr arena rows)) 39 56) 19))
+                      (end (wd_assert (= (wd_cdr arena (wd_cdr arena (wd_cdr arena rows))) 0) 20)))
+                    (wd_bad_spans env arena 3 13))))))
+
+(defn wd_bad_strings ((env :i64) (arena :i64) (fixture :i64)) :i64
+    (if (= fixture 24) 0
+        (let ((value (wd_source arena fixture)) (before (word_buffer_get arena 0 1)))
+            (let ((result (wd_string env value 0 (wd_size arena value))))
+                (let ((rejected (wd_assert (= result -52) 21))
+                      (atomic (wd_assert (= (word_buffer_get arena 0 1) before) 22)))
+                    (wd_bad_strings env arena (+ fixture 1)))))))
+
+(defn wd_string_bounds ((env :i64) (source :i64) (end :i64)) :i64
+    (let ((negative (wd_assert (= (wd_string env source -1 end) -52) 23))
+          (underflow (wd_assert (= (wd_string env source 8 -9223372036854775808) -52) 24))
+          (overshoot (wd_assert (= (wd_string env source 8 (+ end 7)) -52) 25)))
+        (wd_assert (= (wd_string env source 8 (- end 1)) -52) 26)))
+
+(defn wd_strings_test ((env :i64) (arena :i64)) :i64
+    (let ((source (wd_source arena 13)) (empty_source (wd_source arena 14)))
+        (let ((end (- (wd_size arena source) 6)))
+            (let ((decoded (wd_string env source 8 end)) (empty (wd_string env empty_source 0 2)))
+                (let ((decoded_ok (wd_assert (if (< 0 decoded) (wd_matches arena decoded 15 0) 0) 27))
+                      (empty_ok (wd_assert (if (< 0 empty) (= (wd_size arena empty) 0) 0) 28))
+                      (bounds (wd_string_bounds env source end)))
+                    (wd_bad_strings env arena 16))))))
+
+(defn wd_form_value ((arena :i64) (rows :i64) (index :i64)) :i64
+    (wd_nth arena (wd_nth arena rows index) 2))
+
+(defn wd_prefix_test ((arena :i64) (rows :i64)) :i64
+    (let ((quote_value (wd_form_value arena rows 0))
+          (values (wd_form_value arena rows 1)))
+        (let ((quoted (wd_nth arena quote_value 1)))
+            (let ((a (wd_assert (= (wd_payload_at arena (wd_car arena rows) 0) 10) 31))
+                  (b (wd_assert (wd_matches arena (wd_nth arena quote_value 0) 30 1) 32))
+                  (c (wd_assert (wd_matches arena (wd_nth arena quoted 0) 31 1) 33))
+                  (d (wd_assert (= (wd_payload_at arena quoted 1) 42) 34))
+                  (e (wd_assert (wd_matches arena (wd_cdr arena (wd_cdr arena quoted)) 32 1) 35))
+                  (f (wd_assert (if (= (wd_kind arena (wd_nth arena values 0)) 4)
+                                    (= (wd_payload_at arena values 0) 1) 0) 36))
+                  (g (wd_assert (if (= (wd_kind arena (wd_nth arena values 1)) 4)
+                                    (= (wd_payload_at arena values 1) 0) 0) 37))
+                  (h (wd_assert (if (= (wd_kind arena (wd_nth arena values 2)) 14)
+                                    (= (wd_nth arena values 3) 0) 0) 38))
+                  (i (wd_assert (wd_matches arena (wd_nth arena values 4) 33 0) 39))
+                  (j (wd_assert (wd_matches arena (wd_nth arena (wd_form_value arena rows 2) 0) 34 1) 40))
+                  (k (wd_assert (wd_matches arena (wd_nth arena (wd_form_value arena rows 3) 0) 35 1) 41))
+                  (l (wd_assert (wd_matches arena (wd_nth arena (wd_form_value arena rows 4) 0) 36 1) 42))
+                  (m (wd_assert (= (wd_payload arena (wd_form_value arena rows 5)) -16) 43)))
+                (wd_assert (= (wd_nth arena rows 6) 0) 44)))))
+
+(defn wd_forms_test ((env :i64) (arena :i64)) :i64
+    (let ((forms (wd_forms env (wd_source arena 24)))
+          (identities (wd_forms env (wd_source arena 25)))
+          (decimal (wd_forms env (wd_source arena 26)))
+          (bad (wd_forms env (wd_source arena 27)))
+          (range (wd_forms env (wd_source arena 28))))
+        (let ((a (wd_status arena forms 1 45))
+              (b (wd_status arena identities 1 46))
+              (c (wd_status arena decimal 1 47))
+              (d (wd_status arena bad 0 48))
+              (e (wd_status arena range 0 49)))
+            (let ((datum (wd_form_value arena (wd_nth arena decimal 1) 1))
+                  (identity_rows (wd_nth arena identities 1)))
+                (let ((a (wd_assert (= (wd_kind arena datum) 9) 50))
+                      (b (wd_assert (= (wd_payload arena datum) 4609434218613702656) 51))
+                      (c (wd_assert (= (wd_payload_at arena bad 1) 5) 52))
+                      (d (wd_assert (= (wd_payload_at arena range 1) 4) 53))
+                      (e (wd_assert (= (wd_form_value arena identity_rows 0)
+                                        (wd_form_value arena identity_rows 1)) 54))
+                      (f (wd_assert (= (wd_payload arena (wd_form_value arena identity_rows 2))
+                                        -9223372036854775808) 55))
+                      (g (wd_assert (= (wd_payload arena (wd_form_value arena identity_rows 3))
+                                        9223372036854775807) 56)))
+                    (wd_prefix_test arena (wd_nth arena forms 1)))))))
+
+(defn wd_every_term ((env :i64) (arena :i64) (rows :i64)) :i64
+    (if (= rows 0) 0
+        (let ((kind (wd_term env (wd_car arena (wd_car arena rows)))))
+            (let ((ok (wd_assert (if (< 0 kind) (= (wd_payload arena kind) 1) 0) 61)))
+                (wd_every_term env arena (wd_cdr arena rows))))))
+
+(defn wd_dictionary_test ((env :i64) (arena :i64) (rows :i64) (entries :i64)) :i64
+    (let ((dictionary (wd_dictionary env rows)) (entry (wd_car arena rows)))
+        (let ((key (wd_car arena entry)) (missing (wd_source arena 37)))
+            (let ((query (if entries key (wd_source arena 38))))
+                (let ((created (wd_assert (< 0 dictionary) 62))
+                      (found (wd_assert (= (wd_dict_get env dictionary query) (wd_cdr arena entry)) 63))
+                      (present (wd_assert (= (wd_payload arena (wd_dict_contains env dictionary query)) 1) 64))
+                      (absent (wd_assert (= (wd_dict_get env dictionary missing) 0) 65))
+                      (default (wd_assert (= (wd_dict_default env dictionary missing key) key) 66))
+                      (terms (if entries 0 (wd_every_term env arena rows))))
+                    (let ((duplicate (wd_pair env entry (wd_pair env entry 0))))
+                        (wd_assert (< (wd_dictionary env duplicate) 0) 67)))))))
+
+(defn wd_catalogue_test ((env :i64) (arena :i64) (entries :i64)) :i64
+    (let ((source (wd_source arena (if entries 58 59))))
+        (let ((size (wd_assert (if entries (< 32768 (wd_size arena source)) 1) 68))
+              (datum (wd_read env source))
+              (label (if entries 40 41)))
+            (let ((ok (wd_assert (if (< 0 datum) (= (word_buffer_get env 9 2311) 0) 0) 69))
+                  (metadata (wd_nth arena datum 1))
+                  (label_row (wd_nth arena datum 2)))
+                (let ((tag (wd_assert (wd_matches arena (wd_nth arena datum 0) 39 1) 70))
+                      (name (wd_assert (wd_matches arena (wd_nth arena metadata 1) label 1) 71))
+                      (text (wd_assert (wd_matches arena (wd_nth arena label_row 1) label 0) 72))
+                      (size_ok (wd_assert (= (wd_pair_count arena datum) (if entries 1509 1189)) 73)))
+                    (wd_dictionary_test env arena (wd_nth arena (wd_nth arena datum 3) 1) entries))))))
+
+(defn wd_wiki_refusal ((env :i64) (arena :i64) (index :i64)) :i64
+    (let ((source (wd_source arena index)))
+        (let ((before (word_buffer_get arena 0 1)))
+            (let ((rejected (wd_assert (< (wd_read env source) 0) 74)))
+                (wd_assert (if (= (word_buffer_get env 9 2311) 0)
+                               (= before (word_buffer_get arena 0 1)) 0) 75)))))
+
+(defn wd_terms_test ((env :i64) (arena :i64) (i :i64)) :i64
+    (if (= i 54) 0
+        (let ((valid (wd_term env (wd_source arena i)))
+              (expected (if (if (= i 44) 1 (if (= i 47) 1 (if (= i 49) 1 (= i 53)))) 1 0)))
+            (let ((ok (wd_assert (if (< 0 valid) (= (wd_payload arena valid) expected) 0) 76)))
+                (wd_terms_test env arena (+ i 1))))))
+
+(defn wd_wiki_test ((env :i64) (arena :i64)) :i64
+    (let ((entries (wd_catalogue_test env arena 1)) (terms (wd_catalogue_test env arena 0)))
+        (let ((bad_lxd (wd_wiki_refusal env arena 42)) (bad_value (wd_wiki_refusal env arena 43))
+              (lower (wd_lower env (wd_source arena 54))) (bad (wd_source arena 56))
+              (tokens (wd_words env (wd_source arena 57))))
+            (let ((lowered (wd_assert (wd_matches arena lower 55 0) 77))
+                  (same (wd_assert (= lower (wd_lower env lower)) 78))
+                  (bad_lower (wd_assert (< (wd_lower env bad) 0) 79))
+                  (words (wd_assert (= (wd_pair_count arena tokens) 3) 80))
+                  (word1 (wd_assert (wd_matches arena (wd_nth arena tokens 0) 60 0) 81))
+                  (word2 (wd_assert (wd_matches arena (wd_nth arena tokens 1) 61 0) 82))
+                  (word3 (wd_assert (wd_matches arena (wd_nth arena tokens 2) 62 0) 83))
+                  (bad_words (wd_assert (< (wd_words env bad) 0) 84)))
+                (wd_terms_test env arena 44)))))
+
+(defn wd_run () :i64
+    (let ((arena (wd_map 0 1310752 3 34 -1 0))
+          (env (static_word_buffer 2311)) (frames (static_word_buffer 32))
+          (rows (static_word_buffer 1024)))
+        (let ((mapped (wd_assert (< 0 arena) 1)))
+            (let ((a (wd_assert (= (wd_arena_init arena 1310752 8192 1048576) 0) 2)))
+                (let ((b (wd_assert (= (wd_env_init env arena frames 16 rows 256) 0) 3)))
+                    (let ((spans (wd_spans_test env arena))
+                          (strings (wd_strings_test env arena))
+                          (forms (wd_forms_test env arena)))
+                        (wd_wiki_test env arena)))))))

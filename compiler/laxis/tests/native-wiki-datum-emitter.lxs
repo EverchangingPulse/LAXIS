@@ -1,0 +1,92 @@
+(defn wd_literal_bytes (value)
+    (if (string? value) (arm64-startup-text-bytes (text->codepoints value)) value))
+
+(defn wd_data_rows ()
+    (list
+        "; comment \r\n(defn π (x) x)\n'(1 . two)\n[false \"a\\u2603\"]\n"
+        "; comment only" ':many
+        "(good)\n[bad)" "(good)\n#@unknown 42" "(good)\n(1 . 2 3)"
+        '(40 103 111 111 100 41 10 128)
+        '(40 103 111 111 100 41 10 192 175)
+        '(40 103 111 111 100 41 10 226 130)
+        '(40 103 111 111 100 41 10 237 160 128)
+        '(40 103 111 111 100 41 10 244 144 128 128)
+        '(59 32 118 97 108 105 100 32 207 128 128)
+        '(34 118 97 108 105 100 32 207 128 128 34)
+        ";before \"line\nπ 🌍\\b\\r\\t\\f\\n\\\"\\\\\\u2603\\uD83C\\uDF0D\\U0001f600\\u0000\" after"
+        "\"\"" (text+ "line\nπ 🌍\b\r\t\f\n\"\\☃🌍😀" (codepoints->text '(0)))
+        "\"\\/\"" "\"\\uD800\"" "\"\\uDC00\"" "\"\\U00110000\""
+        "\"\\uD800\\u2603\"" '(34 192 175 34) "\"one\" \"two\"" "\"\\\""
+        "; heading\n'(foo 42 . bar) [true false unit nil \"x\\n\"] `x ,x ,@x -0x10"
+        "same same -9223372036854775808 9223372036854775807"
+        "123 1.5" "(ok) (bad" "123 1e99999" ':unused
+        "quote" "foo" "bar" "x\n" "quasiquote" "unquote" "unquote-splicing"
+        "this-is-not-a-wiki-term" "array" "lxd" "wiki-entries" "wiki-terms"
+        "(lxd) (extra)" "(lxd (payload (prefix 17)))"
+        "a b" "a  b" "A" "[]" " é" "é" "a.b" "a " "" "kind?"
+        "LAxIS É Λ" "laxis É Λ" '(192 128) " (IF?) +É, A/B."
+        ':entries ':terms "if?" "+É" "a/b"))
+
+(defn wd_emit_bytes (bytes)
+    (if (null? bytes) ""
+        (text+ ".byte " (car bytes) "\n" (wd_emit_bytes (cdr bytes)))))
+
+(defn wd_emit_data (rows i)
+    (if (null? rows) ""
+        (let ((datum (car rows)))
+            (text+ ".Lwd_data" i ":\n"
+                (cond
+                    ((eq? datum ':many) ".rept 1025\n.byte 49, 32\n.endr\n")
+                    ((eq? datum ':entries) ".incbin \"wiki-entries.lxd\"\n")
+                    ((eq? datum ':terms) ".incbin \"wiki-terms.lxd\"\n")
+                    ((eq? datum ':unused) "")
+                    (true (wd_emit_bytes (wd_literal_bytes datum))))
+                ".Lwd_end" i ":\n" (wd_emit_data (cdr rows) (+ i 1))))))
+
+(defn wd_emit_table (rows i)
+    (if (null? rows) ""
+        (text+ ".quad .Lwd_data" i ", .Lwd_end" i " - .Lwd_data" i "\n"
+            (wd_emit_table (cdr rows) (+ i 1)))))
+
+(defn emit-native-wiki-datum-fixture (path)
+    (let ((rows (wd_data_rows)))
+        (list true (text+
+            (arm64-standalone-reader-unit (read (text+ "(" (read-text-file path) "\n)"))
+                '((native_buffer_capability 0 "")
+                  (wd_car 2 "laxis_arena_car") (wd_cdr 2 "laxis_arena_cdr")
+                  (wd_size 2 "laxis_native_text_size") (wd_kind 2 "laxis_arena_kind")
+                  (wd_payload 2 "laxis_arena_scalar_payload")
+                  (wd_pair 3 "laxis_native_startup_pair")
+                  (wd_spans 2 "laxis_reader_native_source_spans")
+                  (wd_forms 2 "laxis_reader_native_source_forms")
+                  (wd_string 4 "laxis_reader_native_source_string")
+                  (wd_read 2 "laxis_native_wiki_read_data")
+                  (wd_lower 2 "laxis_reader_native_wiki_lower")
+                  (wd_words 2 "laxis_reader_native_wiki_words")
+                  (wd_term 2 "laxis_reader_native_wiki_term_p")
+                  (wd_dictionary 2 "laxis_reader_native_dictionary_from_pairs")
+                  (wd_dict_get 3 "laxis_reader_native_dictionary_get")
+                  (wd_dict_default 4 "laxis_reader_native_dictionary_get_default")
+                  (wd_dict_contains 3 "laxis_reader_native_dictionary_contains")
+                  (wd_arena_init 4 "laxis_arena_init")
+                  (wd_env_init 6 "laxis_environment_init")
+                  (wd_source 2 "wd_source_data") (wd_matches 4 "wd_expect_data")
+                  (wd_exit 1 "exit") (wd_map 6 "mmap")))
+            ".text\n.global main\nmain:\n    b laxis_reader_wd_run\n"
+            ".global laxis_native_studio_workspace_read\nlaxis_native_studio_workspace_read:\n"
+            "    mov x0,#99\n    b exit\n"
+            "wd_source_data:\n"
+            "    adrp x9,.Lwd_table\n    add x9,x9,:lo12:.Lwd_table\n"
+            "    add x9,x9,x1,lsl #4\n    ldp x1,x2,[x9]\n    b laxis_arena_text\n"
+            "wd_expect_data:\n    stp x19,x30,[sp,#-32]!\n    str x2,[sp,#16]\n"
+            "    cbz x3,.Lwd_text\n    bl laxis_arena_symbol_view\n    b .Lwd_compare\n"
+            ".Lwd_text:\n    bl laxis_arena_text_view\n"
+            ".Lwd_compare:\n    cbz x0,.Lwd_mismatch\n    ldr x2,[sp,#16]\n"
+            "    adrp x9,.Lwd_table\n    add x9,x9,:lo12:.Lwd_table\n"
+            "    add x9,x9,x2,lsl #4\n    ldp x10,x2,[x9]\n"
+            "    cmp x1,x2\n    b.ne .Lwd_mismatch\n    mov x1,x10\n"
+            "    bl memcmp\n    cmp w0,#0\n    cset x0,eq\n    b .Lwd_finish\n"
+            ".Lwd_mismatch:\n    mov x0,#0\n.Lwd_finish:\n    ldp x19,x30,[sp],#32\n    ret\n"
+            ".section .rodata\n" (wd_emit_data rows 0)
+            ".section .data.rel.ro.local,\"aw\",%progbits\n.p2align 3\n.Lwd_table:\n"
+            (wd_emit_table rows 0)))))
