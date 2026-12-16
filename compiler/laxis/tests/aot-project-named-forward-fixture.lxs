@@ -1,0 +1,104 @@
+; Prelink only the known compiler-owned unary-forward fixture. No runtime
+; file loading, executable mapping, or authority to run general images.
+(defn named-forward-test-word (bytes offset)
+    (+ (+ (at bytes offset) (* 256 (at bytes (+ offset 1))))
+       (+ (* 65536 (at bytes (+ offset 2))) (* 16777216 (at bytes (+ offset 3))))))
+
+(defn named-forward-test-assembly (bytes from count)
+    (apply text+ (map (fn (i) (text+ "    .inst " (named-forward-test-word bytes (+ from (* i 4))) "\n"))
+        (range 0 count))))
+
+(defn emit-named-forward-test-runtime (source)
+    (let ((forms (read (text+ "(" (read-text-file source) "\n)"))))
+        (list true (arm64-standalone-reader-unit forms
+            '((native_buffer_capability 0 "")
+              (project_named_forward_live 3 "laxis_reader_project_compiler_discoverable")
+              (project_named_forward_leaf 2 "laxis_test_named_forward_leaf"))))))
+
+(defn named-forward-test-bad-invoke (target operand count site)
+    (text+
+        "    bl .Lreset\n    mov x9,#2\n    str x9,[x21,#32]\n"
+        "    mov x0,x21\n    mov x1,#" target "\n    " operand "\n"
+        "    mov x3,#" count "\n    mov x4,#" site "\n"
+        "    bl laxis_reader_project_named_forward_invoke\n"
+        "    cbz x0,.Lfail\n    ldr x9,[x21,#40]\n    cmn x9,#52\n    b.ne .Lfail\n"
+        "    add x19,x19,#1\n"))
+
+(defn emit-named-forward-test (image)
+    (let ((bytes (read (text+ "(" (read-text-file image) "\n)"))))
+        (assert-equal 366 (length bytes))
+        (assert-equal 9 (named-forward-test-word bytes 47))
+        (assert-equal 28 (named-forward-test-word bytes 178))
+        (assert-equal 0 (named-forward-test-word bytes 362))
+        (list true (text+
+            ".text\n.macro addr dest,sym\n adrp \\dest,\\sym\n add \\dest,\\dest,:lo12:\\sym\n.endm\n"
+            ".global _start\n_start:\n    mov x19,#1\n"
+            ; Actual root and actual identity leaf, including a signed input.
+            "    addr x21,.Lframe\n    addr x22,.Ltable\n    mov x0,x21\n    mov x1,x22\n    bl .Lroot\n"
+            "    cbnz x0,.Lfail\n    ldr x9,[x21,#32]\n    cmp x9,#3\n    b.ne .Lfail\n"
+            "    ldr x9,[x21,#56]\n    cmn x9,#42\n    b.ne .Lfail\n    ldr x9,[x21,#64]\n    cbnz x9,.Lfail\n"
+            "    add x19,x19,#1\n"
+            "    bl .Lreset\n    mov x9,#42\n    str x9,[x21,#48]\n"
+            "    mov x0,x21\n    mov x1,x22\n    bl .Lroot\n    cbnz x0,.Lfail\n"
+            "    ldr x9,[x21,#56]\n    cmp x9,#42\n    b.ne .Lfail\n"
+            ; A frame is single invocation; the entry cannot repeat with
+            ; its previous published result or reuse the captured peer.
+            "    mov x0,x21\n    mov x1,x22\n    bl .Lroot\n    cbz x0,.Lfail\n"
+            "    ldr x9,[x21,#56]\n    cbnz x9,.Lfail\n    add x19,x19,#1\n"
+            ; Wrong site before the binding guard, then confirm subsequent
+            ; calls do not overwrite the retained first failure.
+            "    bl .Lreset\n    mov x0,x21\n    mov x1,#2\n    bl laxis_reader_project_named_forward_guard\n"
+            "    cbz x0,.Lfail\n    ldr x9,[x21,#40]\n    cmn x9,#52\n    b.ne .Lfail\n"
+            "    mov x0,x21\n    mov x1,#1\n    bl laxis_reader_project_named_forward_guard\n"
+            "    cbz x0,.Lfail\n    ldr x9,[x21,#40]\n    cmn x9,#52\n    b.ne .Lfail\n"
+            "    add x19,x19,#1\n"
+            ; Guarded frame still refuses an operand pointer outside this
+            ; exact prelinked site, without trying to read that address.
+            (named-forward-test-bad-invoke 1 "mov x2,#16" 1 3)
+            (named-forward-test-bad-invoke 0 "addr x2,.Lroot+108" 1 3)
+            (named-forward-test-bad-invoke 1 "addr x2,.Lroot+108" 2 3)
+            (named-forward-test-bad-invoke 1 "addr x2,.Lroot+108" 1 2)
+            ; Let both actual guards and pre-call ownership pass. Revoke
+            ; at the post-call probe and verify no result is published.
+            "    bl .Lreset\n    addr x9,.Lcalls\n    str xzr,[x9]\n"
+            "    addr x9,.Lbudget\n    mov x10,#6\n    str x10,[x9]\n"
+            "    mov x0,x21\n    mov x1,x22\n    bl .Lroot\n    cbz x0,.Lfail\n"
+            "    ldr x9,[x21,#40]\n    cmn x9,#52\n    b.ne .Lfail\n"
+            "    ldp x9,x10,[x21,#56]\n    orr x9,x9,x10\n    cbnz x9,.Lfail\n"
+            "    addr x9,.Lleaf_count\n    ldr x10,[x9]\n    cmp x10,#3\n    b.ne .Lfail\n"
+            "    mov x19,#0\n.Lfail:\n    mov x0,x19\n    mov x8,#93\n    svc #0\n"
+            ".Lreset:\n    stp xzr,xzr,[x21,#32]\n    stp xzr,xzr,[x21,#56]\n    ret\n"
+            ; Fixed leaf target. The one live value is installed in its
+            ; logical slot zero before calling the actual compiler bytes.
+            ".global laxis_test_named_forward_leaf\nlaxis_test_named_forward_leaf:\n"
+            "    stp x19,x30,[sp,#-32]!\n    mov x19,x1\n    str x0,[sp,#16]\n"
+            "    addr x9,.Lleaf_count\n    ldr x10,[x9]\n    add x10,x10,#1\n    str x10,[x9]\n"
+            "    add x0,sp,#16\n    addr x1,.Ltable\n    bl .Lleaf\n"
+            "    cbnz x0,1f\n    ldr x9,[sp,#16]\n    str x9,[x19]\n"
+            "1:  ldp x19,x30,[sp],#32\n    ret\n"
+            ".p2align 4\n.Lleaf:\n" (named-forward-test-assembly bytes 91 9)
+            ".p2align 4\n.Lroot:\n" (named-forward-test-assembly bytes 254 28)
+            ; Preserve the actual retained-controller semantics in this unit
+            ; while simulating only the external lock and file scope query.
+            ".global laxis_test_named_locked\nlaxis_test_named_locked:\n"
+            "    addr x9,.Lowner\n    cmp x0,x9\n    cset x0,eq\n    ret\n"
+            ".global laxis_test_named_live\nlaxis_test_named_live:\n"
+            "    addr x9,.Lowner\n    cmp x0,x9\n    b.ne .Ldeny\n    cmp x1,#31\n    b.ne .Ldeny\n"
+            "    cmp x2,#41\n    b.ne .Ldeny\n    cmp x3,#7\n    b.ne .Ldeny\n"
+            "    addr x9,.Lcalls\n    ldr x10,[x9]\n    add x10,x10,#1\n    str x10,[x9]\n"
+            "    addr x9,.Lbudget\n    ldr x9,[x9]\n    cmp x10,x9\n    cset x0,ls\n    ret\n"
+            ".Ldeny:\n    mov x0,#0\n    ret\n"
+            ; Imports in the reused lease unit are not called in the
+            ; prelinked fixture. They fail closed rather than map or store.
+            ".global laxis_test_named_map,laxis_test_named_unmap,laxis_test_named_store_byte\n"
+            "laxis_test_named_map:\nlaxis_test_named_unmap:\nlaxis_test_named_store_byte:\n"
+            "    mov x0,#-1\n    ret\n"
+            ".section .rodata\n.p2align 3\n.Ltable:\n    .skip 288\n"
+            "    .quad laxis_reader_project_named_forward_guard\n    .skip 32\n"
+            "    .quad laxis_reader_project_named_forward_invoke\n"
+            ".data\n.p2align 4\n.Lowner: .quad 0\n.Lcalls: .quad 0\n.Lbudget: .quad 32\n.Lleaf_count: .quad 0\n"
+            ".Lframe: .quad .Lcontext,.Lowner,7,.Lroot+108,0,0,-42,0,0\n"
+            ".Lcontext: .quad .Lcontext,.Lowner,7,41,32\n    .skip 72\n"
+            "    .quad 2,.Lcontext,7,.Lcontext+64,.Lsealed,366,476\n"
+            "    .skip 16216\n.p2align 4\n.Lsealed:\n    .skip 32768\n"
+            ".section .note.GNU-stack,\"\",%progbits\n"))))

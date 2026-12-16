@@ -1,0 +1,63 @@
+; Private prototype for a prelinked, compiler-owned unary forwarder.
+; This is not a loader, nor a frame for arbitrary named Project artifacts.
+; The fixed linked owner must provide the exact operand address in its own
+; immutable root and supply one fixed leaf. No artifact can supply a thunk
+; or leaf address. The Studio launch profiles do not select this frame.
+;
+; Words: context, owner, generation, operand, phase, first error,
+;        input value, published result, private leaf result.
+; Both values are opaque machine words; no coercion or unboxing is done.
+
+(defn project_named_forward_current ((frame :i64)) :i64
+    (project_named_forward_live (word_buffer_get frame 0 9)
+                               (word_buffer_get frame 1 9)
+                               (word_buffer_get frame 2 9)))
+
+(defn project_named_forward_refuse ((frame :i64) (reason :i64)) :i64
+    (if (= (word_buffer_get frame 4 9) -1) 1
+        (let ((failed (word_buffer_set frame 4 9 -1))
+              (saved (word_buffer_set frame 5 9 reason))
+              (revoked (word_buffer_set frame 7 9 0)))
+            (let ((erased (word_buffer_set frame 8 9 0))) 1))))
+
+; Thunk 36 receives a compiler site number. In this fixed profile, site 1
+; admits the imported binding under current owner; site 2 is the local read
+; for the value in slot 0, not a second callable or value slot.
+(defn project_named_forward_guard ((frame :i64) (site :i64)) :i64
+    (if (word_buffer_valid frame 9)
+        (let ((phase (word_buffer_get frame 4 9)))
+            (if (if (= phase 0) (= site 1) (if (= phase 1) (= site 2) 0))
+                (if (= (project_named_forward_current frame) 1)
+                    (word_buffer_set frame 4 9 site)
+                    (project_named_forward_refuse frame -52))
+                (project_named_forward_refuse frame -52)))
+        1))
+
+(defn project_named_forward_fixed_call ((frame :i64)) :i64
+    (let ((cleared (word_buffer_set frame 8 9 0)))
+        (let ((called (project_named_forward_leaf (word_buffer_get frame 6 9) (+ frame 64))))
+            (if (= called 0)
+                (if (= (project_named_forward_current frame) 1)
+                    (let ((published (word_buffer_set frame 7 9 (word_buffer_get frame 8 9)))
+                          (erased (word_buffer_set frame 8 9 0)))
+                        (word_buffer_set frame 4 9 3))
+                    (project_named_forward_refuse frame -52))
+                (project_named_forward_refuse frame -53)))))
+
+; Thunk 41 uses the five-argument compiler ABI, including the invocation
+; site in x4. Compare the pointer to the owner-pinned address before reading
+; the single encoded slot index. Status 0 is not the language-level result.
+(defn project_named_forward_invoke ((frame :i64) (target :i64) (operand :i64)
+                                   (count :i64) (site :i64)) :i64
+    (if (word_buffer_valid frame 9)
+        (if (if (= (word_buffer_get frame 4 9) 2)
+                (if (= target 1) (if (= count 1) (= site 3) 0) 0) 0)
+            (if (if (< 0 operand)
+                    (if (= operand (word_buffer_get frame 3 9))
+                        (= (project_named_forward_current frame) 1) 0) 0)
+                (if (= (literal_byte operand 0) 0)
+                    (project_named_forward_fixed_call frame)
+                    (project_named_forward_refuse frame -52))
+                (project_named_forward_refuse frame -52))
+            (project_named_forward_refuse frame -52))
+        1))
