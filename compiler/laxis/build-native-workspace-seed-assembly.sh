@@ -255,6 +255,7 @@ if [[ ${1:-} == --project-compile-only-compiler || ${1:-} == --project-named-com
 fi
 profile=0
 project_compile_only=false
+project_named_native_run=false
 assets=false
 owned_console_assets=false
 sparse_queue=false
@@ -312,6 +313,15 @@ elif [[ ${1:-} == --production-joint-run || ${1:-} == --production-joint-run-and
             { echo "Project compile-only requires the regular joint profile alone" >&2; exit 2; }
         project_compile_only=true
         shift
+    elif [[ ${1:-} == --with-project-named-native-run ]]; then
+        [[ $joint_call_task == false && $assets == false ]] ||
+            { echo "Named Project native Run requires the regular joint profile alone" >&2; exit 2; }
+        project_named_native_run=true
+        shift
+    fi
+    if [[ ${1:-} == --with-project-compile-only || ${1:-} == --with-project-named-native-run ]]; then
+        echo "Choose one Project profile" >&2
+        exit 2
     fi
 elif [[ ${1:-} == --production-mixed-retention || ${1:-} == --production-mixed-retention-worker-assembly ]]; then
     profile=3
@@ -332,7 +342,7 @@ elif [[ ${1:-} == --first-stage ]]; then
 fi
 window_preview_owner=false
 if [[ ${1:-} == --with-window-preview-owner ]]; then
-    if [[ $joint_call_task != true || $assets == true || $project_compile_only == true ]]; then
+    if [[ $joint_call_task != true || $assets == true || $project_compile_only == true || $project_named_native_run == true ]]; then
         echo "Window Preview owner requires the separate plain retained joint/tasks profile" >&2
         exit 2
     fi
@@ -348,7 +358,7 @@ if [[ ${1:-} == --with-native-random ]]; then
     native_random=true
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-window-preview-owner] [--with-native-random] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only | --with-project-named-native-run] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-window-preview-owner] [--with-native-random] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 # The stock retained Console owns Window resources. Borrowed and
 # asset-enabled session families keep their existing interpreter layout.
 window_console=false
@@ -567,11 +577,18 @@ fi
         printf '%s\n' '(defn launch-console-transcript? () false)'
     fi
     cat "$managed/arm64-studio-method-bindings.lxs"; printf '\n'
-    if [[ $project_compile_only == true ]]; then
+    if [[ $project_compile_only == true || $project_named_native_run == true ]]; then
         cat -- "$managed/arm64-project-compile-only-profile.lxs"; printf '\n'
+    fi
+    if [[ $project_compile_only == true ]]; then
         printf '%s\n' '(defn launch-project-compile-only? () true)'
     else
         printf '%s\n' '(defn launch-project-compile-only? () false)'
+    fi
+    if [[ $project_named_native_run == true ]]; then
+        printf '%s\n' '(defn launch-project-named-native-run? () true)'
+    else
+        printf '%s\n' '(defn launch-project-named-native-run? () false)'
     fi
     cat "$root/android-runtime/arm64_real_power_kernel.lxs"; printf '\n'
     cat "$root/android-runtime/arm64_worker_platform.lxs"; printf '\n'
@@ -1368,6 +1385,9 @@ fi
                                                     ((if (launch-project-compile-only?)
                                                          (eq? name 'studio-project-compile-only-result) false)
                                                         (list (project-compile-only-bridge-target)))
+                                                    ((if (launch-project-named-native-run?)
+                                                         (eq? name 'studio-project-named-native-run-result) false)
+                                                        (list (project-named-native-run-bridge-target)))
                                                     ((eq? name 'studio-console-native-load-asset)
                                                         '((studio-console-raw-load-asset 2 2099)))
                                                     ((eq? name 'studio-console-native-save-asset)
@@ -4476,8 +4496,10 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
             (entry (arm64-boxed-entry-definition definitions "studio-entry" nil))
             (helpers (launch-helpers-with-private
                         (launch-transcript-definitions
-                            (if (launch-project-compile-only?)
-                                (project-compile-only-select-boxed definitions) definitions)
+                            (cond
+                                ((launch-project-named-native-run?) (project-profile-select-boxed definitions true))
+                                ((launch-project-compile-only?) (project-compile-only-select-boxed definitions))
+                                (else definitions))
                             assets?) bindings
                         (append (launch-scalar-groups)
                             '((studio-refactor-closed-body studio-refactor-closed-expression)
@@ -4548,8 +4570,10 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                     (launch_entry 2 "laxis_studio_launch_entry")
                     (launch_report 4 "laxis_studio_launch_report")))
               (at helpers 1)
-              (if (launch-project-compile-only?)
-                  (at (project-compile-only-picked-boxed-targets targets) 1) "")
+              (cond
+                  ((launch-project-named-native-run?) (at (project-profile-picked-boxed-targets targets true) 1))
+                  ((launch-project-compile-only?) (at (project-compile-only-picked-boxed-targets targets) 1))
+                  (else ""))
               (arm64-boxed-linked-entry-with-state
                   (cons 'defn (cons 'studio-launch-entry (cdr (cdr entry)))) 0 targets bindings)
               ".text\n.global laxis_aot_studio_entry\n.hidden laxis_aot_studio_entry\n"

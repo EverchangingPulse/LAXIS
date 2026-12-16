@@ -2,6 +2,44 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
+# Focused workspace replay through an already-linked ARM64 Studio CLI.
+# The stale mode takes the matching test-only freshness-wrap executable.
+if [[ ${1:-} == --named-project-workspace-cli ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --named-project-workspace-cli LAXIS_BOOTSTRAP QEMU_AARCH64 STUDIO_CLI MODE" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
+    fixture="$root/tests/native-named-project-workspace-unit.lxs"
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mode=$5
+    case "$mode" in
+        stock|native-run|native-stale) entry=zero-entry ;;
+        fresh|stale|native-refused) entry=entry ;;
+        scalar) entry=scalar-entry ;;
+        *) echo "Invalid Named Project replay mode: $mode" >&2; exit 2 ;;
+    esac
+    project="$work/projects/cli"
+    mkdir -p "$project/modules/util" "$project/src"
+    write_fixture() { "$bootstrap" call-task "$fixture" emit-native-named-project-workspace-file "$1"; }
+    if [[ $mode == scalar ]]; then
+        write_fixture scalar-project >"$project/cli.lxp"
+    else
+        write_fixture project >"$project/cli.lxp"
+        write_fixture module >"$project/modules/util/util.lxd"
+        write_fixture dependency >"$project/src/util.lxs"
+    fi
+    content=$(write_fixture "$entry")
+    printf '%s' "$content" >"$project/src/main.lxs"
+    timeout 120 "$qemu" "$cli" studio-request "$work" switch-project cli '' \
+        project-menu '' "$content" file-command run-project-plan "$content" \
+        panel Console "$content" >"$work/reply.lxd"
+    if [[ $mode == native-stale || $mode == stale ]]; then
+        grep -Fxq '; changed after compiling' "$project/src/util.lxs"
+    fi
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" "$fixture" >"$work/verify.lxs"
+    "$bootstrap" call-task "$work/verify.lxs" verify-native-named-project-workspace "$work/reply.lxd" "$mode"
+    exit 0
+fi
 if [[ ${1:-} == --condition-outer-owner-object ]]; then
     (( $# == 3 || $# == 5 )) || { echo "Usage: $0 --condition-outer-owner-object LLVM_BIN LAXIS_BOOTSTRAP [STUDIO_BUILD QEMU_AARCH64]" >&2; exit 2; }
     llvm=$(realpath -- "$2"); bootstrap=$(realpath -- "$3")

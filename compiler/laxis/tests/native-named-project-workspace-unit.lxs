@@ -10,6 +10,11 @@
                 (text+ '(project (name "cli") (version "1.0.0") (entry "src/main.lxs")
                     (sources ("src/main.lxs")) (dependencies ()) (modules ("util"))
                     (exports ()) (profiles ((Debug mixed) (Release mixed))) (tests ()))))
+            ((eq? kind "scalar-project")
+                (text+ '(project (name "cli") (version "1.0.0") (entry "src/main.lxs")
+                    (sources ("src/main.lxs")) (dependencies ()) (modules ())
+                    (exports ()) (profiles ((Debug mixed) (Release mixed))) (tests ()))))
+            ((eq? kind "scalar-entry") "(* 6 7)")
             ((eq? kind "module")
                 (text+ '(lxd (kind module) (name "util")
                     (payload (module (name "util") (version "1.0.0") (entry "")
@@ -19,7 +24,10 @@
             ((eq? kind "entry")
                 (text+ "(load \"projects/cli/src/util.lxs\")\n"
                     "(defn local-import (x) (dependency-leaf x))"))
-            (else (error "Expected project, module, dependency, or entry")))))
+            ((eq? kind "zero-entry")
+                (text+ "(load \"projects/cli/src/util.lxs\")\n"
+                    "(defn main () (dependency-leaf -52))"))
+            (else (error "Unknown Named Project fixture kind")))))
 
 ; Native test boundary only: mutate a real saved file at the fixed
 ; freshness entry, after the child has sealed the compiled image.
@@ -68,6 +76,15 @@
             (named-project-workspace-has-text? (cdr datum) text))
         (eq? datum text)))
 
+(defn named-project-workspace-console? (datum expected)
+    (if (cons? datum)
+        (let ((items (laxon-items datum)))
+            (if (if (> (length items) 3) (eq? (car items) "console") false)
+                (eq? (at items 3) expected)
+                (if (named-project-workspace-console? (car datum) expected) true
+                    (named-project-workspace-console? (cdr datum) expected))))
+        false))
+
 ; Apply this to switch-project, project-menu, file-command run-project-plan,
 ; then panel Console. Pass the unchanged editor text with the last three
 ; events; an empty editor buffer is a real edit, not an omitted argument.
@@ -76,10 +93,13 @@
                      ((eq? mode "stock") "Project Run needs a linked native image for project dependencies.\n")
                      ((eq? mode "fresh") "Project compiled for verification only; not run.\n")
                      ((eq? mode "stale") "Project inputs changed during compile-only verification; not run.\n")
-                     (else (error "Expected stock, fresh, or stale")))))
+                     ((eq? mode "native-run") "-52\n")
+                     ((eq? mode "scalar") "42\n")
+                     ((if (eq? mode "native-refused") true (eq? mode "native-stale"))
+                         "Project native Run refused or its saved inputs changed.\n")
+                     (else (error "Unknown Named Project workspace replay mode")))))
         (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
             (assert-equal 4 (length rows))
             (assert-equal true (named-project-workspace-has-text? (at rows 1) "Run project with dependencies"))
-            (assert-equal true (named-project-workspace-has-text? (at rows 3) expected))
-            (assert-equal false (named-project-workspace-has-text? rows "Project run succeeded"))
+            (assert-equal true (named-project-workspace-console? (at rows 3) expected))
             (list true (text+ "Native named Project workspace: " mode)))))

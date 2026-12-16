@@ -34,6 +34,18 @@
       (defn studio-project-run-plan (root)
          (studio-project-run-plan-by root (fn (snapshot) (studio-project-compile-only-result snapshot))))))
 
+(defn project-named-native-run-boxed-declarations ()
+    '((defn studio-project-compile-only-snapshot-fresh? (snapshot)
+         (if (car snapshot) (studio-project-input-fresh? (at snapshot 3)) false))
+      (defn studio-project-named-native-run-result (snapshot)
+         (let ((value (studio-owned-project-named-zero-run (ps-root) snapshot)))
+             (if (null? value)
+                 (list false "Project native Run refused or its saved inputs changed.")
+                 (list true value))))
+      (defn studio-project-run-plan (root)
+         (studio-project-run-plan-by root
+             (fn (snapshot) (studio-project-named-native-run-result snapshot))))))
+
 ; Explicitly selected by the private profile only. No fixed stock allocation
 ; is probed for the Project pointer; the optional owner sizes first.
 (defn project-compile-only-owner-definitions (forms)
@@ -68,8 +80,22 @@
 ; Both labels below are generated for this selected profile, never accepted
 ; from the workspace. The compile bridge preserves env/argv/arity registers.
 (defn project-compile-only-boxed-aliases (compile-index root-index freshness-index)
+    (project-profile-boxed-aliases compile-index root-index freshness-index false))
+
+(defn project-profile-boxed-aliases (bridge-index root-index freshness-index named-run?)
     (text+
-        ".text\n.Llinked_boxed_" compile-index ":\n    b laxis_reader_project_profile_boxed_compile_only\n"
+        ".text\n.Llinked_boxed_" bridge-index ":\n"
+        (if named-run?
+            ; Native status and boxed value are disjoint. Only the exact
+            ; owner refusals become nil; other errors unwind as before.
+            (text+ "    stp x29,x30,[sp,#-16]!\n"
+                   "    bl laxis_reader_project_profile_boxed_named_zero_run\n"
+                   "    ldp x29,x30,[sp],#16\n"
+                   "    cmn x0,#51\n    b.eq 1f\n"
+                   "    cmn x0,#52\n    b.eq 1f\n"
+                   "    cmn x0,#53\n    b.ne 2f\n"
+                   "1:  mov x0,#0\n2:  ret\n")
+            "    b laxis_reader_project_profile_boxed_compile_only\n")
         ".global laxis_project_profile_current_root\n.hidden laxis_project_profile_current_root\n"
         ".set laxis_project_profile_current_root,.Llinked_boxed_" root-index "\n"
         ".p2align 2\n.global laxis_project_named_snapshot_fresh\n.hidden laxis_project_named_snapshot_fresh\n"
@@ -82,9 +108,13 @@
         ".size laxis_project_named_snapshot_fresh,.-laxis_project_named_snapshot_fresh\n"))
 
 (defn project-compile-only-select-boxed (forms)
+    (project-profile-select-boxed forms false))
+
+(defn project-profile-select-boxed (forms named-run?)
     (apply append (map (fn (form)
         (if (eq? (at form 1) 'studio-project-run-plan)
-            (project-compile-only-boxed-declarations)
+            (if named-run? (project-named-native-run-boxed-declarations)
+                (project-compile-only-boxed-declarations))
             (list form)))
         forms)))
 
@@ -139,19 +169,26 @@
 (defn project-compile-only-bridge-target ()
     '(studio-owned-project-compile-only 2 2160 "native Project compile-only bridge"))
 
+(defn project-named-native-run-bridge-target ()
+    '(studio-owned-project-named-zero-run 2 2161 "native Project zero-argument Run bridge"))
+
 (defn project-compile-only-picked-boxed-targets (targets)
-    (let ((initial (arm64-boxed-target 'studio-owned-project-compile-only targets))
+    (project-profile-picked-boxed-targets targets false))
+
+(defn project-profile-picked-boxed-targets (targets named-run?)
+    (let ((bridge (if named-run? (project-named-native-run-bridge-target)
+                                     (project-compile-only-bridge-target))))
+    (let ((initial (arm64-boxed-target (car bridge) targets))
           (root (arm64-boxed-target 'ps-root targets))
           (freshness (arm64-boxed-target 'studio-project-compile-only-snapshot-fresh? targets)))
-        (arm64-require (not (null? root)) "Project compile-only profile requires its compiled ps-root")
-        (arm64-require (not (null? freshness)) "Project compile-only profile requires its compiled freshness predicate")
-        (arm64-require (null? initial) "Duplicate private Project compile-only ABI target")
-        (let ((bridge (project-compile-only-bridge-target)))
-            (let ((index (at bridge 2)))
-                (arm64-require (null? (filter (fn (target) (= (at target 2) index)) targets))
-                    "Project compile-only ABI label overlaps another definition")
-                (list (append targets (list bridge))
-                    (project-compile-only-boxed-aliases index (at root 2) (at freshness 2)))))))
+        (arm64-require (not (null? root)) "Project profile requires its compiled ps-root")
+        (arm64-require (not (null? freshness)) "Project profile requires its compiled freshness predicate")
+        (arm64-require (null? initial) "Duplicate private Project ABI target")
+        (let ((index (at bridge 2)))
+            (arm64-require (null? (filter (fn (target) (= (at target 2) index)) targets))
+                "Project profile ABI label overlaps another definition")
+            (list (append targets (list bridge))
+                (project-profile-boxed-aliases index (at root 2) (at freshness 2) named-run?))))))
 
 (defn project-compile-only-named-stage (forms)
     (apply append (map (fn (form)
