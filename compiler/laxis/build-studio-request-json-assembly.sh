@@ -13,6 +13,7 @@ case ${1:-} in
     --studio-json-owner-probe) profile=json-owner-probe; shift ;;
     --studio-session-owner) profile=session-owner; shift ;;
     --joint-studio-session-owner) profile=joint-session-owner; shift ;;
+    --joint-condition-session-owner) profile=joint-condition-session-owner; shift ;;
     --joint-window-preview-session-owner) profile=joint-window-preview-session-owner; shift ;;
     --joint-project-compile-only-session-owner) profile=joint-project-session-owner; shift ;;
     --studio-session-owner-probe) profile=session-owner-probe; shift ;;
@@ -25,7 +26,7 @@ if [[ ${1:-} == --retained-service-capacity ]]; then
     retained_capacity=true
     shift
 fi
-if (( $# != 2 )); then echo "Usage: $0 [--standalone-app|--standalone-launch-owner|--standalone-owner-retained|--standalone-owner-retained-test|--standalone-owner-capacity-test|--standalone-owner-services|--studio-json-owner|--studio-json-owner-probe|--studio-session-owner|--joint-studio-session-owner|--joint-window-preview-session-owner|--studio-session-owner-probe|--sparse-studio-session-owner|--text-view] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--standalone-app|--standalone-launch-owner|--standalone-owner-retained|--standalone-owner-retained-test|--standalone-owner-capacity-test|--standalone-owner-services|--studio-json-owner|--studio-json-owner-probe|--studio-session-owner|--joint-studio-session-owner|--joint-condition-session-owner|--joint-window-preview-session-owner|--studio-session-owner-probe|--sparse-studio-session-owner|--text-view] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -68,6 +69,11 @@ cd "$work"
                         (quote plain-joint-tasks))
                     (arm64-studio-window-preview-input-payload
                         (read utf8) (read dispatch) requests (quote plain-joint-tasks)))))'
+        fi
+        if [[ $profile == joint-condition-session-owner ]]; then
+            cat -- "$managed/arm64-studio-condition-session-owner.lxs"
+            printf '%s\n' '(defn emit-joint-condition-session-owner (src joint selected)
+                (list true (arm64-studio-session-owner-with-condition src (read joint) (read selected))))'
         fi
         if [[ $profile == joint-project-session-owner ]]; then
             cat -- "$managed/arm64-project-compile-only-profile.lxs"
@@ -409,6 +415,17 @@ if [[ $profile == joint-window-preview-session-owner ]]; then
 .xword laxis_window_preview_worker_v1 - .
 .popsection
 ASM
+    sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
+    exit
+fi
+if [[ $profile == joint-condition-session-owner ]]; then
+    runtime="$root/android-runtime"
+    "$bootstrap" call-task "$work/compiler.lxs" emit-joint-condition-session-owner \
+        "($(cat "$runtime/native_timer_event_layout.lxs" "$runtime/studio_session_owner.lxs" "$runtime/studio-console-transcript-owner.lxs" "$runtime/studio-console-transcript-wire-lease.lxs")
+)" "($(cat "$runtime/studio_session_joint_run.lxs")
+)" "($(cat "$runtime/studio_session_condition_selected.lxs")
+)" > generated.S
+    test -s generated.S
     sed '$ {/^[[:space:]]*$/d;}' generated.S > "$out"
     exit
 fi

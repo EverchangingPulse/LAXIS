@@ -2,6 +2,37 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
+if [[ ${1:-} == --condition-selected-owner ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --condition-selected-owner LLVM_BIN LAXIS_BOOTSTRAP" >&2; exit 2; }
+    llvm=$(realpath -- "$2"); bootstrap=$(realpath -- "$3")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    driver="$root/build-studio-request-json-assembly.sh"
+    for profile in joint-studio-session-owner joint-condition-session-owner; do
+        bash "$driver" "--$profile" "$bootstrap" "$work/$profile.lxd"
+        "$llvm/aarch64-linux-android26-clang" -c -x assembler "$work/$profile.lxd" -o "$work/$profile.lxc"
+    done
+    stock=$("$llvm/llvm-readelf" --symbols --wide "$work/joint-studio-session-owner.lxc")
+    selected=$("$llvm/llvm-readelf" --symbols --wide "$work/joint-condition-session-owner.lxc")
+    ! grep -q 'laxis_reader_session_condition_' <<< "$stock"
+    for entry in selected_run close_attachment original_destroy request_active; do
+        awk -v sym="laxis_reader_session_condition_$entry" '
+            $8 == sym && $6 == "HIDDEN" && $7 != "UND" { found = 1 }
+            END { exit !found }
+        ' <<< "$selected"
+    done
+    for target in condition_outer_enter condition_outer_attach condition_outer_detach condition_outer_retry condition_selected_locked_reply; do
+        awk -v sym="laxis_reader_$target" '$8 == sym && $7 == "UND" { found = 1 } END { exit !found }' <<< "$selected"
+    done
+    ! grep -q 'session_condition_dispatch' <<< "$selected"
+    awk '$8 == "laxis_reader_session_owner_request_locked" && $7 != "UND" { found = 1 }
+        END { exit !found }' <<< "$selected"
+    for entry in session_condition_bytes studio_owner_session_request studio_owner_session_destroy; do
+        awk -v sym="laxis_reader_$entry" '$8 == sym && $7 != "UND" { found = 1 } END { exit !found }' <<< "$selected"
+    done
+    echo "PASS: Selected Conditions owner uses stock dispatch and private scoped runtime bindings"
+    exit 0
+fi
 if [[ ${1:-} == --condition-selected-entry ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --condition-selected-entry LLVM_BIN QEMU_AARCH64 LAXIS_BOOTSTRAP" >&2; exit 2; }
     llvm=$(realpath -- "$2"); qemu=$(realpath -- "$3"); bootstrap=$(realpath -- "$4")

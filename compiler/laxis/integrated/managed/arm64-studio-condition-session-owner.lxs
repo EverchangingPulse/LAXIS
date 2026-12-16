@@ -1,0 +1,73 @@
+; Build-only retained Conditions owner. Do not select this for a stock,
+; sparse, Project, or Preview seed. Their allocation contracts differ.
+(defn condition-session-owner-named (forms name)
+    (filter (fn (form) (eq? (at form 1) name)) forms))
+
+(defn condition-session-owner-start-call (form)
+    (if (cons? form)
+        (if (eq? (car form) 'quote) form
+            (if (= form '(session_owner_start_ready owner args local))
+                '(session_condition_start_ready owner args local)
+                (cons (condition-session-owner-start-call (car form))
+                      (condition-session-owner-start-call (cdr form)))))
+        form))
+
+(defn condition-session-owner-rename (form name)
+    (cons 'defn (cons name (cdr (cdr form)))))
+
+(defn condition-session-owner-declarations (forms selected)
+    (arm64-require (= (condition-session-owner-named forms 'session_owner_bytes)
+                       '((defn session_owner_bytes () :i64 (+ (session_joint_record 0) 224))))
+        "Conditions needs an unmodified retained joint-owner extent")
+    (for/list ((name '(session_owner_start_fd session_owner_start_ready
+                        session_owner_request_locked studio_owner_session_request
+                        studio_owner_session_destroy)))
+        (arm64-require (= (length (condition-session-owner-named forms name)) 1)
+            (text+ "Conditions expected exactly one joint owner declaration: " name)))
+    (let ((start (car (condition-session-owner-named forms 'session_owner_start_fd))))
+        (arm64-require (not (= start (condition-session-owner-start-call start)))
+            "Conditions expected the fixed joint-owner start call"))
+    (append
+        (apply append (map (fn (form)
+            (let ((name (at form 1)))
+                (cond
+                    ((eq? name 'session_owner_bytes)
+                        '((defn session_owner_bytes () :i64 (session_condition_bytes))))
+                    ((eq? name 'session_owner_start_fd) (list (condition-session-owner-start-call form)))
+                    ((eq? name 'studio_owner_session_request) nil)
+                    ((eq? name 'studio_owner_session_destroy)
+                        (list (condition-session-owner-rename form 'session_condition_original_destroy)))
+                    (else (list form)))))
+            forms))
+        (map (fn (form)
+            (let ((name (at form 1)))
+                (cond
+                    ((eq? name 'session_condition_request)
+                        (condition-session-owner-rename form 'studio_owner_session_request))
+                    ((eq? name 'session_condition_destroy)
+                        (condition-session-owner-rename form 'studio_owner_session_destroy))
+                    (else form))))
+            selected)))
+
+(defn arm64-studio-session-owner-with-condition (src joint selected)
+    (arm64-require (not (null? joint)) "Conditions needs the exact retained joint owner")
+    (text+
+        (arm64-studio-session-owner-with-overlay src false joint false
+            (fn (forms) (condition-session-owner-declarations forms selected))
+            '((condition_outer_allocate 0 "laxis_reader_condition_outer_allocate")
+              (condition_outer_attach 2 "laxis_reader_condition_outer_attach")
+              (condition_outer_close 1 "laxis_reader_condition_outer_close")
+              (condition_outer_detach 2 "laxis_reader_condition_outer_detach")
+              (condition_outer_enter 2 "laxis_reader_condition_outer_enter")
+              (condition_outer_leave 2 "laxis_reader_condition_outer_leave")
+              (condition_outer_leave_image 3 "laxis_reader_condition_outer_leave_image")
+              (condition_outer_retry 2 "laxis_reader_condition_outer_retry")
+              (condition_selected_locked_reply 2 "laxis_reader_condition_selected_locked_reply")))
+        ".hidden laxis_reader_session_condition_original_destroy\n"
+        (apply text+ (map (fn (form)
+            (let ((name (at form 1)))
+                (if (if (eq? name 'session_condition_request) true
+                        (eq? name 'session_condition_destroy))
+                    ""
+                    (text+ ".hidden laxis_reader_" name "\n"))))
+            selected))))

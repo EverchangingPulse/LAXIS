@@ -57,23 +57,13 @@
         (let ((detached (session_condition_close_attachment owner)))
             (if (= detached 0) (session_condition_original_destroy owner) detached))))
 
-(defn session_condition_request_locked ((owner :i64) (args :i64) (consume :i64)
-                                        (context :i64)) :i64
-    (let ((wire (session_owner_wire_begin owner consume)))
-        (if (< wire 0) wire
-            (let ((value (session_condition_dispatch owner (session_owner_fd owner) args context)))
-                (let ((result (if (< value 0) value
-                                  (session_owner_consume consume (session_owner_arena owner)
-                                       value (word_buffer_get args 8 9)))))
-                    (session_owner_wire_finish owner wire result))))))
-
 (defn session_condition_request_active ((owner :i64) (args :i64) (consume :i64)
                                         (context :i64)) :i64
     (let ((entered (condition_outer_enter context owner)))
         (if (= entered 0)
             (let ((lock (session_owner_lock owner)))
                 (if (= (session_owner_claim lock) 1)
-                    (let ((result (session_condition_request_locked owner args consume context)))
+                    (let ((result (session_owner_request_locked owner args consume)))
                         (let ((generation (word_buffer_get (session_joint_generation owner) 0 1)))
                             (let ((unlocked (session_owner_unlock lock)))
                                 (let ((left (if (< 0 generation)
@@ -97,7 +87,7 @@
                     (session_condition_request_active owner args consume context)
                     (let ((lock (session_owner_lock owner)))
                         (if (= (session_owner_claim lock) 1)
-                            (let ((result (session_condition_request_locked owner args consume 0)))
+                            (let ((result (session_owner_request_locked owner args consume)))
                                 (let ((unlocked (session_owner_unlock lock))) result))
                             -50))))
             -3)))
