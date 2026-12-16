@@ -217,15 +217,18 @@ if [[ ${1:-} == --project-compile-only-compiler || ${1:-} == --project-named-com
             cat -- "$managed/arm64-project-compile-only-profile.lxs"
         fi
     ) > "$work/compiler.lxs"
+    # Stream via cat so write failures cannot be hidden by the bootstrap's
+    # buffered stdout; pipefail also preserves compilation failures.
+    pending=$(mktemp --tmpdir="$(dirname -- "$output")" .laxis-project-XXXXXXXX)
     if [[ $1 == --project-compile-only-compiler ]]; then
         "$bootstrap" call-task "$work/compiler.lxs" emit-project-compiler-object \
             "$root/tests/aot-compact-owner-catalogue.lxd" "$root/integrated" \
-            "$managed/arm64-aot-owned-event-packet.lxs" "$managed/arm64-studio-project-compile-pair.lxs" > "$work/generated"
+            "$managed/arm64-aot-owned-event-packet.lxs" "$managed/arm64-studio-project-compile-pair.lxs" | cat > "$pending"
     elif [[ $1 == --project-named-compile-only-compiler ]]; then
         "$bootstrap" call-task "$work/compiler.lxs" emit-project-named-compiler-object \
             "$root/tests/aot-compact-owner-catalogue.lxd" "$root/integrated" \
             "$managed/arm64-project-ordinary-compiler-catalogue.lxd" \
-            "$managed/arm64-project-named-compiler-catalogue.lxd" > "$work/generated"
+            "$managed/arm64-project-named-compiler-catalogue.lxd" | cat > "$pending"
     else
         runtime="$root/android-runtime"
         cat -- "$runtime"/native_project_compiler_{transfer,pair,child,retained,stage}.lxs > "$work/stage.lxs"
@@ -242,11 +245,9 @@ if [[ ${1:-} == --project-compile-only-compiler || ${1:-} == --project-named-com
         "$bootstrap" call-task "$work/compiler.lxs" "$task" \
             "($(cat -- "$runtime/native_project_compiler_controller.lxs"))" \
             "($(cat -- "$work/stage.lxs"))" \
-            "$envelope" > "$work/generated"
+            "$envelope" | cat > "$pending"
     fi
-    test -s "$work/generated"
-    pending=$(mktemp --tmpdir="$(dirname -- "$output")" .laxis-project-XXXXXXXX)
-    cat -- "$work/generated" > "$pending"
+    test -s "$pending"
     mv -T -- "$pending" "$output"
     pending=
     exit

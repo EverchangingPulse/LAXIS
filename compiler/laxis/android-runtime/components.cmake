@@ -210,7 +210,7 @@ endfunction()
 # Separate build-owned seed routine. Call only during authoritative startup
 # with the Android-owned workspace descriptor, never during source preview.
 function(laxis_generate_workspace_seed target)
-    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;OWNED_SERVICES;MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;SPARSE_QUEUE;SPARSE_QUEUE_AUDIT;SPARSE_QUEUE_RETIRE;SPARSE_QUEUE_SILENT;PROJECT_COMPILE_ONLY;WINDOW_PREVIEW_OWNER" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
+    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;OWNED_SERVICES;MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;SPARSE_QUEUE;SPARSE_QUEUE_AUDIT;SPARSE_QUEUE_RETIRE;SPARSE_QUEUE_SILENT;PROJECT_COMPILE_ONLY;PROJECT_NAMED_COMPILE_ONLY;WINDOW_PREVIEW_OWNER" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
     if(seed_UNPARSED_ARGUMENTS OR seed_KEYWORDS_MISSING_VALUES OR
             NOT IS_ABSOLUTE "${seed_BOOTSTRAP}" OR NOT IS_ABSOLUTE "${seed_STUDIO_SOURCE}")
         message(FATAL_ERROR "Workspace seed requires absolute build-owned BOOTSTRAP and STUDIO_SOURCE paths")
@@ -219,13 +219,18 @@ function(laxis_generate_workspace_seed target)
             OR (seed_CONSOLE_ASSETS AND NOT seed_JOINT_RUN) OR seed_SPARSE_QUEUE OR seed_NATIVE_ENTRY))
         message(FATAL_ERROR "MIXED_RETENTION requires FIRST_STAGE PRODUCTION OWNED_SERVICES; Console assets require JOINT_RUN")
     endif()
-    if(seed_PROJECT_COMPILE_ONLY AND (NOT seed_JOINT_RUN OR seed_JOINT_CALL_TASK
+    if(seed_PROJECT_COMPILE_ONLY AND seed_PROJECT_NAMED_COMPILE_ONLY)
+        message(FATAL_ERROR "Choose one Project compile-only profile")
+    endif()
+    if((seed_PROJECT_COMPILE_ONLY OR seed_PROJECT_NAMED_COMPILE_ONLY)
+            AND (NOT seed_JOINT_RUN OR seed_JOINT_CALL_TASK
             OR seed_CONSOLE_ASSETS OR seed_SPARSE_QUEUE))
-        message(FATAL_ERROR "PROJECT_COMPILE_ONLY requires the regular joint owner alone")
+        message(FATAL_ERROR "Project compile-only requires the regular joint owner alone")
     endif()
     if(seed_WINDOW_PREVIEW_OWNER AND (NOT seed_JOINT_CALL_TASK OR NOT seed_JOINT_RUN
             OR NOT seed_FIRST_STAGE OR NOT seed_PRODUCTION OR NOT seed_OWNED_SERVICES OR NOT seed_MIXED_RETENTION
-            OR seed_CONSOLE_ASSETS OR seed_PROJECT_COMPILE_ONLY OR seed_SPARSE_QUEUE OR seed_NATIVE_ENTRY))
+            OR seed_CONSOLE_ASSETS OR seed_PROJECT_COMPILE_ONLY OR seed_PROJECT_NAMED_COMPILE_ONLY
+            OR seed_SPARSE_QUEUE OR seed_NATIVE_ENTRY))
         message(FATAL_ERROR "WINDOW_PREVIEW_OWNER requires the separate plain retained joint/tasks profile")
     endif()
     if(seed_JOINT_CALL_TASK AND NOT seed_JOINT_RUN)
@@ -462,6 +467,8 @@ function(laxis_generate_workspace_seed target)
         set(project_seed_profile ordinary)
         if(seed_PROJECT_COMPILE_ONLY)
             set(project_seed_profile compile-only)
+        elseif(seed_PROJECT_NAMED_COMPILE_ONLY)
+            set(project_seed_profile named-compile-only)
         endif()
         get_property(project_profile_previous DIRECTORY PROPERTY LAXIS_STUDIO_PROJECT_PROFILE)
         if(project_profile_previous AND NOT project_profile_previous STREQUAL project_seed_profile)
@@ -473,29 +480,42 @@ function(laxis_generate_workspace_seed target)
             set(joint_session_owner_input "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_session_joint_run.lxs")
             list(APPEND stage_policy "${joint_session_owner_input}")
         endif()
-        if(seed_PROJECT_COMPILE_ONLY)
+        if(seed_PROJECT_COMPILE_ONLY OR seed_PROJECT_NAMED_COMPILE_ONLY)
             set(studio_owner_mode --joint-project-compile-only-session-owner)
             set(project_runtime "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
             set(project_compiler_root "${project_runtime}/..")
             list(APPEND profile --with-project-compile-only)
             set(project_runtime_inputs "")
-            foreach(unit controller transfer pair child retained stage events)
+            foreach(unit controller transfer pair child retained stage)
                 list(APPEND project_runtime_inputs "${project_runtime}/native_project_compiler_${unit}.lxs")
             endforeach()
-            list(APPEND project_runtime_inputs
-                "${project_runtime}/native_managed_aot_action.lxs"
-                "${project_runtime}/native_managed_aot_set.lxs"
-                "${project_compiler_root}/standalone-runtime/studio-aot-envelope.lxs")
+            if(seed_PROJECT_NAMED_COMPILE_ONLY)
+                foreach(unit child_argument stage lease packet)
+                    list(APPEND project_runtime_inputs "${project_runtime}/native_project_named_${unit}.lxs")
+                endforeach()
+            else()
+                list(APPEND project_runtime_inputs
+                    "${project_runtime}/native_project_compiler_events.lxs"
+                    "${project_runtime}/native_managed_aot_action.lxs"
+                    "${project_runtime}/native_managed_aot_set.lxs"
+                    "${project_compiler_root}/standalone-runtime/studio-aot-envelope.lxs")
+            endif()
             file(GLOB_RECURSE project_compiler_inputs CONFIGURE_DEPENDS
                 "${project_compiler_root}/integrated/*.lxs")
             list(APPEND project_compiler_inputs
                 "${project_compiler_root}/tests/aot-compact-owner.lxs"
                 "${project_compiler_root}/tests/aot-compact-owner-catalogue.lxd")
+            if(seed_PROJECT_NAMED_COMPILE_ONLY)
+                foreach(catalogue ordinary named)
+                    list(APPEND project_compiler_inputs
+                        "${project_compiler_root}/integrated/managed/arm64-project-${catalogue}-compiler-catalogue.lxd")
+                endforeach()
+            endif()
             foreach(project_lane compiler stage)
                 set(project_assembly "${CMAKE_CURRENT_BINARY_DIR}/${target}-project-${project_lane}.S")
                 add_custom_command(
                     OUTPUT "${project_assembly}"
-                    COMMAND "${laxis_seed_bash}" "${driver}" "--project-compile-only-${project_lane}"
+                    COMMAND "${laxis_seed_bash}" "${driver}" "--project-${project_seed_profile}-${project_lane}"
                             "${seed_BOOTSTRAP}" "${project_assembly}"
                     DEPENDS "${driver}" "${seed_BOOTSTRAP}" ${project_compiler_inputs} ${project_runtime_inputs}
                     VERBATIM)
@@ -1254,7 +1274,7 @@ endfunction()
 # The build driver must choose real, ordered .lxs launcher sources explicitly;
 # no fixture or legacy implementation is selected as a default.
 function(laxis_add_android_release_targets)
-    cmake_parse_arguments(PARSE_ARGV 0 release "MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;WINDOW_PREVIEW_OWNER" "BOOTSTRAP;STUDIO_SOURCE" "APP_SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 0 release "MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;WINDOW_PREVIEW_OWNER;PROJECT_NAMED_COMPILE_ONLY" "BOOTSTRAP;STUDIO_SOURCE" "APP_SOURCES")
     if(release_UNPARSED_ARGUMENTS OR
             NOT IS_ABSOLUTE "${release_BOOTSTRAP}" OR NOT EXISTS "${release_BOOTSTRAP}" OR
             IS_DIRECTORY "${release_BOOTSTRAP}" OR IS_SYMLINK "${release_BOOTSTRAP}")
@@ -1290,6 +1310,9 @@ function(laxis_add_android_release_targets)
     endif()
     if(release_WINDOW_PREVIEW_OWNER)
         list(APPEND seed_profile WINDOW_PREVIEW_OWNER)
+    endif()
+    if(release_PROJECT_NAMED_COMPILE_ONLY)
+        list(APPEND seed_profile PROJECT_NAMED_COMPILE_ONLY)
     endif()
     laxis_generate_workspace_seed(laxis_studio_seed ${seed_profile}
         BOOTSTRAP "${release_BOOTSTRAP}" STUDIO_SOURCE "${release_STUDIO_SOURCE}")

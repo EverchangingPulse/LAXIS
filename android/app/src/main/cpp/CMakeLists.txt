@@ -45,6 +45,15 @@ if(LAXIS_ENABLE_STUDIO_CONSOLE_ASSETS AND (LAXIS_VERIFY_STUDIO_JNI OR NOT LAXIS_
     message(FATAL_ERROR "Studio Console assets require the normal native joint Run release core")
 endif()
 
+# Build-owned verification profile. It does not activate a linked Project,
+# and the default Studio package continues to use the normal joint owner.
+option(LAXIS_ENABLE_STUDIO_NAMED_PROJECT_COMPILE_ONLY "Verify a bounded named Project using its native compiler" OFF)
+if(LAXIS_ENABLE_STUDIO_NAMED_PROJECT_COMPILE_ONLY AND
+        (LAXIS_VERIFY_STUDIO_JNI OR NOT LAXIS_ENABLE_STUDIO_JOINT_RUN
+            OR LAXIS_ENABLE_STUDIO_JOINT_CALL_TASK OR LAXIS_ENABLE_STUDIO_CONSOLE_ASSETS))
+    message(FATAL_ERROR "Named Project compile-only requires joint Run without joint call-task or Console assets")
+endif()
+
 set(LAXIS_RELEASE_STANDALONE_SOURCES "" CACHE STRING "Ordered absolute build-owned .lxs release launcher sources (entry last)")
 include("${laxis_runtime}/components.cmake")
 if(LAXIS_VERIFY_STUDIO_JNI)
@@ -75,6 +84,9 @@ else()
         # Standard retained Studio release: ship the LAXIS Preview worker,
         # its matching session owner and JNI transport as one profile.
         list(APPEND laxis_release_profile WINDOW_PREVIEW_OWNER)
+    endif()
+    if(LAXIS_ENABLE_STUDIO_NAMED_PROJECT_COMPILE_ONLY)
+        list(APPEND laxis_release_profile PROJECT_NAMED_COMPILE_ONLY)
     endif()
     laxis_add_android_release_targets(${laxis_release_profile}
         BOOTSTRAP "${LAXIS_STUDIO_BOOTSTRAP}"
