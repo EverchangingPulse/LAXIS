@@ -228,14 +228,6 @@ if [[ ${1:-} == --condition-product-run ]]; then
         cat -- "$fixture"
     } > "$work/driver.lxs"
     "$bootstrap" call-task "$work/driver.lxs" emit-condition-product-run-unit "$fixture" > "$work/runner.lxd"
-    for unit in compiler metadata activation runtime; do
-        bash "$root/build-native-workspace-seed-assembly.sh" "--condition-$unit-object" \
-            "$bootstrap" "$work/$unit.lxd"
-        "$clang" -c -x assembler "$work/$unit.lxd" -o "$work/$unit.lxc"
-    done
-    bash "$root/build-studio-request-json-assembly.sh" --joint-condition-session-owner \
-        "$bootstrap" "$work/owner.lxd"
-    "$clang" -c -x assembler "$work/owner.lxd" -o "$work/owner.lxc"
     archives=(liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a
         liblaxis_studio_seed_joint_run.a liblaxis_android_data_activation.a
         liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a
@@ -248,11 +240,25 @@ if [[ ${1:-} == --condition-product-run ]]; then
     "$llvm/llvm-nm" --defined-only "${archives[0]}" |
         awk '$3 == "laxis_reader_worker_program_allocate" { found = 1 } END { exit !found }' ||
         { echo 'Conditions requires the joint Run archive with native worker allocation' >&2; exit 2; }
+    condition_objects=()
+    if ! "$llvm/llvm-nm" --defined-only "${archives[0]}" |
+        awk '$3 == "laxis_reader_session_condition_selected_run" { found = 1 } END { exit !found }'; then
+        # The older, plain joint test archive has no linked Conditions owner.
+        for unit in compiler metadata activation runtime; do
+            bash "$root/build-native-workspace-seed-assembly.sh" "--condition-$unit-object" \
+                "$bootstrap" "$work/$unit.lxd"
+            "$clang" -c -x assembler "$work/$unit.lxd" -o "$work/$unit.lxc"
+        done
+        bash "$root/build-studio-request-json-assembly.sh" --joint-condition-session-owner \
+            "$bootstrap" "$work/owner.lxd"
+        "$clang" -c -x assembler "$work/owner.lxd" -o "$work/owner.lxc"
+        condition_objects=("$work/compiler.lxc" "$work/metadata.lxc" "$work/activation.lxc"
+            "$work/runtime.lxc" "$work/owner.lxc")
+    fi
     "$clang" -static -Wl,--no-undefined,--gc-sections,--strip-debug,-z,max-page-size=16384 \
         -Wl,--wrap=laxis_studio_launch_services,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64 \
         -x assembler "$work/runner.lxd" "$root/standalone-proof/bionic-test-tls.S" \
-        -x none "$work/compiler.lxc" "$work/metadata.lxc" "$work/activation.lxc" \
-        "$work/runtime.lxc" "$work/owner.lxc" \
+        -x none "${condition_objects[@]}" \
         -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/run.lxc"
     mkdir -- "$work/workspace"
     timeout 60 "$qemu" "$work/run.lxc" "$work/workspace"
@@ -287,7 +293,23 @@ if [[ ${1:-} == --condition-selected-owner ]]; then
     for entry in session_condition_bytes studio_owner_session_request studio_owner_session_destroy; do
         awk -v sym="laxis_reader_$entry" '$8 == sym && $7 != "UND" { found = 1 } END { exit !found }' <<< "$selected"
     done
-    echo "PASS: Selected Conditions owner uses stock dispatch and private scoped runtime bindings"
+    for mode in preview preview-conditions; do
+        options=(--joint-window-preview-session-owner)
+        if [[ $mode == preview-conditions ]]; then options+=(--with-conditions); fi
+        bash "$driver" "${options[@]}" "$bootstrap" "$work/$mode.lxd"
+        "$llvm/aarch64-linux-android26-clang" -c -x assembler "$work/$mode.lxd" -o "$work/$mode.lxc"
+        # Preserve the exact Preview allocation. Conditions uses its reserved word.
+        sed -n '/^laxis_reader_session_owner_bytes:/,/^\.size/p' "$work/$mode.lxd" > "$work/$mode-size.lxd"
+        grep -Fq 'bl laxis_reader_session_preview_bytes' "$work/$mode-size.lxd"
+    done
+    cmp "$work/preview-size.lxd" "$work/preview-conditions-size.lxd"
+    "$llvm/llvm-readelf" --symbols --wide "$work/preview-conditions.lxc" |
+        awk '
+            $8 == "laxis_reader_session_condition_selected_run" && $6 == "HIDDEN" && $7 != "UND" { condition = 1 }
+            $8 == "laxis_reader_preview_attached_lease" && $6 == "HIDDEN" && $7 != "UND" { preview = 1 }
+            END { exit !(condition && preview) }
+        '
+    echo "PASS: Conditions owner preserves stock dispatch, private bindings and Preview allocation"
     exit 0
 fi
 if [[ ${1:-} == --condition-selected-entry ]]; then

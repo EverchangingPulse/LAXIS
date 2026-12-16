@@ -229,11 +229,11 @@ function(laxis_generate_workspace_seed target)
         message(FATAL_ERROR "Project profiles require the regular joint owner alone")
     endif()
     if(seed_CONDITION_SELECTED_RUN AND (NOT seed_FIRST_STAGE OR NOT seed_PRODUCTION
-            OR NOT seed_OWNED_SERVICES OR NOT seed_JOINT_RUN OR seed_JOINT_CALL_TASK
+            OR NOT seed_OWNED_SERVICES OR NOT seed_JOINT_RUN
             OR seed_CONSOLE_ASSETS OR seed_SPARSE_QUEUE OR seed_NATIVE_ENTRY
             OR seed_PROJECT_COMPILE_ONLY OR seed_PROJECT_NAMED_COMPILE_ONLY
-            OR seed_PROJECT_NAMED_NATIVE_RUN OR seed_WINDOW_PREVIEW_OWNER))
-        message(FATAL_ERROR "Selected Conditions requires the regular joint Run profile alone")
+            OR seed_PROJECT_NAMED_NATIVE_RUN))
+        message(FATAL_ERROR "Selected Conditions requires the normal retained joint Run profile")
     endif()
     if(seed_WINDOW_PREVIEW_OWNER AND (NOT seed_JOINT_CALL_TASK OR NOT seed_JOINT_RUN
             OR NOT seed_FIRST_STAGE OR NOT seed_PRODUCTION OR NOT seed_OWNED_SERVICES OR NOT seed_MIXED_RETENTION
@@ -557,7 +557,7 @@ function(laxis_generate_workspace_seed target)
         endif()
         if(seed_JOINT_RUN AND NOT (seed_CONSOLE_ASSETS
                 OR seed_PROJECT_COMPILE_ONLY OR seed_PROJECT_NAMED_COMPILE_ONLY
-                OR seed_PROJECT_NAMED_NATIVE_RUN OR seed_CONDITION_SELECTED_RUN))
+                OR seed_PROJECT_NAMED_NATIVE_RUN))
             list(APPEND profile --with-stock-project-module-set)
             set(module_set_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/..")
             file(GLOB_RECURSE module_set_compiler_inputs CONFIGURE_DEPENDS
@@ -635,6 +635,9 @@ function(laxis_generate_workspace_seed target)
         if(seed_WINDOW_PREVIEW_OWNER)
             set(preview_seed_profile preview-owner)
             set(studio_owner_mode --joint-window-preview-session-owner)
+            if(seed_CONDITION_SELECTED_RUN)
+                list(APPEND studio_owner_mode --with-conditions)
+            endif()
             list(APPEND profile --with-window-preview-owner)
             list(APPEND preview_owner_inputs
                 "${driver}"
@@ -665,7 +668,7 @@ function(laxis_generate_workspace_seed target)
         set(owner_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-request-json-assembly.sh")
         add_custom_command(
             OUTPUT "${owner_assembly}"
-            COMMAND "${laxis_seed_bash}" "${owner_driver}" "${studio_owner_mode}" "${seed_BOOTSTRAP}" "${owner_assembly}"
+            COMMAND "${laxis_seed_bash}" "${owner_driver}" ${studio_owner_mode} "${seed_BOOTSTRAP}" "${owner_assembly}"
             DEPENDS "${owner_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs}
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_timer_event_layout.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_session_owner.lxs"

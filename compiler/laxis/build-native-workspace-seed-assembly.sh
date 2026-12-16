@@ -414,14 +414,9 @@ elif [[ ${1:-} == --production-joint-run || ${1:-} == --production-joint-run-and
             { echo "Named Project native Run requires the regular joint profile alone" >&2; exit 2; }
         project_named_native_run=true
         shift
-    elif [[ ${1:-} == --with-condition-selected-run ]]; then
-        [[ $joint_call_task == false && $assets == false ]] ||
-            { echo "Selected Conditions requires the regular joint profile alone" >&2; exit 2; }
-        condition_selected_run=true
-        shift
     fi
-    if [[ ${1:-} == --with-project-compile-only || ${1:-} == --with-project-named-native-run || ${1:-} == --with-condition-selected-run ]]; then
-        echo "Choose one Project or Conditions profile" >&2
+    if [[ ${1:-} == --with-project-compile-only || ${1:-} == --with-project-named-native-run ]]; then
+        echo "Choose one experimental Project profile" >&2
         exit 2
     fi
 elif [[ ${1:-} == --production-mixed-retention || ${1:-} == --production-mixed-retention-worker-assembly ]]; then
@@ -443,16 +438,24 @@ elif [[ ${1:-} == --first-stage ]]; then
 fi
 stock_project_module_set=false
 if [[ ${1:-} == --with-stock-project-module-set ]]; then
-    if [[ $joint_run != true || $assets == true || $project_compile_only == true || $project_named_native_run == true || $condition_selected_run == true ]]; then
+    if [[ $joint_run != true || $assets == true || $project_compile_only == true || $project_named_native_run == true ]]; then
         echo "Stock Project Module Set requires the normal retained joint Run profile" >&2
         exit 2
     fi
     stock_project_module_set=true
     shift
 fi
+if [[ ${1:-} == --with-condition-selected-run ]]; then
+    if [[ $joint_run != true || $assets == true || $project_compile_only == true || $project_named_native_run == true ]]; then
+        echo "Selected Conditions requires the normal retained joint Run profile" >&2
+        exit 2
+    fi
+    condition_selected_run=true
+    shift
+fi
 window_preview_owner=false
 if [[ ${1:-} == --with-window-preview-owner ]]; then
-    if [[ $joint_call_task != true || $assets == true || $project_compile_only == true || $project_named_native_run == true || $condition_selected_run == true ]]; then
+    if [[ $joint_call_task != true || $assets == true || $project_compile_only == true || $project_named_native_run == true ]]; then
         echo "Window Preview owner requires the separate plain retained joint/tasks profile" >&2
         exit 2
     fi

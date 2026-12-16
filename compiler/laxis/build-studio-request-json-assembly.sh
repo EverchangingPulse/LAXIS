@@ -20,6 +20,12 @@ case ${1:-} in
     --sparse-studio-session-owner) profile=sparse-session-owner; shift ;;
     --text-view) profile=view; shift ;;
 esac
+conditions=false
+if [[ ${1:-} == --with-conditions ]]; then
+    [[ $profile == joint-window-preview-session-owner ]] || exit 2
+    conditions=true
+    shift
+fi
 retained_capacity=false
 if [[ ${1:-} == --retained-service-capacity ]]; then
     [[ $profile == owner-services ]] || { echo "Retained service capacity requires the standalone services profile" >&2; exit 2; }
@@ -47,6 +53,9 @@ cd "$work"
     fi
     if [[ $profile == *session-owner* ]]; then
         cat -- "$managed/arm64-studio-session-owner-emitter.lxs"
+        if [[ $profile == joint-condition-session-owner || $conditions == true ]]; then
+            cat -- "$managed/arm64-studio-condition-session-owner.lxs"
+        fi
         if [[ $profile == joint-window-preview-session-owner ]]; then
             cat -- "$managed/arm64-closed-source-units.lxs"
             # Exact existing build-time declaration, not a second rewrite.
@@ -60,10 +69,10 @@ cd "$work"
                 cat -- "$managed/arm64-studio-window-preview-$unit.lxs"; printf '\n'
             done
             printf '%s\n' '(defn emit-joint-window-preview-session-owner
-                (src joint project layout support state frame-core frame-code utf8 requests dispatch)
+                (src joint project layout support state frame-core frame-code utf8 requests dispatch conditions)
                 (list true (text+
                     (arm64-studio-session-owner-with-preview src
-                        (read joint) (read project) (read layout) (read support) (quote plain-joint-tasks))
+                        (read joint) (read project) (read layout) (read support) (quote plain-joint-tasks) (read conditions))
                     (arm64-studio-window-preview-frame-payload
                         (read state) (read frame-core) (read frame-code) (read utf8) requests
                         (quote plain-joint-tasks))
@@ -71,7 +80,6 @@ cd "$work"
                         (read utf8) (read dispatch) requests (quote plain-joint-tasks)))))'
         fi
         if [[ $profile == joint-condition-session-owner ]]; then
-            cat -- "$managed/arm64-studio-condition-session-owner.lxs"
             printf '%s\n' '(defn emit-joint-condition-session-owner (src joint selected)
                 (list true (arm64-studio-session-owner-with-condition src (read joint) (read selected))))'
         fi
@@ -392,6 +400,11 @@ if [[ $profile == session-owner-probe ]]; then
 fi
 if [[ $profile == joint-window-preview-session-owner ]]; then
     runtime="$root/android-runtime"
+    condition_source='()'
+    if [[ $conditions == true ]]; then
+        condition_source="($(cat "$runtime/studio_session_condition_selected.lxs")
+)"
+    fi
     "$bootstrap" call-task "$work/compiler.lxs" emit-joint-window-preview-session-owner \
         "($(cat "$runtime/native_timer_event_layout.lxs" "$runtime/studio_session_owner.lxs" "$runtime/studio-console-transcript-owner.lxs" "$runtime/studio-console-transcript-wire-lease.lxs")
 )" "($(cat "$runtime/studio_session_joint_run.lxs")
@@ -404,7 +417,7 @@ if [[ $profile == joint-window-preview-session-owner ]]; then
 )" "($(cat "$runtime/native_console_window_preview_input.lxs")
 )" "$(cat "$runtime/studio_session_preview_requests.lxs")" \
         "($(cat "$rt/mobile-window-dispatch.lxs")
-)" > generated.S
+)" "$condition_source" > generated.S
     test -s generated.S
     # Retain this PC-relative relocation even with --gc-sections. A
     # Preview raw owner cannot silently link to the ordinary Window seed.

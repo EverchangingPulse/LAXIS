@@ -94,13 +94,18 @@
               (preview_attachment_map 6 "mmap")
               (preview_attachment_unmap 2 "munmap")))))
 
-(defn arm64-studio-session-owner-with-preview (src joint project layout support mode)
+(defn arm64-studio-session-owner-with-preview (src joint project layout support mode conditions)
     (window-preview-selected-profile mode)
     (arm64-require (not (null? joint)) "Window Preview requires the exact joint owner")
     (text+
         (arm64-studio-session-owner-with-overlay src false joint false
-            (fn (forms) (window-preview-selected-owner-declarations forms project layout))
-            (window-preview-selected-owner-imports))
+            (fn (forms)
+                (let ((preview (window-preview-selected-owner-declarations forms project layout)))
+                    (if (null? conditions) preview
+                        (condition-session-owner-declarations preview conditions true))))
+            (append (window-preview-selected-owner-imports)
+                (if (null? conditions) nil (condition-session-owner-imports))))
+        (if (null? conditions) "" (condition-session-owner-visibility conditions))
         (window-preview-selected-companion
             (append (window-preview-selected-layout-declarations project layout) support))))
 

@@ -58,12 +58,14 @@ if((LAXIS_ENABLE_STUDIO_NAMED_PROJECT_COMPILE_ONLY OR LAXIS_ENABLE_STUDIO_NAMED_
     message(FATAL_ERROR "Named Project profiles require joint Run without joint call-task or Console assets")
 endif()
 
-option(LAXIS_ENABLE_STUDIO_CONDITION_SELECTED_RUN "Run bounded native Conditions in the retained Editor" OFF)
-if(LAXIS_ENABLE_STUDIO_CONDITION_SELECTED_RUN AND
-        (LAXIS_VERIFY_STUDIO_JNI OR NOT LAXIS_ENABLE_STUDIO_JOINT_RUN
-            OR LAXIS_ENABLE_STUDIO_JOINT_CALL_TASK OR LAXIS_ENABLE_STUDIO_CONSOLE_ASSETS
-            OR LAXIS_ENABLE_STUDIO_NAMED_PROJECT_COMPILE_ONLY OR LAXIS_ENABLE_STUDIO_NAMED_PROJECT_NATIVE_RUN))
-    message(FATAL_ERROR "Selected Conditions requires the regular joint Run profile alone")
+set(laxis_conditions_default OFF)
+if(LAXIS_ENABLE_STUDIO_JOINT_RUN AND NOT (LAXIS_ENABLE_STUDIO_CONSOLE_ASSETS
+        OR LAXIS_ENABLE_STUDIO_NAMED_PROJECT_COMPILE_ONLY OR LAXIS_ENABLE_STUDIO_NAMED_PROJECT_NATIVE_RUN))
+    set(laxis_conditions_default ON)
+endif()
+option(LAXIS_ENABLE_STUDIO_CONDITION_SELECTED_RUN "Run bounded native Conditions in the retained Editor" ${laxis_conditions_default})
+if(LAXIS_ENABLE_STUDIO_CONDITION_SELECTED_RUN AND NOT laxis_conditions_default)
+    message(FATAL_ERROR "Selected Conditions requires the normal retained joint Run profile")
 endif()
 
 set(LAXIS_RELEASE_STANDALONE_SOURCES "" CACHE STRING "Ordered absolute build-owned .lxs release launcher sources (entry last)")
