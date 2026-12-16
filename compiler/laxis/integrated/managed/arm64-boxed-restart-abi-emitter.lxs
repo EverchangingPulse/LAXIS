@@ -281,7 +281,9 @@
           (boxed_scan_box 4 "laxis_reader_cc_box_scalar")
           (boxed_scan_text_ok 3 "laxis_reader_text_value_ok")
           (boxed_scan_text_base 3 "laxis_reader_text_value_base")
-          (boxed_scan_text_size 3 "laxis_reader_text_value_size"))))
+          (boxed_scan_text_size 3 "laxis_reader_text_value_size")
+          (boxed_scan_i64 2 "laxis_native_box_literal_i64")
+          (boxed_scan_array_add 3 "laxis_reader_array_list_add_value"))))
 
 (defn arm64-restart-abi-producer-functions (source catalogue)
     (let ((rows (arm64-restart-abi-targets source 7800))
@@ -289,9 +291,12 @@
         (text+ (apply text+ (for/list ((def source))
                     (let ((name (at def 1)))
                         (let ((entry (at (arm64-boxed-target name rows) 2)))
-                            (if (eq? name 'arm64-restart-scan-byte)
-                                (text+ "\n.text\n.set .Llinked_boxed_" entry ",laxis_reader_boxed_scan_studio_text\n")
-                                (arm64-boxed-linked-entry-with-state def entry rows capability))))))
+                            (cond
+                                ((eq? name 'arm64-restart-scan-byte)
+                                    (text+ "\n.text\n.set .Llinked_boxed_" entry ",laxis_reader_boxed_scan_studio_text\n"))
+                                ((eq? name 'arm64-restart-append-byte-line!)
+                                    (text+ "\n.text\n.set .Llinked_boxed_" entry ",laxis_reader_boxed_scan_studio_byte_line\n"))
+                                (else (arm64-boxed-linked-entry-with-state def entry rows capability)))))))
             (if (eq? catalogue 'catalogue-only) ""
                 (text+
             (arm64-restart-abi-alias "laxis_boxed_producer_scan_entry"

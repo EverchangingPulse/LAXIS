@@ -39,3 +39,48 @@
                 (boxed_scan_handles arena (boxed_scan_arena_words arena) args))
             -52)
         -51))
+
+; The line has already been admitted as a .byte directive by the boxed
+; layout scanner. Match its portable operand syntax without substring
+; allocation or boxed decimal temporaries. Only accepted octets are boxed.
+(defn boxed_scan_decimal_end ((at :i64) (value :i64) (digits :i64)) :i64
+    (if (< 0 digits) (+ (* at 256) value) -52))
+
+(defn boxed_scan_decimal ((base :i64) (at :i64) (end :i64)
+                          (value :i64) (digits :i64)) :i64
+    (if (= at end) (boxed_scan_decimal_end at value digits)
+        (let ((byte (literal_byte base at)))
+            (if (= byte 44) (boxed_scan_decimal_end at value digits)
+                (if (if (< 5 digits) 0 (if (< 47 byte) (< byte 58) 0))
+                    (let ((next (+ (* value 10) (- byte 48))))
+                        (if (< next 256)
+                            (boxed_scan_decimal base (+ at 1) end next (+ digits 1)) -52))
+                    -52)))))
+
+(defn boxed_scan_byte_line ((env :i64) (out :i64) (base :i64)
+                            (at :i64) (end :i64) (count :i64)) :i64
+    (let ((field (boxed_scan_decimal base at end 0 0)))
+        (if (< field 0) field
+            (let ((next (word_div field 256)))
+                (if (if (= next end) 1
+                        (if (< (+ next 2) end) (= (literal_byte base (+ next 1)) 32) 0))
+                    (let ((handle (boxed_scan_i64 env (bit-and field 255))))
+                        (if (< handle 0) handle
+                            (let ((inserted (boxed_scan_array_add env out handle)))
+                                (if (< inserted 0) inserted
+                                    (if (= next end) (boxed_scan_i64 env (+ count 1))
+                                        (boxed_scan_byte_line env out base (+ next 2) end (+ count 1)))))))
+                    -52)))))
+
+(defn boxed_scan_studio_byte_line ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= count 2) (word_buffer_valid args count) 0)
+        (let ((arena (boxed_scan_arena env)) (text (word_buffer_get args 0 2))
+              (out (word_buffer_get args 1 2)))
+            (let ((words (boxed_scan_arena_words arena)))
+                (if (boxed_scan_text_ok arena words text)
+                    (let ((size (boxed_scan_text_size arena words text)))
+                        (if (if (< 10 size) (< size 65537) 0)
+                            (boxed_scan_byte_line env out (boxed_scan_text_base arena words text) 10 size 0)
+                            -52))
+                    -52)))
+        -51))

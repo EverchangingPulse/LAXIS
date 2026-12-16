@@ -1627,6 +1627,33 @@ if [[ ${1:-} == --verify-native-bigint-literal ]]; then
     printf '%s\n' 'PASS: signed native BigInt literals, exact JSON result and source-bound artifacts'
     exit 0
 fi
+if [[ ${1:-} == --verify-native-byte-line ]]; then
+    (( $# == 5 )) || { echo 'Usage: --verify-native-byte-line LAXIS_BOOTSTRAP NDK_LLVM_BIN QEMU STUDIO_ARCHIVE_DIR' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    bin=$(realpath -- "$3")
+    qemu=$(realpath -- "$4")
+    archives=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    managed="$root/integrated/managed"
+    fixture="$root/tests/native-boxed-byte-line-fixture.lxs"
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?'             'control-global-name?' closed-phase independent-ir-program             standalone-i64-decisions standalone-workspace standalone-reader-backend; do
+            cat -- "$managed/arm64-$unit.lxs"
+            printf '\n'
+        done
+        cat -- "$fixture"
+    } > "$work/driver.lxs"
+    "$bootstrap" call-task "$work/driver.lxs" emit-byte-line-unit "$fixture" > "$work/unit.lxd"
+    (
+        cd -- "$archives"
+        "$bin/aarch64-linux-android26-clang" -static -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384             -Wl,--wrap=laxis_studio_launch_services,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64             -x assembler "$work/unit.lxd" -x none "$root/standalone-proof/bionic-test-tls.S"             -Wl,--start-group liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a liblaxis_studio_seed_joint_run.a             liblaxis_android_data_activation.a liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a             liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a             liblaxis_studio_seed_boxed_restart_abi_relocations.a liblaxis_android_loader_frames.a -Wl,--end-group             -lz -lm -o "$work/unit.lxc"
+    )
+    timeout 20 "$qemu" "$work/unit.lxc"
+    printf '%s\n' 'PASS: native byte line preserves values and rejects malformed decimal operands'
+    exit 0
+fi
 if [[ ${1:-} == --verify-native-bigint-wide ]]; then
     (( $# == 3 )) || { echo 'Usage: --verify-native-bigint-wide CLI QEMU' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
@@ -1636,9 +1663,10 @@ if [[ ${1:-} == --verify-native-bigint-wide ]]; then
     export TMPDIR="$work/temporary"
     cd "$work"
     run_cli() { timeout 100 "${runner[@]}" "$@"; }
-    # The current scanner's arena budget is separate from the reader limit.
-    printf -v positive '1%0511d' 0
-    printf -v negative '%s1%0510d' '-' 0
+    # The signed prefix has a 4096-character budget, excluding n.
+    printf -v spaces '%4096s' ''
+    positive=${spaces// /9}
+    negative=-${positive:1}
     check_wide() {
         local name="$1" literal="$2"
         printf "(restart-case (invoke-restart 'answer %sn) (answer (n) n))\n" "$literal" > "$name.lxs"
@@ -1655,7 +1683,7 @@ if [[ ${1:-} == --verify-native-bigint-wide ]]; then
         fi
         [[ ! -e outside.lxc && ! -s out.lxd && -s error.lxd ]]
     done
-    printf '%s\n' 'PASS: 512-character signed BigInt round-trip and reader-limit rejection'
+    printf '%s\n' 'PASS: 4096-character signed BigInt round-trip and reader-limit rejection'
     exit 0
 fi
 if [[ ${1:-} == --verify-compile-native ]]; then

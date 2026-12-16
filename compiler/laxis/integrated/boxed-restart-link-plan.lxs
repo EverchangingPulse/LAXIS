@@ -269,6 +269,16 @@
         (arm64-require (not (< max value)) "Restart decimal operand out of range")
         value))
 
+; Portable fallback. The native producer binds this private helper to a
+; decimal scanner over the original line bytes.
+(defn arm64-restart-append-byte-line! (line out)
+    (let ((items (arm64-restart-fields line 10)) (count 0))
+        (loop (not (null? items))
+            (array-list-add! out (arm64-restart-decimal (car items) 255))
+            (set count (+ count 1))
+            (set items (cdr items)))
+        count))
+
 (defn arm64-restart-reg (name)
     (arm64-require (if (< 1 (text-length name)) (text-prefix? name "x") false)
         "Expected restart X register")
@@ -388,11 +398,8 @@
                                         (eq? next "    stp x29, x30, [sp, #-256]!") false)) labels))))
                         ((text-prefix? line "    .byte ")
                             (arm64-require (= mode 1) "Restart bytes outside read-only literal data")
-                            (let ((items (arm64-restart-fields line 10)))
-                                (array-list-set! sizes mode (+ site (length items)))
-                                (loop (not (null? items))
-                                    (array-list-add! (at byte-spans 0) (arm64-restart-decimal (car items) 255))
-                                    (set items (cdr items)))))
+                            (let ((count (arm64-restart-append-byte-line! line (at byte-spans 0))))
+                                (array-list-set! sizes mode (+ site count))))
                         ((text-prefix? line "    .quad ")
                             (arm64-require (if (= mode 2) (= (% site 8) 0) (= mode 3))
                                 "Restart descriptor alignment or section")

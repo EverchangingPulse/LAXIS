@@ -1,0 +1,62 @@
+; Replay the exact typed scanner in a bounded Studio worker arena.
+(defn line_case ((env :i64) (name :i64) (args :i64)) :i64
+    (let ((text (probe_text env (probe_blob name) (probe_length name)))
+          (out (probe_array env 0 0)))
+        (if (if (< 0 text) (< 0 out) 0)
+            (let ((a (word_buffer_set args 0 2 text)) (b (word_buffer_set args 1 2 out)))
+                (if (if (= a 0) (= b 0) 0)
+                    (let ((result (probe_line env args 2)))
+                        (if (= name 0)
+                            (let ((arena (word_buffer_get env 0 1)))
+                                (if (if (< 0 result)
+                                        (if (= (probe_payload arena result) 3)
+                                            (= (probe_payload arena (probe_size env out)) 3) 0) 0)
+                                    (if (= (probe_payload arena (probe_ref env out (probe_i64 env 0))) 0)
+                                        (if (= (probe_payload arena (probe_ref env out (probe_i64 env 1))) 128)
+                                            (= (probe_payload arena (probe_ref env out (probe_i64 env 2))) 255) 0) 0)
+                                    0))
+                            (= result -52)))
+                    0))
+            0)))
+(defn probe_cases ((env :i64) (args :i64) (index :i64)) :i64
+    (if (= index 9) 1
+        (if (line_case env index args) (probe_cases env args (+ index 1)) 0)))
+(defn probe_main () :i64
+    (let ((env (probe_open)) (args (probe_map 0 4096 3 34 -1 0)))
+        (if (if (< 0 env) (< 0 args) 0)
+            (let ((ok (probe_cases env args 0)))
+                (let ((closed (probe_close env)) (unmapped (probe_unmap args 4096)))
+                    (if (if (= closed 0) (if (= unmapped 0) ok 0) 0) 0 1)))
+            2)))
+
+(defn emit-byte-line-unit (src)
+    (list true (text+ (arm64-standalone-reader-unit
+      (filter (fn (form) (arm64-control-name-member? (at form 1)
+          '(line_case probe_cases probe_main)))
+          (read (text+ "(" (read-text-file src) "\n)")))
+      '((native_buffer_capability 0 "")
+        (probe_open 0 "laxis_reader_worker_program_open")
+        (probe_close 1 "laxis_reader_worker_program_close")
+        (probe_map 6 "mmap") (probe_unmap 2 "munmap")
+        (probe_text 3 "laxis_native_startup_literal_text")
+        (probe_array 3 "laxis_reader_array_list_from_values")
+        (probe_size 2 "laxis_reader_array_list_size_value")
+        (probe_ref 3 "laxis_reader_array_list_ref_value")
+        (probe_line 3 "laxis_reader_boxed_scan_studio_byte_line")
+        (probe_payload 2 "laxis_arena_scalar_payload")
+        (probe_i64 2 "laxis_native_box_literal_i64")
+        (probe_length 1 "probe_length") (probe_blob 1 "probe_blob")))
+      ".text\n.global main\n.set main,laxis_reader_probe_main\n"
+      "probe_blob:\n    adrp x1,probe_ptrs\n    add x1,x1,:lo12:probe_ptrs\n    add x1,x1,x0,lsl #4\n    ldr x0,[x1]\n    ret\n"
+      "probe_length:\n    adrp x1,probe_ptrs\n    add x1,x1,:lo12:probe_ptrs\n    add x1,x1,#8\n    add x1,x1,x0,lsl #4\n    ldr x0,[x1]\n    ret\n"
+      ".section .rodata\n.p2align 4\nprobe_ptrs:\n"
+      "    .quad p0,e0-p0,p1,e1-p1,p2,e2-p2,p3,e3-p3,p4,e4-p4,p5,e5-p5,p6,e6-p6,p7,e7-p7,p8,e8-p8\n"
+      "p0: .ascii \"    .byte 0, 000128, 255\"\ne0:\n"
+      "p1: .ascii \"    .byte 256\"\ne1:\n"
+      "p2: .ascii \"    .byte 0,1\"\ne2:\n"
+      "p3: .ascii \"    .byte 0, \"\ne3:\n"
+      "p4: .ascii \"    .byte 0000000\"\ne4:\n"
+      "p5: .ascii \"    .byte -1\"\ne5:\n"
+      "p6: .ascii \"    .byte 1,  2\"\ne6:\n"
+      "p7: .ascii \"    .byte \"\ne7:\n"
+      "p8: .ascii \"    .byte 1x\"\ne8:\n")))
