@@ -9,7 +9,9 @@
     (let ((ledger (project_named_admission_ledger context)))
         (let ((revoked (word_buffer_set ledger 0 4 0))
               (base (word_buffer_set ledger 1 4 0))
-              (image (word_buffer_set ledger 2 4 0)))
+              (image (word_buffer_set ledger 2 4 0))
+              (no_zero (word_buffer_set (project_named_zero_ledger context) 0 2 0))
+              (no_literal (word_buffer_set (project_named_zero_ledger context) 1 2 0)))
             (word_buffer_set ledger 3 4 0))))
 
 ; Generation publishes last and is valid only for the exact phase-two pair.
@@ -52,6 +54,28 @@
                         -52))
                 -52))))
 
+; Accept only the fixed compiler's (i64 image packet) result. The copied
+; arena stays private through sealing; no handle from it is published.
+(defn project_named_seal_zero ((context :i64) (scope :i64) (generation :i64)
+                               (result :i64)) :i64
+    (if (< result 0) result
+        (let ((arena (pco_slot scope 4)))
+            (if (= (pco_kind arena result) 2)
+                (let ((scalar (pco_car arena result)))
+                    (if (= (pco_kind arena scalar) 3)
+                        (let ((literal (pco_payload arena scalar))
+                              (body (pco_cdr arena result)))
+                            (let ((sealed (pair_seal_and_release (project_compiler_receipt context)
+                                                              context scope generation body)))
+                                (if (= sealed 0)
+                                    (let ((ledger (project_named_zero_ledger context)))
+                                        (let ((saved (word_buffer_set ledger 1 2 literal))
+                                              (mode (word_buffer_set ledger 0 2 generation)))
+                                            (project_named_publish_admission context generation)))
+                                    sealed)))
+                        -52))
+                -52))))
+
 (defn project_named_stage_child ((context :i64) (owner :i64) (generation :i64)) :i64
     (let ((argument (project_named_child_argument context owner generation)))
         (if (< argument 0) argument
@@ -59,7 +83,12 @@
                   (ledger (project_stage_child context)))
                 (let ((env (project_child_open ledger context generation (pco_slot scope 4) argument)))
                     (if (< env 0) env
-                        (let ((result (project_stage_compile_named env (project_child_args env) 1)))
-                            (let ((closed (project_child_close ledger context generation)))
-                                (if (< closed 0) closed
-                                    (project_named_seal_attested context scope generation result))))))))))
+                        (let ((zero (= (word_buffer_get (project_profile_zero_slot owner) 0 1) generation)))
+                            (let ((result (if zero
+                                           (project_stage_compile_zero env (project_child_args env) 1)
+                                           (project_stage_compile_named env (project_child_args env) 1))))
+                                (let ((closed (project_child_close ledger context generation)))
+                                    (if (< closed 0) closed
+                                        (if zero
+                                            (project_named_seal_zero context scope generation result)
+                                            (project_named_seal_attested context scope generation result))))))))))))

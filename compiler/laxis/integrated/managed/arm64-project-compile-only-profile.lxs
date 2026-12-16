@@ -188,7 +188,9 @@
         forms)))
 
 (defn project-compile-only-named-imports ()
-    (append '((project_named_snapshot_fresh 2 "laxis_project_named_snapshot_fresh")
+    (append '((project_stage_compile_zero 3 "laxis_project_compile_copied_named_zero")
+              (project_named_zero_ledger 1 "laxis_reader_project_named_zero_ledger")
+              (project_named_snapshot_fresh 2 "laxis_project_named_snapshot_fresh")
               (project_named_exec_protect 3 "mprotect")
               (project_named_exec_sync 2 "__clear_cache"))
         (map (fn (row)
@@ -257,6 +259,7 @@
                   (pco_kind 2 "laxis_arena_kind")
                   (pco_payload 2 "laxis_arena_scalar_payload")
                   (project_profile_begin 3 "laxis_reader_project_profile_begin")
+                  (project_profile_zero_slot 1 "laxis_reader_project_profile_zero_slot")
                   (project_profile_finish 2 "laxis_reader_project_profile_finish")
                   (project_profile_stat 1 "laxis_reader_project_profile_stat")
                   (project_retained_context 5 "laxis_reader_project_retained_context")

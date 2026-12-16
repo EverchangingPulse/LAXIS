@@ -34,15 +34,26 @@
     (if (= base (named_run_base))
         (word_buffer_set out 0 1 input) -52))
 
+(defn project_named_test_root_unary ((frame :i64) (root :i64)) :i64
+    (if (= (project_named_forward_guard frame 1) 0)
+        (if (= (project_named_forward_guard frame 2) 0)
+            (let ((called (project_named_forward_invoke frame 1 (+ root 108) 1 3)))
+                (let ((revoked (if (= (named_run_get 0) 2) (named_run_set 1 0) 0)))
+                    called))
+            1)
+        1))
+
+(defn project_named_test_root_zero ((frame :i64) (root :i64)) :i64
+    (if (= (project_named_forward_guard frame (if (= (named_run_get 0) 3) 1 0)) 0)
+        (project_named_forward_invoke frame 0 (+ root 88) 1
+            (if (= (named_run_get 0) 4) 3 2))
+        1))
+
 (defn project_named_enter_root ((frame :i64) (root :i64)) :i64
     (if (= root (+ (named_run_base) 48))
-        (if (= (project_named_forward_guard frame 1) 0)
-            (if (= (project_named_forward_guard frame 2) 0)
-                (let ((called (project_named_forward_invoke frame 1 (+ root 108) 1 3)))
-                    (let ((revoked (if (= (named_run_get 0) 2) (named_run_set 1 0) 0)))
-                        called))
-                1)
-            1)
+        (if (= (project_named_forward_zero frame) 1)
+            (project_named_test_root_zero frame root)
+            (project_named_test_root_unary frame root))
         1))
 
 (defn project_profile_box_i64 ((owner :i64) (result :i64)) :i64
@@ -145,6 +156,38 @@
             7)
         6))
 
+(defn project_profile_zero_slot ((owner :i64)) :i64 (static_word_buffer 1))
+
+(defn named_zero_reset ((context :i64) (mode :i64)) :i64
+    (let ((state (word_buffer_set (project_named_call_state context) 0 1 0))
+          (z0 (word_buffer_set (project_named_zero_ledger context) 0 2 7))
+          (z1 (word_buffer_set (project_named_zero_ledger context) 1 2 -52))
+          (length (word_buffer_set (project_named_link_buffer context) 2 3 140))
+          (live (named_run_set 1 1))
+          (seen (named_run_set 2 0)))
+        (named_run_set 0 mode)))
+
+(defn named_zero_case ((context :i64) (mode :i64) (zero :i64)
+                      (result :i64) (answer :i64)) :i64
+    (let ((at (named_zero_reset context mode)))
+        (if (= (project_named_run_selected context 3 7 27 99 zero) result)
+            (if (= (named_run_get 2) answer)
+                (named_run_clear_p (project_named_call_frame context) 0) 0)
+            0)))
+
+(defn named_zero_tests () :i64
+    (let ((context (named_run_context)))
+        ; The AArch64 packed instruction word's first octet is the
+        ; immutable slot index. Model it in the local mock mapping.
+        (let ((slot (word_buffer_set (+ (named_run_base) 136) 0 1 1)))
+            (if (= (named_zero_case context 0 0 -52 0) 1)
+                (if (= (named_zero_case context 3 1 -52 0) 1)
+                    (if (= (named_zero_case context 4 1 -52 0) 1)
+                        (if (= (named_zero_case context 0 1 71 -52) 1) 0 17) 16) 15) 14))))
+
 (defn named_run_tests () :i64
     (let ((prepared (named_run_prepared_tests)))
-        (if (= prepared 0) (named_run_request_tests) prepared)))
+        (if (= prepared 0)
+            (let ((request (named_run_request_tests)))
+                (if (= request 0) (named_zero_tests) request))
+            prepared)))

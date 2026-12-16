@@ -106,7 +106,10 @@
 (defn project_profile_slot ((owner :i64)) :i64 (+ (session_joint_record owner) 232))
 (defn project_profile_state ((owner :i64)) :i64 (+ (project_profile_slot owner) 8))
 (defn project_profile_stat ((owner :i64)) :i64 (+ (project_profile_state owner) 24))
-(defn project_profile_extent () :i64 (+ (project_profile_stat 0) 192))
+; Native selector only: zero means ordinary compiler, otherwise the
+; current request nonce for the explicit zero-argument entry.
+(defn project_profile_zero_slot ((owner :i64)) :i64 (+ (project_profile_stat owner) 192))
+(defn project_profile_extent () :i64 (+ (project_profile_zero_slot 0) 8))
 
 (defn project_retained_named_slot ((owner :i64)) :i64 (project_profile_slot owner))
 (defn project_compiler_owner_locked ((owner :i64)) :i64 (session_joint_live owner))
@@ -156,7 +159,8 @@
 (defn project_profile_finish ((owner :i64) (result :i64)) :i64
     (let ((state (project_profile_state owner)))
         (let ((revoked (word_buffer_set state 1 3 0))
-              (cleared (word_buffer_set state 2 3 0)))
+              (cleared (word_buffer_set state 2 3 0))
+              (unselected (word_buffer_set (project_profile_zero_slot owner) 0 1 0)))
             result)))
 
 (defn project_profile_enter ((owner :i64) (root :i64) (capture :i64)) :i64

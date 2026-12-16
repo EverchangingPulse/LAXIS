@@ -20,17 +20,23 @@
               (revoked (word_buffer_set frame 7 9 0)))
             (let ((erased (word_buffer_set frame 8 9 0))) 1))))
 
-; Thunk 36 receives a compiler site number. In this fixed profile, site 1
-; admits the imported binding under current owner; site 2 is the local read
-; for the value in slot 0, not a second callable or value slot.
+; The current compiler receipt, not the workspace or a caller flag,
+; selects the guard and invocation sites of this private frame.
+(defn project_named_forward_zero ((frame :i64)) :i64
+    (project_named_is_zero (word_buffer_get frame 0 9) (word_buffer_get frame 2 9)))
+
 (defn project_named_forward_guard ((frame :i64) (site :i64)) :i64
     (if (word_buffer_valid frame 9)
-        (let ((phase (word_buffer_get frame 4 9)))
-            (if (if (= phase 0) (= site 1) (if (= phase 1) (= site 2) 0))
-                (if (= (project_named_forward_current frame) 1)
-                    (word_buffer_set frame 4 9 site)
-                    (project_named_forward_refuse frame -52))
-                (project_named_forward_refuse frame -52)))
+        (if (= (project_named_forward_current frame) 1)
+            (let ((phase (word_buffer_get frame 4 9)))
+                (if (= (project_named_forward_zero frame) 1)
+                    (if (if (= phase 0) (= site 0) 0)
+                        (word_buffer_set frame 4 9 2)
+                        (project_named_forward_refuse frame -52))
+                    (if (if (= phase 0) (= site 1) (if (= phase 1) (= site 2) 0))
+                        (word_buffer_set frame 4 9 site)
+                        (project_named_forward_refuse frame -52))))
+            (project_named_forward_refuse frame -52))
         1))
 
 (defn project_named_forward_fixed_call ((frame :i64)) :i64
@@ -51,13 +57,14 @@
                                    (count :i64) (site :i64)) :i64
     (if (word_buffer_valid frame 9)
         (if (if (= (word_buffer_get frame 4 9) 2)
-                (if (= target 1) (if (= count 1) (= site 3) 0) 0) 0)
-            (if (if (< 0 operand)
-                    (if (= operand (word_buffer_get frame 3 9))
-                        (= (project_named_forward_current frame) 1) 0) 0)
-                (if (= (literal_byte operand 0) 0)
+                (if (= count 1)
+                    (if (< 0 operand)
+                        (if (= operand (word_buffer_get frame 3 9))
+                            (= (project_named_forward_current frame) 1) 0) 0) 0) 0)
+            (let ((zero (project_named_forward_zero frame)))
+                (if (if (= target (- 1 zero))
+                        (if (= site (- 3 zero)) (= (literal_byte operand 0) zero) 0) 0)
                     (project_named_forward_fixed_call frame)
-                    (project_named_forward_refuse frame -52))
-                (project_named_forward_refuse frame -52))
+                    (project_named_forward_refuse frame -52)))
             (project_named_forward_refuse frame -52))
         1))
