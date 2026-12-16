@@ -67,10 +67,10 @@
                                        (grant :i64) (arrival :i64) (fuel :i64)) :i64
     (let ((result (checkpoint_worker_alias_call arena words alias grant arrival)))
         (if (if (= result -59) (< 0 fuel) 0)
-            (let ((yielded (worker_platform_yield)))
-                (if (= yielded 0)
-                    (checkpoint_worker_guest_attempt arena words alias grant arrival (- fuel 1))
-                    result))
+            ; An empty one-millisecond OS poll yields even when the
+            ; peer was preempted; it does not wait on the countdown.
+            (let ((paused (checkpoint_worker_pause 0 0 1)))
+                (checkpoint_worker_guest_attempt arena words alias grant arrival (- fuel 1)))
             result)))
 
 (defn checkpoint_worker_guest_poll ((arena :i64) (words :i64) (alias :i64)

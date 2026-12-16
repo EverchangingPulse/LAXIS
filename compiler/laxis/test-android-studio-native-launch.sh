@@ -692,7 +692,7 @@ if [[ ${1:-} == --native-checkpoint-capture || ${1:-} == --native-checkpoint-pre
     trap 'rm -rf -- "$work"' EXIT
     managed="$root/integrated/managed"
     checkpoint_link=()
-    if [[ $checkpoint == prepare ]]; then checkpoint_link+=(-Wl,--wrap=pthread_join); fi
+    if [[ $checkpoint == prepare ]]; then checkpoint_link+=(-Wl,--wrap=pthread_join,--wrap=laxis_worker_reservation_claim); fi
     {
         for unit in require bits lane 'control-name-member?' 'control-syntax-name?' \
             'control-global-name?' closed-phase closed-source-units independent-ir-program standalone-reader-backend; do
@@ -803,6 +803,41 @@ if [[ ${1:-} == --native-checkpoint-shared ]]; then
     fi
     timeout 10 "$qemu" "$work/checkpoint-worker-receipt.lxc"
     printf '%s\n' 'PASS: shared checkpoint, real two-worker arrival, and Studio collector receipt lifecycle'
+    exit 0
+fi
+
+if [[ ${1:-} == --console-checkpoint-form ]]; then
+    (( $# == 2 )) || { echo "Usage: $0 --console-checkpoint-form LAXIS_BOOTSTRAP" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/../../interpreter/laxis-interpreter.lxs" \
+        "$root/tests/native-console-checkpoint-form-unit.lxs" > "$work/frontend.lxs"
+    "$bootstrap" call-task "$work/frontend.lxs" checkpoint-frontend-probe
+    exit 0
+fi
+
+if [[ ${1:-} == --production-console-parallel-checkpoint ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --production-console-parallel-checkpoint LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" \
+        "$root/tests/native-named-project-workspace-unit.lxs" \
+        "$root/tests/native-condition-editor-run.lxs" \
+        "$root/tests/native-stock-console-checkpoint.lxs" \
+        "$root/tests/native-stock-console-parallel-checkpoint.lxs" > "$work/verify.lxs"
+    timeout 140 "$qemu" "$cli" studio-request "$work" panel Console '' \
+        eval '(parallel 1 2)' '' \
+        eval '(parallel-limit 3)' '' \
+        eval '(let ((c (checkpoint 2)) (selected-evaluations 0)) (let ((out (parallel-with-checkpoint (do (set selected-evaluations (+ selected-evaluations 1)) c) (do (checkpoint-arrive! c) 17) (do (checkpoint-arrive! c) 25)))) (list selected-evaluations out (checkpoint-await c 0))))' '' \
+        eval '(parallel-stats)' '' \
+        eval '(let ((c (checkpoint 2)) (other (checkpoint 1))) (parallel-with-checkpoint c (checkpoint-arrive! c) (checkpoint-arrive! other)))' '' \
+        eval '(parallel-stats)' '' \
+        eval '(let ((c (checkpoint 1))) (if (checkpoint-arrive! c) 42 0))' '' \
+        > "$work/reply.lxd"
+    "$bootstrap" call-task "$work/verify.lxs" verify-stock-console-parallel-checkpoint "$work/reply.lxd"
     exit 0
 fi
 

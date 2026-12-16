@@ -38,8 +38,12 @@
                         (let ((state (worker_binding_address arena (circular_session_words arena)
                                         (word_buffer_get args 0 argc))))
                             (if (< 0 state)
-                                (checkpoint_batch_run (worker_program_checkpoint_batch_slot env) env state
-                                    (word_buffer_get args 1 argc) (word_buffer_get args 2 argc))
+                                (let ((selected (word_buffer_get args 1 argc)))
+                                    (if (checkpoint_slot_ok arena (circular_session_words arena) selected)
+                                        (checkpoint_project_status env 3
+                                            (checkpoint_batch_run (worker_program_checkpoint_batch_slot env) env state
+                                                selected (word_buffer_get args 2 argc)))
+                                        (checkpoint_project_status env 1 -52)))
                                 -52)))
                     (if (= argc 3) -52 -51))
                 -50))

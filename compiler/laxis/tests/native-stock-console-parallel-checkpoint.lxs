@@ -1,0 +1,18 @@
+; The normal Console retains the same interpreter session across lines.
+; Verify a real selected batch, refusal without a launch, and ordinary
+; evaluation afterwards using the established LaxON reply decoder.
+
+(defn verify-stock-console-parallel-checkpoint (reply)
+    (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
+        (assert-equal 8 (length rows))
+        (checkpoint-test-assert-reply rows 1 "(1 2)")
+        (checkpoint-test-assert-reply rows 2 3)
+        (checkpoint-test-assert-reply rows 3 "(1 (17 25) true)")
+        (checkpoint-test-assert-reply rows 4 "(3 3 2)")
+        (let ((rejected (condition-editor-console (at rows 5))))
+            (if (if (string? rejected) (text-contains? rejected "Could not copy a checkpoint branch. Only the selected checkpoint may be shared.") false)
+                unit
+                (error (text+ "The unrelated captured checkpoint was not refused: " rejected))))
+        (checkpoint-test-assert-reply rows 6 "(3 3 2)")
+        (checkpoint-test-assert-reply rows 7 42)
+        (list true "Stock Console parallel-with-checkpoint: exact selection, worker order, preflight refusal, and recovery")))

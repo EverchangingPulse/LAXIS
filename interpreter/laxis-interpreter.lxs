@@ -58,7 +58,7 @@
             (%li-find-cell (cdr bindings) name)))))
 
 (def %li-runtime-only (class '%li-runtime-only nil nil))
-(def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts files parallel-branch hygiene expansion-budget root-factory parallel-driver)))
+(def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts files parallel-branch hygiene expansion-budget root-factory parallel-driver checkpoint-driver)))
 (def %li-restart-entry (class '%li-restart-entry nil '(kind)))
 (def %li-file-entry (class '%li-file-entry nil '(kind)))
 (def %li-host-service (class '%li-host-service nil '(entry)))
@@ -70,7 +70,7 @@
 (defn %li-frame (parent)
   (new %li-frame-class parent nil nil nil nil nil
     nil nil nil
-    (if (null? parent) (new %li-phase-state nil false nil nil false nil nil nil nil) nil) nil
+    (if (null? parent) (new %li-phase-state nil false nil nil false nil nil nil nil nil) nil) nil
     (if parent (raw-slot parent 'compiler-expansion) false) false
     (if parent (raw-slot parent 'expansion-budget) nil)))
 
@@ -2200,21 +2200,44 @@
             (%li-frame-access frame 'define (car binding) (cdr binding)))
           true)))))
 
+; The build-owned retained Console opener supplies this separately from
+; the ordinary parallel driver. There is deliberately no host fallback.
+(defn %li-install-checkpoint-driver (frame driver)
+  (if (function? driver)
+      (raw-set-slot (%li-phase-space frame) 'checkpoint-driver driver)
+      (error "expected retained checkpoint scheduler function")))
+
+(defn %li-parallel-availability (state)
+  (if (raw-slot state 'syntax-phase) (error "parallel execution unavailable in module syntax execution") unit)
+  (if (null? (raw-slot state 'expansion-budget)) unit
+      (error "parallel execution unavailable during compile-time or candidate validation")))
+
+(defn %li-parallel-callback (frame branch-kind)
+  (fn (form)
+    ; Inherited restarts cannot unwind across the scheduler boundary.
+    (raw-set-slot (%li-phase-space frame) 'restarts nil)
+    (raw-set-slot (%li-phase-space frame) 'parallel-branch branch-kind)
+    (laxis-interpreter-eval form frame)))
+
 (defn %li-parallel (forms frame)
   (let ((state (%li-phase-space frame)))
-    (if (raw-slot state 'syntax-phase) (error "parallel execution unavailable in module syntax execution") unit)
-    (if (null? (raw-slot state 'expansion-budget)) unit
-        (error "parallel execution unavailable during compile-time or candidate validation"))
+    (%li-parallel-availability state)
     (let ((driver (raw-slot state 'parallel-driver))
-          (branch (fn (form)
-            ; State belongs exclusively to this cloned worker. An inherited
-            ; restart cannot unwind across the scheduler boundary.
-            (raw-set-slot (%li-phase-space frame) 'restarts nil)
-            (raw-set-slot (%li-phase-space frame) 'parallel-branch true)
-            (laxis-interpreter-eval form frame))))
+          (branch (%li-parallel-callback frame true)))
       (if (null? driver)
           (%guest-parallel (fn (form) (funcall branch form)) forms)
           (funcall driver branch forms)))))
+
+(defn %li-parallel-with-checkpoint (args frame)
+  (%li-minimum args 2)
+  (let ((state (%li-phase-space frame)))
+    (%li-parallel-availability state)
+    (let ((driver (raw-slot state 'checkpoint-driver)))
+      (if (if (raw-slot state 'parallel-branch) true (null? driver))
+          (error "parallel-with-checkpoint requires the retained Studio Console")
+          (let ((selected (laxis-interpreter-eval (car args) frame)))
+            (funcall driver selected (%li-parallel-callback frame 'checkpoint-branch)
+                (cdr args)))))))
 
 (defn %li-eval-list (form frame expansions)
   (let ((operator (car form)) (args (cdr form)))
@@ -2243,6 +2266,9 @@
       ((eq? operator 'parallel)
         (if (null? (raw-slot frame 'expansion-budget)) (%li-parallel args frame)
             (error "parallel unavailable during compiler expansion")))
+      ((eq? operator 'parallel-with-checkpoint)
+        (if (null? (raw-slot frame 'expansion-budget)) (%li-parallel-with-checkpoint args frame)
+            (error "parallel-with-checkpoint unavailable during compiler expansion")))
       ((eq? operator 'restart-case) (%li-restart-case args frame))
       ((eq? operator 'defphase-module) (%li-define-phase-module args frame))
       ((eq? operator 'import-phase) (%li-import-phase args frame))

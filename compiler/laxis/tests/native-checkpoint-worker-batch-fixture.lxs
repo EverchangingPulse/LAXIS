@@ -156,3 +156,52 @@
                         status))
                 92)
             91)))
+
+; Refuse the pin lock once after a successful join. The joined result
+; must already be in the row, and recovery must never call join again.
+(defn checkpoint_batch_fixture_retire_recover ((slot :i64) (owner :i64)
+                                              (source :i64) (words :i64)
+                                              (selected :i64) (fault :i64)) :i64
+    (let ((batch (word_buffer_get slot 0 1)))
+        (if (< 0 batch)
+            (let ((job (checkpoint_batch_job batch 0)))
+                (let ((outcome (word_buffer_get job 15 16)))
+                    (if (if (= (word_buffer_get job 7 9) 3)
+                            (if (= (cc_kind source words outcome) 3)
+                                (= (cc_field source words outcome 1) 42) 0) 0)
+                        (let ((recovered (checkpoint_batch_retry slot owner)))
+                            (if (if (= recovered 0)
+                                    (if (= (word_buffer_get slot 0 1) 0)
+                                        (if (= (word_buffer_get fault 1 5) 1)
+                                            (= (cc_field source words selected 1) 2) 0) 0) 0)
+                                0 102))
+                        101)))
+            100)))
+
+(defn checkpoint_batch_fixture_retire_case ((slot :i64) (owner :i64)
+                                           (state :i64) (fault :i64)) :i64
+    (let ((source (circular_session_arena owner)))
+        (let ((words (circular_session_words source)))
+            (let ((selected (checkpoint_slot_make source words (cc_box_scalar source words 3 3))))
+                (let ((bundle (checkpoint_batch_fixture_bundle source words selected 42))
+                      (cleared (worker_result_clear_memo fault 5 5)))
+                    (let ((armed (word_buffer_set fault 3 5 1)))
+                        (if (= (+ cleared armed) 0)
+                            (let ((pending (checkpoint_batch_run slot owner state selected
+                                             (cc_cons source words bundle 0))))
+                                (if (= pending -59)
+                                    (checkpoint_batch_fixture_retire_recover slot owner source words selected fault)
+                                    99))
+                            103)))))))
+
+(defn checkpoint_batch_fixture_retire_main () :i64
+    (let ((slot (static_word_buffer 1)) (state (static_word_buffer 40))
+          (owner (worker_child_open)) (fault (checkpoint_batch_fixture_fault)))
+        (if (if (< 0 owner) (= (worker_state_init state) 0) 0)
+            (if (= (worker_state_configure state 2 0) 2)
+                (let ((status (checkpoint_batch_fixture_retire_case slot owner state fault)))
+                    (if (= status 0)
+                        (if (= (worker_child_unmap owner) 0) 0 105)
+                        status))
+                104)
+            104)))

@@ -19,13 +19,25 @@
             (%li-arity arguments 1)
             (%studio-native-checkpoint-make (car arguments))))
         (list 'checkpoint-arrive! (fn (arguments branch)
-            (if branch (error "checkpoint unavailable inside a parallel branch") unit)
+            (if (if branch (not (eq? branch 'checkpoint-branch)) false)
+                (error "checkpoint unavailable inside a parallel branch") unit)
             (%li-arity arguments 1)
             (%studio-native-checkpoint-arrive (car arguments))))
         (list 'checkpoint-await (fn (arguments branch)
-            (if branch (error "checkpoint unavailable inside a parallel branch") unit)
+            (if (if branch (not (eq? branch 'checkpoint-branch)) false)
+                (error "checkpoint unavailable inside a parallel branch") unit)
             (%li-arity arguments 2)
             (%studio-native-checkpoint-await (car arguments) (at arguments 1))))))
+
+(defn studio-add-checkpoint-driver (body)
+    (let ((wired (launch-rewrite-exact body '(laxis-interpreter-set-hot-bytecode! frame hot)
+                    '(do
+                        (laxis-interpreter-set-hot-bytecode! frame hot)
+                        (%li-install-checkpoint-driver frame
+                            (fn (selected callback forms)
+                                (studio-runtime-parallel-with-checkpoint owner selected callback forms roots)))))))
+        (arm64-require (not (= wired body)) "Retained Console checkpoint driver anchor changed")
+        wired))
 
 ; Clone the build-owned opener rather than altering the shared runtime used by
 ; Mixed Run and Debug. Root build wiring should install this form only for the
@@ -39,7 +51,7 @@
             (arm64-require (not (= body (at stock 3)))
                 "Retained Console checkpoint opener anchor changed")
             (list (list 'defn 'studio-runtime-open-checkpoint-session
-                        (at stock 2) body)))))
+                        (at stock 2) (studio-add-checkpoint-driver body))))))
 
 (defn window-console-runtime-forms (runtime additions)
     (let ((stock (launch-scalar-definition runtime 'studio-runtime-open-session)))
@@ -54,7 +66,8 @@
                 ; Fixed button and poll operations only; no platform ingress.
                 (filter (fn (form) (arm64-control-name-member? (at form 1) (window-console-runtime-names)))
                     additions)
-                (list (list 'defn 'studio-runtime-open-window-session (at stock 2) body))))))
+                (list (list 'defn 'studio-runtime-open-window-session (at stock 2)
+                                (studio-add-checkpoint-driver body)))))))
 
 (defn window-console-rewrite (form name from to)
     (if (eq? (at form 1) name)

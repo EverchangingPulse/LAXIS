@@ -3,7 +3,8 @@
 (defn checkpoint-condition-messages ()
     '("incorrect argument count" "expected checkpoint" "expected integer"
       "invalid checkpoint count" "timeout must be between 0 and 60000 milliseconds"
-      "checkpoint already complete"))
+      "checkpoint already complete"
+      "Could not copy a checkpoint branch. Only the selected checkpoint may be shared."))
 
 (defn checkpoint-condition-literal-label (index)
     (text+ ".Lcheckpoint_condition_literal_" index))

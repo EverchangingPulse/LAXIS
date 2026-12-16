@@ -4392,7 +4392,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                     '((native_buffer_capability 0 "")
               (worker_platform_start 3 "laxis_worker_platform_start")
               (worker_platform_join 2 "pthread_join")
-              (worker_platform_yield 0 "sched_yield")
+              (checkpoint_worker_pause 3 "poll")
               (worker_platform_map 6 "mmap")
               (worker_platform_unmap 2 "munmap")
               (worker_arena_init 4 "laxis_arena_init")

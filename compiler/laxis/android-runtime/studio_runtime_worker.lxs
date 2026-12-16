@@ -27,6 +27,10 @@
     (%studio-worker-run-batch owner
         (for/list ((form forms)) (list callback form roots))))
 
+(defn studio-runtime-parallel-with-checkpoint (owner selected callback forms roots)
+    (%studio-worker-run-checkpoint-batch owner selected
+        (for/list ((form forms)) (list callback form roots))))
+
 ; The caller owns the interpreter frame and its runtime services. A Mixed
 ; Run uses a disposable owner; Console keeps its own session across requests.
 (defn studio-runtime-open-session (roots hot)

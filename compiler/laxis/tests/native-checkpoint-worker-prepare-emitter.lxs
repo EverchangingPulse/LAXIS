@@ -23,7 +23,7 @@
 "
                   "  (let ((status (checkpoint_worker_prepare_fixture_main)))
 "
-                  "    (if (= status 0) (let ((launched (checkpoint_prepare_launch_test))) (if (= launched 0) (let ((batch (checkpoint_batch_fixture_main))) (if (= batch 0) (checkpoint_batch_fixture_retry_main) batch)) launched)) status)))
+                  "    (if (= status 0) (let ((launched (checkpoint_prepare_launch_test))) (if (= launched 0) (let ((batch (checkpoint_batch_fixture_main))) (if (= batch 0) (let ((retry (checkpoint_batch_fixture_retry_main))) (if (= retry 0) (checkpoint_batch_fixture_retire_main) retry)) batch)) launched)) status)))
 )"))))
         (list true (text+
             (checkpoint_fixture_emit forms nil
@@ -37,7 +37,6 @@
                   (cc_count_list 4 "laxis_reader_cc_count_list")
                   (cc_field 4 "laxis_reader_cc_field")
                   (cc_kind 3 "laxis_reader_cc_kind")
-                  (checkpoint_slot_ok 3 "laxis_reader_checkpoint_slot_ok")
                   (checkpoint_slot_make 3 "laxis_reader_checkpoint_slot_make")
                   (checkpoint_slot_arrive 3 "laxis_reader_checkpoint_slot_arrive")
                   (ordered_store_slot 7 "laxis_reader_ordered_store_slot")
@@ -51,7 +50,7 @@
                   (worker_runtime_root_read 3 "laxis_reader_worker_runtime_root_read")
                   (worker_scope_prepare_copied 3 "laxis_reader_worker_scope_prepare_copied")
                   (worker_platform_map 6 "mmap")
-                  (worker_platform_yield 0 "sched_yield")
+                  (checkpoint_worker_pause 3 "poll")
                   (worker_platform_start 3 "laxis_fixture_worker_platform_start")
                   (worker_call_entry_address 0 "laxis_fixture_worker_entry")
                   (worker_transport_reset_job 1 "laxis_reader_worker_transport_reset_job")
@@ -77,6 +76,7 @@
                   (worker_console_session_slot 1 "laxis_reader_worker_console_session_slot")
                   (checkpoint_serial_scope_call 6 "laxis_reader_checkpoint_serial_scope_call")
                   (checkpoint_project_status 3 "laxis_reader_checkpoint_project_status")
+                  (checkpoint_slot_ok 3 "laxis_reader_checkpoint_slot_ok")
                   (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
                   (worker_call_start 3 "laxis_reader_worker_call_start")
                   (worker_call_collect 6 "laxis_reader_worker_call_collect")
@@ -110,7 +110,7 @@
             "    adrp x0, .Lcheckpoint_prepare_symbol\n    add x0, x0, :lo12:.Lcheckpoint_prepare_symbol\n    ret\n"
             ".section .data.rel.ro,\"aw\"\n.p2align 3\n.Lcheckpoint_batch_descriptor:\n"
             "    .quad 1, 1, laxis_reader_checkpoint_batch_fixture_callback\n"
-            ".bss\n.p2align 3\n.Lcheckpoint_batch_fault:\n    .skip 24\n"
+            ".bss\n.p2align 3\n.Lcheckpoint_batch_fault:\n    .skip 40\n"
             ".text\n"
             "laxis_test_checkpoint_batch_descriptor:\n"
             "    adrp x0, .Lcheckpoint_batch_descriptor\n    add x0,x0,:lo12:.Lcheckpoint_batch_descriptor\n    ret\n"
@@ -128,7 +128,18 @@
             "    ldr x10,[x9]\n    cbz x10,.Lcheckpoint_batch_join_real\n"
             "    sub x10,x10,#1\n    str x10,[x9]\n    mov x0,#11\n    ret\n"
             ".Lcheckpoint_batch_join_real:\n"
-            "    ldr x10,[x9,#16]\n    add x10,x10,#1\n    str x10,[x9,#16]\n    b __real_pthread_join\n"
+            "    ldr x10,[x9,#16]\n    add x10,x10,#1\n    str x10,[x9,#16]\n"
+            "    ldr x10,[x9,#24]\n    cbnz x10,.Lcheckpoint_batch_join_arm\n    b __real_pthread_join\n"
+            ".Lcheckpoint_batch_join_arm:\n"
+            "    stp x9,x30,[sp,#-16]!\n    bl __real_pthread_join\n    ldp x9,x30,[sp],#16\n"
+            "    cbnz w0,.Lcheckpoint_batch_join_return\n"
+            "    str xzr,[x9,#24]\n    mov x10,#2\n    str x10,[x9,#32]\n"
+            ".Lcheckpoint_batch_join_return:\n    ret\n"
+            ".global __wrap_laxis_worker_reservation_claim\n__wrap_laxis_worker_reservation_claim:\n"
+            "    adrp x9,.Lcheckpoint_batch_fault\n    add x9,x9,:lo12:.Lcheckpoint_batch_fault\n"
+            "    ldr x10,[x9,#32]\n    cbz x10,.Lcheckpoint_batch_real_claim\n"
+            "    sub x10,x10,#1\n    str x10,[x9,#32]\n    mov x0,#0\n    ret\n"
+            ".Lcheckpoint_batch_real_claim:\n    b __real_laxis_worker_reservation_claim\n"
             ".global main
 main:
     b laxis_reader_checkpoint_prepare_all_fixture_main

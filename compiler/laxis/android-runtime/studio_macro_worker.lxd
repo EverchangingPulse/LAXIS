@@ -34,7 +34,8 @@
   %li-protected-guest-body %li-try %li-notify %li-handler-bind %li-restart-plan
   %li-restart-transfer %li-restart-bind-parameters %li-restart-case %li-restart-select %li-restart-names
   %li-restart-query %li-phase-space %li-phase-run %li-phase-exports %li-phase-scope
-  %li-define-phase-module %li-find-export %li-import-phase %li-parallel %li-eval-list
+  %li-define-phase-module %li-find-export %li-import-phase %li-parallel-availability
+  %li-parallel-callback %li-parallel %li-parallel-with-checkpoint %li-eval-list
   %li-eval laxis-interpreter-eval lx-phase-directive? lx-phase-reserve-runtime-name lx-phase-row
   lx-phase-forms lx-phase-sources laxis-compiler-expand-source-forms
 )
