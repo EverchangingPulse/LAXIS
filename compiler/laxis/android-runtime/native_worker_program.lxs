@@ -21,8 +21,12 @@
 ; publishes it, and clears it before moving the guest result.
 (defn worker_program_checkpoint_scope_slot ((env :i64)) :i64
     (+ (worker_program_console_ranges env) (* 8 (worker_program_console_range_words))))
+; Kept even after the active Console scope closes. Only the exact
+; retained owner may retry an unfinished selected parallel invocation.
+(defn worker_program_checkpoint_batch_slot ((env :i64)) :i64
+    (+ (worker_program_checkpoint_scope_slot env) 8))
 (defn worker_program_span () :i64
-    (+ (worker_program_checkpoint_scope_slot 0) 8))
+    (+ (worker_program_checkpoint_batch_slot 0) 8))
 
 (defn worker_program_allocate () :i64
     (let ((env (worker_platform_map 0 (worker_program_span) 3 34 -1 0)))
@@ -59,11 +63,14 @@
             (if (if (< 0 table) (= (worker_platform_unmap table size) 0) 0)
                 (word_buffer_set slot 0 1 0) -53))))
 (defn worker_program_close ((env :i64)) :i64
-    (let ((events (worker_program_table_close (worker_program_event_slot env) (worker_services_events_bytes)))
-          (timers (worker_program_table_close (worker_program_timer_slot env) (worker_services_timers_bytes))))
-        ; Keep the owner available for retry while any mapping remains owned.
-        (if (< events 0) events
-            (if (< timers 0) timers (worker_platform_unmap env (worker_program_span))))))
+    (let ((drained (checkpoint_batch_retry (worker_program_checkpoint_batch_slot env) env)))
+        (if (< drained 0) drained
+            (let ((events (worker_program_table_close (worker_program_event_slot env) (worker_services_events_bytes)))
+                  (timers (worker_program_table_close (worker_program_timer_slot env) (worker_services_timers_bytes))))
+                ; Keep the owner available while any mapping remains owned.
+                (if (< events 0) events
+                    (if (< timers 0) timers (worker_platform_unmap env (worker_program_span))))))))
+
 (defn worker_program_ui_release ((child :i64)) :i64
     (worker_program_close child))
 

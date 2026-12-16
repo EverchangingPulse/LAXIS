@@ -14,7 +14,9 @@
     (if (checkpoint_owner_role env)
         (let ((scope (worker_program_checkpoint_scope_slot env))
               (root (word_buffer_get (worker_console_session_slot env) 0 1)))
-            (checkpoint_serial_scope_call scope env root operation args argc))
+            (if (= (word_buffer_get (worker_program_checkpoint_batch_slot env) 0 1) 0)
+                (checkpoint_serial_scope_call scope env root operation args argc)
+                -55))
         (checkpoint_worker_guest_call env args argc operation)))
 
 (defn checkpoint_guest_make ((env :i64) (args :i64) (argc :i64)) :i64
@@ -23,3 +25,22 @@
     (checkpoint_guest_call env args argc 1))
 (defn checkpoint_guest_await ((env :i64) (args :i64) (argc :i64)) :i64
     (checkpoint_guest_call env args argc 2))
+
+; Distinct retained-Console capability. Passing role 4 alone is not
+; enough: the actual UI owner must hold the scope for this session.
+(defn checkpoint_console_batch_guest_run ((env :i64) (args :i64) (argc :i64)) :i64
+    (if (checkpoint_owner_role env)
+        (let ((owner (checkpoint_serial_scope_owner (worker_program_checkpoint_scope_slot env)))
+              (root (word_buffer_get (worker_console_session_slot env) 0 1)))
+            (if (if (< 0 owner) (checkpoint_serial_console_current owner env root) 0)
+                (if (if (= argc 3) (circular_arguments_ok args argc) 0)
+                    (let ((arena (circular_session_arena env)))
+                        (let ((state (worker_binding_address arena (circular_session_words arena)
+                                        (word_buffer_get args 0 argc))))
+                            (if (< 0 state)
+                                (checkpoint_batch_run (worker_program_checkpoint_batch_slot env) env state
+                                    (word_buffer_get args 1 argc) (word_buffer_get args 2 argc))
+                                -52)))
+                    (if (= argc 3) -52 -51))
+                -50))
+        -50))

@@ -61,12 +61,24 @@
 (defn checkpoint_worker_boxed_answer ((arena :i64) (words :i64) (status :i64)) :i64
     (if (< status 0) status (cc_box_scalar arena words 4 status)))
 
+; -59 is exclusively a refused table lock: no countdown was touched.
+; Give peers bounded time to leave their tiny critical section.
+(defn checkpoint_worker_guest_attempt ((arena :i64) (words :i64) (alias :i64)
+                                       (grant :i64) (arrival :i64) (fuel :i64)) :i64
+    (let ((result (checkpoint_worker_alias_call arena words alias grant arrival)))
+        (if (if (= result -59) (< 0 fuel) 0)
+            (let ((yielded (worker_platform_yield)))
+                (if (= yielded 0)
+                    (checkpoint_worker_guest_attempt arena words alias grant arrival (- fuel 1))
+                    result))
+            result)))
+
 (defn checkpoint_worker_guest_poll ((arena :i64) (words :i64) (alias :i64)
                                    (timeout :i64) (grant :i64)) :i64
     (if (= (cc_kind arena words timeout) 3)
         (let ((ms (cc_field arena words timeout 1)))
             (if (if (< ms 0) 0 (< ms 60001))
-                (let ((result (checkpoint_worker_alias_call arena words alias grant 0)))
+                (let ((result (checkpoint_worker_guest_attempt arena words alias grant 0 64)))
                     ; A pending positive wait is not a timeout result.
                     ; No worker may park while its owning batch is draining.
                     (if (if (= result 0) (< 0 ms) 0) -50
@@ -84,7 +96,7 @@
                     (if (= operation 1)
                         (if (< (word_buffer_get arena 0 words) (word_buffer_get arena 1 words))
                             (checkpoint_worker_boxed_answer arena words
-                                (checkpoint_worker_alias_call arena words alias grant 1))
+                                (checkpoint_worker_guest_attempt arena words alias grant 1 64))
                             -53)
                         (checkpoint_worker_guest_poll arena words alias
                             (word_buffer_get args 1 argc) grant))

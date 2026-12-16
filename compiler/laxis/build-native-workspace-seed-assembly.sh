@@ -566,7 +566,8 @@ LXS
           for unit in native_checkpoint_owned native_checkpoint_conditions native_checkpoint_dispatch \
               native_checkpoint_serial_guard native_checkpoint_shared native_checkpoint_worker_receipt \
               native_checkpoint_worker_capture native_checkpoint_worker_prepare native_checkpoint_worker_collect \
-              native_checkpoint_worker_dispatch native_checkpoint_parent native_checkpoint_console; do
+              native_checkpoint_worker_dispatch native_checkpoint_parent native_checkpoint_batch \
+              native_checkpoint_console; do
               cat "$root/android-runtime/${unit}.lxs"; printf '\n'
           done
           for unit in native_heap_mark native_heap_roots; do
@@ -4344,7 +4345,8 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
     (text+
         (apply text+ (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
             '(%studio-worker-owner %studio-worker-limit %studio-worker-configure
-              %studio-worker-stats %studio-worker-run-batch %studio-program-run %studio-owned-console-eval
+              %studio-worker-stats %studio-worker-run-batch %studio-worker-run-checkpoint-batch
+              %studio-program-run %studio-owned-console-eval
               %studio-owned-console-retire
               %studio-console-open %studio-console-eval
               %studio-debug-watch-frame %studio-debug-expand-frame
@@ -4390,6 +4392,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                     '((native_buffer_capability 0 "")
               (worker_platform_start 3 "laxis_worker_platform_start")
               (worker_platform_join 2 "pthread_join")
+              (worker_platform_yield 0 "sched_yield")
               (worker_platform_map 6 "mmap")
               (worker_platform_unmap 2 "munmap")
               (worker_arena_init 4 "laxis_arena_init")

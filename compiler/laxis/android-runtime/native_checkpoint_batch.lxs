@@ -1,0 +1,224 @@
+; A selected native batch prepares all branches before launch. The
+; retained owner holds an exact mapping receipt in its one-word slot.
+; A failed join leaves that receipt live: do not reclaim the owner,
+; mutate the selected checkpoint, or replay the submitted work.
+;
+; Header [owner, worker state, branch count, first launch error]
+; followed by parent link (6), shared table (8), and up to 31 rows.
+; Each row contains an ordinary job (9), checkpoint pin (6), and result.
+(defn checkpoint_batch_capacity () :i64 31)
+(defn checkpoint_batch_parent ((batch :i64)) :i64 (+ batch 32))
+(defn checkpoint_batch_table ((batch :i64)) :i64 (+ batch 80))
+(defn checkpoint_batch_job ((batch :i64) (branch :i64)) :i64 (+ (+ batch 144) (* branch 128)))
+(defn checkpoint_batch_pin ((job :i64)) :i64 (+ job 72))
+(defn checkpoint_batch_memo ((batch :i64)) :i64 (checkpoint_batch_job batch (checkpoint_batch_capacity)))
+(defn checkpoint_batch_bytes () :i64 (+ (checkpoint_batch_memo 0) (* 8 (worker_batch_memo_words))))
+
+(defn checkpoint_batch_admit ((table :i64) (arena :i64) (epoch :i64)
+                             (count :i64) (branch :i64)) :i64
+    (if (= branch count) (checkpoint_shared_seal table 8 arena epoch)
+        (let ((added (checkpoint_shared_admit table 8 arena epoch branch)))
+            (if (< added 0) added
+                (checkpoint_batch_admit table arena epoch count (+ branch 1))))))
+
+(defn checkpoint_batch_prepare_row ((batch :i64) (owner :i64) (bundle :i64)
+                                    (arena :i64) (epoch :i64) (branch :i64)) :i64
+    (let ((job (checkpoint_batch_job batch branch))
+          (table (checkpoint_batch_table batch)) (link (checkpoint_batch_parent batch)))
+        (let ((child (worker_child_open_for owner)))
+            (if (< child 0) child
+                (let ((staged (word_buffer_set job 4 9 child))
+                      (pin (checkpoint_batch_pin job)))
+                    (if (= staged 0)
+                        (let ((pinned (checkpoint_worker_receipt_pin pin job table arena epoch branch 1)))
+                            (if (< pinned 0) pinned
+                                (checkpoint_worker_scope_prepare_child owner child job bundle
+                                    (checkpoint_batch_memo batch) (worker_batch_memo_words) pin
+                                    (word_buffer_get link 2 6))))
+                        (let ((closed (worker_child_close_retry child (+ job 32))))
+                            (if (< closed 0) closed -53))))))))
+
+(defn checkpoint_batch_prepare_all ((batch :i64) (owner :i64) (bundles :i64)
+                                    (arena :i64) (words :i64) (epoch :i64)
+                                    (branch :i64)) :i64
+    (if (= bundles 0) 0
+        (let ((ready (checkpoint_batch_prepare_row batch owner
+                      (cc_field arena words bundles 1) arena epoch branch)))
+            (if (< ready 0) ready
+                (checkpoint_batch_prepare_all batch owner (cc_field arena words bundles 2)
+                    arena words epoch (+ branch 1))))))
+
+; Publish the transport record before pthread_create. That call is
+; the only point at which a thread can start. There is no fallible
+; owner-side publication after it succeeds.
+(defn checkpoint_batch_launch_refused ((state :i64) (job :i64) (lease :i64)) :i64
+    (let ((phase (word_buffer_set job 7 9 1))
+          (cleared (worker_transport_reset_job job))
+          (returned (worker_state_abort_launch state lease)))
+        (if (= (+ (+ phase cleared) returned) 0) -54 -53)))
+
+(defn checkpoint_batch_start_row ((state :i64) (job :i64)) :i64
+    (if (checkpoint_worker_receipt_prepared job)
+        (let ((entry (worker_call_entry_address)))
+            (if (< 0 entry)
+                (let ((lease (worker_state_admit state)))
+                    (if (< 0 lease)
+                        (let ((owner (word_buffer_set job 2 9 state))
+                              (record (word_buffer_set job 3 9 (+ job 32)))
+                              (ticket (word_buffer_set job 0 9 lease))
+                              (phase (word_buffer_set job 7 9 2)))
+                            (if (= (+ (+ owner record) (+ ticket phase)) 0)
+                                (if (= (worker_platform_start (+ job 8) entry (+ job 32)) 0)
+                                    lease
+                                    (checkpoint_batch_launch_refused state job lease))
+                                (let ((cancelled (checkpoint_batch_launch_refused state job lease))) -53)))
+                        lease))
+                -52))
+        -52))
+
+(defn checkpoint_batch_start_all ((batch :i64) (state :i64) (count :i64) (branch :i64)) :i64
+    (if (= count branch) 0
+        (let ((job (checkpoint_batch_job batch branch)))
+            (let ((started (checkpoint_batch_start_row state job)))
+                (if (< 0 started)
+                    (checkpoint_batch_start_all batch state count (+ branch 1))
+                    (if (= started 0) -50 started))))))
+
+(defn checkpoint_batch_close_row ((job :i64) (pin :i64)) :i64
+    (let ((child (word_buffer_get job 4 9)) (phase (word_buffer_get job 7 9)))
+        (if (= child 0) 0
+            (if (= phase 2) -55
+                (let ((released (if (= (word_buffer_get pin 0 6) 0) 0
+                                    (if (= phase 3) (checkpoint_worker_receipt_retire pin job)
+                                        (checkpoint_worker_receipt_cancel pin job)))))
+                    (if (< released 0) released
+                        (if (checkpoint_worker_receipt_transport_clear job)
+                            (let ((unstaged (if (= phase 0) (word_buffer_set job 4 9 0) 0)))
+                                (if (< unstaged 0) unstaged
+                                    (worker_child_close_retry child (+ job 32))))
+                            -53)))))))
+
+(defn checkpoint_batch_reap_row ((batch :i64) (owner :i64) (state :i64) (branch :i64)) :i64
+    (let ((job (checkpoint_batch_job batch branch)))
+        (let ((pin (checkpoint_batch_pin job)))
+            (if (= (word_buffer_get job 7 9) 2)
+                (let ((result (checkpoint_worker_receipt_collect pin state job owner
+                                  (checkpoint_batch_memo batch) (worker_batch_memo_words))))
+                    (if (= (word_buffer_get job 7 9) 3)
+                        (let ((saved (word_buffer_set job 15 16 result)))
+                            (if (< saved 0) saved (checkpoint_batch_close_row job pin)))
+                        (if (< result 0) result -55)))
+                (checkpoint_batch_close_row job pin)))))
+
+(defn checkpoint_batch_drain_rows ((batch :i64) (owner :i64) (state :i64)
+                                   (count :i64) (branch :i64) (failure :i64)) :i64
+    (if (= branch count) failure
+        (let ((reaped (checkpoint_batch_reap_row batch owner state branch)))
+            (checkpoint_batch_drain_rows batch owner state count (+ branch 1)
+                (if (< failure 0) failure reaped)))))
+
+(defn checkpoint_batch_release_admissions ((table :i64) (arena :i64) (epoch :i64)
+                                           (count :i64) (branch :i64)) :i64
+    (if (= branch count) 0
+        (let ((mask (word_buffer_get table 4 8)))
+            (let ((released (if (= (bit-and mask (checkpoint_shared_mask_bit branch 1)) 0) 0
+                                (checkpoint_shared_release table 8 arena epoch branch))))
+                (if (< released 0) released
+                    (checkpoint_batch_release_admissions table arena epoch count (+ branch 1)))))))
+
+(defn checkpoint_batch_reconcile ((batch :i64) (owner :i64) (count :i64)) :i64
+    (let ((link (checkpoint_batch_parent batch)) (arena (circular_session_arena owner)))
+        (let ((table (word_buffer_get link 0 6)))
+            (if (= table 0) 0
+                (let ((released (if (= (word_buffer_get table 3 8) 2)
+                                    (checkpoint_batch_release_admissions table arena
+                                        (word_buffer_get link 5 6) count 0)
+                                    0)))
+                    (if (< released 0) released
+                        (checkpoint_parent_finish link arena (circular_session_words arena)
+                            (word_buffer_get link 2 6))))))))
+
+(defn checkpoint_batch_results ((batch :i64) (arena :i64) (words :i64)
+                                (remaining :i64) (result :i64)) :i64
+    (if (= remaining 0) result
+        (let ((next (- remaining 1)))
+            (let ((value (word_buffer_get (checkpoint_batch_job batch next) 15 16)))
+                (checkpoint_batch_results batch arena words next
+                    (if (< value 0) value
+                        (if (< result 0) result (cc_cons arena words value result))))))))
+
+(defn checkpoint_batch_finish ((slot :i64) (batch :i64) (owner :i64) (deliver :i64)) :i64
+    (let ((state (word_buffer_get batch 1 4)) (count (word_buffer_get batch 2 4)))
+        (let ((drained (checkpoint_batch_drain_rows batch owner state count 0 0)))
+            (if (< drained 0) drained
+                (let ((joined (checkpoint_batch_reconcile batch owner count)))
+                    (if (< joined 0) joined
+                        (let ((arena (circular_session_arena owner))
+                              (failure (word_buffer_get batch 3 4)))
+                            (let ((result (if (= deliver 0) 0
+                                           (if (< failure 0) failure
+                                               (checkpoint_batch_results batch arena
+                                                   (circular_session_words arena) count 0)))))
+                                (if (= (worker_platform_unmap batch (checkpoint_batch_bytes)) 0)
+                                    (if (= (word_buffer_set slot 0 1 0) 0) result -53)
+                                    -53)))))))))
+
+; Retry is cleanup only, never a replay and never publishes an old result.
+(defn checkpoint_batch_retry ((slot :i64) (owner :i64)) :i64
+    (if (word_buffer_valid slot 1)
+        (let ((batch (word_buffer_get slot 0 1)))
+            (if (= batch 0) 0
+                (if (if (word_buffer_valid batch 4)
+                        (= (word_buffer_get batch 0 4) owner) 0)
+                    (let ((count (word_buffer_get batch 2 4)))
+                        (if (if (< 0 count) (= (< (checkpoint_batch_capacity) count) 0) 0)
+                            (checkpoint_batch_finish slot batch owner 0) -53))
+                    -50)))
+        -52))
+
+(defn checkpoint_batch_execute ((slot :i64) (batch :i64) (owner :i64)
+                                (state :i64) (selected :i64) (bundles :i64)
+                                (count :i64)) :i64
+    (let ((arena (circular_session_arena owner))
+          (link (checkpoint_batch_parent batch)) (table (checkpoint_batch_table batch)))
+        (let ((words (circular_session_words arena)))
+            (let ((epoch (checkpoint_parent_begin link table arena words selected)))
+                (let ((admitted (if (< epoch 0) epoch
+                                    (checkpoint_batch_admit table arena epoch count 0))))
+                    (let ((prepared (if (< admitted 0) admitted
+                                    (checkpoint_batch_prepare_all batch owner bundles arena words epoch 0))))
+                        (let ((started (if (< prepared 0) prepared
+                                        (checkpoint_batch_start_all batch state count 0))))
+                            (let ((saved (word_buffer_set batch 3 4 started)))
+                                (if (< saved 0) saved
+                                    (checkpoint_batch_finish slot batch owner 1))))))))))
+
+(defn checkpoint_batch_open ((slot :i64) (owner :i64) (state :i64)
+                             (selected :i64) (bundles :i64) (count :i64)) :i64
+    (let ((batch (worker_platform_map 0 (checkpoint_batch_bytes) 3 34 -1 0)))
+        (if (< 0 batch)
+            (let ((parent (word_buffer_set batch 0 4 owner))
+                  (pool (word_buffer_set batch 1 4 state))
+                  (rows (word_buffer_set batch 2 4 count)))
+                (if (= (+ (+ parent pool) rows) 0)
+                    (if (= (word_buffer_set slot 0 1 batch) 0)
+                        (checkpoint_batch_execute slot batch owner state selected bundles count)
+                        (let ((closed (worker_platform_unmap batch (checkpoint_batch_bytes)))) -53))
+                    (let ((closed (worker_platform_unmap batch (checkpoint_batch_bytes)))) -53)))
+            -53)))
+
+(defn checkpoint_batch_run ((slot :i64) (owner :i64) (state :i64)
+                            (selected :i64) (bundles :i64)) :i64
+    (if (if (word_buffer_valid slot 1) (= (word_buffer_get slot 0 1) 0) 0)
+        (let ((arena (circular_session_arena owner)) (limit (worker_state_limit state)))
+            (let ((words (circular_session_words arena)))
+                (if (if (cc_arena_ok arena words) (checkpoint_slot_ok arena words selected) 0)
+                    (let ((count (cc_count_list arena words bundles 0)))
+                        (if (< count 0) count
+                            (if (= count 0) 0
+                                (if (if (= (worker_state_counter state 1) 1)
+                                        (if (< count limit) (= (< (checkpoint_batch_capacity) count) 0) 0) 0)
+                                    (checkpoint_batch_open slot owner state selected bundles count)
+                                    -50))))
+                    -52)))
+        -50))

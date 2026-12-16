@@ -691,6 +691,8 @@ if [[ ${1:-} == --native-checkpoint-capture || ${1:-} == --native-checkpoint-pre
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
     managed="$root/integrated/managed"
+    checkpoint_link=()
+    if [[ $checkpoint == prepare ]]; then checkpoint_link+=(-Wl,--wrap=pthread_join); fi
     {
         for unit in require bits lane 'control-name-member?' 'control-syntax-name?' \
             'control-global-name?' closed-phase closed-source-units independent-ir-program standalone-reader-backend; do
@@ -713,9 +715,11 @@ if [[ ${1:-} == --native-checkpoint-capture || ${1:-} == --native-checkpoint-pre
                 "$root/android-runtime/native_checkpoint_worker_collect.lxs" \
                 "$root/android-runtime/native_checkpoint_worker_dispatch.lxs" \
                 "$root/android-runtime/native_checkpoint_parent.lxs" \
+                "$root/android-runtime/native_checkpoint_batch.lxs" \
                 "$root/android-runtime/native_checkpoint_console.lxs" \
                 "$root/tests/native-checkpoint-worker-launch-fixture.lxs" \
-                "$root/tests/native-checkpoint-worker-prepare-fixture.lxs"
+                "$root/tests/native-checkpoint-worker-prepare-fixture.lxs" \
+                "$root/tests/native-checkpoint-worker-batch-fixture.lxs"
         else
             cat -- "$root/tests/native-checkpoint-worker-capture-fixture.lxs"
         fi
@@ -726,7 +730,7 @@ if [[ ${1:-} == --native-checkpoint-capture || ${1:-} == --native-checkpoint-pre
         cd -- "$archives"
         "$bin/aarch64-linux-android26-clang" -static -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384 \
             -Wl,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64,--wrap=laxis_studio_launch_services \
-            "$work/fixture-object.lxc" "$root/standalone-proof/bionic-test-tls.S" \
+            "${checkpoint_link[@]}" "$work/fixture-object.lxc" "$root/standalone-proof/bionic-test-tls.S" \
             -Wl,--start-group liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a liblaxis_studio_seed_joint_run.a \
             liblaxis_android_data_activation.a liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a \
             liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a liblaxis_studio_seed_boxed_restart_abi_relocations.a \
@@ -739,7 +743,7 @@ if [[ ${1:-} == --native-checkpoint-capture || ${1:-} == --native-checkpoint-pre
     fi
     timeout 20 "$qemu" "$work/capture.lxc"
     if [[ $checkpoint == prepare ]]; then
-        printf '%s\n' 'PASS: checkpoint preparation, rollback, native launch, pin retirement, and parent reconciliation'
+        printf '%s\n' 'PASS: checkpoint preparation, parallel batch, retry, and parent reconciliation'
     else
         printf '%s\n' 'PASS: selected checkpoint capture, worker alias calls, and denied result transfer'
     fi
