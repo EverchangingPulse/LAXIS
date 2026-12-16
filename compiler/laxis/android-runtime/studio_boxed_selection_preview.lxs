@@ -82,7 +82,7 @@
         (if (cons? form)
             (let ((head (car form)))
                 (if (eq? head 'quote) false
-                    (if (if (arm64-control-name-member? head '(bigint list cons car cdr at length null? cons? list?)) true
+                    (if (if (arm64-control-name-member? head '(bigint list cons car cdr at length null? cons? list? dictionary dictionary-get)) true
                             (if (eq? head 'random) (not (null? (studio-saved-random-capability))) false))
                         true
                         (if (studio-selection-boxed-data-form? head (+ depth 1)) true

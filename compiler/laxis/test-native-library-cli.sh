@@ -1663,6 +1663,38 @@ if [[ ${1:-} == --verify-native-float-literal ]]; then
     printf '%s\n' 'PASS: saved ARM64 uses the exact binary64 literal and rejects stale source'
     exit 0
 fi
+if [[ ${1:-} == --verify-native-dictionary-lookup-cli ]]; then
+    (( $# == 3 )) || { echo 'Usage: --verify-native-dictionary-lookup-cli CLI QEMU' >&2; exit 2; }
+    runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/temporary"
+    export TMPDIR="$work/temporary"
+    cd "$work"
+    check_lookup() {
+        local name="$1" source="$2" expected="$3" actual
+        printf '%s\n' "$source" > "$name.lxs"
+        timeout 35 "${runner[@]}" compile-native "$name.lxs" "$name.lxc"
+        actual=$(timeout 35 "${runner[@]}" run-compiled "$name.lxs" "$name.lxc")
+        [[ $actual == "$expected" ]] || {
+            printf 'Lookup %s: expected %s, got %s\n' "$name" "$expected" "$actual" >&2
+            exit 1
+        }
+    }
+    check_lookup hit '(dictionary-get (dictionary 2 23) 2)' 23
+    check_lookup miss '(null? (dictionary-get (dictionary 2 23) 1))' true
+    check_lookup fallback '(dictionary-get (dictionary) 2 17)' 17
+    check_lookup present_nil '(null? (dictionary-get (dictionary 2 nil) 2 17))' true
+    check_lookup eager '(let ((order 0)) (list (dictionary-get (do (set order (+ (* order 10) 1)) (dictionary 2 23)) (do (set order (+ (* order 10) 2)) 2) (do (set order (+ (* order 10) 3)) 17)) order))' '[23,123]'
+    for invalid in '(dictionary-get (dictionary))' '(dictionary-get (dictionary) 2 17 42)'; do
+        printf '%s\n' "$invalid" > invalid.lxs
+        status=0
+        timeout 35 "${runner[@]}" compile-native invalid.lxs invalid.lxc > refused.out 2> refused.err || status=$?
+        [[ $status == 1 && ! -e invalid.lxc && ! -s refused.out && -s refused.err ]]
+    done
+    printf '%s\n' 'PASS: saved code preserves dictionary lookup arity, nil, fallback and eager order'
+    exit 0
+fi
 if [[ ${1:-} == --verify-native-list-access-cli ]]; then
     (( $# == 3 )) || { echo 'Usage: --verify-native-list-access-cli CLI QEMU' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")

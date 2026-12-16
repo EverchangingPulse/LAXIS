@@ -1264,7 +1264,7 @@ if [[ ${1:-} == --native-decimal-reader-bits ]]; then
     exit 0
 fi
 
-if [[ ${1:-} == --stock-editor-list-access ]]; then
+if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionary-lookup ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --stock-editor-list-access LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
@@ -1275,12 +1275,20 @@ if [[ ${1:-} == --stock-editor-list-access ]]; then
         "$root/tests/native-condition-editor-run.lxs" \
         "$root/tests/native-stock-editor-list-access.lxs" > "$work/verify.lxs"
     args=(studio-request "$work")
-    for source in '(at (list 8 9) 1)' '(car (list 8 9))' '(cdr (list 8 9))' \
-        '(length (list 8 9))' '(null? (cdr (list 8)))' '(list? (cons 8 9))'; do
+    if [[ $1 == --stock-editor-dictionary-lookup ]]; then
+        verifier=verify-stock-editor-dictionary-lookup
+        expressions=('(dictionary-get (dictionary 2 23) 2)' '(null? (dictionary-get (dictionary 2 23) 1))'
+            '(dictionary-get (dictionary) 2 17)' '(null? (dictionary-get (dictionary 2 nil) 2 17))')
+    else
+        verifier=verify-stock-editor-list-access
+        expressions=('(at (list 8 9) 1)' '(car (list 8 9))' '(cdr (list 8 9))'
+            '(length (list 8 9))' '(null? (cdr (list 8)))' '(list? (cons 8 9))')
+    fi
+    for source in "${expressions[@]}"; do
         args+=(run-mode '' "$source" panel Console "$source")
     done
     timeout 90 "$qemu" "$cli" "${args[@]}" > "$work/reply.lxd"
-    "$bootstrap" call-task "$work/verify.lxs" verify-stock-editor-list-access "$work/reply.lxd"
+    "$bootstrap" call-task "$work/verify.lxs" "$verifier" "$work/reply.lxd"
     exit 0
 fi
 
