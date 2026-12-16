@@ -33,3 +33,7 @@
 (defn verify-stock-editor-partial-array-map (reply)
     (verify-stock-editor-results reply '("(true (9 8 7))" "true" "(8 9)")
         "Stock Editor Run: compiled placeholder map preserves eager array type"))
+
+(defn verify-stock-editor-standard-lists (reply)
+    (verify-stock-editor-results reply '("(1 2 3)" "(3 2 1)" "(2 3)" "6" "(0 1 2)")
+        "Stock Editor Run: native append, reverse, filter, reduce and one-argument range"))

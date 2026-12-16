@@ -75,7 +75,12 @@
       ("laxis_reader_native_map_partial_sequence" 6 68)
       ("studio_primitive_array" 3 69)
       ("studio_primitive_array_p" 3 70)
-      ("studio_primitive_array_to_list" 3 71)))
+      ("studio_primitive_array_to_list" 3 71)
+      ("laxis_reader_native_append" 3 72)
+      ("laxis_reader_native_reverse_list" 2 73)
+      ("laxis_reader_native_filter_list" 3 74)
+      ("laxis_reader_native_reduce_list" 5 75)
+      ("laxis_reader_native_word_range" 2 76)))
 
 (defn arm64-restart-find-import (name remaining)
     (if (null? remaining) nil

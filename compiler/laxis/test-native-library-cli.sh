@@ -1663,6 +1663,34 @@ if [[ ${1:-} == --verify-native-float-literal ]]; then
     printf '%s\n' 'PASS: saved ARM64 uses the exact binary64 literal and rejects stale source'
     exit 0
 fi
+if [[ ${1:-} == --verify-native-standard-lists-cli ]]; then
+    (( $# == 3 )) || { echo 'Usage: --verify-native-standard-lists-cli CLI QEMU' >&2; exit 2; }
+    runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/temporary"
+    export TMPDIR="$work/temporary"
+    cd "$work"
+    check_standard_list() {
+        local name="$1" source="$2" expected="$3" actual
+        printf '%s\n' "$source" > "$name.lxs"
+        timeout 35 "${runner[@]}" compile-native "$name.lxs" "$name.lxc"
+        actual=$(timeout 35 "${runner[@]}" run-compiled "$name.lxs" "$name.lxc")
+        [[ $actual == "$expected" ]] || {
+            printf 'Standard list %s: expected %s, got %s\n' "$name" "$expected" "$actual" >&2
+            exit 1
+        }
+    }
+    check_standard_list append '(append (list 1) (list) (list 2 3))' '[1,2,3]'
+    check_standard_list reverse '(reverse (list 1 2 3))' '[3,2,1]'
+    check_standard_list filter '(let ((limit 1)) (filter (fn (x) (> x limit)) (list 1 2 3)))' '[2,3]'
+    check_standard_list reduce '(reduce (fn (a b) (+ a b)) (list 1 2 3) 0)' 6
+    check_standard_list reduce_initial '(reduce (fn (a b) (+ a b)) (list) 42)' 42
+    check_standard_list range '(range 3)' '[0,1,2]'
+    check_standard_list range_empty '(null? (range 0))' true
+    printf '%s\n' 'PASS: saved code uses native append, reverse, filter, reduce and one-argument range'
+    exit 0
+fi
 if [[ ${1:-} == --verify-native-partial-array-map-cli ]]; then
     (( $# == 3 )) || { echo 'Usage: --verify-native-partial-array-map-cli CLI QEMU' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
