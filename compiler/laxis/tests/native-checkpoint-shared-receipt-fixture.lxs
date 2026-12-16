@@ -1,0 +1,131 @@
+; Isolated shared-checkpoint receipt contract fixture. This emits a native
+; ARM64 test executable but deliberately does not install/register the API in
+; the production Studio dispatcher.
+;
+; Contract exercised: publish -> positive generation; admit -> 0; seal -> 0;
+; arrive -> 0 pending / 1 final; poll -> 0 pending / 1 complete; release -> 0;
+; close -> 0 only after every admitted worker has released. Invalid branch is
+; -52; stale owner/generation/state is -50; arrival after terminal is -54.
+; One private eight-i64 table is reused only after close.
+
+(defn checkpoint-shared-call (name branch expected)
+    (text+
+        "    addr x0,.Lshared_table\n    mov x1,#8\n    addr x2,.Lshared_owner\n"
+        "    mov x3,x20\n    mov x4,#" branch "\n"
+        "    bl laxis_reader_checkpoint_shared_" name "\n"
+        "    mov x9,#" expected "\n    cmp x0,x9\n    b.ne .Lshared_fail\n"))
+
+(defn checkpoint-shared-close-status (expected)
+    (text+
+        "    addr x0,.Lshared_table\n    mov x1,#8\n    addr x2,.Lshared_owner\n"
+        "    mov x3,x20\n    bl laxis_reader_checkpoint_shared_close\n"
+        "    mov x9,#" expected "\n    cmp x0,x9\n    b.ne .Lshared_fail\n"))
+
+(defn checkpoint-shared-fixture (unused)
+    (list true (text+
+        ".text\n"
+        ".macro addr reg,sym\n    adrp \\reg,\\sym\n    add \\reg,\\reg,:lo12:\\sym\n.endm\n"
+        ".global main\n.type main,%function\nmain:\n"
+        "    stp x19,x20,[sp,#-48]!\n    stp x21,x22,[sp,#16]\n    str x30,[sp,#32]\n"
+        "    mov x19,#1\n"
+        ; Malformed initial count is rejected before the table becomes live.
+        "    addr x0,.Lshared_table\n    mov x1,#8\n    addr x2,.Lshared_owner\n    mov x3,#-1\n"
+        "    bl laxis_reader_checkpoint_shared_publish\n"
+        "    mov x9,#-52\n    cmp x0,x9\n    b.ne .Lshared_fail\n"
+        ; Simulate a competing owner holding the table lock. Busy admission
+        ; must leave generation/owner/phase untouched; clearing the test lock
+        ; lets the ordinary publish proceed with generation 1.
+        "    addr x9,.Lshared_table\n    mov w10,#1\n    str w10,[x9]\n"
+        "    mov x0,x9\n    mov x1,#8\n    addr x2,.Lshared_owner\n    mov x3,#2\n"
+        "    bl laxis_reader_checkpoint_shared_publish\n"
+        "    mov x9,#-59\n    cmp x0,x9\n    b.ne .Lshared_fail\n"
+        "    addr x9,.Lshared_table\n    str wzr,[x9]\n"
+        "    ldr x10,[x9,#8]\n    cbnz x10,.Lshared_fail\n"
+        "    ldr x10,[x9,#16]\n    cbnz x10,.Lshared_fail\n"
+        "    ldr x10,[x9,#24]\n    cbnz x10,.Lshared_fail\n"
+        ; Publish a two-party barrier and retain generation in x20.
+        "    addr x0,.Lshared_table\n    mov x1,#8\n    addr x2,.Lshared_owner\n    mov x3,#2\n"
+        "    bl laxis_reader_checkpoint_shared_publish\n"
+        "    cmp x0,#1\n    b.ne .Lshared_fail\n    mov x20,x0\n"
+        ; Admit exactly two distinct branches. Duplicate admission is refused.
+        (checkpoint-shared-call "admit" 0 0)
+        (checkpoint-shared-call "admit" 1 0)
+        "    addr x0,.Lshared_table\n    mov x1,#8\n    addr x2,.Lshared_owner\n"
+        "    mov x3,x20\n    mov x4,#0\n    bl laxis_reader_checkpoint_shared_admit\n"
+        "    mov x9,#-50\n    cmp x0,x9\n    b.ne .Lshared_fail\n"
+        ; Workers cannot poll until the coordinator seals membership.
+        "    addr x0,.Lshared_table\n    mov x1,#8\n    addr x2,.Lshared_owner\n"
+        "    mov x3,x20\n    mov x4,#0\n    bl laxis_reader_checkpoint_shared_poll\n"
+        "    mov x9,#-50\n    cmp x0,x9\n    b.ne .Lshared_fail\n"
+        "    addr x0,.Lshared_table\n    mov x1,#8\n    addr x2,.Lshared_owner\n"
+        "    mov x3,x20\n    bl laxis_reader_checkpoint_shared_seal\n    cbnz x0,.Lshared_fail\n"
+        ; A non-admitted branch cannot inspect a sealed barrier.
+        (checkpoint-shared-call "poll" 2 -50)
+        ; Both branches observe the same pending generation/countdown.
+        (checkpoint-shared-call "poll" 0 0)
+        (checkpoint-shared-call "poll" 1 0)
+        ; First arrival leaves barrier pending; either branch may poll it.
+        (checkpoint-shared-call "arrive" 0 0)
+        (checkpoint-shared-call "poll" 0 0)
+        (checkpoint-shared-call "poll" 1 0)
+        ; Second arrival completes it; both branches observe completion.
+        (checkpoint-shared-call "arrive" 1 1)
+        (checkpoint-shared-call "poll" 0 1)
+        (checkpoint-shared-call "poll" 1 1)
+        ; A valid branch arriving after terminal is rejected as -54.
+        "    addr x0,.Lshared_table\n    mov x1,#8\n    addr x2,.Lshared_owner\n"
+        "    mov x3,x20\n    mov x4,#0\n    bl laxis_reader_checkpoint_shared_arrive\n"
+        "    mov x9,#-54\n    cmp x0,x9\n    b.ne .Lshared_fail\n"
+        ; Foreign owner, stale generation, and out-of-range branch are refused.
+        "    addr x0,.Lshared_table\n    mov x1,#8\n    addr x2,.Lshared_other_owner\n"
+        "    mov x3,x20\n    mov x4,#0\n    bl laxis_reader_checkpoint_shared_poll\n"
+        "    mov x9,#-50\n    cmp x0,x9\n    b.ne .Lshared_fail\n"
+        "    addr x0,.Lshared_table\n    mov x1,#8\n    addr x2,.Lshared_owner\n"
+        "    add x3,x20,#1\n    mov x4,#0\n"
+        "    bl laxis_reader_checkpoint_shared_poll\n"
+        "    mov x9,#-50\n    cmp x0,x9\n    b.ne .Lshared_fail\n"
+        "    addr x0,.Lshared_table\n    mov x1,#8\n    addr x2,.Lshared_owner\n"
+        "    mov x3,x20\n    mov x4,#32\n"
+        "    bl laxis_reader_checkpoint_shared_admit\n"
+        "    mov x9,#-52\n    cmp x0,x9\n    b.ne .Lshared_fail\n"
+        ; Close cannot retire while either admitted branch remains held.
+        (checkpoint-shared-close-status -50)
+        ; Coordinator releases after workers have joined; duplicate release is
+        ; rejected without dropping the other branch's retention receipt.
+        (checkpoint-shared-call "release" 0 0)
+        "    addr x0,.Lshared_table\n    mov x1,#8\n    addr x2,.Lshared_owner\n"
+        "    mov x3,x20\n    mov x4,#0\n    bl laxis_reader_checkpoint_shared_release\n"
+        "    mov x9,#-50\n    cmp x0,x9\n    b.ne .Lshared_fail\n"
+        ; A released branch may no longer observe/poll the barrier.
+        (checkpoint-shared-call "poll" 0 -50)
+        (checkpoint-shared-close-status -50)
+        (checkpoint-shared-call "release" 1 0)
+        (checkpoint-shared-close-status 0)
+        ; Reusing the table publishes a strictly newer generation. Old calls
+        ; cannot access the new barrier; the new generation closes normally.
+        "    addr x0,.Lshared_table\n    mov x1,#8\n    addr x2,.Lshared_owner\n    mov x3,#1\n"
+        "    bl laxis_reader_checkpoint_shared_publish\n"
+        "    cmp x0,x20\n    b.ls .Lshared_fail\n    mov x21,x0\n"
+        "    addr x0,.Lshared_table\n    mov x1,#8\n    addr x2,.Lshared_owner\n"
+        "    mov x3,x20\n    mov x4,#0\n    bl laxis_reader_checkpoint_shared_admit\n"
+        "    mov x9,#-50\n    cmp x0,x9\n    b.ne .Lshared_fail\n"
+        "    addr x0,.Lshared_table\n    mov x1,#8\n    addr x2,.Lshared_owner\n"
+        "    mov x3,x21\n    mov x4,#7\n"
+        "    bl laxis_reader_checkpoint_shared_admit\n    cbnz x0,.Lshared_fail\n"
+        "    addr x0,.Lshared_table\n    mov x1,#8\n    addr x2,.Lshared_owner\n"
+        "    mov x3,x21\n    bl laxis_reader_checkpoint_shared_seal\n    cbnz x0,.Lshared_fail\n"
+        "    addr x0,.Lshared_table\n    mov x1,#8\n    addr x2,.Lshared_owner\n"
+        "    mov x3,x21\n    mov x4,#7\n"
+        "    bl laxis_reader_checkpoint_shared_arrive\n    cmp x0,#1\n    b.ne .Lshared_fail\n"
+        "    addr x0,.Lshared_table\n    mov x1,#8\n    addr x2,.Lshared_owner\n"
+        "    mov x3,x21\n    mov x4,#7\n"
+        "    bl laxis_reader_checkpoint_shared_release\n    cbnz x0,.Lshared_fail\n"
+        "    addr x0,.Lshared_table\n    mov x1,#8\n    addr x2,.Lshared_owner\n"
+        "    mov x3,x21\n    bl laxis_reader_checkpoint_shared_close\n    cbnz x0,.Lshared_fail\n"
+        "    mov x0,#0\n    b .Lshared_exit\n"
+        ".Lshared_fail:\n    mov x0,x19\n"
+        ".Lshared_exit:\n    ldr x30,[sp,#32]\n    ldp x21,x22,[sp,#16]\n    ldp x19,x20,[sp],#48\n    ret\n"
+        ".size main,.-main\n"
+        ".bss\n.p2align 3\n.Lshared_table: .skip 64\n"
+        ".data\n.p2align 3\n.Lshared_owner: .quad 1\n.Lshared_other_owner: .quad 2\n"
+        ".section .note.GNU-stack,\"\",%progbits\n")))

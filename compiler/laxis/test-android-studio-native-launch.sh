@@ -684,6 +684,47 @@ LAXIS
 fi
 
 
+if [[ ${1:-} == --native-checkpoint-shared ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --native-checkpoint-shared LAXIS_BOOTSTRAP QEMU_AARCH64 ANDROID_ARM64_CLANG" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); clang=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    managed="$root/integrated/managed"
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' \
+            'control-global-name?' closed-phase closed-source-units independent-ir-program \
+            standalone-reader-backend native-checkpoint-emitter worker-reservation-abi; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$root/tests/native-checkpoint-shared-receipt-emitter.lxs"
+    } > "$work/emit.lxs"
+    "$bootstrap" call-task "$work/emit.lxs" checkpoint-shared-build \
+        "$root/android-runtime/native_checkpoint_shared.lxs" > "$work/shared.lxd"
+    for fixture in receipt thread; do
+        runner="checkpoint-shared-fixture"
+        rounds=1
+        if [[ $fixture == thread ]]; then
+            runner="checkpoint-shared-thread-fixture"
+            rounds=24
+        fi
+        "$bootstrap" call-task "$root/tests/native-checkpoint-shared-$fixture-fixture.lxs" \
+            "$runner" unit > "$work/fixture.lxd"
+        "$clang" -static -Wl,--no-undefined,-z,max-page-size=16384 -x assembler \
+            "$work/shared.lxd" "$work/fixture.lxd" "$root/standalone-proof/bionic-test-tls.S" \
+            -o "$work/checkpoint-$fixture.lxc"
+        if readelf -l "$work/checkpoint-$fixture.lxc" | grep -q INTERP ||
+           readelf -d "$work/checkpoint-$fixture.lxc" | grep -q NEEDED; then
+            echo "Shared checkpoint fixture must be statically linked: $fixture" >&2
+            exit 1
+        fi
+        for ((i=0; i<rounds; i++)); do
+            timeout 10 "$qemu" "$work/checkpoint-$fixture.lxc"
+        done
+    done
+    printf '%s\n' 'PASS: shared checkpoint receipt and real two-worker ARM64 arrival'
+    exit 0
+fi
+
 if [[ ${1:-} == --production-console-checkpoints ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --production-console-checkpoints LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")

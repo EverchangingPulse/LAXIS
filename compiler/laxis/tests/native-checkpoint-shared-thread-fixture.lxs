@@ -1,0 +1,169 @@
+; Native test shim: two real pthreads receive different branch receipts.
+; A separate two-party start gate makes both reach the same countdown.
+; All lifetime and atomic operations under test are the LAXIS-owned unit.
+(defn checkpoint-shared-thread-fixture (unused)
+    (list true
+        ".text
+.macro addr reg,sym
+    adrp \\reg,\\sym
+    add \\reg,\\reg,:lo12:\\sym
+.endm
+.macro ownerargs
+    addr x0,.Lreceipt
+    mov x1,#8
+    addr x2,.Lowner
+    addr x9,.Lgeneration
+    ldr x3,[x9]
+.endm
+.macro stage code
+    mov x10,#\\code
+    str x10,[sp,#48]
+.endm
+.global main
+.type main,%function
+main:
+    stp x29,x30,[sp,#-64]!
+    mov x29,sp
+    ownerargs
+    mov x3,#2
+    stage 10
+    bl laxis_reader_checkpoint_shared_publish
+    cmp x0,#1
+    b.ne .Lfail
+    addr x9,.Lgeneration
+    str x0,[x9]
+    ownerargs
+    mov x4,#0
+    stage 11
+    bl laxis_reader_checkpoint_shared_admit
+    cbnz x0,.Lfail
+    ownerargs
+    mov x4,#31
+    stage 12
+    bl laxis_reader_checkpoint_shared_admit
+    cbnz x0,.Lfail
+    ownerargs
+    stage 13
+    bl laxis_reader_checkpoint_shared_seal
+    cbnz x0,.Lfail
+    addr x0,.Lstart
+    mov x1,#2
+    stage 14
+    bl laxis_native_checkpoint_init
+    cbnz x0,.Lfail
+    add x0,sp,#16
+    mov x1,#0
+    addr x2,.Lworker
+    mov x3,#0
+    stage 15
+    bl pthread_create
+    cbnz x0,.Lfail
+    add x0,sp,#24
+    mov x1,#0
+    addr x2,.Lworker
+    mov x3,#31
+    stage 16
+    bl pthread_create
+    cbnz x0,.Lfail
+    ldr x0,[sp,#16]
+    add x1,sp,#32
+    stage 17
+    bl pthread_join
+    cbnz x0,.Lfail
+    ldr x0,[sp,#24]
+    add x1,sp,#40
+    stage 18
+    bl pthread_join
+    cbnz x0,.Lfail
+    stage 19
+    ldp x10,x11,[sp,#32]
+    cmp x10,#1
+    b.hi .Lresult0_fail
+    cmp x11,#1
+    b.hi .Lresult1_fail
+    add x10,x10,x11
+    cmp x10,#1
+    b.ne .Lfail
+    ownerargs
+    mov x4,#31
+    stage 30
+    bl laxis_reader_checkpoint_shared_poll
+    cmp x0,#1
+    b.ne .Lfail
+    ownerargs
+    mov x4,#0
+    stage 31
+    bl laxis_reader_checkpoint_shared_release
+    cbnz x0,.Lfail
+    ownerargs
+    mov x4,#31
+    stage 31
+    bl laxis_reader_checkpoint_shared_release
+    cbnz x0,.Lfail
+    ownerargs
+    stage 33
+    bl laxis_reader_checkpoint_shared_close
+    cbnz x0,.Lfail
+    mov x0,#0
+    b .Lreturn
+.Lresult0_fail:
+    add x0,x10,#40
+    b .Lreturn
+.Lresult1_fail:
+    add x0,x11,#50
+    b .Lreturn
+.Lfail:
+    ldr x0,[sp,#48]
+.Lreturn:
+    ldp x29,x30,[sp],#64
+    ret
+.size main,.-main
+.type .Lworker,%function
+.Lworker:
+    stp x19,x20,[sp,#-32]!
+    str x30,[sp,#16]
+    mov x19,x0
+    addr x0,.Lstart
+    bl laxis_native_checkpoint_arrive
+    tbnz x0,#63,.Lstart_fail
+    addr x0,.Lstart
+    mov x1,#3000
+    bl laxis_native_checkpoint_await
+    cmp x0,#1
+    b.ne .Lwait_fail
+    mov x20,#1024
+.Lretry:
+    ownerargs
+    mov x4,x19
+    bl laxis_reader_checkpoint_shared_arrive
+    cmn x0,#59
+    b.ne .Lworker_done
+    addr x0,.Lretry_delay
+    mov x1,#0
+    bl nanosleep
+    subs x20,x20,#1
+    b.ne .Lretry
+.Lbusy_fail:
+    mov x0,#2
+    b .Lworker_done
+.Lstart_fail:
+    mov x0,#3
+    b .Lworker_done
+.Lwait_fail:
+    mov x0,#4
+.Lworker_done:
+    ldr x30,[sp,#16]
+    ldp x19,x20,[sp],#32
+    ret
+.size .Lworker,.-.Lworker
+.section .rodata
+.p2align 3
+.Lretry_delay: .quad 0,1000000
+.bss
+.p2align 3
+.Lreceipt: .skip 64
+.Lowner: .skip 8
+.Lgeneration: .skip 8
+.Lstart: .skip 8
+.section .note.GNU-stack,\"\",%progbits
+"))
