@@ -18,30 +18,36 @@
 
 (defn studio-native-run-boxed? (form)
     (if (studio-native-run-has-restart? form 0) true
-        (studio-selection-virtual-timer-form? form 0)))
+        (if (studio-selection-virtual-timer-form? form 0) true
+            (studio-selection-numeric-form? form 0))))
 
 (defn studio-native-run-form (form source)
     (if (studio-native-run-boxed? form)
-        (let ((timer (studio-selection-virtual-timer-form? form 0)))
+        (let ((timer (studio-selection-virtual-timer-form? form 0))
+              (restart (studio-native-run-has-restart? form 0)))
             (try
                 (let ((compiled (studio-compile-selection-scoped source)))
                     (if (car compiled)
                         (let ((listing (at compiled 2)))
                             (if (text-prefix? listing
                                 (if timer "// LAXIS unlinked boxed virtual timer assembly"
-                                    "// LAXIS unlinked boxed restart assembly"))
+                                    (if restart "// LAXIS unlinked boxed restart assembly"
+                                        "// LAXIS unlinked boxed numeric assembly")))
                                 (let ((result (studio-run-owned-restart-listing listing)))
                                     (if (car result) result
                                         (list false
                                             (if (= (at result 1) -53)
                                                 (if timer
                                                     "Native Run could not allocate or seal the bounded ARM64 virtual timer image."
-                                                    "Native Run could not allocate or seal the bounded ARM64 restart image.")
+                                                    (if restart "Native Run could not allocate or seal the bounded ARM64 restart image."
+                                                        "Native Run could not allocate or seal the bounded ARM64 numeric image."))
                                                 (if timer
                                                     "Native Run rejected an unsupported virtual timer form or runtime dependency."
-                                                    "Native Run rejected an unsupported boxed restart form or runtime dependency.")))))
+                                                    (if restart "Native Run rejected an unsupported boxed restart form or runtime dependency."
+                                                        "Native Run rejected an unsupported boxed numeric form or runtime dependency."))))))
                                 (list false (if timer "Native Run requires an admitted virtual timer expression."
-                                    "Native Run requires an admitted boxed restart expression."))))
+                                    (if restart "Native Run requires an admitted boxed restart expression."
+                                        "Native Run requires an admitted boxed numeric expression.")))))
                         (list false (at compiled 1))))
                 (catch condition failure (list false (ex-message failure)))))
         (studio-scalar-run-form form)))

@@ -1678,6 +1678,11 @@ if [[ ${1:-} == --verify-native-compiled-random ]]; then
         [[ $(timeout 35 "${runner[@]}" run-compiled "$name.lxs" "$name.lxc") == "$expected" ]]
     }
     check_draw bigint_one "(restart-case (invoke-restart 'answer 1n) (answer (n) (random n)))" '"0n"'
+    check_draw plain_bigint '(+ 9223372036854775808n 2n)' '"9223372036854775810n"'
+    check_draw plain_float '(+ 1.5 .25)' 1.75
+    check_draw plain_random '(random 1n)' '"0n"'
+    check_draw plain_order '(if (<= 9223372036854775808n 9223372036854775809n) (if (>= 7n 7) 51 0) 0)' 51
+    check_draw plain_predicates '(if (bigint? 9223372036854775808n) (if (float? .5) (if (integer? 7) (if (number? 7n) 52 0) 0) 0) 0)' 52
     check_draw word_one "(restart-case (invoke-restart 'answer 1) (answer (n) (random n)))" 0
     check_draw big_range "(restart-case (invoke-restart 'answer 9223372036854775808n) (answer (n) (let ((x (random n))) (if (< -1 x) (if (< x n) 42 0) 0))))" 42
     check_draw float_range "(restart-case (invoke-restart 'answer 0.125) (answer (n) (let ((x (random n))) (if (< x 0.0) 0 (if (< x n) 43 0)))))" 43

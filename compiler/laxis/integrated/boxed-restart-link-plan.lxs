@@ -51,7 +51,13 @@
       ("laxis_reader_native_value_remainder" 3 44)
       ("laxis_native_box_f64" 2 45)
       ("laxis_reader_native_bigint" 2 46)
-      ("laxis_native_studio_random_value" 2 47)))
+      ("laxis_native_studio_random_value" 2 47)
+      ("laxis_reader_native_at_least" 3 48)
+      ("laxis_reader_native_at_most" 3 49)
+      ("laxis_reader_native_pred_number" 2 50)
+      ("laxis_reader_native_pred_integer" 2 51)
+      ("laxis_reader_native_pred_float" 2 52)
+      ("laxis_reader_native_pred_bigint" 2 53)))
 
 (defn arm64-restart-find-import (name remaining)
     (if (null? remaining) nil

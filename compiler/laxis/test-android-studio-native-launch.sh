@@ -1264,6 +1264,28 @@ if [[ ${1:-} == --native-decimal-reader-bits ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --stock-editor-numeric ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-editor-numeric LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" \
+        "$root/tests/native-named-project-workspace-unit.lxs" \
+        "$root/tests/native-condition-editor-run.lxs" \
+        "$root/tests/native-stock-editor-numeric.lxs" > "$work/verify.lxs"
+    timeout 90 "$qemu" "$cli" studio-request "$work" \
+        run-mode '' '(+ 9223372036854775808n 2n)' panel Console '(+ 9223372036854775808n 2n)' \
+        run-mode '' '(if (> 1.5 0) 42 0)' panel Console '(if (> 1.5 0) 42 0)' \
+        run-mode '' '(bigint "+012")' panel Console '(bigint "+012")' \
+        run-mode '' '(random 1n)' panel Console '(random 1n)' \
+        run-mode '' '(+ 19 24)' panel Console '(+ 19 24)' \
+        run-mode '' '(if (>= 9223372036854775808n 9223372036854775808n) (if (<= 7n 8) 44 0) 0)' panel Console '(if (>= 9223372036854775808n 9223372036854775808n) (if (<= 7n 8) 44 0) 0)' \
+        run-mode '' '(if (bigint? 9223372036854775808n) (if (number? 7.0) (if (float? .5) (if (integer? 7) 45 0) 0) 0) 0)' panel Console '(if (bigint? 9223372036854775808n) (if (number? 7.0) (if (float? .5) (if (integer? 7) 45 0) 0) 0) 0)' > "$work/reply.lxd"
+    "$bootstrap" call-task "$work/verify.lxs" verify-stock-editor-numeric "$work/reply.lxd"
+    exit 0
+fi
+
 if [[ ${1:-} == --production-console-float-display ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --production-console-float-display LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")

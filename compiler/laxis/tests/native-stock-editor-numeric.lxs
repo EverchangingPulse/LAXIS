@@ -1,0 +1,12 @@
+(defn verify-stock-editor-numeric (reply)
+    (let ((rows (named-project-workspace-replies (read-text-file reply) nil))
+          (expected '("9223372036854775810n" "42" "12n" "0n" "43" "44" "45")))
+        (assert-equal (* 2 (length expected)) (length rows))
+        (let ((position 0))
+            (loop (< position (length expected))
+                (do
+                    (let ((console (condition-editor-console (at rows (+ (* 2 position) 1))))
+                          (rendered (at expected position)))
+                        (assert-equal true (condition-editor-ends-with? console (text+ "\n" rendered "\n"))))
+                    (set position (+ position 1)))))
+        (list true "Stock Editor Run: boxed BigInt and float expressions, stock native random, scalar unchanged")))

@@ -3679,7 +3679,8 @@ fi
           studio-selection-public-restart-form? studio-saved-random-capability
           studio-boxed-restart-profile-preview studio-boxed-restart-preview
           studio-selection-virtual-timer-form? studio-selection-service-form?
-          studio-boxed-virtual-timer-preview studio-selection-native-preview)
+          studio-boxed-virtual-timer-preview studio-selection-numeric-form?
+          studio-boxed-numeric-preview studio-selection-native-preview)
         (if (launch-joint-call-task?) '(studio-closed-task-joint-preview) nil)
         (if (launch-condition-selected-run?)
             '(studio-scalar-run-selected studio-condition-selected-form? studio-condition-selected-source
