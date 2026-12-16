@@ -1,0 +1,80 @@
+; Assemble only these real native owner procedures with capability spies.
+; The real stage fixture separately uses Bionic and the generated compiler.
+(defn named-rx-unit-assembly (runtime fixture)
+    (let ((keep '(project_named_link_buffer project_named_execution_ledger
+                  project_named_close_link_buffer project_named_prepare_fresh_link_buffer
+                  project_named_execution_current project_named_promote_rx project_named_prepare_rx)))
+        (let ((forms (read (text+ "(" (read-text-file runtime) "\n)")))
+              (tests (read (text+ "(" (read-text-file fixture) "\n)"))))
+            (list true (text+
+                (arm64-standalone-reader-unit
+                    (append (filter (fn (row) (arm64-control-name-member? (at row 1) keep)) forms)
+                            (cdr tests)) '((native_buffer_capability 0 "")))
+                "\n.text\n.global main\n.set main,laxis_reader_named_rx_tests\n"
+                ".section .tbss,\"awT\",%nobits\n.p2align 6\n.skip 1\n")))))
+
+(defn named_rx_sidecar () :i64 (static_word_buffer 2048))
+(defn named_rx_events () :i64 (static_word_buffer 4))
+(defn named_rx_get ((n :i64)) :i64 (word_buffer_get (named_rx_events) n 4))
+(defn named_rx_set ((n :i64) (x :i64)) :i64 (word_buffer_set (named_rx_events) n 4 x))
+(defn project_named_forward_admitted ((context :i64) (owner :i64) (generation :i64)) :i64
+    (if (= context (named_rx_sidecar))
+        (if (= owner 3) (if (= generation 7) (= (named_rx_get 1) 1) 0) 0) 0))
+(defn project_named_fresh_status ((context :i64) (owner :i64) (generation :i64)
+                                 (capture :i64)) :i64
+    (let ((event (named_rx_set 0 1)))
+        (if (= (named_rx_get 2) 1) 3 2)))
+(defn project_named_open_link_buffer ((context :i64) (owner :i64) (generation :i64)) :i64
+    (if (= (named_rx_get 0) 1)
+        (let ((link (project_named_link_buffer context)))
+            (let ((event (named_rx_set 0 2))
+                  (epoch (word_buffer_set link 0 3 generation))
+                  (base (word_buffer_set link 1 3 16384))
+                  (used (word_buffer_set link 2 3 160)))
+                160))
+        -52))
+(defn project_named_exec_sync ((base :i64) (end :i64)) :i64
+    (if (if (= base 16384) (if (= end 16544) (= (named_rx_get 0) 2) 0) 0)
+        (named_rx_set 0 3) -52))
+(defn project_named_exec_protect ((base :i64) (size :i64) (protection :i64)) :i64
+    (if (if (= base 16384) (if (= size 16384) (if (= protection 5)
+            (= (named_rx_get 0) 3) 0) 0) 0)
+        (let ((event (named_rx_set 0 4)))
+            (if (= (named_rx_get 2) 2) -1
+                (if (= (named_rx_get 2) 3) (named_rx_set 1 0) 0)))
+        -1))
+(defn project_stage_unmap ((base :i64) (size :i64)) :i64
+    (let ((context (named_rx_sidecar)))
+        (if (if (= base 16384) (if (= size 16384)
+                (if (= (word_buffer_get (project_named_link_buffer context) 2 3) 0)
+                    (= (word_buffer_get (project_named_execution_ledger context) 1 2) 0) 0) 0) 0)
+            (let ((event (named_rx_set 0 5)))
+                (if (= (named_rx_get 3) 1) -1 0))
+            -1)))
+
+(defn named_rx_expect ((mode :i64) (capture :i64) (status :i64) (phase :i64)) :i64
+    (let ((reset (named_rx_set 0 0)) (allowed (named_rx_set 1 1))
+          (selected (named_rx_set 2 mode)))
+        (if (= (project_named_prepare_rx (named_rx_sidecar) 3 7 capture) status)
+            (= (named_rx_get 0) phase) 0)))
+
+(defn named_rx_tests () :i64
+    (let ((context (named_rx_sidecar)))
+        (let ((binding (word_buffer_set (project_named_execution_ledger context) 0 2 27)))
+            (if (= (named_rx_expect 0 28 -52 0) 1)
+                (if (= (named_rx_expect 1 27 -52 1) 1)
+                    (if (= (named_rx_expect 2 27 -53 5) 1)
+                        (if (= (named_rx_expect 3 27 -52 5) 1)
+                            (if (= (named_rx_expect 0 27 160 4) 1)
+                                (if (= (word_buffer_get (project_named_execution_ledger context) 1 2) 7)
+                                    (let ((fail (named_rx_set 3 1)))
+                                        (if (= (project_named_close_link_buffer context 7) -53)
+                                            (let ((allow (named_rx_set 3 0)))
+                                                (if (= (project_named_close_link_buffer context 7) 0) 0 8))
+                                            7))
+                                    6)
+                                5)
+                            4)
+                        3)
+                    2)
+                1))))

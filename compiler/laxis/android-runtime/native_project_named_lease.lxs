@@ -123,6 +123,10 @@
 ; count (publication) is revoked before the first unmap attempt.
 (defn project_named_link_buffer ((context :i64)) :i64 (+ context 456))
 
+; Native-only continuation state: captured parent value handle, RX epoch.
+; No guest callback, address argument, or raw artifact can publish it.
+(defn project_named_execution_ledger ((context :i64)) :i64 (+ context 512))
+
 (defn project_named_close_link_buffer ((context :i64) (generation :i64)) :i64
     (let ((ledger (project_named_link_buffer context)))
         (let ((saved (word_buffer_get ledger 0 3))
@@ -131,7 +135,8 @@
             (if (= base 0)
                 (if (if (= saved 0) (= used 0) 0) 0 -52)
                 (if (if (< 0 base) (if (< 0 saved) (= saved generation) 0) 0)
-                    (let ((revoked (word_buffer_set ledger 2 3 0)))
+                    (let ((revoked (word_buffer_set ledger 2 3 0))
+                          (noncallable (word_buffer_set (project_named_execution_ledger context) 1 2 0)))
                         (if (= (project_stage_unmap base 16384) 0)
                             (let ((released (word_buffer_set ledger 1 3 0)))
                                 (word_buffer_set ledger 0 3 0))
@@ -175,12 +180,56 @@
 ; successful compile-only verification into a refusal.
 (defn project_named_prepare_fresh_link_buffer ((context :i64) (owner :i64)
                                               (generation :i64) (capture :i64)) :i64
-    (let ((fresh (project_named_fresh_status context owner generation capture)))
-        (if (= fresh 2)
-            (if (= (project_named_forward_admitted context owner generation) 1)
-                (project_named_open_link_buffer context owner generation)
-                -52)
-            (if (< fresh 0) fresh -52))))
+    (if (= (project_named_execution_current context owner generation capture) 1)
+        (let ((fresh (project_named_fresh_status context owner generation capture)))
+            (if (= fresh 2)
+                (if (= (project_named_execution_current context owner generation capture) 1)
+                    (project_named_open_link_buffer context owner generation)
+                    -52)
+                (if (< fresh 0) fresh -52)))
+        -52))
+
+; Recheck the exact capture and the attested pair before and after the
+; architecture/OS boundary. An RX mapping is not a callable or reply.
+(defn project_named_execution_current ((context :i64) (owner :i64)
+                                      (generation :i64) (capture :i64)) :i64
+    (if (= (project_named_forward_admitted context owner generation) 1)
+        (if (< 0 capture)
+            (= (word_buffer_get (project_named_execution_ledger context) 0 2) capture)
+            0)
+        0))
+
+(defn project_named_promote_rx ((context :i64) (owner :i64) (generation :i64)
+                               (capture :i64) (used :i64)) :i64
+    (let ((link (project_named_link_buffer context))
+          (execution (project_named_execution_ledger context)))
+        (if (if (= (word_buffer_get link 0 3) generation)
+                (= (word_buffer_get execution 1 2) 0) 0)
+            (let ((base (word_buffer_get link 1 3)))
+                (if (if (< 0 base) (if (< 0 used) (if (< used 16385)
+                        (if (< base (+ base 16384)) (= (word_buffer_get link 2 3) used) 0)
+                        0) 0) 0)
+                    (if (= (project_named_execution_current context owner generation capture) 1)
+                        (let ((synchronized (project_named_exec_sync base (+ base used))))
+                            (if (= (project_named_execution_current context owner generation capture) 1)
+                                ; The map was private RW. Transition directly to RX.
+                                (if (= (project_named_exec_protect base 16384 5) 0)
+                                    (if (= (project_named_execution_current context owner generation capture) 1)
+                                        (word_buffer_set execution 1 2 generation) -52)
+                                    -53)
+                                -52))
+                        -52)
+                    -52))
+            -52)))
+
+(defn project_named_prepare_rx ((context :i64) (owner :i64)
+                                (generation :i64) (capture :i64)) :i64
+    (let ((used (project_named_prepare_fresh_link_buffer context owner generation capture)))
+        (if (< used 0) used
+            (let ((promoted (project_named_promote_rx context owner generation capture used)))
+                (if (= promoted 0) used
+                    (let ((closed (project_named_close_link_buffer context generation)))
+                        (if (= closed 0) promoted closed)))))))
 
 ; Still inside project_profile_enter, before that function revokes the
 ; request nonce. Always drain once a retained context has been acquired.

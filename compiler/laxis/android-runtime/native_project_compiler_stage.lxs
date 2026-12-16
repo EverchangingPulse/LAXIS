@@ -36,7 +36,7 @@
                     status)))
         -52))
 
-(defn project_stage_compile_copied ((context :i64) (generation :i64)) :i64
+(defn project_stage_compile_copied ((context :i64) (generation :i64) (capture :i64)) :i64
     (let ((scope (project_compiler_scope context))
           (ledger (project_stage_child context)))
         (let ((env (project_child_open ledger context generation
@@ -57,7 +57,7 @@
             (let ((arena (circular_session_arena owner)))
                 (let ((opened (pco_open scope generation generation arena
                                   (circular_session_words arena) capture)))
-                    (if (= opened 0) (project_stage_compile_copied context generation) opened)))
+                    (if (= opened 0) (project_stage_compile_copied context generation capture) opened)))
             -52)))
 
 ; Bind the managed verifier to independent live Project authority; a number
