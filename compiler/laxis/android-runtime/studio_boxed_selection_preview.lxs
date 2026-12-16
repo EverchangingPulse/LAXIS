@@ -77,26 +77,26 @@
                 (if (null? op) false (if events? (< 5 op) (< op 6))))
             false)))
 
-(defn studio-selection-numeric-form? (form depth)
+(defn studio-selection-boxed-data-form? (form depth)
     (if (< 128 depth) false
         (if (cons? form)
             (let ((head (car form)))
                 (if (eq? head 'quote) false
-                    (if (if (eq? head 'bigint) true
+                    (if (if (arm64-control-name-member? head '(bigint list cons car cdr at length null? cons? list?)) true
                             (if (eq? head 'random) (not (null? (studio-saved-random-capability))) false))
                         true
-                        (if (studio-selection-numeric-form? head (+ depth 1)) true
-                            (studio-selection-numeric-form? (cdr form) (+ depth 1))))))
+                        (if (studio-selection-boxed-data-form? head (+ depth 1)) true
+                            (studio-selection-boxed-data-form? (cdr form) (+ depth 1))))))
             (if (bigint? form) true (float? form)))))
 
-(defn studio-boxed-numeric-preview (form)
+(defn studio-boxed-data-preview (form)
     (let ((listing (arm64-boxed-linked-entry-with-state
                 (list 'defn 'studio-selection-entry nil form) 1 nil
                 (studio-saved-random-capability))))
         (if (< 65536 (text-length listing))
             (list false "ARM64 selection preview exceeds the listing limit" "")
             (list true nil (text+
-                "// LAXIS unlinked boxed numeric assembly\n"
+                "// LAXIS unlinked boxed data assembly\n"
                 listing "\n.text\n.global laxis_studio_selection_entry\n"
                 ".set laxis_studio_selection_entry,.Llinked_boxed_1\n")))))
 
@@ -112,8 +112,8 @@
                     (studio-boxed-restart-profile-preview form 'timer))
                 (studio-boxed-restart-preview form))
             (if services (studio-boxed-virtual-timer-preview form)
-                (if (studio-selection-numeric-form? form 0)
-                    (studio-boxed-numeric-preview form)
+                (if (studio-selection-boxed-data-form? form 0)
+                    (studio-boxed-data-preview form)
                     (studio-scalar-preview form))))))
 
 ; Public call-task retains the stock closed-module preview except when the

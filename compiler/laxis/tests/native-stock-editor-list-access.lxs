@@ -1,0 +1,12 @@
+(defn verify-stock-editor-list-access (reply)
+    (let ((rows (named-project-workspace-replies (read-text-file reply) nil))
+          (expected '("9" "8" "(9)" "2" "true" "false")))
+        (assert-equal (* 2 (length expected)) (length rows))
+        (let ((position 0))
+            (loop (< position (length expected))
+                (do
+                    (let ((console (condition-editor-console (at rows (+ (* position 2) 1))))
+                          (rendered (at expected position)))
+                        (assert-equal true (condition-editor-ends-with? console (text+ "\n" rendered "\n"))))
+                    (set position (+ position 1)))))
+        (list true "Stock Editor Run: compiled basic list reads and proper-list predicates")))

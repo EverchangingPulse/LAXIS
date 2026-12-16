@@ -57,7 +57,14 @@
       ("laxis_reader_native_pred_number" 2 50)
       ("laxis_reader_native_pred_integer" 2 51)
       ("laxis_reader_native_pred_float" 2 52)
-      ("laxis_reader_native_pred_bigint" 2 53)))
+      ("laxis_reader_native_pred_bigint" 2 53)
+      ("laxis_reader_native_read_car" 2 54)
+      ("laxis_reader_native_read_cdr" 2 55)
+      ("laxis_reader_native_value_at" 3 56)
+      ("laxis_reader_native_list_length" 2 57)
+      ("laxis_reader_native_pred_null" 2 58)
+      ("laxis_reader_native_pred_cons" 2 59)
+      ("laxis_reader_native_pred_list" 2 60)))
 
 (defn arm64-restart-find-import (name remaining)
     (if (null? remaining) nil

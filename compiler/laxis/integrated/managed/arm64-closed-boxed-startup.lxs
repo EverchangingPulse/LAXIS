@@ -2351,7 +2351,7 @@
                                 (arm64-control-name-member? op '(studio-chat-budget-expanded
                                     studio-chat-token-budget studio-chat-optimization studio-layout-preferences
                                     studio-layout-preference-values studio-layout-panel-values
-                                    string? list?)))))
+                                    string?)))))
                     (arm64-require (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
                         "Workspace I/O requires the Studio launch profile")
                     unit)

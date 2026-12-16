@@ -1264,6 +1264,26 @@ if [[ ${1:-} == --native-decimal-reader-bits ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --stock-editor-list-access ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-editor-list-access LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" \
+        "$root/tests/native-named-project-workspace-unit.lxs" \
+        "$root/tests/native-condition-editor-run.lxs" \
+        "$root/tests/native-stock-editor-list-access.lxs" > "$work/verify.lxs"
+    args=(studio-request "$work")
+    for source in '(at (list 8 9) 1)' '(car (list 8 9))' '(cdr (list 8 9))' \
+        '(length (list 8 9))' '(null? (cdr (list 8)))' '(list? (cons 8 9))'; do
+        args+=(run-mode '' "$source" panel Console "$source")
+    done
+    timeout 90 "$qemu" "$cli" "${args[@]}" > "$work/reply.lxd"
+    "$bootstrap" call-task "$work/verify.lxs" verify-stock-editor-list-access "$work/reply.lxd"
+    exit 0
+fi
+
 if [[ ${1:-} == --stock-editor-numeric ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --stock-editor-numeric LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")

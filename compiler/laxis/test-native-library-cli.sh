@@ -1663,6 +1663,35 @@ if [[ ${1:-} == --verify-native-float-literal ]]; then
     printf '%s\n' 'PASS: saved ARM64 uses the exact binary64 literal and rejects stale source'
     exit 0
 fi
+if [[ ${1:-} == --verify-native-list-access-cli ]]; then
+    (( $# == 3 )) || { echo 'Usage: --verify-native-list-access-cli CLI QEMU' >&2; exit 2; }
+    runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/temporary"
+    export TMPDIR="$work/temporary"
+    cd "$work"
+    check_list() {
+        local name="$1" source="$2" expected="$3"
+        printf '%s\n' "$source" > "$name.lxs"
+        timeout 35 "${runner[@]}" compile-native "$name.lxs" "$name.lxc"
+        [[ $(timeout 35 "${runner[@]}" run-compiled "$name.lxs" "$name.lxc") == "$expected" ]]
+    }
+    check_list index '(at (list 8 9) 1)' 9
+    check_list head '(car (list 8 9))' 8
+    check_list tail '(cdr (list 8 9))' '[9]'
+    check_list list_length '(length (list 8 9))' 2
+    check_list is_nil '(null? (cdr (list 8)))' true
+    check_list is_cons '(cons? (cons 8 9))' true
+    check_list proper_list '(list? (cons 8 9))' false
+    printf '%s\n' '(at (list 8 9) 2)' > outside.lxs
+    timeout 35 "${runner[@]}" compile-native outside.lxs outside.lxc
+    status=0
+    timeout 35 "${runner[@]}" run-compiled outside.lxs outside.lxc > refused.out 2> refused.err || status=$?
+    [[ $status == 1 && ! -s refused.out && -s refused.err ]]
+    printf '%s\n' 'PASS: saved code reads native lists and rejects an out-of-bounds index'
+    exit 0
+fi
 if [[ ${1:-} == --verify-native-compiled-random ]]; then
     (( $# == 3 )) || { echo 'Usage: --verify-native-compiled-random CLI QEMU' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
