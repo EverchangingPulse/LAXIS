@@ -1,7 +1,7 @@
 ; Owner-private entry. The root has already captured the saved bytes.
-; Accept exactly one full-span literal addition so the artifact covers
-; every saved source byte. Return fresh canonical octets and operands;
-; neither the submitted artifact nor any executable address is input.
+; Accept one literal addition, optionally followed by exactly one LF.
+; The artifact binds every admitted byte; neither the candidate bytes
+; nor an executable address enters this compiler callback.
 (defn studio-managed-console-compile (entry source)
     (if (if (string? entry) (string? source) false)
         (let ((size (text-length source)))
@@ -13,12 +13,27 @@
                                 (let ((span (car spans)))
                                     (let ((form (at span 2)))
                                         (if (if (= (car span) 0)
-                                                (if (= (at span 1) size)
-                                                    (arm64-aot-owned-add-form? form) false)
-                                                false)
-                                            (list (arm64-aot-owned-compile-compact-set entry
-                                                      (list (list entry source)))
-                                                (at form 1) (at form 2))
+                                                (arm64-aot-owned-add-form? form) false)
+                                            (let ((end (at span 1)))
+                                                (cond
+                                                    ((= end size)
+                                                        (list (arm64-aot-owned-compile-compact-set entry
+                                                                  (list (list entry source)))
+                                                            (at form 1) (at form 2)))
+                                                    ((if (= (+ end 1) size)
+                                                            (eq? (text-slice source end size) "\n") false)
+                                                        ; The reader's span describes the form only.
+                                                        ; The compact action stores its complete authenticated
+                                                        ; source, without changing the general reader or writer.
+                                                        (do
+                                                            (arm64-aot-owned-ascii! (text->codepoints source))
+                                                            (let ((action (arm64-aot-owned-compile-action
+                                                                    (list 'form 0 form) (list 0 size form)
+                                                                    source '(nil 0 1 1 0))))
+                                                                (list (arm64-aot-encode-owned-compact-set
+                                                                          (list (list entry (list action))))
+                                                                    (at form 1) (at form 2)))))
+                                                    (else nil)))
                                             nil)))
                                 nil))
                         nil))

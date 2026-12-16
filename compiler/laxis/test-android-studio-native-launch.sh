@@ -963,7 +963,7 @@ if [[ ${1:-} == --managed-console-verify ]]; then
                 printf '%b' "$octal"
             done
     }
-    for case_name in exact stale tampered unsupported missing; do
+    for case_name in exact stale tampered unsupported missing exact-lf mismatched-lf extra-lf; do
         mkdir -- "$work/$case_name"
     done
     printf '(+ 20 22)' > "$work/exact/unit.lxs"
@@ -977,24 +977,34 @@ if [[ ${1:-} == --managed-console-verify ]]; then
     printf -v flipped '\\%03o' "$((old ^ 1))"
     printf '%b' "$flipped" | dd of="$work/tampered/unit.lxc" bs=1 seek="$((size - 1))" conv=notrunc status=none
     printf '(* 6 7)' > "$work/unsupported/unit.lxs"
+    printf '%s\n' '(+ 20 22)' > "$work/exact-lf/unit.lxs"
+    image $'(+ 20 22)\n' > "$work/exact-lf/unit.lxc"
+    cp -- "$work/exact-lf/unit.lxs" "$work/mismatched-lf/unit.lxs"
+    cp -- "$work/exact/unit.lxc" "$work/mismatched-lf/unit.lxc"
+    printf '(+ 20 22)\n\n' > "$work/extra-lf/unit.lxs"
+    cp -- "$work/exact-lf/unit.lxc" "$work/extra-lf/unit.lxc"
     verify_case() { timeout 12 "$qemu" "$work/verify.lxc" "$work/$1" unit.lxc "$2"; }
     verify_case exact 0
     verify_case stale -65
     verify_case tampered -65
     verify_case unsupported -66
     verify_case missing -62
+    printf '%s\n' 'Checking authenticated final-LF source'
+    verify_case exact-lf 0
+    verify_case mismatched-lf -65
+    verify_case extra-lf -66
     printf '%s\n' 'PASS: compiled managed artifact verification (exact/stale/tampered/unsupported/missing)'
-    for check in "exact 0" "stale -65" "tampered -65" "unsupported -66" "missing -62"; do
+    for check in "exact 0" "stale -65" "tampered -65" "unsupported -66" "missing -62" "exact-lf 0" "mismatched-lf -65" "extra-lf -66"; do
         read -r case_name expected <<< "$check"
         timeout 12 "$qemu" "$work/verify.lxc" "$work/$case_name" unit.lxc "$expected" replay
     done
     printf '%s\n' 'PASS: owner runs exact compiler-emitted ARM64 code only after verification'
     mkdir -p -- "$work/roots/projects"
-    for case_name in exact stale tampered unsupported missing; do
+    for case_name in exact stale tampered unsupported missing exact-lf mismatched-lf extra-lf; do
         cp -R -- "$work/$case_name" "$work/roots/projects/"
     done
     ln -s exact "$work/roots/projects/linked"
-    for check in "exact 0" "stale -65" "tampered -65" "unsupported -66" "missing -62" "linked -63" ".. -61"; do
+    for check in "exact 0" "stale -65" "tampered -65" "unsupported -66" "missing -62" "exact-lf 0" "mismatched-lf -65" "extra-lf -66" "linked -63" ".. -61"; do
         read -r case_name expected <<< "$check"
         timeout 12 "$qemu" "$work/verify.lxc" "$work/roots" unit.lxc "$expected" project "$case_name"
     done

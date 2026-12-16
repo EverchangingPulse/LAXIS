@@ -1,7 +1,10 @@
 ; The fixture is one complete ASCII form. This adapter supplies the span
 ; expected by the owned compiler, not any of the persisted artifact bytes.
 (defn studio-source-forms (text)
-    (if (if (eq? text "(+ 20 22)") true (eq? text "(+ 20 23)"))
+    ; LF fixture producer deliberately records the full authenticated span,
+    ; independent of the retained Console compiler that must verify it.
+    (if (if (eq? text "(+ 20 22)\n") true
+            (if (eq? text "(+ 20 22)") true (eq? text "(+ 20 23)")))
         (list true (list (list 0 (text-length text) (read text))))
         (list false 0)))
 
