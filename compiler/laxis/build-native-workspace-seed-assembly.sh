@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Offline extraction and direct ARM64 lowering of a build-owned Studio seed.
 set -euo pipefail
-# The compiler object is the native source-to-listing service only.
-if [[ ${1:-} == --condition-compiler-object ]]; then
-    (( $# == 3 )) || { echo "Usage: $0 --condition-compiler-object LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; }
+# Build independent objects for the opt-in retained Conditions profile.
+if [[ ${1:-} == --condition-compiler-object || ${1:-} == --condition-metadata-object ||
+      ${1:-} == --condition-activation-object || ${1:-} == --condition-runtime-object ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --condition-{compiler,metadata,activation,runtime}-object LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)
     bootstrap=$(realpath -- "$2")
     out=$(realpath -- "$(dirname -- "$3")")/$(basename -- "$3")
@@ -24,12 +25,34 @@ if [[ ${1:-} == --condition-compiler-object ]]; then
             cat -- "$managed/arm64-$unit.lxs"; printf '\n'
         done
         cat -- "$integrated/boxed-condition-profile.lxs" "$integrated/boxed-condition-profile-build.lxs" \
-            "$managed/arm64-studio-condition-compiler-object.lxs"
+            "$integrated/boxed-restart-link-plan.lxs" "$integrated/boxed-restart-text-words.lxs" \
+            "$managed/arm64-studio-condition-compiler-object.lxs" "$managed/arm64-studio-condition-objects.lxs"
     } > "$work/compiler.lxs"
     pending=$(mktemp --tmpdir="$(dirname -- "$out")" .laxis-condition-XXXXXXXX)
-    "$bootstrap" call-task "$work/compiler.lxs" emit-studio-condition-compiler-object \
-        "$root/android-runtime/studio_boxed_selection_catalogue.lxd" "$managed" \
-        "$integrated/boxed-condition-profile.lxs" > "$pending"
+    runtime="$root/android-runtime"
+    if [[ $1 == --condition-metadata-object || $1 == --condition-activation-object ]]; then
+        "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-build-helpers \
+            "$integrated/boxed-restart-link-plan.lxs" "$managed/arm64-boxed-restart-abi-emitter.lxs" \
+            > "$work/qualified.lxs"
+        cat -- "$work/qualified.lxs" >> "$work/compiler.lxs"
+    fi
+    case "$1" in
+      --condition-compiler-object)
+        "$bootstrap" call-task "$work/compiler.lxs" emit-studio-condition-compiler-object \
+            "$runtime/studio_boxed_selection_catalogue.lxd" "$managed" \
+            "$integrated/boxed-condition-profile.lxs" > "$pending" ;;
+      --condition-metadata-object)
+        "$bootstrap" call-task "$work/compiler.lxs" emit-studio-condition-metadata-object \
+            "$integrated/boxed-restart-link-plan.lxs" "$integrated/boxed-condition-profile-build.lxs" \
+            "$work/qualified.lxs" "$runtime/native_boxed_condition_producer.lxs" \
+            "$integrated/boxed-condition-profile.lxs" "$managed" > "$pending" ;;
+      --condition-activation-object)
+        "$bootstrap" call-task "$work/compiler.lxs" emit-studio-condition-activation-object \
+            "$runtime/native_boxed_restart_image.lxs" "$runtime/native_boxed_restart_imports.lxs" \
+            "$runtime/native_boxed_condition_owner.lxs" > "$pending" ;;
+      --condition-runtime-object)
+        "$bootstrap" call-task "$work/compiler.lxs" emit-studio-condition-runtime-object "$runtime" > "$pending" ;;
+    esac
     test -s "$pending"
     mv -fT -- "$pending" "$out"
     pending=

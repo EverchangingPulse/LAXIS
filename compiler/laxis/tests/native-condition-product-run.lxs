@@ -1,0 +1,133 @@
+; Focused ARM64 replay using a real retained owner and the product compiler,
+; metadata producer and activation loader. No Studio UI lane is selected.
+(defn condition_product_run_reply ((owner :i64) (value :i64)) :i64
+    (if (< 0 value)
+        (let ((ok (condition_product_run_car owner value))
+              (tail (condition_product_run_cdr owner value)))
+            (if (if (= (condition_product_run_truth owner ok) 1) (< 0 tail) 0)
+                (let ((arena (condition_product_run_arena owner))
+                      (result (condition_product_run_car owner tail)))
+                    (if (= (condition_product_run_cdr owner tail) 0)
+                        (if (= (condition_product_run_kind arena result) 3)
+                            (= (condition_product_run_payload arena result) 42) 0)
+                        0))
+                0))
+        0))
+
+(defn condition_product_run_lock ((owner :i64) (context :i64)) :i64
+    (if (= (condition_outer_enter context owner) 0)
+        (let ((lock (condition_product_run_inner_lock owner)))
+            (if (= (condition_product_run_claim lock) 1)
+                (let ((value (session_condition_selected_run owner 0 0)))
+                    (let ((generation (word_buffer_get (condition_product_run_generation owner) 0 1)))
+                        (let ((released (condition_product_run_unlock lock)))
+                            (let ((left (if (< 0 generation)
+                                            (condition_outer_leave_image context owner generation)
+                                            (condition_outer_leave context owner))))
+                                (if (= left 0) value left)))))
+                (let ((left (condition_outer_leave context owner))) -50)))
+        -50))
+
+(defn condition_product_run_open_tx ((owner :i64) (context :i64) (decoy :i64)) :i64
+    (if (= (condition_product_run_begin owner) 0)
+        (let ((staged (condition_product_run_stage owner decoy)))
+            (let ((result (if (< -1 staged) (condition_product_run_lock owner context) -53)))
+                (let ((rolled (condition_product_run_rollback owner)))
+                    (if (= rolled 0) result -53))))
+        -53))
+
+(defn condition_product_run_cases ((owner :i64) (context :i64)) :i64
+    (let ((committed (condition_product_run_text owner 0)) (decoy (condition_product_run_text owner 1)))
+        (if (if (< 0 committed) (< 0 decoy) 0)
+            (if (< -1 (condition_product_run_install owner committed))
+                (if (= (session_condition_selected_run owner 0 0) -52)
+                    (let ((first (condition_product_run_lock owner context)))
+                        (if (condition_product_run_reply owner first)
+                            (let ((blocked (condition_product_run_open_tx owner context decoy)))
+                                ; The committed reader refuses the open transaction.
+                                ; Source admission normalizes the non-text handle to -52.
+                                (if (= blocked -52)
+                                    (let ((retried (condition_product_run_lock owner context)))
+                                        (if (condition_product_run_reply owner retried) 0
+                                            (let ((shown (condition_product_run_debug retried))) 7)))
+                                    (let ((shown (condition_product_run_debug blocked))) 6)))
+                            (let ((shown (condition_product_run_debug first))) 5)))
+                    4)
+                3)
+            2)))
+
+(defn condition_product_run_workspace ((page :i64) (path :i64)) :i64
+    (let ((fd (condition_product_run_open path 16384 0)))
+        (if (if (< -1 fd) (< fd 2147483648) 0)
+            (let ((base (word_buffer_set page 0 3 (+ page 4096)))
+                  (bound (word_buffer_set page 1 3 1048576)))
+                (let ((started (condition_product_run_start fd 0 0 0 0 page (+ page 24) 0))
+                      (closed (condition_product_run_close_fd fd)))
+                    (if (< started 0) 9
+                        (let ((owner (word_buffer_get page 3 4)))
+                            (let ((context (word_buffer_get (session_condition_slot owner) 0 1)))
+                                (let ((result (if (< 0 context) (condition_product_run_cases owner context) 10)))
+                                    (let ((retired (condition_product_run_destroy owner)))
+                                        (if (= retired 0) result 11))))))))
+            8)))
+
+(defn condition_product_run_main ((argc :i64) (argv :i64)) :i64
+    (if (= argc 2)
+        (let ((page (condition_product_run_map 0 1052672 3 34 -1 0)))
+            (if (< 0 page)
+                (let ((status (condition_product_run_workspace page (word_buffer_get argv 1 2))))
+                    (let ((closed (condition_product_run_unmap page 1052672))) status))
+                12))
+        1))
+
+(defn emit-condition-product-run-unit (fixture)
+    (let ((forms (filter (fn (form) (not (eq? (at form 1) 'emit-condition-product-run-unit)))
+                      (read (text+ "(" (read-text-file fixture) "\n)")))))
+        (list true (text+
+            (arm64-standalone-reader-unit forms
+                '((native_buffer_capability 0 "")
+                  (condition_product_run_car 2 "laxis_reader_native_read_car")
+                  (condition_product_run_cdr 2 "laxis_reader_native_read_cdr")
+                  (condition_product_run_truth 2 "laxis_reader_native_value_truth")
+                  (condition_product_run_arena 1 "laxis_reader_session_owner_arena")
+                  (condition_product_run_kind 2 "laxis_arena_kind")
+                  (condition_product_run_payload 2 "laxis_arena_scalar_payload")
+                  (condition_product_run_inner_lock 1 "laxis_reader_session_owner_lock")
+                  (condition_product_run_generation 1 "laxis_reader_session_joint_generation")
+                  (condition_product_run_claim 1 "laxis_worker_reservation_claim")
+                  (condition_product_run_unlock 1 "laxis_worker_reservation_unlock")
+                  (condition_outer_enter 2 "laxis_reader_condition_outer_enter")
+                  (condition_outer_leave 2 "laxis_reader_condition_outer_leave")
+                  (condition_outer_leave_image 3 "laxis_reader_condition_outer_leave_image")
+                  (session_condition_slot 1 "laxis_reader_session_condition_slot")
+                  (session_condition_selected_run 3 "laxis_reader_session_condition_selected_run")
+                  (condition_product_run_begin 1 "laxis_environment_begin")
+                  (condition_product_run_rollback 1 "laxis_environment_rollback")
+                  (condition_product_run_start 8 "laxis_studio_owner_start_json")
+                  (condition_product_run_destroy 1 "laxis_studio_owner_destroy")
+                  (condition_product_run_text 2 ".Lproduct_run_text")
+                  (condition_product_run_install 2 ".Lproduct_run_install")
+                  (condition_product_run_stage 2 ".Lproduct_run_stage")
+                  (condition_product_run_debug 1 ".Lproduct_run_debug")
+                  (condition_product_run_open 3 "open") (condition_product_run_close_fd 1 "close")
+                  (condition_product_run_map 6 "mmap") (condition_product_run_unmap 2 "munmap")))
+            ".text\n.global main\n.set main,laxis_reader_condition_product_run_main\n"
+            ".Lproduct_run_text:\n    cbnz x1,1f\n"
+            "    adr x1,.Lproduct_run_42\n    mov x2,#(.Lproduct_run_42_end-.Lproduct_run_42)\n"
+            "    b laxis_native_startup_literal_text\n"
+            "1:  adr x1,.Lproduct_run_99\n    mov x2,#(.Lproduct_run_99_end-.Lproduct_run_99)\n"
+            "    b laxis_native_startup_literal_text\n"
+            ".Lproduct_run_install:\n    mov x3,x1\n    adr x1,.Lproduct_run_key\n"
+            "    mov x2,#6\n    b laxis_native_committed_write\n"
+            ".Lproduct_run_stage:\n    stp x19,x20,[sp,#-32]!\n    str x30,[sp,#16]\n"
+            "    mov x19,x0\n    mov x20,x1\n    adr x1,.Lproduct_run_key\n    mov x2,#6\n"
+            "    bl laxis_native_startup_literal_text\n    cmp x0,#0\n    b.lt 1f\n"
+            "    mov x2,x0\n    mov x0,x19\n    mov x1,#0\n    mov x3,x20\n"
+            "    bl laxis_environment_define\n"
+            "1:  ldr x30,[sp,#16]\n    ldp x19,x20,[sp],#32\n    ret\n"
+            ".Lproduct_run_debug:\n    mov x1,x0\n    adr x0,.Lproduct_run_failure\n    b printf\n"
+            ".Lproduct_run_failure: .asciz \"Unexpected Conditions reply: %ld\\n\"\n"
+            ".Lproduct_run_key: .ascii \"buffer\"\n"
+            ".Lproduct_run_42: .ascii \"(try (error \\\"old\\\") (catch :error c 42))\"\n.Lproduct_run_42_end:\n"
+            ".Lproduct_run_99: .ascii \"(try (error \\\"new\\\") (catch :error c 99))\"\n.Lproduct_run_99_end:\n"
+            ".section .note.GNU-stack,\"\",%progbits\n"))))

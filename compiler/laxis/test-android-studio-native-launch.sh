@@ -2,6 +2,55 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
+if [[ ${1:-} == --condition-product-run ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --condition-product-run JOINT_STUDIO_BUILD LLVM_BIN QEMU_AARCH64 LAXIS_BOOTSTRAP" >&2; exit 2; }
+    build=$(realpath -- "$2"); llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4"); bootstrap=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    managed="$root/integrated/managed"
+    fixture="$root/tests/native-condition-product-run.lxs"
+    clang="$llvm/aarch64-linux-android26-clang"
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
+            standalone-reader-backend; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$fixture"
+    } > "$work/driver.lxs"
+    "$bootstrap" call-task "$work/driver.lxs" emit-condition-product-run-unit "$fixture" > "$work/runner.lxd"
+    for unit in compiler metadata activation runtime; do
+        bash "$root/build-native-workspace-seed-assembly.sh" "--condition-$unit-object" \
+            "$bootstrap" "$work/$unit.lxd"
+        "$clang" -c -x assembler "$work/$unit.lxd" -o "$work/$unit.lxc"
+    done
+    bash "$root/build-studio-request-json-assembly.sh" --joint-condition-session-owner \
+        "$bootstrap" "$work/owner.lxd"
+    "$clang" -c -x assembler "$work/owner.lxd" -o "$work/owner.lxc"
+    archives=(liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a
+        liblaxis_studio_seed_joint_run.a liblaxis_android_data_activation.a
+        liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a
+        liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a
+        liblaxis_studio_seed_boxed_restart_abi_relocations.a liblaxis_android_loader_frames.a)
+    for i in "${!archives[@]}"; do
+        archives[$i]="$build/${archives[$i]}"
+        test -s "${archives[$i]}"
+    done
+    "$llvm/llvm-nm" --defined-only "${archives[0]}" |
+        awk '$3 == "laxis_reader_worker_program_allocate" { found = 1 } END { exit !found }' ||
+        { echo 'Conditions requires the joint Run archive with native worker allocation' >&2; exit 2; }
+    "$clang" -static -Wl,--no-undefined,--gc-sections,--strip-debug,-z,max-page-size=16384 \
+        -Wl,--wrap=laxis_studio_launch_services,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64 \
+        -x assembler "$work/runner.lxd" "$root/standalone-proof/bionic-test-tls.S" \
+        -x none "$work/compiler.lxc" "$work/metadata.lxc" "$work/activation.lxc" \
+        "$work/runtime.lxc" "$work/owner.lxc" \
+        -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/run.lxc"
+    mkdir -- "$work/workspace"
+    timeout 60 "$qemu" "$work/run.lxc" "$work/workspace"
+    printf 'PASS: Real retained Conditions run returns committed 42, refuses staged 99 and returns 42 after rollback\n'
+    exit 0
+fi
 if [[ ${1:-} == --condition-selected-owner ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --condition-selected-owner LLVM_BIN LAXIS_BOOTSTRAP" >&2; exit 2; }
     llvm=$(realpath -- "$2"); bootstrap=$(realpath -- "$3")
@@ -173,6 +222,7 @@ if [[ ${1:-} == --production-condition-profile || ${1:-} == --condition-compile-
         cat -- "$integrated/boxed-restart-link-plan.lxs" "$integrated/boxed-restart-text-words.lxs" \
             "$integrated/boxed-condition-profile.lxs" "$integrated/boxed-condition-profile-build.lxs" \
             "$integrated/managed/arm64-studio-condition-compiler-object.lxs" \
+            "$integrated/managed/arm64-studio-condition-objects.lxs" \
             "$root/tests/native-condition-profile-proof-emitter.lxs"
     } > "$work/compiler.lxs"
     if [[ $1 == --condition-product-compiler ]]; then
@@ -186,14 +236,8 @@ if [[ ${1:-} == --production-condition-profile || ${1:-} == --condition-compile-
             END { exit !found }' <<< "$symbols"
         ! grep -Eq 'laxis_test_owner_|laxis_condition_fixture_source' <<< "$symbols"
 
-        "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-build-helpers \
-            "$integrated/boxed-restart-link-plan.lxs" "$managed/arm64-boxed-restart-abi-emitter.lxs" \
-            > "$work/qualified.lxs"
-        cat -- "$work/qualified.lxs" >> "$work/compiler.lxs"
-        "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-record-proof \
-            "$integrated/boxed-restart-link-plan.lxs" "$integrated/boxed-condition-profile-build.lxs" \
-            "$work/qualified.lxs" "$runtime/native_boxed_condition_producer.lxs" \
-            "$integrated/boxed-condition-profile.lxs" "$managed" > "$work/record.lxd"
+        bash "$root/build-native-workspace-seed-assembly.sh" --condition-metadata-object \
+            "$bootstrap" "$work/record.lxd"
         "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-record-runner no |
             sed 's/bl laxis_condition_fixture_source$/bl laxis_aot_condition_compile_source/' > "$work/runner.lxd"
         archives=(liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a
@@ -225,7 +269,7 @@ if [[ ${1:-} == --production-condition-profile || ${1:-} == --condition-compile-
             "$runtime/studio_boxed_selection_catalogue.lxd" "$integrated/managed" \
             "$integrated/boxed-condition-profile.lxs" "$root/tests/native-condition-profile-proof-emitter.lxs" \
             > "$work/compiler-binding.lxd"
-        "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-record-proof \
+        "$bootstrap" call-task "$work/compiler.lxs" emit-studio-condition-metadata-object \
             "$integrated/boxed-restart-link-plan.lxs" "$integrated/boxed-condition-profile-build.lxs" \
             "$work/qualified.lxs" "$runtime/native_boxed_condition_producer.lxs" \
             "$integrated/boxed-condition-profile.lxs" "$integrated/managed" > "$work/metadata.lxd"
@@ -341,7 +385,7 @@ if [[ ${1:-} == --production-condition-profile || ${1:-} == --condition-compile-
     "$bootstrap" call-task "$work/compiler.lxs" condition-profile-reference no | sed '/^$/d' > "$work/reference-listing.lxd"
     cmp -- "$work/reference-listing.lxd" "$work/native-listing.lxd"
     printf 'PASS: Native condition compiler listing matches exact bootstrap reference\n'
-    "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-record-proof \
+    "$bootstrap" call-task "$work/compiler.lxs" emit-studio-condition-metadata-object \
         "$integrated/boxed-restart-link-plan.lxs" "$integrated/boxed-condition-profile-build.lxs" \
         "$work/qualified.lxs" "$runtime/native_boxed_condition_producer.lxs" \
         "$integrated/boxed-condition-profile.lxs" "$integrated/managed" > "$work/profile-record.lxd"

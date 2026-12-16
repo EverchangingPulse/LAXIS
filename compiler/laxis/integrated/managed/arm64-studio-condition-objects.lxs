@@ -102,7 +102,41 @@ laxis_condition_profile_unavailable:
             (arm64-standalone-reader-unit forms (arm64-studio-condition-runtime-imports))
             (apply text+ (map (fn (form) (text+ ".hidden laxis_reader_" (at form 1) "\n")) forms))
             ".text\n.Lcondition_product_committed_buffer:\n"
-            "    adr x1,.Lcondition_product_buffer_key\n    mov x2,#6\n    b laxis_native_committed_read\n"
+            "    adrp x1,.Lcondition_product_buffer_key\n    add x1,x1,:lo12:.Lcondition_product_buffer_key\n    mov x2,#6\n    b laxis_native_committed_read\n"
             ".Lcondition_product_unavailable:\n    mov x0,#-52\n    ret\n"
             ".pushsection .rodata\n.Lcondition_product_buffer_key: .ascii \"buffer\"\n.popsection\n"
             ".section .note.GNU-stack,\"\",%progbits\n"))))
+
+; Build-only metadata producer. Resolves against the private Condition
+; import table instead of replacing any stock resolver name.
+(defn emit-studio-condition-metadata-object (plan build qualified producer profile managed)
+    (let ((rows (append (condition-profile-read plan) (condition-profile-read build)
+                    (condition-profile-read qualified) (condition-profile-read profile)
+                    (condition-profile-read (text+ managed "/arm64-require.lxs"))
+                    (condition-profile-read (text+ managed "/arm64-control-name-member?.lxs"))))
+          (pool (sorted-dictionary)))
+        (for/list ((def rows))
+            (if (if (cons? def) (eq? (car def) 'defn) false)
+                (set pool (sorted-dictionary-set pool (at def 1) def)) false))
+        (let ((defs (condition-profile-definition-closure '(arm64-condition-profile-finalize-collected) pool nil)))
+            (let ((targets (arm64-restart-abi-targets defs 9300)))
+                (list true
+                    (text+ (apply text+ (map (fn (def)
+                        (let ((name (at def 1)))
+                            (try
+                                (arm64-boxed-linked-entry-with-state def
+                                    (at (arm64-boxed-target name targets) 2)
+                                    targets '(("%studio-workspace-capability" 12)))
+                                (catch condition failure
+                                    (error (text+ name ": " (ex-message failure))))))) defs))
+                        (arm64-restart-abi-alias "laxis_condition_producer_finalize"
+                            (arm64-restart-abi-boxed-target targets 'arm64-condition-profile-finalize-collected))
+                        "\n.hidden laxis_reader_condition_producer_record\n"
+                        ".hidden laxis_reader_condition_producer_in_metadata\n"
+                        (arm64-standalone-reader-unit (condition-profile-read producer)
+                            '((native_buffer_capability 0 "")
+                              (condition_producer_open 0 "laxis_reader_boxed_run_metadata_open")
+                              (condition_producer_close 2 "laxis_reader_boxed_producer_close")
+                              (condition_producer_scan 6 "laxis_reader_boxed_producer_scan_into")
+                              (condition_producer_finalize 3 "laxis_condition_producer_finalize")
+                              (condition_producer_encode 7 "laxis_reader_boxed_producer_compile_text")))))))))
