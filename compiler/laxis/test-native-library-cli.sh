@@ -1663,6 +1663,36 @@ if [[ ${1:-} == --verify-native-float-literal ]]; then
     printf '%s\n' 'PASS: saved ARM64 uses the exact binary64 literal and rejects stale source'
     exit 0
 fi
+if [[ ${1:-} == --verify-native-compiled-random ]]; then
+    (( $# == 3 )) || { echo 'Usage: --verify-native-compiled-random CLI QEMU' >&2; exit 2; }
+    runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/temporary"
+    export TMPDIR="$work/temporary"
+    cd "$work"
+    check_draw() {
+        local name="$1" source="$2" expected="$3"
+        printf '%s\n' "$source" > "$name.lxs"
+        timeout 35 "${runner[@]}" compile-native "$name.lxs" "$name.lxc"
+        [[ $(timeout 35 "${runner[@]}" run-compiled "$name.lxs" "$name.lxc") == "$expected" ]]
+    }
+    check_draw bigint_one "(restart-case (invoke-restart 'answer 1n) (answer (n) (random n)))" '"0n"'
+    check_draw word_one "(restart-case (invoke-restart 'answer 1) (answer (n) (random n)))" 0
+    check_draw big_range "(restart-case (invoke-restart 'answer 9223372036854775808n) (answer (n) (let ((x (random n))) (if (< -1 x) (if (< x n) 42 0) 0))))" 42
+    check_draw float_range "(restart-case (invoke-restart 'answer 0.125) (answer (n) (let ((x (random n))) (if (< x 0.0) 0 (if (< x n) 43 0)))))" 43
+    printf '%s\n' "(restart-case (invoke-restart 'answer 0.125) (answer (n) (random n)))" > float.lxs
+    timeout 35 "${runner[@]}" compile-native float.lxs float.lxc
+    timeout 35 "${runner[@]}" run-compiled float.lxs float.lxc > float.out
+    grep -Exq '([0-9]+\.[0-9]+([eE][+-][0-9]+)?|[0-9]+[eE][+-][0-9]+)' float.out
+    printf '%s\n' "(restart-case (invoke-restart 'answer 0n) (answer (n) (random n)))" > invalid.lxs
+    timeout 35 "${runner[@]}" compile-native invalid.lxs invalid.lxc
+    status=0
+    timeout 35 "${runner[@]}" run-compiled invalid.lxs invalid.lxc > refused.out 2> refused.err || status=$?
+    [[ $status == 1 && ! -s refused.out && -s refused.err ]]
+    printf '%s\n' 'PASS: saved code draws typed values from the native owner and rejects a zero random bound'
+    exit 0
+fi
 if [[ ${1:-} == --verify-native-bigint-conversion ]]; then
     (( $# == 3 )) || { echo 'Usage: --verify-native-bigint-conversion CLI QEMU' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")

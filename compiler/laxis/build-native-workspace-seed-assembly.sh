@@ -3656,8 +3656,13 @@ fi
                     (launch-boxed-selection-names))
                 (let ((rows (read (text+ "(" (read-text-file "boxed-class-module.lxs") "\n"
                                   (read-text-file "boxed-selection.lxs") "\n)"))))
-                    (if (launch-joint-call-task?) rows
-                        (filter (fn (form) (not (eq? (at form 1) 'studio-closed-task-joint-preview))) rows))))))
+                    (let ((admitted (map (fn (form)
+                                (if (if (launch-native-random?) (eq? (at form 1) 'studio-saved-random-capability) false)
+                                    '(defn studio-saved-random-capability () '(("%studio-random-capability" 12)))
+                                    form))
+                                rows)))
+                        (if (launch-joint-call-task?) admitted
+                            (filter (fn (form) (not (eq? (at form 1) 'studio-closed-task-joint-preview))) admitted)))))))
             (let ((wide (map (fn (form) (list (at form 1) (length (at form 2))))
                             (filter (fn (form) (< 8 (length (at form 2)))) selected))))
                 (map (fn (form) (launch-boxed-selection-pack-definition form wide)) selected)))))
@@ -3671,7 +3676,8 @@ fi
           studio-class-module-candidate? studio-class-module-preview studio-native-run-class
           studio-scalar-run-source studio-native-run-source
           studio-native-run-boxed? studio-native-run-form studio-native-test-word
-          studio-selection-public-restart-form? studio-boxed-restart-profile-preview studio-boxed-restart-preview
+          studio-selection-public-restart-form? studio-saved-random-capability
+          studio-boxed-restart-profile-preview studio-boxed-restart-preview
           studio-selection-virtual-timer-form? studio-selection-service-form?
           studio-boxed-virtual-timer-preview studio-selection-native-preview)
         (if (launch-joint-call-task?) '(studio-closed-task-joint-preview) nil)

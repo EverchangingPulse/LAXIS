@@ -12,6 +12,8 @@
                             (studio-selection-public-restart-form? (cdr form) (+ depth 1)))))))
         false))
 
+(defn studio-saved-random-capability () nil)
+
 (defn studio-boxed-restart-profile-preview (form mode)
     (let ((listing (arm64-boxed-linked-entry-with-state
                 (list 'defn 'studio-selection-entry nil form) 1
@@ -20,10 +22,11 @@
                   (restart-scope-public-find 2 studio-unlinked-restart-preview nil)
                   (restart-scope-public-invoke 3 studio-unlinked-restart-preview nil)
                   (restart-scope-run 3 studio-unlinked-restart-preview nil))
-                (if (eq? mode 'timer) '(("%studio-public-restart-timer-capability" 12))
-                    (if (eq? mode 'event) '(("%studio-public-restart-event-capability" 12))
-                        (if (eq? mode 'services) '(("%studio-public-restart-services-capability" 12))
-                            '(("%studio-public-restart-capability" 12))))))))
+                (append (if (eq? mode 'timer) '(("%studio-public-restart-timer-capability" 12))
+                            (if (eq? mode 'event) '(("%studio-public-restart-event-capability" 12))
+                                (if (eq? mode 'services) '(("%studio-public-restart-services-capability" 12))
+                                    '(("%studio-public-restart-capability" 12)))))
+                        (studio-saved-random-capability)))))
         (if (< 65536 (text-length listing))
             (list false "ARM64 selection preview exceeds the listing limit" "")
             (list true nil (text+
