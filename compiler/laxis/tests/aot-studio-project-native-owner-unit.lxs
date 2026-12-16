@@ -1,0 +1,47 @@
+; A source-only fixture calls the build-owned hidden compiler export using
+; the same one-word boxed argument vector as a real Project child.
+(defn named-project-native-owner-bundle ()
+    (let ((sources '(("dep.lxs" "(defn dependency-leaf (x) x)")
+                     ("main.lxs" "(load \"dep.lxs\")\n(defn local-import (x) (dependency-leaf x))"))))
+        (let ((manifests '(("modules/dep/dep.lxd" "(lxd module dep manifest)")
+                           ("main.lxp" "(project manifest)"))))
+            (list "main.lxp" (list true "main.lxs" sources (append manifests sources))))))
+
+(defn emit-named-project-native-owner-fixture (path)
+    (let ((forms (read (text+ "(" (read-text-file path) "\n)"))))
+        (project-compiler-object-assembly
+            (list (compact-owner-find-definition forms 'named-project-native-owner-bundle))
+            'named-project-native-owner-bundle "laxis_test_project_bundle")))
+
+(defn project-native-owner-runner-replace (assembly old replacement)
+    (let ((begin (text-find assembly old)) (size (text-length assembly)))
+        (arm64-require (not (< begin 0)) "Expected Project fixture runner instruction")
+        (let ((end (+ begin (text-length old))))
+            (arm64-require (< (text-find (text-slice assembly end size) old) 0)
+                "Ambiguous Project fixture runner instruction")
+            (text+ (text-slice assembly 0 begin) replacement (text-slice assembly end size)))))
+
+(defn emit-named-project-native-owner-runner (mode)
+    (arm64-require (if (eq? mode "packet") true (eq? mode "image"))
+        "Expected image or packet Project owner proof")
+    (let ((runner (at (emit-named-project-packet-runner nil) 1)))
+        (let ((arena (project-native-owner-runner-replace runner
+                         " bl laxis_arena_init\n" " bl laxis_app_arena_init\n")))
+            (let ((capacity (project-native-owner-runner-replace arena
+                                " mov x2,#8192\n" " mov x2,#16384\n")))
+                (list true
+                    (project-native-owner-runner-replace capacity " bl laxis_test_project_packet\n"
+                        (text+ " bl laxis_test_project_bundle\n"
+                               " tbnz x0,#63,fail_value_direct\n"
+                               " str x0,[sp,#-16]!\n"
+                               " mov x0,x20\n mov x1,sp\n mov x2,#1\n"
+                               " bl laxis_project_compile_copied_named_pair\n"
+                               " add sp,sp,#16\n"
+                               " tbnz x0,#63,fail_value_direct\n"
+                               (if (eq? mode "packet")
+                                   (text+ " mov x1,x0\n mov x0,x20\n bl laxis_reader_native_read_cdr\n"
+                                          " tbnz x0,#63,fail_value_direct\n") "")
+                               " mov x1,x0\n mov x0,x20\n bl laxis_reader_native_read_car\n"
+                               " b entry_result\n"
+                               "fail_value_direct:\n b fail\n"
+                               "entry_result:\n")))))))

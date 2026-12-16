@@ -8,16 +8,35 @@
             (read (text+ "(" (read-text-file packet-path) "\n)"))
             (read (text+ "(" (read-text-file callback-path) "\n)")))))
 
+(defn project-compiler-object-assembly (definitions entry symbol)
+    (let ((wide (filter (fn (row) (< 8 (at row 1))) (compact-owner-targets definitions))))
+        (let ((forms (map (fn (form) (launch-boxed-selection-pack-definition form wide)) definitions)))
+            (let ((targets (compact-owner-targets forms)))
+                (list true (text+
+                    (apply text+ (map (fn (form)
+                        (let ((target (arm64-boxed-target (at form 1) targets)))
+                            (compact-owner-native-entry form (at target 2) targets)))
+                        forms))
+                    (compact-owner-native-export targets entry symbol)
+                    ".hidden " symbol "\n"
+                    ".section .note.GNU-stack,\"\",%progbits\n"))))))
+
 (defn emit-project-compiler-object (catalogue root packets callback)
-    (let ((definitions (project-compiler-object-definitions catalogue root packets callback)))
-        (let ((wide (filter (fn (row) (< 8 (at row 1))) (compact-owner-targets definitions))))
-            (let ((forms (map (fn (form) (launch-boxed-selection-pack-definition form wide)) definitions)))
-                (let ((targets (compact-owner-targets forms)))
-                    (list true (text+
-                        (apply text+ (map (fn (form)
-                            (let ((target (arm64-boxed-target (at form 1) targets)))
-                                (compact-owner-native-entry form (at target 2) targets)))
-                            forms))
-                        (compact-owner-native-export targets 'studio-project-compile-pair "laxis_project_compile_copied_pair")
-                        ".hidden laxis_project_compile_copied_pair\n"
-                        ".section .note.GNU-stack,\"\",%progbits\n")))))))
+    (project-compiler-object-assembly
+        (project-compiler-object-definitions catalogue root packets callback)
+        'studio-project-compile-pair "laxis_project_compile_copied_pair"))
+
+; Build the named compiler owner separately from the scalar owner. Both use
+; the same (env, raw argument words, argc) ABI and named exports remain
+; hidden until an owning Studio selector chooses the matching child stage.
+(defn emit-project-named-compiler-object (catalogue root ordinary named)
+    (let ((rows (append (read (read-text-file catalogue))
+                        (read (read-text-file ordinary))
+                        (read (read-text-file named))))
+          (files (array-list (sorted-dictionary))))
+        (project-compiler-object-assembly
+            (append (map (fn (row) (compact-owner-definition row files root)) rows)
+                (read (text+ "(" (read-text-file
+                    (text+ root "/managed/arm64-aot-owned-direct-import.lxs")) "\n)")))
+            'studio-project-compile-copied-named-pair
+            "laxis_project_compile_copied_named_pair")))

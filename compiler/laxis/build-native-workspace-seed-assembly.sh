@@ -189,7 +189,8 @@ fi
 
 # Independently generated optional Project objects, no Studio seed emitted by
 # these commands. The canonical selection and all inputs are build-owned.
-if [[ ${1:-} == --project-compile-only-compiler || ${1:-} == --project-compile-only-stage ]]; then
+if [[ ${1:-} == --project-compile-only-compiler || ${1:-} == --project-named-compile-only-compiler ||
+      ${1:-} == --project-compile-only-stage ]]; then
     (( $# == 3 )) || { echo "Expected optional Project mode, bootstrap and output" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)
     managed="$root/integrated/managed"
@@ -204,7 +205,7 @@ if [[ ${1:-} == --project-compile-only-compiler || ${1:-} == --project-compile-o
             closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
             cat -- "$managed/arm64-$unit.lxs"; printf '\n'
         done
-        if [[ $1 == --project-compile-only-compiler ]]; then
+        if [[ $1 != --project-compile-only-stage ]]; then
             for unit in closed-source-units closed-library-set closed-callbacks closed-startup \
                 closed-boxed-startup boxed-compiler-source-pack; do
                 cat -- "$managed/arm64-$unit.lxs"; printf '\n'
@@ -220,6 +221,11 @@ if [[ ${1:-} == --project-compile-only-compiler || ${1:-} == --project-compile-o
         "$bootstrap" call-task "$work/compiler.lxs" emit-project-compiler-object \
             "$root/tests/aot-compact-owner-catalogue.lxd" "$root/integrated" \
             "$managed/arm64-aot-owned-event-packet.lxs" "$managed/arm64-studio-project-compile-pair.lxs" > "$work/generated"
+    elif [[ $1 == --project-named-compile-only-compiler ]]; then
+        "$bootstrap" call-task "$work/compiler.lxs" emit-project-named-compiler-object \
+            "$root/tests/aot-compact-owner-catalogue.lxd" "$root/integrated" \
+            "$managed/arm64-project-ordinary-compiler-catalogue.lxd" \
+            "$managed/arm64-project-named-compiler-catalogue.lxd" > "$work/generated"
     else
         runtime="$root/android-runtime"
         cat -- "$runtime"/native_project_compiler_{transfer,pair,child,retained,stage}.lxs \
