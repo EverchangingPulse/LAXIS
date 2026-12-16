@@ -1,0 +1,20 @@
+; Loaded after the same LAXIS interpreter that the retained Console compiles.
+(defn probe-private-class-boundary ()
+  (for/list
+    ((kind (list %li-procedure %li-transformer %li-symbol-macro %li-operative
+                 %li-caller-evaluator %li-forwarder %li-sequence-entry %li-eval-entry-class
+                 %li-read-entry-class %li-macro-entry %li-object-entry %li-promise-entry
+                 %li-lazy-builder-entry %li-generic %li-event-entry %li-subscription
+                 %li-event-bus %li-timer-entry %li-timer-state %li-cell %li-runtime-only
+                 %li-phase-state %li-restart-entry %li-file-entry %li-host-service
+                 %li-frame-class %li-debug-session)))
+    (do
+      (assert-equal true (%li-private-class? kind))
+      (assert-equal false (%li-guest-class? kind))))
+  (let ((public (class '%li-procedure nil '(value))))
+    (assert-equal false (%li-private-class? public))
+    (assert-equal true (%li-guest-class? public))
+    (assert-equal true (%li-guest-object? (new public 19))))
+  (assert-equal false (%li-private-class? 1))
+  (assert-equal false (%li-private-class? nil))
+  (list true "PASS: hidden classes use object identity, not their names"))
