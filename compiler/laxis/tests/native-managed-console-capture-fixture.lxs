@@ -25,13 +25,23 @@
                                 (= (managed_capture_image_size capture) 0) 0) 0 4))
                     2)))))
 
+(defn capture_fixture_project ((root :i64) (project :i64) (name :i64)
+                              (expected :i64)) :i64
+    (let ((scratch (static_word_buffer 32)))
+        (let ((fd (managed_capture_project_open root project (capture_fixture_length project) scratch)))
+            (if (< fd 0)
+                (if (= fd expected) 0 7)
+                (let ((checked (capture_fixture_check fd name expected)))
+                    (if (= (capture_fixture_close fd) 0) checked 8))))))
+
 (defn capture_fixture_main ((argc :i64) (argv :i64)) :i64
-    (if (= argc 4)
+    (if (if (= argc 4) 1 (= argc 5))
         (let ((path (word_buffer_get argv 1 argc)) (name (word_buffer_get argv 2 argc))
               (expected (capture_fixture_integer (word_buffer_get argv 3 argc) 0 10)))
             (let ((root (capture_fixture_open path 573440 0)))
                 (if (< -1 root)
-                    (let ((checked (capture_fixture_check root name expected)))
+                    (let ((checked (if (= argc 4) (capture_fixture_check root name expected)
+                                      (capture_fixture_project root (word_buffer_get argv 4 argc) name expected))))
                         (if (= (capture_fixture_close root) 0) checked 6))
                     5)))
         1))

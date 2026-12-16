@@ -13,6 +13,7 @@
                 '((native_buffer_capability 0 "")
                   (workspace_owner_word 2 "laxis_workspace_owner_word")
                   (workspace_capture_copy 3 "memcpy")
+                  (managed_capture_projects_component 0 "laxis_workspace_managed_projects")
                   (workspace_capture_source_path 7 "laxis_reader_workspace_path_scan")
 
                   (workspace_owner_entry_fd 1 "laxis_workspace_listing_fd")
@@ -49,6 +50,8 @@
             (workspace-owner-abi '("laxis_native_studio_workspace_snapshot_read" "snapshot_read") 2 "384")
             (workspace-owner-abi '("laxis_native_studio_app_asset_bytes" "asset_bytes") 2 "384")
             (workspace-owner-abi '("laxis_native_studio_workspace_same_bytes" "compare") 3 "4096")
+            ".p2align 2\n.hidden laxis_workspace_managed_projects\nlaxis_workspace_managed_projects:\n"
+            "    adr x0,.Lworkspace_managed_projects\n    ret\n.Lworkspace_managed_projects:\n    .asciz \"projects\"\n"
             ".p2align 2\n.hidden laxis_workspace_owner_word\nlaxis_workspace_owner_word:\n"
             "    ldr x0,[x0,x1,lsl #3]\n    ret\n"
             ".p2align 2\n.hidden laxis_workspace_owner_stat\nlaxis_workspace_owner_stat:\n"

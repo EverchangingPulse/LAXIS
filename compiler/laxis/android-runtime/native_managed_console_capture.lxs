@@ -101,3 +101,48 @@
                     -61)
                 -52))
         -52))
+
+; Open one selected project beneath the trusted workspace dir FD. The
+; Studio owner supplies the project name after checking the project manifest;
+; this function is defense in depth, not proof of the user's selection.
+(defn managed_capture_project_char ((c :i64)) :i64
+    (if (if (< 47 c) (< c 58) 0) 1
+        (if (if (< 64 c) (< c 91) 0) 1
+            (if (if (< 96 c) (< c 123) 0) 1
+                (if (= c 45) 1 (if (= c 46) 1 (= c 95)))))))
+
+(defn managed_capture_project_chars ((name :i64) (size :i64) (at :i64)) :i64
+    (if (= at size) 1
+        (if (managed_capture_project_char (literal_byte name at))
+            (managed_capture_project_chars name size (+ at 1))
+            0)))
+
+(defn managed_capture_valid_project ((name :i64) (size :i64)) :i64
+    (if (if (< 0 size) (< size 241) 0)
+        (if (if (< 0 name) (< name (- 9223372036854775807 size)) 0)
+            (if (= (literal_byte name 0) 46)
+                (if (if (= size 1) 1 (if (= size 2) (= (literal_byte name 1) 46) 0)) 0
+                    (managed_capture_project_chars name size 0))
+                (managed_capture_project_chars name size 0))
+            0)
+        0))
+
+(defn managed_capture_project_open ((workspace :i64) (name :i64) (size :i64) (scratch :i64)) :i64
+    (if (if (< -1 workspace) (< workspace 2147483648) 0)
+        (if (word_buffer_valid scratch 32)
+            (if (if (managed_capture_valid_project name size)
+                    (if (< name scratch)
+                        (= (< scratch (+ name size)) 0)
+                        (= (< name (+ scratch 256)) 0)) 0)
+                (let ((copied (workspace_capture_copy scratch name size))
+                      (ended (workspace_owner_byte_store scratch size 0)))
+                    (let ((projects (workspace_owner_openat workspace (managed_capture_projects_component) 573440)))
+                        (if (< projects 0) projects
+                            (let ((fd (workspace_owner_openat projects scratch 573440)))
+                                (let ((closed (workspace_owner_close projects)))
+                                    (if (if (< -1 fd) (< closed 0) 0)
+                                        (let ((released (workspace_owner_close fd))) -63)
+                                        fd))))))
+                -61)
+            -52)
+        -52))

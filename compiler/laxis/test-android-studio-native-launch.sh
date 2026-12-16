@@ -824,6 +824,7 @@ if [[ ${1:-} == --managed-console-verify ]]; then
     } > "$work/emit.lxs"
     cat -- "$root/android-runtime/native_managed_console_verify.lxs" \
         "$root/android-runtime/native_managed_console_replay.lxs" \
+        "$root/android-runtime/native_managed_console_project.lxs" \
         "$root/tests/native-managed-console-verify-fixture.lxs" > "$work/fixture.lxs"
     "$bootstrap" call-task "$work/emit.lxs" emit-managed-console-verify-fixture \
         "$work/fixture.lxs" > "$work/fixture.lxd"
@@ -889,6 +890,17 @@ if [[ ${1:-} == --managed-console-verify ]]; then
         timeout 12 "$qemu" "$work/verify.lxc" "$work/$case_name" unit.lxc "$expected" replay
     done
     printf '%s\n' 'PASS: owner runs exact compiler-emitted ARM64 code only after verification'
+    mkdir -p -- "$work/roots/projects"
+    for case_name in exact stale tampered unsupported missing; do
+        cp -R -- "$work/$case_name" "$work/roots/projects/"
+    done
+    ln -s exact "$work/roots/projects/linked"
+    for check in "exact 0" "stale -65" "tampered -65" "unsupported -66" "missing -62" "linked -63" ".. -61"; do
+        read -r case_name expected <<< "$check"
+        timeout 12 "$qemu" "$work/verify.lxc" "$work/roots" unit.lxc "$expected" project "$case_name"
+    done
+    printf '%s\n' 'PASS: project-rooted compiled Console loader and private compiler ownership'
+
     exit 0
 fi
 
@@ -952,6 +964,18 @@ if [[ ${1:-} == --managed-console-capture ]]; then
     capture_case "$b" ../selected/nested/unit.lxc -61
     capture_case "$a" "$a/nested/unit.lxc" -61
     capture_case "$a" nested/unit.lxs -61
+    mkdir -p -- "$work/workspace/projects/alpha" "$work/workspace/projects/beta"
+    cp -- "$a/nested/unit.lxc" "$a/nested/unit.lxs" "$work/workspace/projects/alpha/"
+    ln -s alpha "$work/workspace/projects/linked"
+    mkdir -- "$work/nonworkspace"
+    ln -s "$work/workspace/projects" "$work/nonworkspace/projects"
+    capture_case "$work/workspace" unit.lxc 0 alpha
+    capture_case "$work/workspace" unit.lxc -62 beta
+    capture_case "$work/workspace" unit.lxc -63 linked
+    capture_case "$work/workspace" unit.lxc -61 ..
+    capture_case "$work/workspace" unit.lxc -61 'alpha/../beta'
+    capture_case "$work/workspace" unit.lxc -62 missing
+    capture_case "$work/nonworkspace" unit.lxc -63 alpha
     printf '%s\n' 'PASS: rooted managed pair capture, raw bytes, sibling isolation, symlinks, and bounds'
     exit 0
 fi

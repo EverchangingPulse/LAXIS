@@ -7,6 +7,7 @@
                       (capture_fixture_close 1 "close")
                       (capture_fixture_integer 3 "strtol")
                       (capture_fixture_length 1 "strlen")
+                      (managed_capture_project_open 4 "laxis_reader_managed_capture_project_open")
                       (managed_capture_pair 4 "laxis_reader_managed_capture_pair")
                       (managed_capture_source 1 "laxis_reader_managed_capture_source")
                       (managed_capture_image 1 "laxis_reader_managed_capture_image")
