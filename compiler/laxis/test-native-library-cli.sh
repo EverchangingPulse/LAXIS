@@ -1627,6 +1627,37 @@ if [[ ${1:-} == --verify-native-bigint-literal ]]; then
     printf '%s\n' 'PASS: signed native BigInt literals, exact JSON result and source-bound artifacts'
     exit 0
 fi
+if [[ ${1:-} == --verify-native-bigint-wide ]]; then
+    (( $# == 3 )) || { echo 'Usage: --verify-native-bigint-wide CLI QEMU' >&2; exit 2; }
+    runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/temporary"
+    export TMPDIR="$work/temporary"
+    cd "$work"
+    run_cli() { timeout 100 "${runner[@]}" "$@"; }
+    # The current scanner's arena budget is separate from the reader limit.
+    printf -v positive '1%0511d' 0
+    printf -v negative '%s1%0510d' '-' 0
+    check_wide() {
+        local name="$1" literal="$2"
+        printf "(restart-case (invoke-restart 'answer %sn) (answer (n) n))\n" "$literal" > "$name.lxs"
+        run_cli compile-native "$name.lxs" "$name.lxc"
+        [[ $(run_cli run-compiled "$name.lxs" "$name.lxc") == "\"${literal}n\"" ]]
+    }
+    check_wide positive "$positive"
+    check_wide negative "$negative"
+    printf -v prefix '1%04095d' 0
+    for over in "${prefix}9" "-${prefix}"; do
+        printf "(restart-case (invoke-restart 'answer %sn) (answer (n) n))\n" "$over" > outside.lxs
+        if run_cli compile-native outside.lxs outside.lxc > out.lxd 2> error.lxd; then
+            exit 1
+        fi
+        [[ ! -e outside.lxc && ! -s out.lxd && -s error.lxd ]]
+    done
+    printf '%s\n' 'PASS: 512-character signed BigInt round-trip and reader-limit rejection'
+    exit 0
+fi
 if [[ ${1:-} == --verify-compile-native ]]; then
     (( $# == 6 )) || { echo 'Usage: --verify-compile-native CLI QEMU SOURCE.lxs CANONICAL.lxc EXPECTED_JSON' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")

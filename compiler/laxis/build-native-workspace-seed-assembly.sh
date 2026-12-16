@@ -1538,6 +1538,8 @@ fi
                                                     ((if (launch-stock-project-module-set?)
                                                          (eq? name 'studio-project-stock-linked-run) false)
                                                         '((studio-project-compile-stock-linked 2 2163)))
+                                                    ((eq? name 'arm64-boxed-big-bytes)
+                                                        '((studio-compiler-bigint-octets 1 2164)))
                                                     ((eq? name 'studio-console-native-load-asset)
                                                         '((studio-console-raw-load-asset 2 2099)))
                                                     ((eq? name 'studio-console-native-save-asset)
@@ -3634,12 +3636,11 @@ fi
                         (cond
                             ((eq? name 'arm64-boxed-circular-primitive)
                                 '(defn arm64-boxed-circular-primitive (name) nil))
-                            ; Native text+ only accepts machine integers. Preserve
-                            ; the bootstrap spelling with the native datum writer.
+                            ; The offline compiler retains its portable fallback.
+                            ; Native Studio already owns the immutable bytes.
                             ((eq? name 'arm64-boxed-big-bytes)
-                                (launch-scalar-rewrite
-                                    (launch-rewrite-exact (launch-scalar-definition forms name)
-                                        '(text+ raw) '(studio-data-repr raw))))
+                                '(defn arm64-boxed-big-bytes (value reversed)
+                                     (studio-compiler-bigint-octets value)))
                             ((eq? name 'arm64-boxed-big)
                                 (launch-scalar-rewrite
                                     (launch-rewrite-exact (launch-scalar-definition forms name)
@@ -4916,6 +4917,13 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
               (launch-project-profile-assembly forms bindings targets)
               (launch-condition-selected-run-alias targets)
               (launch-stock-project-module-set-alias targets)
+              (if production?
+                  (do
+                      (arm64-require (null? (filter (fn (row) (= (at row 2) 2164)) targets))
+                          "Compiler BigInt octets label overlaps another helper")
+                      (text+ ".text\n.Llinked_boxed_2164:\n"
+                          "    b laxis_reader_boxed_compile_bigint_entry\n"))
+                  "")
               (launch-explorer-root-assembly forms bindings 'expanded-folders 2060 "laxis_aot_studio_expanded_folders_value")
               (launch-explorer-root-assembly forms bindings 'adaptive-destinations 2061 "laxis_aot_studio_adaptive_destinations_value")
               (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "launch.lxs") "\n)"))
