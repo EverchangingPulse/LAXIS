@@ -1,0 +1,41 @@
+; Exercise the default Project menu without a direct compiler/loader call.
+; Captured sources are workspace-relative paths, not host paths.
+(defn stock-project-test-manifest (modules)
+    (list 'project '(name "cli") '(version "1.0.0") '(entry "src/main.lxs")
+        '(sources ("src/main.lxs")) '(dependencies ()) (list 'modules modules)
+        '(exports ()) '(profiles ((Debug mixed) (Release mixed))) '(tests ())))
+
+(defn stock-project-test-module (name source)
+    (list 'lxd '(kind module) (list 'name name)
+        (list 'payload (list 'module (list 'name name) '(version "1.0.0") '(entry "")
+            (list 'sources (list source)) '(dependencies ()) '(exports ())
+            '(profiles ((Debug mixed) (Release mixed))) '(tests ())))))
+
+(defn emit-stock-project-module-set-file (kind)
+    (list true
+        (cond
+            ((eq? kind "project") (text+ (stock-project-test-manifest '("math" "transform"))))
+            ((eq? kind "scalar-project") (text+ (stock-project-test-manifest nil)))
+            ((eq? kind "math-module") (text+ (stock-project-test-module "math" "src/math.lxs")))
+            ((eq? kind "transform-module") (text+ (stock-project-test-module "transform" "src/transform.lxs")))
+            ((eq? kind "entry") (text+ "(load \"projects/cli/src/math.lxs\")\n"
+                "(load \"projects/cli/src/transform.lxs\")\n"
+                "(defn main () (+ (transform 10) (scale 8)))"))
+            ((eq? kind "transform") (text+ "(load \"projects/cli/src/math.lxs\")\n"
+                "(defn transform (x) (- (scale x) (offset x)))"))
+            ((eq? kind "unimported") "(defn transform (x) (- (scale x) (offset x)))")
+            ((eq? kind "base") "(defn scale (x) (* x 3))\n(defn offset (x) (+ x 2))")
+            ((eq? kind "updated") "(defn scale (x) (* x 4))\n(defn offset (x) (+ x 2))")
+            ((eq? kind "scalar-entry") "(* 6 7)")
+            (else (error "Unknown stock Module Set fixture kind")))))
+
+(defn verify-stock-project-module-set (reply mode)
+    (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
+        (assert-equal 4 (length rows))
+        (let ((expected (cond ((eq? mode "updated") "60\n")
+                              ((eq? mode "unimported")
+                               "Unsupported expression or unresolved local import in transform\n")
+                              ((if (eq? mode "base") true (eq? mode "scalar")) "42\n")
+                              (else (error "Unknown stock Module Set replay mode")))))
+            (assert-equal true (named-project-workspace-console? (at rows 3) expected))
+            (list true (text+ "Stock Project Module Set: " mode)))))

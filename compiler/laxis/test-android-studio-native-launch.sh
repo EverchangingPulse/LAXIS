@@ -2,6 +2,40 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
+if [[ ${1:-} == --stock-project-module-set-cli ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-project-module-set-cli LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" \
+        "$root/tests/native-named-project-workspace-unit.lxs" \
+        "$root/tests/native-stock-project-module-set.lxs" > "$work/verify.lxs"
+    fixture="$root/tests/native-stock-project-module-set.lxs"
+    project="$work/workspace/projects/cli"
+    mkdir -p -- "$project/src" "$project/modules/math" "$project/modules/transform"
+    write_fixture() { "$bootstrap" call-task "$fixture" emit-stock-project-module-set-file "$1" > "$2"; }
+    write_fixture project "$project/cli.lxp"
+    write_fixture math-module "$project/modules/math/math.lxd"
+    write_fixture transform-module "$project/modules/transform/transform.lxd"
+    write_fixture transform "$project/src/transform.lxs"
+    write_fixture entry "$project/src/main.lxs"
+    for mode in base updated unimported scalar; do
+        case "$mode" in
+            base|updated) write_fixture "$mode" "$project/src/math.lxs" ;;
+            unimported) write_fixture "$mode" "$project/src/transform.lxs" ;;
+            scalar)
+                write_fixture scalar-project "$project/cli.lxp"
+                write_fixture scalar-entry "$project/src/main.lxs" ;;
+        esac
+        edited=$(cat -- "$project/src/main.lxs"; printf .); edited=${edited%.}
+        timeout 120 "$qemu" "$cli" studio-request "$work/workspace" \
+            switch-project cli '' project-menu '' "$edited" \
+            file-command run-project-plan "$edited" panel Console "$edited" > "$work/reply.lxd"
+        "$bootstrap" call-task "$work/verify.lxs" verify-stock-project-module-set "$work/reply.lxd" "$mode"
+    done
+    exit 0
+fi
 if [[ ${1:-} == --condition-editor-run-cli ]]; then
     (( $# == 5 )) || { echo "Usage: $0 --condition-editor-run-cli LAXIS_BOOTSTRAP QEMU_AARCH64 SELECTED_CLI STOCK_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3")

@@ -538,6 +538,23 @@ function(laxis_generate_workspace_seed target)
                 list(APPEND seed_sources "${project_assembly}")
             endforeach()
         endif()
+        if(seed_JOINT_RUN AND NOT (seed_CONSOLE_ASSETS
+                OR seed_PROJECT_COMPILE_ONLY OR seed_PROJECT_NAMED_COMPILE_ONLY
+                OR seed_PROJECT_NAMED_NATIVE_RUN OR seed_CONDITION_SELECTED_RUN))
+            list(APPEND profile --with-stock-project-module-set)
+            set(module_set_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/..")
+            file(GLOB_RECURSE module_set_compiler_inputs CONFIGURE_DEPENDS
+                "${module_set_root}/integrated/*.lxs")
+            set(module_set_assembly "${CMAKE_CURRENT_BINARY_DIR}/${target}-project-module-set.S")
+            add_custom_command(
+                OUTPUT "${module_set_assembly}"
+                COMMAND "${laxis_seed_bash}" "${driver}" --project-module-set-compiler
+                        "${seed_BOOTSTRAP}" "${module_set_assembly}"
+                DEPENDS "${driver}" "${seed_BOOTSTRAP}" ${module_set_compiler_inputs}
+                    "${module_set_root}/tests/aot-compact-owner.lxs"
+                VERBATIM)
+            list(APPEND seed_sources "${module_set_assembly}")
+        endif()
         set(condition_owner_inputs "")
         if(seed_CONDITION_SELECTED_RUN)
             set(studio_owner_mode --joint-condition-session-owner)

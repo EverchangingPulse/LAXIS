@@ -409,6 +409,15 @@ elif [[ ${1:-} == --first-stage ]]; then
     profile=1
     shift
 fi
+stock_project_module_set=false
+if [[ ${1:-} == --with-stock-project-module-set ]]; then
+    if [[ $joint_run != true || $assets == true || $project_compile_only == true || $project_named_native_run == true || $condition_selected_run == true ]]; then
+        echo "Stock Project Module Set requires the normal retained joint Run profile" >&2
+        exit 2
+    fi
+    stock_project_module_set=true
+    shift
+fi
 window_preview_owner=false
 if [[ ${1:-} == --with-window-preview-owner ]]; then
     if [[ $joint_call_task != true || $assets == true || $project_compile_only == true || $project_named_native_run == true || $condition_selected_run == true ]]; then
@@ -427,7 +436,7 @@ if [[ ${1:-} == --with-native-random ]]; then
     native_random=true
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only | --with-project-named-native-run | --with-condition-selected-run] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-window-preview-owner] [--with-native-random] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only | --with-project-named-native-run | --with-condition-selected-run] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-stock-project-module-set] [--with-window-preview-owner] [--with-native-random] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 # The stock retained Console owns Window resources. Borrowed and
 # asset-enabled session families keep their existing interpreter layout.
 window_console=false
@@ -658,6 +667,11 @@ fi
         printf '%s\n' '(defn launch-project-named-native-run? () true)'
     else
         printf '%s\n' '(defn launch-project-named-native-run? () false)'
+    fi
+    if [[ $stock_project_module_set == true ]]; then
+        printf '%s\n' '(defn launch-stock-project-module-set? () true)'
+    else
+        printf '%s\n' '(defn launch-stock-project-module-set? () false)'
     fi
     if [[ $condition_selected_run == true ]]; then
         cp "$root/integrated/boxed-condition-profile.lxs" condition-profile.lxs
@@ -1467,6 +1481,9 @@ fi
                                                     ((if (launch-condition-selected-run?)
                                                          (eq? name 'studio-condition-selected-source) false)
                                                         '((studio-condition-selected-native 0 2162)))
+                                                    ((if (launch-stock-project-module-set?)
+                                                         (eq? name 'studio-project-stock-linked-run) false)
+                                                        '((studio-project-compile-stock-linked 2 2163)))
                                                     ((eq? name 'studio-console-native-load-asset)
                                                         '((studio-console-raw-load-asset 2 2099)))
                                                     ((eq? name 'studio-console-native-save-asset)
@@ -3624,6 +3641,45 @@ fi
                 "1:  mov x0,#0\n2:  ret\n"))
         ""))
 
+(defn launch-stock-project-module-set-definitions (forms)
+    (let ((original '(defn studio-project-run-plan (root) (studio-project-run-plan-by root nil))))
+        (arm64-require (= (length (filter (fn (form) (= form original)) forms)) 1)
+            "Stock Project Run expected exactly one matching entry")
+        (apply append (map (fn (form)
+            (if (= form original)
+                '((defn studio-project-stock-linked-run (snapshot)
+                     (try
+                        (let ((root (ps-root)))
+                            (let ((listing (studio-project-compile-stock-linked root snapshot)))
+                                (cond
+                                    ((null? listing)
+                                     (list false "Project Module Set could not compile the saved sources."))
+                                    ((not (if (eq? root (ps-root))
+                                             (studio-project-input-fresh? (at snapshot 3)) false))
+                                     (list false "Project inputs changed during compilation; not run."))
+                                    (else (studio-run-owned-restart-listing listing)))))
+                        (catch condition failure (list false (ex-message failure)))))
+                  (defn studio-project-run-plan (root)
+                     (studio-project-run-plan-by root
+                         (fn (snapshot) (studio-project-stock-linked-run snapshot)))))
+                (list form))) forms))))
+
+(defn launch-stock-project-module-set-alias (targets)
+    (if (launch-stock-project-module-set?)
+        (do
+            (arm64-require (null? (filter (fn (row) (= (at row 2) 2163)) targets))
+                "Stock Project Module Set label overlaps another helper")
+            (text+ ".text\n.Llinked_boxed_2163:\n"
+                "    stp x29,x30,[sp,#-16]!\n"
+                "    bl laxis_project_compile_module_set\n"
+                "    ldp x29,x30,[sp],#16\n"
+                "    cmn x0,#50\n    b.eq 1f\n"
+                "    cmn x0,#51\n    b.eq 1f\n"
+                "    cmn x0,#52\n    b.eq 1f\n"
+                "    cmn x0,#53\n    b.ne 2f\n"
+                "1:  mov x0,#0\n2:  ret\n"))
+        ""))
+
 (defn launch-macro-declarations (forms)
     (append (launch-macro-root-setup forms)
         (launch-renderer-declarations forms (launch-macro-names) "compiler macro worker")
@@ -4617,6 +4673,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                             (cond
                                 ((launch-project-named-native-run?) (project-profile-select-boxed definitions true))
                                 ((launch-project-compile-only?) (project-compile-only-select-boxed definitions))
+                                ((launch-stock-project-module-set?) (launch-stock-project-module-set-definitions definitions))
                                 (else definitions))
                             assets?) bindings
                         (append (launch-scalar-groups)
@@ -4679,6 +4736,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
               (launch-agent-startup-assembly forms bindings targets)
               (launch-project-profile-assembly forms bindings targets)
               (launch-condition-selected-run-alias targets)
+              (launch-stock-project-module-set-alias targets)
               (launch-explorer-root-assembly forms bindings 'expanded-folders 2060 "laxis_aot_studio_expanded_folders_value")
               (launch-explorer-root-assembly forms bindings 'adaptive-destinations 2061 "laxis_aot_studio_adaptive_destinations_value")
               (arm64-standalone-reader-unit (read (text+ "(" (read-text-file "launch.lxs") "\n)"))

@@ -2,7 +2,7 @@
 ; exactly one effective owner size before composing this overlay. Project
 ; layout declarations alone do not install a Project compiler service.
 (defn window-preview-project-layout-names ()
-    '(project_profile_slot project_profile_state project_profile_stat project_profile_extent))
+    '(project_profile_slot project_profile_state project_profile_stat project_profile_zero_slot project_profile_extent))
 
 (defn window-preview-layout-names ()
     '(session_preview_slot session_preview_bytes session_preview_slot_checked))
