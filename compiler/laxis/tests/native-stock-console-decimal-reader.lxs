@@ -1,0 +1,13 @@
+(defn verify-stock-console-decimal-reader (reply)
+    (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
+        (assert-equal 12 (length rows))
+        (let ((position 1))
+            (loop (< position 12)
+                (do
+                    (let ((console (condition-editor-console (at rows position)))
+                          (marker (+ position 960)))
+                        (if (condition-editor-ends-with? console (text+ "\n" marker "\n"))
+                            unit
+                            (error (text+ "Decimal reader case " marker " did not return its marker"))))
+                    (set position (+ position 1)))))
+        (list true "Stock ARM64 Console: decimal literals, nearest-even rounding and numeric-reader regressions")))

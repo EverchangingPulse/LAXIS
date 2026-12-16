@@ -589,7 +589,13 @@
                         (if (< 4096 (- last pos)) -53
                             (let ((text (native_text_copy_slice env source pos last)))
                                 (if (< text 0) text (native_bigint_decimal env arena text))))
-                        (ss_value_integer env arena source pos end)))
+                        (let ((start (+ pos (ss_sign (native_text_byte arena source pos)))))
+                            (if (ss_radix arena source start)
+                                (ss_value_integer env arena source pos end)
+                                (let ((left (ss_digits arena source start)))
+                                    (if (= left end)
+                                        (ss_value_integer env arena source pos end)
+                                        (decimal_reader_token env arena source pos start left end)))))))
                 (native_source_symbol env source pos end)))))))
 
 (defn ss_value_prefix ((env :i64) (arena :i64) (source :i64) (pos :i64) (depth :i64) (dispatch :i64)) :i64

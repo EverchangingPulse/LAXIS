@@ -1242,6 +1242,62 @@ if [[ ${1:-} == --production-console-checkpoints ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --native-decimal-reader-bits ]]; then
+    (( $# == 6 )) || { echo "Usage: $0 --native-decimal-reader-bits LAXIS_BOOTSTRAP NDK_LLVM_BIN QEMU_AARCH64 STUDIO_SEED_ARCHIVE ARCHIVE_DIR" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); bin=$(realpath -- "$3")
+    qemu=$(realpath -- "$4"); seed=$(realpath -- "$5"); archives=$(realpath -- "$6")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    fixture="$root/tests/native-decimal-reader-bits.lxs"
+    "$bootstrap" call-task "$fixture" emit-decimal-reader-bit-probe > "$work/probe.lxd"
+    "$bin/aarch64-linux-android26-clang" -static -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384 \
+        "$root/standalone-proof/bionic-test-tls.S" -x assembler "$work/probe.lxd" -x none \
+        -Wl,--start-group "$seed" "$archives/liblaxis_android_native_callables.a" \
+        "$archives/liblaxis_android_runtime_bindings.a" -Wl,--end-group -lz -lm -o "$work/probe.lxc"
+    timeout 30 "$qemu" "$work/probe.lxc" '-0.0' \
+        '1.00000000000000011102230246251565404236316680908203125' \
+        '1.00000000000000011102230246251565404236316680908203126' \
+        '1.00000000000000033306690738754696212708950042724609375' \
+        '1.7976931348623157e308' '2.2250738585072014e-308' \
+        '1e1000' '1e-1000' > "$work/reply.lxd"
+    "$bootstrap" call-task "$fixture" verify-decimal-reader-bits "$work/reply.lxd"
+    exit 0
+fi
+
+if [[ ${1:-} == --production-console-decimal-reader ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --production-console-decimal-reader LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" \
+        "$root/tests/native-named-project-workspace-unit.lxs" \
+        "$root/tests/native-condition-editor-run.lxs" \
+        "$root/tests/native-stock-console-decimal-reader.lxs" > "$work/verify.lxs"
+    args=(studio-request "$work" panel Console '')
+    args+=(eval '(if (= 7.0 7) 961 0)' '')
+    args+=(eval '(if (float? .5) (if (= .5 0.5) 962 0) 0)' '')
+    args+=(eval '(if (float? 1.) (if (= 1. 1) 963 0) 0)' '')
+    args+=(eval '(if (float? -0.0) (if (= -0.0 0) 964 0) 0)' '')
+    args+=(eval '(if (= 00.0100E+5 1000) 965 0)' '')
+    args+=(eval '(if (= 1.00000000000000011102230246251565404236316680908203125 1) 966 0)' '')
+    args+=(eval '(if (> 1.00000000000000011102230246251565404236316680908203126 1) 967 0)' '')
+    args+=(eval '(if (= 9007199254740993.0 9007199254740992) 968 0)' '')
+    args+=(eval '(if (> 1.7976931348623157e308 1e308) 969 0)' '')
+    args+=(eval '(if (> 2.2250738585072014e-308 0) 970 0)' '')
+    args+=(eval '(if (= (+ 0xE 7n) 21n) 971 0)' '')
+    timeout 90 "$qemu" "$cli" "${args[@]}" > "$work/reply.lxd"
+    "$bootstrap" call-task "$work/verify.lxs" verify-stock-console-decimal-reader "$work/reply.lxd"
+    for token in '1e99999' '1e-99999' '1.7976931348623159e308'; do
+        status=0
+        timeout 20 "$qemu" "$cli" studio-request "$work" panel Console '' \
+            eval "(if (float? $token) 1 0)" '' > "$work/range.lxd" 2>&1 || status=$?
+        [[ $status == 1 ]]
+        grep -Fq 'Compiled Studio request failed (phase 0, status -52)' "$work/range.lxd"
+    done
+    exit 0
+fi
+
 if [[ ${1:-} == --production-console-bigint-division ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --production-console-bigint-division LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")

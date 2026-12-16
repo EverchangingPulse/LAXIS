@@ -1,0 +1,157 @@
+; Convert the checked decimal token to binary64 without a host parser.
+; Integer and fractional digits share a byte buffer, split at the decimal
+; point. Integer division and fractional doubling preserve exact remainders.
+(defn decimal_reader_at ((arena :i64) (source :i64) (i :i64)) :i64
+    (native_text_byte arena source i))
+
+(defn decimal_reader_exponent ((arena :i64) (source :i64) (i :i64)
+                               (end :i64) (n :i64)) :i64
+    (if (= i end) n
+        (if (< 8192 n) 8193
+            (decimal_reader_exponent arena source (+ i 1) end
+                (+ (* n 10) (- (decimal_reader_at arena source i) 48))))))
+
+(defn decimal_reader_first ((arena :i64) (source :i64) (i :i64) (end :i64)) :i64
+    (if (= i end) i
+        (let ((c (decimal_reader_at arena source i)))
+            (if (if (= c 48) 1 (= c 46))
+                (decimal_reader_first arena source (+ i 1) end)
+                i))))
+
+(defn decimal_reader_copy ((arena :i64) (source :i64) (i :i64) (end :i64)
+                           (digits :i64) (offset :i64)) :i64
+    (if (= i end) offset
+        (let ((c (decimal_reader_at arena source i)))
+            (if (= c 46)
+                (decimal_reader_copy arena source (+ i 1) end digits offset)
+                (let ((stored (decimal_store digits offset (- c 48))))
+                    (decimal_reader_copy arena source (+ i 1) end digits (+ offset 1)))))))
+
+(defn decimal_reader_pad ((digits :i64) (i :i64) (end :i64)) :i64
+    (if (= i end) i
+        (let ((stored (decimal_store digits i 0)))
+            (decimal_reader_pad digits (+ i 1) end))))
+
+(defn decimal_reader_first_live ((digits :i64) (i :i64) (end :i64)) :i64
+    (if (= i end) i
+        (if (= (decimal_load digits i) 0)
+            (decimal_reader_first_live digits (+ i 1) end) i)))
+
+(defn decimal_reader_trim_end ((digits :i64) (begin :i64) (end :i64)) :i64
+    (if (= begin end) end
+        (if (= (decimal_load digits (- end 1)) 0)
+            (decimal_reader_trim_end digits begin (- end 1)) end)))
+
+(defn decimal_reader_half ((digits :i64) (i :i64) (end :i64)
+                          (carry :i64)) :i64
+    (if (= i end) carry
+        (let ((n (+ (* 10 carry) (decimal_load digits i))))
+            (let ((stored (decimal_store digits i (word_div n 2))))
+                (decimal_reader_half digits (+ i 1) end (bit-and n 1))))))
+
+(defn decimal_reader_double ((digits :i64) (begin :i64) (end :i64)
+                            (carry :i64)) :i64
+    (if (= begin end) carry
+        (let ((i (- end 1)))
+            (let ((n (+ (* 2 (decimal_load digits i)) carry)))
+                (let ((next (if (< n 10) 0 1)))
+                    (let ((stored (decimal_store digits i (- n (* 10 next)))))
+                        (decimal_reader_double digits begin i next)))))))
+
+(defn decimal_reader_pack ((env :i64) (sign :i64) (exp :i64)
+                           (window :i64) (sticky :i64)) :i64
+    (let ((kept (word_div window 2)) (guard (bit-and window 1)))
+        (let ((rounded (+ kept (if guard (if sticky 1 (bit-and kept 1)) 0))))
+            (if (< exp -1022)
+                ; The old reader considered inexact underflow out of range.
+                ; An exactly representable subnormal is not underflow.
+                (if (if (< rounded 4503599627370496) (if guard 1 sticky) 0)
+                    -52 (decimal_box env (bit-or sign rounded)))
+                (let ((exponent (if (= rounded 9007199254740992) (+ exp 1) exp))
+                      (fraction (bit-and rounded 4503599627370495)))
+                    (if (< 1023 exponent) -52
+                        (decimal_box env (bit-or sign
+                            (+ (* (+ exponent 1023) 4503599627370496) fraction)))))))))
+
+(defn decimal_reader_fraction_bits ((env :i64) (sign :i64) (digits :i64)
+                                    (point :i64) (end :i64) (exp :i64)
+                                    (window :i64) (weight :i64)) :i64
+    (if (= weight 0)
+        (decimal_reader_pack env sign exp window
+            (< (decimal_reader_first_live digits point end) end))
+        (let ((bit (decimal_reader_double digits point end 0)))
+            (decimal_reader_fraction_bits env sign digits point end exp
+                (+ window (* bit weight)) (word_div weight 2)))))
+
+(defn decimal_reader_weight ((n :i64) (w :i64)) :i64
+    (if (= n 0) w (decimal_reader_weight (- n 1) (word_div w 2))))
+
+(defn decimal_reader_integer_bits ((env :i64) (sign :i64) (digits :i64)
+                                   (point :i64) (end :i64) (first :i64)
+                                   (count :i64) (window_sticky :i64)) :i64
+    ; One i64 holds the 54-bit window and a sticky bit. New integer bits
+    ; enter at the top because repeated division yields them low to high.
+    (let ((i (decimal_reader_first_live digits first point)))
+        (if (= i point)
+            (let ((window (word_div window_sticky 2)) (exp (- count 1)))
+                (if (< count 54)
+                    (decimal_reader_fraction_bits env sign digits point end exp window
+                        (decimal_reader_weight count 9007199254740992))
+                    (decimal_reader_pack env sign exp window
+                        (if (bit-and window_sticky 1) 1
+                            (< (decimal_reader_first_live digits point end) end)))))
+            (let ((bit (decimal_reader_half digits i point 0)))
+                (decimal_reader_integer_bits env sign digits point end i (+ count 1)
+                    (bit-or (+ (bit-and (word_div window_sticky 2) -2)
+                               (* bit 18014398509481984))
+                        (if (bit-and window_sticky 3) 1 0)))))))
+
+(defn decimal_reader_fraction_start ((env :i64) (sign :i64) (digits :i64)
+                                     (end :i64) (exp :i64)) :i64
+    (if (< exp -1075) -52
+        (if (decimal_reader_double digits 0 end 0)
+            (let ((lead (if (< exp -1022)
+                            (decimal_reader_weight (- -1022 exp) 9007199254740992)
+                            9007199254740992)))
+                (decimal_reader_fraction_bits env sign digits 0 end exp lead
+                    (word_div lead 2)))
+            (decimal_reader_fraction_start env sign digits end (- exp 1)))))
+
+(defn decimal_reader_value ((env :i64) (arena :i64) (source :i64) (first :i64)
+                            (end :i64) (point :i64) (count :i64) (sign :i64)) :i64
+    (if (if (< point -323) 1 (< 309 point)) -52
+        (let ((prefix (if (< point 0) (- 0 point) 0))
+              (integer_end (if (< point 0) 0 point)))
+            (let ((needed (+ prefix count)))
+                (let ((size (if (< needed integer_end) integer_end needed)))
+                    (let ((digits (decimal_buffer size)))
+                        (if (= digits 0) -53
+                            (let ((offset (decimal_reader_pad digits 0 prefix)))
+                                (let ((copied (decimal_reader_copy arena source first end digits offset)))
+                                    (let ((filled (decimal_reader_pad digits copied size)))
+                                        (let ((end_at (decimal_reader_trim_end digits integer_end filled)))
+                                            (decimal_release digits
+                                                (if (= integer_end 0)
+                                                    (decimal_reader_fraction_start env sign digits end_at -1)
+                                                    (decimal_reader_integer_bits env sign digits
+                                                        integer_end end_at 0 0 0))))))))))))))
+
+(defn decimal_reader_token ((env :i64) (arena :i64) (source :i64)
+                            (pos :i64) (start :i64) (left :i64) (end :i64)) :i64
+    (if (< 4096 (- end pos)) -53
+        (let ((dot (= (decimal_reader_at arena source left) 46))
+              (sign (if (= (decimal_reader_at arena source pos) 45) -9223372036854775808 0)))
+            (let ((mantissa_end (if dot (ss_digits arena source (+ left 1)) left)))
+                (let ((first (decimal_reader_first arena source start mantissa_end)))
+                    (if (= first mantissa_end) (decimal_box env sign)
+                        (let ((exponent_start (+ mantissa_end 1))
+                              (point (if (< first left) (- left first)
+                                         (+ (- left first) dot)))
+                              (count (- (- mantissa_end first) (if (< first left) dot 0))))
+                            (let ((e (if (= mantissa_end end) 0
+                                         (let ((head (decimal_reader_at arena source exponent_start)))
+                                             (* (if (= head 45) -1 1)
+                                                (decimal_reader_exponent arena source
+                                                    (+ exponent_start (ss_sign head)) end 0))))))
+                                (decimal_reader_value env arena source first mantissa_end
+                                    (+ point e) count sign)))))))))

@@ -1,0 +1,102 @@
+; Unit-only entry that reads a production token and observes the boxed payload.
+(defn emit-decimal-reader-bit-probe ()
+    (list true ".text
+.macro base reg,sym
+adrp \\reg,\\sym
+add \\reg,\\reg,:lo12:\\sym
+.endm
+.global main
+main:
+    stp x19,x30,[sp,#-80]!
+    stp x20,x21,[sp,#16]
+    stp x22,x23,[sp,#32]
+    stp x24,x25,[sp,#48]
+    mov x24,x0
+    mov x25,x1
+    base x0,.LA
+    ldr x1,=1310752
+    mov x2,#8192
+    mov x3,#1048576
+    bl laxis_arena_init
+    cbnz x0,.Lfail
+    base x19,.LE
+    mov x0,x19
+    base x1,.LA
+    base x2,.LF
+    mov x3,#16
+    base x4,.LR
+    mov x5,#256
+    bl laxis_environment_init
+    cbnz x0,.Lfail
+    mov x23,#1
+.Lloop:
+    cmp x23,x24
+    b.ge .Lreturn
+    ldr x21,[x25,x23,lsl #3]
+    mov x0,x21
+    bl strlen
+    mov x22,x0
+    base x0,.LA
+    mov x1,x21
+    mov x2,x22
+    bl laxis_arena_text
+    mov x2,x0
+    mov x0,x19
+    base x1,.LA
+    mov x3,#0
+    mov x4,x22
+    bl laxis_reader_ss_value_atom
+    cmp x0,#0
+    b.lt .Lnegative
+    mov x21,x0
+    base x0,.LA
+    mov x1,x21
+    bl laxis_arena_kind
+    cmp x0,#9
+    b.ne .Lfail
+    base x0,.LA
+    mov x1,x21
+    bl laxis_arena_scalar_payload
+    mov x2,x0
+    mov x1,#0
+    b .Lemit
+.Lnegative:
+    mov x1,x0
+    mov x2,#0
+.Lemit:
+    adr x0,.Lformat
+    bl printf
+    add x23,x23,#1
+    b .Lloop
+.Lfail:
+    mov x0,#1
+    b .Ldone
+.Lreturn:
+    mov x0,#0
+.Ldone:
+    ldp x24,x25,[sp,#48]
+    ldp x22,x23,[sp,#32]
+    ldp x20,x21,[sp,#16]
+    ldp x19,x30,[sp],#80
+    ret
+.Lformat: .asciz \"%ld %016lx\\n\"
+.bss
+.p2align 4
+.LA: .skip 1310752
+.LE: .skip 4096
+.LF: .skip 4096
+.LR: .skip 8192
+"))
+
+(defn verify-decimal-reader-bits (out)
+    (assert-equal
+        (text+ "0 8000000000000000\n"
+            "0 3ff0000000000000\n"
+            "0 3ff0000000000001\n"
+            "0 3ff0000000000002\n"
+            "0 7fefffffffffffff\n"
+            "0 0010000000000000\n"
+            "-52 0000000000000000\n"
+            "-52 0000000000000000\n")
+        (read-text-file out))
+    (list true "Decimal reader: exact binary64 bits and legacy range refusals"))

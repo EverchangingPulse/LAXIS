@@ -124,6 +124,17 @@ cd "$work"
           (native_value_kind 2 "laxis_arena_kind")
           (native_scalar_payload 2 "laxis_arena_scalar_payload")))))
 
+(defn emit-native-decimal-reader (src)
+    (list true (arm64-standalone-reader-unit (read src)
+        '((native_text_byte 3 "laxis_native_text_byte")
+          (ss_digits 3 "laxis_reader_ss_digits")
+          (ss_sign 1 "laxis_reader_ss_sign")
+          (decimal_buffer 1 "laxis_native_bigint_buffer")
+          (decimal_store 3 "laxis_native_bigint_store")
+          (decimal_load 2 "laxis_native_bigint_load")
+          (decimal_release 2 "laxis_native_bigint_release")
+          (decimal_box 2 "laxis_native_box_f64")))))
+
 (defn emit-elf-object (src)
     (list true (arm64-standalone-reader-unit (read src) nil)))
 
@@ -1036,6 +1047,7 @@ cd "$work"
           (native_box_bool 2 "laxis_native_startup_bool")
           (native_box_unit 1 "laxis_native_box_unit")
           (native_bigint_decimal 3 "laxis_reader_bigint_from_decimal")
+          (decimal_reader_token 7 "laxis_reader_decimal_reader_token")
           (native_source_symbol 4 "laxis_native_source_symbol")
           (native_source_prefix 2 "laxis_native_source_prefix")
           (native_text_size 2 "laxis_native_text_size")
@@ -1266,6 +1278,8 @@ else
     "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/android-runtime/studio-source-reader.lxs" "$root/android-runtime/studio-memory-policy.lxs" "$root/../../lib/laxon-strings.lxs" "$root/../../lib/laxon-numbers.lxs")
 )" "($(cat "$root/android-runtime/studio-memory-owner.lxs")
 )" > generated.S
+    "$bootstrap" call-task "$work/compiler.lxs" emit-native-decimal-reader "($(cat "$root/android-runtime/native-decimal-reader.lxs")
+)" >> generated.S
     "$bootstrap" call-task "$work/compiler.lxs" emit-layout-adaptive-count "($(cat "$root/android-runtime/studio-layout-adaptive-count.lxs")
 )" >> generated.S
 fi
