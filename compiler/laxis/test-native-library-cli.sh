@@ -1663,6 +1663,32 @@ if [[ ${1:-} == --verify-native-float-literal ]]; then
     printf '%s\n' 'PASS: saved ARM64 uses the exact binary64 literal and rejects stale source'
     exit 0
 fi
+if [[ ${1:-} == --verify-native-dictionary-suite-cli ]]; then
+    (( $# == 3 )) || { echo 'Usage: --verify-native-dictionary-suite-cli CLI QEMU' >&2; exit 2; }
+    runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/temporary"
+    export TMPDIR="$work/temporary"
+    cd "$work"
+    check_dictionary() {
+        local name="$1" source="$2" expected="$3" actual
+        printf '%s\n' "$source" > "$name.lxs"
+        timeout 35 "${runner[@]}" compile-native "$name.lxs" "$name.lxc"
+        actual=$(timeout 35 "${runner[@]}" run-compiled "$name.lxs" "$name.lxc")
+        [[ $actual == "$expected" ]] || {
+            printf 'Dictionary %s: expected %s, got %s\n' "$name" "$expected" "$actual" >&2
+            exit 1
+        }
+    }
+    check_dictionary inspect '(let ((d (dictionary 2 23))) (list (dictionary? d) (dictionary-size d) (cdr (car (dictionary-items d)))))' '[true,1,23]'
+    check_dictionary immutability '(let ((old (dictionary 2 23))) (let ((new (dictionary-set old 2 42))) (list (dictionary-get old 2) (dictionary-get new 2) (dictionary-get (dictionary-remove new 2) 2 17))))' '[23,42,17]'
+    check_dictionary nil '(let ((d (dictionary 2 nil))) (list (dictionary-contains? d 2) (null? (dictionary-get d 2 17)) (dictionary-contains? d 3)))' '[true,true,false]'
+    check_dictionary pair '(dictionary-get (dictionary-from-pairs (list (cons 4 99))) 4)' 99
+    check_dictionary text_key '(dictionary-get (dictionary-remove (dictionary "k" 1 "j" 2) "k") "j" 17)' 2
+    printf '%s\n' 'PASS: saved native dictionaries support inspection, immutable updates, pair construction and present nil'
+    exit 0
+fi
 if [[ ${1:-} == --verify-native-standard-lists-cli ]]; then
     (( $# == 3 )) || { echo 'Usage: --verify-native-standard-lists-cli CLI QEMU' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")

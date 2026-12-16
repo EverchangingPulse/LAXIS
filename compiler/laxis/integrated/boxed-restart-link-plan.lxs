@@ -80,7 +80,13 @@
       ("laxis_reader_native_reverse_list" 2 73)
       ("laxis_reader_native_filter_list" 3 74)
       ("laxis_reader_native_reduce_list" 5 75)
-      ("laxis_reader_native_word_range" 2 76)))
+      ("laxis_reader_native_word_range" 2 76)
+      ("laxis_reader_native_dictionary_contains" 3 77)
+      ("laxis_reader_native_dictionary_set" 4 78)
+      ("laxis_reader_dictionary_session_predicate" 3 79)
+      ("laxis_reader_dictionary_session_size" 3 80)
+      ("laxis_reader_dictionary_session_items" 3 81)
+      ("laxis_reader_dictionary_session_remove" 3 82)))
 
 (defn arm64-restart-find-import (name remaining)
     (if (null? remaining) nil

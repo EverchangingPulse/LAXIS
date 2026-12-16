@@ -1264,7 +1264,7 @@ if [[ ${1:-} == --native-decimal-reader-bits ]]; then
     exit 0
 fi
 
-if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionary-lookup || ${1:-} == --stock-editor-single-map || ${1:-} == --stock-editor-zip-map || ${1:-} == --stock-editor-partial-list-map || ${1:-} == --stock-editor-partial-array-map || ${1:-} == --stock-editor-standard-lists ]]; then
+if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionary-lookup || ${1:-} == --stock-editor-single-map || ${1:-} == --stock-editor-zip-map || ${1:-} == --stock-editor-partial-list-map || ${1:-} == --stock-editor-partial-array-map || ${1:-} == --stock-editor-standard-lists || ${1:-} == --stock-editor-dictionary-suite ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --stock-editor-list-access LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
@@ -1306,6 +1306,12 @@ if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionar
         expressions=('(append (list 1) (list 2 3))' '(reverse (list 1 2 3))'
             '(filter (fn (x) (> x 1)) (list 1 2 3))'
             '(reduce (fn (a b) (+ a b)) (list 1 2 3) 0)' '(range 3)')
+    elif [[ $1 == --stock-editor-dictionary-suite ]]; then
+        verifier=verify-stock-editor-dictionary-suite
+        expressions=('(let ((d (dictionary 2 23))) (list (dictionary? d) (dictionary-size d) (cdr (car (dictionary-items d)))))'
+            '(let ((old (dictionary 2 23))) (let ((new (dictionary-set old 2 42))) (list (dictionary-get old 2) (dictionary-get new 2) (dictionary-get (dictionary-remove new 2) 2 17))))'
+            '(let ((d (dictionary 2 nil))) (list (dictionary-contains? d 2) (null? (dictionary-get d 2 17)) (dictionary-contains? d 3)))'
+            '(dictionary-get (dictionary-from-pairs (list (cons 4 99))) 4)')
     else
         verifier=verify-stock-editor-list-access
         expressions=('(at (list 8 9) 1)' '(car (list 8 9))' '(cdr (list 8 9))'
