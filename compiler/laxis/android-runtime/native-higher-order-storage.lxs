@@ -33,3 +33,14 @@
 (defn higher_reduce_call ((env :i64) (fn_value :i64) (left :i64) (right :i64) (count :i64)) :i64
     (if (if (< -1 count) (< count 3) 0)
         (higher_reduce_words env fn_value left right count) -51))
+
+; One private allocation contains moving tails, one argument row and
+; results. A callback may reenter map without sharing any of these arrays.
+(defn higher_map_zip_storage ((env :i64) (fn_value :i64) (sources :i64)
+                              (count :i64) (rows :i64)) :i64
+    (if (if (< 1 count) (if (< count 9) (if (< 0 rows) (< rows 1048577) 0) 0) 0)
+        (let ((scratch (higher_malloc (* (+ rows (* count 2)) 8))))
+            (if (= scratch 0) -53
+                (let ((value (higher_map_zip env fn_value sources count rows scratch)))
+                    (let ((released (higher_free scratch))) value))))
+        -53))

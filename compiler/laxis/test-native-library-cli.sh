@@ -1663,6 +1663,36 @@ if [[ ${1:-} == --verify-native-float-literal ]]; then
     printf '%s\n' 'PASS: saved ARM64 uses the exact binary64 literal and rejects stale source'
     exit 0
 fi
+if [[ ${1:-} == --verify-native-zip-map-cli ]]; then
+    (( $# == 3 )) || { echo 'Usage: --verify-native-zip-map-cli CLI QEMU' >&2; exit 2; }
+    runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/temporary"
+    export TMPDIR="$work/temporary"
+    cd "$work"
+    check_zip() {
+        local name="$1" source="$2" expected="$3" actual
+        printf '%s\n' "$source" > "$name.lxs"
+        timeout 35 "${runner[@]}" compile-native "$name.lxs" "$name.lxc"
+        actual=$(timeout 35 "${runner[@]}" run-compiled "$name.lxs" "$name.lxc")
+        [[ $actual == "$expected" ]] || {
+            printf 'Zip %s: expected %s, got %s\n' "$name" "$expected" "$actual" >&2
+            exit 1
+        }
+    }
+    check_zip shortest '(map (fn (a b c) (+ (+ a b) c)) (list 1 2 3) (list 10 20) (list 100 200 300))' '[111,222]'
+    check_zip reentrant '(map (fn (a b) (map (fn (x y) (+ (+ a b) (+ x y))) (list 2 3) (list 1 11))) (list 1 3) (list 10 30))' '[[14,25],[36,47]]'
+    check_zip order '(let ((n 0)) (list (map (do (set n 1) (fn (a b) (+ a b))) (do (set n (+ (* n 10) 2)) (list 8)) (do (set n (+ (* n 10) 3)) (list 9))) n))' '[[17],123]'
+    check_zip empty '(null? (map (fn (x y) (error "not called")) (list) (list 1 2)))' true
+    printf '%s\n' '(map (fn (x y) (+ x y)) (list) (cons 1 2))' > malformed.lxs
+    timeout 35 "${runner[@]}" compile-native malformed.lxs malformed.lxc
+    status=0
+    timeout 35 "${runner[@]}" run-compiled malformed.lxs malformed.lxc > refused.out 2> refused.err || status=$?
+    [[ $status == 1 && ! -s refused.out && -s refused.err ]]
+    printf '%s\n' 'PASS: saved compiled multi-list map zips shortest, preserves evaluation order and validates a malformed later list'
+    exit 0
+fi
 if [[ ${1:-} == --verify-native-single-map-cli ]]; then
     (( $# == 3 )) || { echo 'Usage: --verify-native-single-map-cli CLI QEMU' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")

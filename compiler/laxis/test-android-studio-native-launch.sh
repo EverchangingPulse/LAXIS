@@ -1264,7 +1264,7 @@ if [[ ${1:-} == --native-decimal-reader-bits ]]; then
     exit 0
 fi
 
-if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionary-lookup || ${1:-} == --stock-editor-single-map ]]; then
+if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionary-lookup || ${1:-} == --stock-editor-single-map || ${1:-} == --stock-editor-zip-map ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --stock-editor-list-access LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
@@ -1286,6 +1286,11 @@ if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionar
             '(null? (map (fn (x) (error "not called")) (list)))'
             '(map car (list (list 8) (list 9)))'
             '(let ((car (fn (x) (+ x 10)))) (map car (list 1 2)))')
+    elif [[ $1 == --stock-editor-zip-map ]]; then
+        verifier=verify-stock-editor-zip-map
+        expressions=('(map (fn (a b c) (+ (+ a b) c)) (list 1 2 3) (list 10 20) (list 100 200 300))'
+            '(map (fn (a b) (map (fn (x y) (+ (+ a b) (+ x y))) (list 2 3) (list 1 11))) (list 1 3) (list 10 30))'
+            '(null? (map (fn (x y) (error "not called")) (list) (list 1 2)))')
     else
         verifier=verify-stock-editor-list-access
         expressions=('(at (list 8 9) 1)' '(car (list 8 9))' '(cdr (list 8 9))'

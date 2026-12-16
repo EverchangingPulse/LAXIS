@@ -70,7 +70,8 @@
       ("laxis_reader_native_dictionary_get_default" 4 63)
       ("laxis_reader_native_map_list" 3 64)
       ("laxis_native_studio_car_function" 1 65)
-      ("laxis_reader_native_value_eq" 3 66)))
+      ("laxis_reader_native_value_eq" 3 66)
+      ("laxis_reader_native_map_zip" 4 67)))
 
 (defn arm64-restart-find-import (name remaining)
     (if (null? remaining) nil

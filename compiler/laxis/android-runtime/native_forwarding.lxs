@@ -26,3 +26,54 @@
 (defn native_forward_funcall ((env :i64) (arguments :i64) (count :i64)) :i64
     (if (if (< count 1) 1 (if (< 32 count) 1 (= arguments 0))) -51
         (native_call env (native_get_argument arguments 0) -1 (+ arguments 8) (- count 1))))
+
+; Validate each full list, even when an earlier list is empty. Keep only
+; the shortest length; no callback or scratch allocation happens here.
+(defn map_zip_length ((arena :i64) (sources :i64) (count :i64)
+                      (i :i64) (shortest :i64)) :i64
+    (if (= i count) shortest
+        (let ((length (native_map_list_size arena (native_get_argument sources i) 0)))
+            (if (< length 0) length
+                (map_zip_length arena sources count (+ i 1)
+                    (if (< length shortest) length shortest))))))
+
+(defn native_map_zip ((env :i64) (fn_value :i64) (sources :i64) (count :i64)) :i64
+    (if (if (< count 2) 1 (if (< 8 count) 1 (= sources 0))) -51
+        (if (< (native_callable_arity env fn_value) -2) -52
+            (let ((rows (map_zip_length (native_arena env) sources count 0 1048576)))
+                (if (< 0 rows) (native_map_zip_storage env fn_value sources count rows) rows)))))
+
+(defn map_zip_row ((arena :i64) (cursors :i64) (arguments :i64)
+                   (count :i64) (i :i64)) :i64
+    (if (= i count) 0
+        (let ((tail (native_get_argument cursors i)))
+            (let ((argument (native_store_argument arguments i (native_car arena tail))))
+                (if (< argument 0) argument
+                    (let ((next (native_store_argument cursors i (native_cdr arena tail))))
+                        (if (< next 0) next
+                            (map_zip_row arena cursors arguments count (+ i 1)))))))))
+
+(defn map_zip_items ((env :i64) (fn_value :i64) (cursors :i64)
+                     (arguments :i64) (count :i64) (results :i64)
+                     (row :i64) (rows :i64)) :i64
+    (if (= row rows) (native_map_cons_results env results rows 0)
+        (let ((ready (map_zip_row (native_arena env) cursors arguments count 0)))
+            (if (< ready 0) ready
+                (let ((value (native_call env fn_value -1 arguments count)))
+                    (if (< value 0) value
+                        (let ((stored (native_store_argument results row value)))
+                            (if (< stored 0) stored
+                                (map_zip_items env fn_value cursors arguments count results
+                                    (+ row 1) rows)))))))))
+
+(defn map_zip_copy_sources ((sources :i64) (cursors :i64) (count :i64) (i :i64)) :i64
+    (if (= i count) 0
+        (let ((copied (native_store_argument cursors i (native_get_argument sources i))))
+            (if (< copied 0) copied (map_zip_copy_sources sources cursors count (+ i 1))))))
+
+(defn native_map_zip_into ((env :i64) (fn_value :i64) (sources :i64)
+                          (count :i64) (rows :i64) (scratch :i64)) :i64
+    (let ((copied (map_zip_copy_sources sources scratch count 0)))
+        (if (< copied 0) copied
+            (let ((arguments (+ scratch (* count 8))) (results (+ scratch (* count 16))))
+                (map_zip_items env fn_value scratch arguments count results 0 rows)))))

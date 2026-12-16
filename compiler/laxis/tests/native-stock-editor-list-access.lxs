@@ -21,3 +21,7 @@
 (defn verify-stock-editor-single-map (reply)
     (verify-stock-editor-results reply '("(3 4)" "(5 6)" "true" "(8 9)" "(11 12)")
         "Stock Editor Run: native map, captured and named callbacks, lexical shadowing"))
+
+(defn verify-stock-editor-zip-map (reply)
+    (verify-stock-editor-results reply '("(111 222)" "((14 25) (36 47))" "true")
+        "Stock Editor Run: compiled multi-list map, shortest zip and reentrant callbacks"))
