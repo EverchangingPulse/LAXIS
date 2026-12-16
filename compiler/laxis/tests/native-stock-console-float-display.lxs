@@ -1,0 +1,17 @@
+(defn verify-stock-console-float-display (reply)
+    (let ((rows (named-project-workspace-replies (read-text-file reply) nil))
+          (expected '("1.5" "0.10000000000000001" "-0.0" "0.0001"
+              "1.0000000000000001e-05" "10000000000000000.0" "1e+17"
+              "1.7976931348623157e+308" "2.2250738585072014e-308" "1.0"
+              "1.0000000000000002" "(7.0 -0.5 10 0.125)" "1.5\n1.5")))
+        (assert-equal (+ 1 (length expected)) (length rows))
+        (let ((position 1))
+            (loop (< position (+ 1 (length expected)))
+                (do
+                    (let ((console (condition-editor-console (at rows position)))
+                          (rendered (at expected (- position 1))))
+                        (if (condition-editor-ends-with? console (text+ "\n" rendered "\n"))
+                            unit
+                            (error (text+ "Float display case " position " expected " rendered))))
+                    (set position (+ position 1)))))
+        (list true "Stock ARM64 Console: finite floats, legacy formatting, nested values and Print")))

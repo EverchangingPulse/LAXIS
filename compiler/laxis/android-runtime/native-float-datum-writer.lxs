@@ -1,0 +1,123 @@
+; The binary64 significand times a power of two is converted exactly.
+; For a negative binary exponent use 2^-n = 5^n * 10^-n. The formatter
+; then rounds the exact decimal magnitude once, to 17 significant digits.
+(defn float_writer_step ((words :i64) (used :i64) (at :i64)
+                         (factor :i64) (carry :i64)) :i64
+    (if (= at used)
+        (if (= carry 0) used
+            (if (< used 88)
+                (let ((saved (text_writer_store (+ words (* at 8)) carry))) (+ used 1))
+                -53))
+        (let ((slot (+ words (* at 8))))
+            (let ((next (+ (* (text_writer_load slot) factor) carry)))
+                (let ((saved (text_writer_store slot (word_rem next 1000000000))))
+                    (float_writer_step words used (+ at 1) factor (word_div next 1000000000)))))))
+
+(defn float_writer_power ((words :i64) (used :i64) (e :i64)) :i64
+    (if (= e 0) used
+        (let ((stride (if (< e 0) (if (< e -11) -12 -1) (if (< 28 e) 29 1))))
+            (let ((factor (if (= stride -12) 244140625 (if (= stride -1) 5
+                              (if (= stride 29) 536870912 2)))))
+                (let ((next (float_writer_step words used 0 factor 0)))
+                    (if (< next 0) next (float_writer_power words next (- e stride))))))))
+
+(defn float_writer_read_digits ((at :i64) (count :i64) (n :i64)) :i64
+    (if (= count 0) n
+        (float_writer_read_digits (+ at 1) (- count 1)
+            (+ (* n 10) (- (literal_byte at 0) 48)))))
+
+(defn float_writer_sticky ((at :i64) (end :i64)) :i64
+    (if (= at end) 0
+        (if (= (literal_byte at 0) 48)
+            (float_writer_sticky (+ at 1) end) 1)))
+
+(defn float_writer_rounded ((start :i64) (end :i64)) :i64
+    (let ((width (- end start)))
+        (if (< 17 width)
+            (let ((at (+ start 17)) (word (float_writer_read_digits start 17 0)))
+                (let ((guard (literal_byte at 0)))
+                    (+ word (if (< 53 guard) 1
+                              (if (= guard 53)
+                                  (if (float_writer_sticky (+ at 1) end) 1 (bit-and word 1)) 0)))))
+            (float_writer_read_digits start width 0))))
+
+(defn float_writer_trim ((word :i64)) :i64
+    (if (if (< 9 word) (= (word_rem word 10) 0) 0)
+        (float_writer_trim (word_div word 10)) word))
+
+(defn float_writer_put ((out :i64) (byte :i64)) :i64
+    (let ((stored (bigint_writer_store_byte out 0 byte)))
+        (+ out 1)))
+
+(defn float_writer_zeros ((out :i64) (count :i64)) :i64
+    (if (= count 0) out
+        (float_writer_zeros (float_writer_put out 48) (- count 1))))
+
+(defn float_writer_copy ((out :i64) (at :i64) (count :i64)) :i64
+    (if (= count 0) out
+        (let ((copied (text_writer_copy out at count))) (+ out count))))
+
+(defn float_writer_scientific ((out :i64) (digits :i64) (width :i64)
+                               (exponent :i64) (scratch :i64)) :i64
+    (let ((head (float_writer_copy out digits 1)))
+        (let ((mantissa (if (< 1 width)
+                  (float_writer_copy (float_writer_put head 46) (+ digits 1) (- width 1)) head)))
+            (let ((marker (float_writer_put mantissa 101))
+                  (magnitude (if (< exponent 0) (- 0 exponent) exponent)))
+                (let ((payload (float_writer_put marker (if (< exponent 0) 45 43)))
+                      (e_digits (bigint_writer_digits scratch magnitude 2)))
+                    (float_writer_copy payload e_digits (- scratch e_digits)))))))
+
+(defn float_writer_fixed ((out :i64) (digits :i64) (width :i64) (exp :i64)) :i64
+    (let ((point (+ exp 1)))
+        (if (< point 1)
+            (let ((start (float_writer_put (float_writer_put out 48) 46)))
+                (float_writer_copy (float_writer_zeros start (- 0 point)) digits width))
+            (if (< point width)
+                (let ((left (float_writer_copy out digits point)))
+                    (float_writer_copy (float_writer_put left 46) (+ digits point) (- width point)))
+                (let ((left (float_writer_copy out digits width)))
+                    (float_writer_put
+                        (float_writer_put (float_writer_zeros left (- point width)) 46) 48))))))
+
+(defn float_writer_publish ((sink :i64) (start :i64) (end :i64)
+                            (scale :i64) (negative :i64)) :i64
+    (let ((rounded (float_writer_rounded start end)) (exponent (- (- end start) (+ scale 1))))
+        (let ((carry (= rounded 100000000000000000)))
+            (let ((exp (if carry (+ exponent 1) exponent))
+                  (word (float_writer_trim (if carry (word_div rounded 10) rounded)))
+                  (out (if negative (float_writer_put end 45) end)))
+                (let ((digits (bigint_writer_digits end word 1)))
+                    (let ((width (- end digits)))
+                        (let ((last (if (if (< exp -4) 1 (< 16 exp))
+                                     (float_writer_scientific out digits width exp (- digits 1))
+                                     (float_writer_fixed out digits width exp))))
+                            (text_writer_append sink end (- last end)))))))))
+
+(defn float_writer_render ((sink :i64) (scratch :i64) (sig :i64)
+                           (shift :i64) (negative :i64)) :i64
+    (let ((high (word_div sig 1000000000))
+          (low_stored (text_writer_store scratch (word_rem sig 1000000000)))
+          (end (+ scratch 1500)))
+        (let ((high_stored (text_writer_store (+ scratch 8) high)))
+            (let ((used (float_writer_power scratch (if (= high 0) 1 2) shift)))
+                (if (< used 0) used
+                    (let ((start (bigint_writer_chars scratch 0 used end)))
+                        (if (< start 0) start
+                            (float_writer_publish sink start end (if (< shift 0) (- 0 shift) 0)
+                                negative))))))))
+
+(defn float_writer_datum ((sink :i64) (arena :i64) (value :i64)) :i64
+    (let ((bits (float_writer_bits arena value)))
+        (let ((sign (< bits 0))
+              (e (word_div (bit-and bits 9218868437227405312) 4503599627370496))
+              (fraction (bit-and bits 4503599627370495)))
+            (if (= e 2047) -52
+                (let ((scratch (text_writer_calloc 1 1536)))
+                    (if (= scratch 0) -53
+                        (let ((written (if (if (= e 0) (= fraction 0) 0)
+                                           (float_writer_render sink scratch 0 0 sign)
+                                           (float_writer_render sink scratch
+                                               (if (= e 0) fraction (+ fraction 4503599627370496))
+                                               (if (= e 0) -1074 (- e 1075)) sign))))
+                            (let ((released (text_writer_free scratch))) written))))))))

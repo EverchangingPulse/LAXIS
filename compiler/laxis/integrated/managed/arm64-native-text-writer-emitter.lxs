@@ -24,7 +24,8 @@
                      (text_writer_allocate 3 "laxis_arena_text")
                      (bigint_writer_width 2 "laxis_native_bigint_width")
                      (bigint_writer_source_byte 3 "laxis_native_bigint_byte")
-                     (bigint_writer_store_byte 3 "laxis_native_bigint_store")))
+                     (bigint_writer_store_byte 3 "laxis_native_bigint_store")
+                     (float_writer_bits 2 "laxis_arena_scalar_payload")))
             ".text\n.p2align 2\n.hidden laxis_text_writer_ldr\nlaxis_text_writer_ldr:\n"
             "    ldr x0, [x0]\n    ret\n"
             ".hidden laxis_text_writer_str\nlaxis_text_writer_str:\n"
@@ -48,5 +49,10 @@
             (apply text+ (map (fn (name) (text+ ".hidden laxis_reader_bigint_writer_" name "\n"))
                 '("byte_ok" "high" "pivot" "abs_byte" "carry" "limbs" "digits" "chars"
                   "publish" "render_owned" "datum")))
+            (apply text+ (map (fn (name) (text+ ".hidden laxis_reader_float_writer_" name "\n"))
+                '("step" "power" "read_digits" "sticky" "rounded" "trim" "put" "zeros" "copy"
+                  "scientific" "fixed" "publish" "render" "datum")))
+            ".global laxis_native_float_datum_write\n"
+            ".hidden laxis_native_float_datum_write\n.set laxis_native_float_datum_write,laxis_reader_float_writer_datum\n"
             ".global laxis_native_bigint_datum_write\n"
             ".hidden laxis_native_bigint_datum_write\n.set laxis_native_bigint_datum_write,laxis_reader_bigint_writer_datum\n")))

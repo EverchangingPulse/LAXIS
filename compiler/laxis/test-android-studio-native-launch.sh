@@ -1264,6 +1264,27 @@ if [[ ${1:-} == --native-decimal-reader-bits ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --production-console-float-display ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --production-console-float-display LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" \
+        "$root/tests/native-named-project-workspace-unit.lxs" \
+        "$root/tests/native-condition-editor-run.lxs" \
+        "$root/tests/native-stock-console-float-display.lxs" > "$work/verify.lxs"
+    args=(studio-request "$work" panel Console '')
+    args+=(eval '1.5' '' eval '0.1' '' eval '-0.0' '' eval '0.0001' '' eval '0.00001' '')
+    args+=(eval '1e16' '' eval '1e17' '' eval '1.7976931348623157e308' '' eval '2.2250738585072014e-308' '')
+    args+=(eval '1.00000000000000011102230246251565404236316680908203125' '')
+    args+=(eval '1.00000000000000011102230246251565404236316680908203126' '')
+    args+=(eval '(list 7.0 -0.5 10 0.125)' '' eval '(print (+ 1.0 0.5))' '')
+    timeout 90 "$qemu" "$cli" "${args[@]}" > "$work/reply.lxd"
+    "$bootstrap" call-task "$work/verify.lxs" verify-stock-console-float-display "$work/reply.lxd"
+    exit 0
+fi
+
 if [[ ${1:-} == --production-console-decimal-reader ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --production-console-decimal-reader LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
