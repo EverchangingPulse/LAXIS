@@ -1,0 +1,63 @@
+; Deliberately narrower than Named Project compilation. The prototype
+; frame only supports a unary caller forwarding its own parameter into
+; the verified import, and a dependency returning its parameter verbatim.
+; Admission uses the same authoritative parsed capture as native emission,
+; not a symbol-name heuristic, machine-code scan, or artifact claim.
+
+(defn studio-project-named-forward-parameter (declaration)
+    (if (arm64-aot-direct-declaration? declaration)
+        (let ((parameters (at declaration 2)))
+            (if (if (cons? parameters) (null? (cdr parameters)) false)
+                (let ((parameter (car parameters)))
+                    (if (if (arm64-control-global-name? parameter)
+                            (not (bootstrap-signature-parameter-reserved? (text+ parameter))) false)
+                        parameter nil))
+                nil))
+        nil))
+
+(defn studio-project-named-forward-caller? (caller export)
+    (let ((parameter (studio-project-named-forward-parameter caller)))
+        (if (null? parameter) false
+            (let ((body (at caller 3)))
+                (if (if (list? body) (= (length body) 2) false)
+                    (if (eq? (car body) export) (eq? (at body 1) parameter) false)
+                    false)))))
+
+(defn studio-project-named-forward-leaf? (leaf)
+    (let ((parameter (studio-project-named-forward-parameter leaf)))
+        (if (null? parameter) false (eq? (at leaf 3) parameter))))
+
+(defn studio-project-named-forward-program=? (actual required)
+    (if (arm64-aot-direct-peer-row-matches? (cdr actual) (cdr required))
+        (arm64-aot-direct-peer-row-matches? (car actual) (car required))
+        false))
+
+; Generate the fixed ABI witness with the same assembler as the real
+; compiler. Checking only source shape would let an export shadow a
+; scoped primitive (such as list), whose emitted thunk/slots are different.
+; Check the whole compiled program, including code and frame metadata.
+(defn studio-project-named-forward-programs? (caller leaf export)
+    (let ((required-leaf (arm64-managed-code '((arg 0 0)) 1 0 0 1)))
+        (if (studio-project-named-forward-program=? (arm64-compile-ordinary-named-program leaf)
+                                                     required-leaf)
+            (let ((required-caller
+                    (arm64-managed-code
+                        '((frame) (arg 1 1) (call 36) (frame) (arg 1 2) (call 36)
+                          (frame) (arg 1 1) (data-octets (0)) (arg 3 1) (arg 4 3)
+                          (call 41) (arg 0 0))
+                        4 1 0 1)))
+                (studio-project-named-forward-program=?
+                    (arm64-aot-owned-named-peer-program caller (cons export 1)) required-caller))
+            false)))
+
+(defn studio-project-named-forward-capture? (captured)
+    (let ((relation (car captured)))
+        (if (= (at relation 6) 1)
+            (let ((caller (at (at (at captured 2) (at relation 1)) 2))
+                  (leaf (at (at (at captured 4) (at relation 5)) 2)))
+                (if (studio-project-named-forward-leaf? leaf)
+                    (if (studio-project-named-forward-caller? caller (at relation 4))
+                        (studio-project-named-forward-programs? caller leaf (at relation 4))
+                        false)
+                    false))
+            false)))

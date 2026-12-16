@@ -8,7 +8,7 @@
             (read (text+ "(" (read-text-file packet-path) "\n)"))
             (read (text+ "(" (read-text-file callback-path) "\n)")))))
 
-(defn project-compiler-object-assembly (definitions entry symbol)
+(defn project-compiler-object-assembly-with-exports (definitions exports)
     (let ((wide (filter (fn (row) (< 8 (at row 1))) (compact-owner-targets definitions))))
         (let ((forms (map (fn (form) (launch-boxed-selection-pack-definition form wide)) definitions)))
             (let ((targets (compact-owner-targets forms)))
@@ -17,9 +17,14 @@
                         (let ((target (arm64-boxed-target (at form 1) targets)))
                             (compact-owner-native-entry form (at target 2) targets)))
                         forms))
-                    (compact-owner-native-export targets entry symbol)
-                    ".hidden " symbol "\n"
+                    (apply text+ (map (fn (row)
+                        (let ((symbol (at row 1)))
+                            (text+ (compact-owner-native-export targets (car row) symbol)
+                                   ".hidden " symbol "\n"))) exports))
                     ".section .note.GNU-stack,\"\",%progbits\n"))))))
+
+(defn project-compiler-object-assembly (definitions entry symbol)
+    (project-compiler-object-assembly-with-exports definitions (list (list entry symbol))))
 
 (defn emit-project-compiler-object (catalogue root packets callback)
     (project-compiler-object-assembly
@@ -34,9 +39,9 @@
                         (read (read-text-file ordinary))
                         (read (read-text-file named))))
           (files (array-list (sorted-dictionary))))
-        (project-compiler-object-assembly
+        (project-compiler-object-assembly-with-exports
             (append (map (fn (row) (compact-owner-definition row files root)) rows)
                 (read (text+ "(" (read-text-file
                     (text+ root "/managed/arm64-aot-owned-direct-import.lxs")) "\n)")))
-            'studio-project-compile-copied-named-pair
-            "laxis_project_compile_copied_named_pair")))
+            '((studio-project-compile-copied-named-pair "laxis_project_compile_copied_named_pair")
+              (studio-project-compile-copied-named-forward? "laxis_project_compile_copied_named_forward")))))

@@ -47,15 +47,17 @@
 ; The named Project capture admits only an ordinary declaration whose body
 ; is one direct peer call with numeric operands. Assistant-specific frames
 ; are out of scope. Native octets go straight to the checked artifact writer.
+(defn arm64-aot-owned-named-peer-program (form peer)
+    (let ((peers (sorted-dictionary-from-pairs (list peer))))
+        (arm64-compile-scoped-body-mode
+            (cdr (cdr (cdr form))) (at form 2)
+            (list 'aot-module-peers peers nil))))
+
 (defn arm64-aot-owned-named-peer-captured (captured)
     (let ((inputs (arm64-aot-direct-peer-inputs captured)))
-        (let ((form (at inputs 1))
-              (peers (sorted-dictionary-from-pairs (list (at inputs 2)))))
-            (let ((program (arm64-compile-scoped-body-mode
-                             (cdr (cdr (cdr form))) (at form 2)
-                             (list 'aot-module-peers peers nil))))
-                (list (list 'peer-artifact (arm64-artifact (car inputs) program true))
-                      (at inputs 3) (at inputs 4))))))
+        (let ((program (arm64-aot-owned-named-peer-program (at inputs 1) (at inputs 2))))
+            (list (list 'peer-artifact (arm64-artifact (car inputs) program true))
+                  (at inputs 3) (at inputs 4)))))
 
 (defn arm64-aot-owned-direct-peer (entry sources caller-index)
     (arm64-aot-owned-direct-peer-captured

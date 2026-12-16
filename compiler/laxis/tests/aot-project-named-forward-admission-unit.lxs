@@ -1,0 +1,63 @@
+; Focused admission vectors for the exact prelinked unary-forward ABI.
+; Only two match the frame; some negatives remain valid compile-only.
+(defn named-forward-admission-bundle (leaf caller)
+    (let ((sources (list (list "dep.lxs" leaf)
+                        (list "main.lxs" (text+ "(load \"dep.lxs\")\n" caller)))))
+        (let ((manifests '(("modules/dep/dep.lxd" "(lxd module dep manifest)")
+                           ("main.lxp" "(project manifest)"))))
+            (list "main.lxp" (list true "main.lxs" sources (append manifests sources))))))
+
+(defn named-forward-admission-bundles ()
+    (list
+        (named-forward-admission-bundle "(defn dependency-leaf (x) x)"
+                                       "(defn local-import (x) (dependency-leaf x))")
+        (named-forward-admission-bundle "\n  (defn other-leaf (renamed) renamed)\r\n"
+                                       "\n(defn forward (n) (other-leaf n))\r\n")
+        (named-forward-admission-bundle "(defn dependency-leaf (x) 42)"
+                                       "(defn local-import (x) (dependency-leaf x))")
+        (named-forward-admission-bundle "(defn dependency-leaf (x) (+ x 1))"
+                                       "(defn local-import (x) (dependency-leaf x))")
+        (named-forward-admission-bundle "(defn dependency-leaf (x) x)"
+                                       "(defn local-import (x) (dependency-leaf (+ x 1)))")
+        (named-forward-admission-bundle "(defn dependency-leaf (x) x)"
+                                       "(defn local-import (x y) (dependency-leaf y))")
+        (named-forward-admission-bundle "(defn dependency-leaf (car) car)"
+                                       "(defn local-import (x) (dependency-leaf x))")
+        (named-forward-admission-bundle "(defn dependency-leaf (x) x)"
+                                       "(defn local-import (if) (dependency-leaf if))")
+        (named-forward-admission-bundle "(defn list (x) x)"
+                                       "(defn local-import (x) (list x))")))
+
+(defn named-forward-admission-host (unused)
+    (assert-equal '(true true false false false false false false false)
+        (map studio-project-compile-copied-named-forward? (named-forward-admission-bundles)))
+    (list true "Exact named forwarding admission: 9 host cases"))
+
+(defn emit-named-forward-admission-bundles (path)
+    (let ((forms (read (text+ "(" (read-text-file path) "\n)"))))
+        (project-compiler-object-assembly
+            (list (compact-owner-find-definition forms 'named-forward-admission-bundle)
+                  (compact-owner-find-definition forms 'named-forward-admission-bundles))
+            'named-forward-admission-bundles "laxis_test_project_forward_bundles")))
+
+; Reuse the native ARM64 arena, environment, and reader bootstrap from the
+; genuine named compiler harness; replace only the boxed call and reply loop.
+(defn emit-named-forward-admission-runner (unmodified-runner)
+    (let ((asm (read-text-file unmodified-runner)))
+        (let ((start (text-find asm " mov x0,x20\n mov x1,#0\n mov x2,#0\n bl laxis_test_project_bundle\n"))
+              (end (text-find asm "fail:\n")))
+            (arm64-require (if (< 0 start) (< start end) false) "Unexpected named compiler runner layout")
+            (list true (text+
+                (text-slice asm 0 start)
+                " mov x0,x20\n mov x1,#0\n mov x2,#0\n bl laxis_test_project_forward_bundles\n"
+                " tbnz x0,#63,fail\n mov x21,x0\n mov x22,#0\n"
+                "admission_loop:\n cbz x21,admission_done\n"
+                " mov x0,x20\n mov x1,x21\n bl laxis_reader_native_read_car\n tbnz x0,#63,fail\n"
+                " str x0,[sp,#-16]!\n mov x0,x20\n mov x1,sp\n mov x2,#1\n"
+                " bl laxis_project_compile_copied_named_forward\n add sp,sp,#16\n"
+                " tbnz x0,#63,fail\n mov x1,x0\n mov x0,x20\n bl laxis_reader_native_value_truth\n"
+                " tbnz x0,#63,fail\n mov x1,x0\n addr x0,output_fmt\n bl printf\n"
+                " mov x0,x20\n mov x1,x21\n bl laxis_reader_native_read_cdr\n"
+                " tbnz x0,#63,fail\n mov x21,x0\n add x22,x22,#1\n b admission_loop\n"
+                "admission_done:\n cmp x22,#9\n b.eq done\n mov x0,x22\n"
+                (text-slice asm end (text-length asm)))))))

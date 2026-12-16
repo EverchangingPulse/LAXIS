@@ -1,12 +1,22 @@
 ; Private boxed endpoint for the future separately selected named owner.
 ; The only argument is the proper child-owned pair of committed root text
 ; and copied capture. Authority stays with the native caller and receipt.
-(defn studio-project-compile-copied-named-pair (bundle)
-    (arm64-require
-        (if (cons? bundle)
-            (if (string? (car bundle))
-                (if (cons? (cdr bundle)) (null? (cdr (cdr bundle))) false)
-                false)
+(defn studio-project-named-compiler-bundle? (bundle)
+    (if (cons? bundle)
+        (if (string? (car bundle))
+            (if (cons? (cdr bundle)) (null? (cdr (cdr bundle))) false)
             false)
+        false))
+
+(defn studio-project-compile-copied-named-pair (bundle)
+    (arm64-require (studio-project-named-compiler-bundle? bundle)
         "Named Project child argument must contain root text and one capture")
     (studio-project-named-compile-parsed-pair (car bundle) (car (cdr bundle))))
+
+; Fixed hidden compiler query, not an installed callable or execute grant.
+; Same exact coverage, manifests, planner order and name rules as compile.
+(defn studio-project-compile-copied-named-forward? (bundle)
+    (arm64-require (studio-project-named-compiler-bundle? bundle)
+        "Named Project child argument must contain root text and one capture")
+    (studio-project-named-forward-capture?
+        (studio-project-named-checked-capture (car bundle) (car (cdr bundle)))))
