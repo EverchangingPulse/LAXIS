@@ -135,10 +135,9 @@
                                     (generation :i64)) :i64
     (project_retained_request_live owner fd project generation (project_profile_stat owner)))
 
-(defn project_profile_enter ((owner :i64) (root :i64) (capture :i64)) :i64
+(defn project_profile_begin ((owner :i64) (fd :i64) (root :i64)) :i64
     (if (= (session_joint_live owner) 1)
-        (let ((state (project_profile_state owner))
-              (fd (session_owner_fd owner)))
+        (let ((state (project_profile_state owner)))
             (if (if (= (word_buffer_get state 1 3) 0)
                     (= (project_retained_workspace_live owner fd (project_profile_stat owner)) 1) 0)
                 (if (project_profile_root_matches owner root)
@@ -148,14 +147,26 @@
                                 (let ((sent (word_buffer_set state 0 3 generation))
                                       (armed (word_buffer_set state 1 3 generation))
                                       (saved (word_buffer_set state 2 3 root)))
-                                    (let ((result (project_stage_compile_only owner fd root generation
-                                                      capture (project_profile_stat owner))))
-                                        (let ((revoked (word_buffer_set state 1 3 0))
-                                              (cleared (word_buffer_set state 2 3 0)))
-                                            result))))
+                                    generation))
                             -53))
                     -52)
                 -52))
+        -52))
+
+(defn project_profile_finish ((owner :i64) (result :i64)) :i64
+    (let ((state (project_profile_state owner)))
+        (let ((revoked (word_buffer_set state 1 3 0))
+              (cleared (word_buffer_set state 2 3 0)))
+            result)))
+
+(defn project_profile_enter ((owner :i64) (root :i64) (capture :i64)) :i64
+    (if (= (session_joint_live owner) 1)
+        (let ((fd (session_owner_fd owner)))
+            (let ((generation (project_profile_begin owner fd root)))
+                (if (< generation 0) generation
+                    (project_profile_finish owner
+                        (project_stage_compile_only owner fd root generation capture
+                            (project_profile_stat owner))))))
         -52))
 
 (defn project_profile_boxed_compile_only ((owner :i64) (args :i64) (arity :i64)) :i64

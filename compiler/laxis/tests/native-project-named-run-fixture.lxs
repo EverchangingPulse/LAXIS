@@ -12,10 +12,10 @@
 (defn named_run_context () :i64 (static_word_buffer 2048))
 (defn named_run_base () :i64
     (let ((context (named_run_context))) (+ context (- 1040 (word_rem context 16)))))
-(defn named_run_events () :i64 (static_word_buffer 3))
-(defn named_run_get ((index :i64)) :i64 (word_buffer_get (named_run_events) index 3))
+(defn named_run_events () :i64 (static_word_buffer 7))
+(defn named_run_get ((index :i64)) :i64 (word_buffer_get (named_run_events) index 7))
 (defn named_run_set ((index :i64) (value :i64)) :i64
-    (word_buffer_set (named_run_events) index 3 value))
+    (word_buffer_set (named_run_events) index 7 value))
 (defn project_named_link_buffer ((context :i64)) :i64 (+ context 456))
 (defn project_named_execution_ledger ((context :i64)) :i64 (+ context 512))
 
@@ -65,7 +65,7 @@
                 0)
             0)))
 
-(defn named_run_tests () :i64
+(defn named_run_prepared_tests () :i64
     (let ((context (named_run_context)))
         (let ((link (project_named_link_buffer context))
               (execution (project_named_execution_ledger context)))
@@ -84,3 +84,67 @@
                             3)
                         2)
                     1)))))
+
+; The verified result must pass the cleanup gate before finishing the
+; request. Reject type/owner failures without acquiring a generation.
+(defn session_joint_live ((owner :i64)) :i64 (= owner 3))
+(defn session_owner_fd ((owner :i64)) :i64 4)
+(defn circular_session_arena ((owner :i64)) :i64 5)
+(defn pco_kind ((arena :i64) (box :i64)) :i64 (if (= box 19) 3 2))
+(defn pco_payload ((arena :i64) (box :i64)) :i64 -42)
+(defn project_profile_stat ((owner :i64)) :i64 6)
+(defn project_profile_begin ((owner :i64) (fd :i64) (root :i64)) :i64
+    (if (= root 23) (let ((at (named_run_set 3 1))) 7) -52))
+(defn project_profile_finish ((owner :i64) (status :i64)) :i64
+    (if (= (named_run_get 3) 2)
+        (let ((at (named_run_set 3 0))) status) -59))
+(defn project_retained_context ((owner :i64) (fd :i64) (root :i64)
+                               (generation :i64) (stat :i64)) :i64
+    (if (= (named_run_get 3) 1) (named_run_context) -52))
+(defn project_compiler_request ((context :i64) (owner :i64) (fd :i64)
+                               (root :i64) (generation :i64) (capture :i64)) :i64
+    (if (= (named_run_get 3) 1) (named_run_get 4) -52))
+(defn project_named_prepare_rx ((context :i64) (owner :i64) (generation :i64)
+                               (capture :i64)) :i64
+    (if (= (named_run_get 3) 1) (named_run_get 5) -52))
+(defn project_retained_before_reply ((owner :i64) (status :i64)) :i64
+    (let ((at (named_run_set 3 2)))
+        (if (= (named_run_get 6) 0) status -53)))
+(defn named_run_request_args () :i64 (static_word_buffer 3))
+
+(defn named_run_request_expect ((owner :i64) (input :i64) (arity :i64)
+                              (compile :i64) (prepare :i64) (cleanup :i64)
+                              (status :i64) (phase :i64)) :i64
+    (let ((args (named_run_request_args)) (context (named_run_context)))
+        (let ((r (word_buffer_set args 0 3 23))
+              (c (word_buffer_set args 1 3 27))
+              (v (word_buffer_set args 2 3 input))
+              (state (word_buffer_set (project_named_call_state context) 0 1 0))
+              (mode (named_run_set 0 0)) (live (named_run_set 1 1))
+              (seen (named_run_set 2 0)) (start (named_run_set 3 0))
+              (a (named_run_set 4 compile)) (b (named_run_set 5 prepare))
+              (d (named_run_set 6 cleanup)))
+            (if (= (project_profile_boxed_named_run owner args arity) status)
+                (if (= (named_run_get 3) 0)
+                    (= (word_buffer_get (project_named_call_state context) 0 1) phase) 0)
+                0))))
+
+(defn named_run_request_tests () :i64
+    (if (= (named_run_request_expect 3 18 3 1 160 0 -51 0) 1)
+        (if (= (named_run_request_expect 3 19 2 1 160 0 -51 0) 1)
+            (if (= (named_run_request_expect 4 19 3 1 160 0 -52 0) 1)
+                (if (= (named_run_request_expect 3 19 3 2 160 0 -52 0) 1)
+                    (if (= (named_run_request_expect 3 19 3 1 -52 0 -52 0) 1)
+                        (if (= (named_run_request_expect 3 19 3 1 160 1 -53 2) 1)
+                            (if (= (named_run_request_expect 3 19 3 1 160 0 71 2) 1)
+                                (if (= (named_run_get 2) -42) 0 13) 12)
+                            11)
+                        10)
+                    9)
+                8)
+            7)
+        6))
+
+(defn named_run_tests () :i64
+    (let ((prepared (named_run_prepared_tests)))
+        (if (= prepared 0) (named_run_request_tests) prepared)))

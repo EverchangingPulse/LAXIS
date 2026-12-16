@@ -83,3 +83,38 @@
                             -52))
                     (if (< fresh 0) fresh -52)))
             -52)))
+
+; This entry deliberately uses the same workspace and Project lease as
+; compile-only, but never returns compile-only status as a language value.
+; Once a context is acquired, every result goes through the same drain.
+(defn project_named_run_request ((owner :i64) (fd :i64) (root :i64)
+                                (generation :i64) (capture :i64) (input :i64)) :i64
+    (let ((context (project_retained_context owner fd root generation (project_profile_stat owner))))
+        (if (< context 0) context
+            (let ((compiled (project_compiler_request context owner fd root generation capture)))
+                (project_retained_before_reply owner
+                    (if (= compiled 1)
+                        (let ((prepared (project_named_prepare_rx context owner generation capture)))
+                            (if (< prepared 0) prepared
+                                (project_named_run_prepared context owner generation capture input)))
+                        (if (< compiled 0) compiled -52)))))))
+
+; Fixed owner-private boxed entry: (canonical-root exact-capture i64).
+; Unlike compile-only, a positive return is already a boxed result.
+(defn project_profile_boxed_named_run ((owner :i64) (args :i64) (arity :i64)) :i64
+    (if (if (= arity 3) (word_buffer_valid args 3) 0)
+        (if (= (session_joint_live owner) 1)
+            (let ((root (word_buffer_get args 0 3))
+                  (capture (word_buffer_get args 1 3))
+                  (boxed (word_buffer_get args 2 3))
+                  (arena (circular_session_arena owner))
+                  (fd (session_owner_fd owner)))
+                (if (= (pco_kind arena boxed) 3)
+                    (let ((generation (project_profile_begin owner fd root)))
+                        (if (< generation 0) generation
+                            (project_profile_finish owner
+                                (project_named_run_request owner fd root generation capture
+                                    (pco_payload arena boxed)))))
+                    -51))
+            -52)
+        -51))
