@@ -15,7 +15,7 @@
         (let ((scope (worker_program_checkpoint_scope_slot env))
               (root (word_buffer_get (worker_console_session_slot env) 0 1)))
             (checkpoint_serial_scope_call scope env root operation args argc))
-        -50))
+        (checkpoint_worker_guest_call env args argc operation)))
 
 (defn checkpoint_guest_make ((env :i64) (args :i64) (argc :i64)) :i64
     (checkpoint_guest_call env args argc 0))

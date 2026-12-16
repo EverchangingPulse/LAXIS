@@ -1,0 +1,117 @@
+; A child may use only the grant embedded in its own mapping. Scope
+; preparation is the sole publisher and happens before pthread_create.
+; The coordinator owns the table and pin until a definite join.
+
+(defn checkpoint_worker_child_role ((env :i64)) :i64
+    (if (word_buffer_valid env 2311)
+        (let ((arena (circular_session_arena env))
+              (prefix (word_buffer_get env 14 2311)))
+            (if (if (= arena (worker_child_arena env))
+                    (= prefix (+ arena (worker_child_arena_bytes))) 0)
+                (if (word_buffer_valid prefix 25)
+                    (if (= (word_buffer_get prefix 15 25) 2)
+                        (if (= (word_buffer_get prefix 8 25) env)
+                            (= (word_buffer_get prefix 14 25) env) 0) 0) 0)
+                0))
+        0))
+
+; Validate the storage before writing the grant; a caller must not
+; arrange for the grant to overwrite a job, pin, memo, or arena.
+(defn checkpoint_worker_grant_storage ((owner :i64) (child :i64) (job :i64)
+                                      (memo :i64) (mw :i64) (pin :i64)
+                                      (grant :i64)) :i64
+    (let ((table (word_buffer_get pin 2 6))
+          (src (circular_session_arena owner)) (dst (circular_session_arena child)))
+        (if (checkpoint_worker_receipt_span pin job table)
+            (if (if (word_buffer_valid memo mw)
+                    (checkpoint_worker_receipt_disjoint grant 5 memo mw) 0)
+                (if (if (checkpoint_worker_receipt_disjoint grant 5 pin 6)
+                        (if (checkpoint_worker_receipt_disjoint grant 5 job 9)
+                            (checkpoint_worker_receipt_disjoint grant 5 table 8) 0) 0)
+                    (let ((sw (circular_session_words src)) (dw (circular_session_words dst)))
+                        (if (if (cc_arena_ok src sw) (cc_arena_ok dst dw) 0)
+                            (if (checkpoint_worker_receipt_disjoint grant 5 src sw)
+                                (checkpoint_worker_receipt_disjoint grant 5 dst dw) 0) 0))
+                    0)
+                0)
+            0)))
+
+(defn checkpoint_worker_scope_prepare_child ((owner :i64) (child :i64) (job :i64)
+                                           (bundle :i64) (memo :i64) (mw :i64)
+                                           (pin :i64) (selected :i64)) :i64
+    (if (checkpoint_worker_child_role child)
+        (let ((grant (worker_child_checkpoint_grant child)))
+            (if (if (= (word_buffer_get grant 0 5) 0)
+                    (if (checkpoint_worker_scope_selected child job grant pin)
+                        (checkpoint_worker_grant_storage owner child job memo mw pin grant) 0) 0)
+                (let ((source (word_buffer_set grant 0 5 (circular_session_arena owner)))
+                      (handle (word_buffer_set grant 1 5 selected))
+                      (target (word_buffer_set grant 2 5 (circular_session_arena child)))
+                      (receipt (word_buffer_set grant 3 5 pin)))
+                    (let ((ready (if (= (+ (+ source handle) (+ target receipt)) 0)
+                                 (checkpoint_worker_scope_prepare owner child job bundle memo mw grant)
+                                 -53)))
+                        (if (< ready 0)
+                            (let ((clear (worker_result_clear_memo grant 5 5)))
+                                (if (< clear 0) clear ready))
+                            ready)))
+                -50))
+        -50))
+
+(defn checkpoint_worker_boxed_answer ((arena :i64) (words :i64) (status :i64)) :i64
+    (if (< status 0) status (cc_box_scalar arena words 4 status)))
+
+(defn checkpoint_worker_guest_poll ((arena :i64) (words :i64) (alias :i64)
+                                   (timeout :i64) (grant :i64)) :i64
+    (if (= (cc_kind arena words timeout) 3)
+        (let ((ms (cc_field arena words timeout 1)))
+            (if (if (< ms 0) 0 (< ms 60001))
+                (let ((result (checkpoint_worker_alias_call arena words alias grant 0)))
+                    ; A pending positive wait is not a timeout result.
+                    ; No worker may park while its owning batch is draining.
+                    (if (if (= result 0) (< 0 ms) 0) -50
+                        (checkpoint_worker_boxed_answer arena words result)))
+                -57))
+        -56))
+
+(defn checkpoint_worker_guest_operation ((arena :i64) (words :i64) (operation :i64)
+                                        (args :i64) (argc :i64) (grant :i64)) :i64
+    (if (= argc (if (= operation 1) 1 2))
+        (if (circular_arguments_ok args argc)
+            (let ((alias (word_buffer_get args 0 argc)))
+                (if (if (= alias (word_buffer_get grant 4 5))
+                        (= (cc_kind arena words alias) (checkpoint_worker_alias_kind)) 0)
+                    (if (= operation 1)
+                        (if (< (word_buffer_get arena 0 words) (word_buffer_get arena 1 words))
+                            (checkpoint_worker_boxed_answer arena words
+                                (checkpoint_worker_alias_call arena words alias grant 1))
+                            -53)
+                        (checkpoint_worker_guest_poll arena words alias
+                            (word_buffer_get args 1 argc) grant))
+                    -52))
+            -52)
+        -51))
+
+; Authorize the running child before reading even its argument vector.
+(defn checkpoint_worker_dispatch_ready ((arena :i64) (grant :i64)) :i64
+    (if (< 0 (word_buffer_get grant 4 5))
+        (let ((pin (word_buffer_get grant 3 5)))
+            (if (checkpoint_worker_capture_bound arena grant pin)
+                (= (word_buffer_get (word_buffer_get pin 0 6) 7 9) 2) 0))
+        0))
+
+(defn checkpoint_worker_guest_call ((env :i64) (args :i64) (argc :i64)
+                                    (operation :i64)) :i64
+    (if (if (= operation 1) 1 (= operation 2))
+        (if (checkpoint_worker_child_role env)
+            (let ((grant (worker_child_checkpoint_grant env))
+                  (arena (circular_session_arena env)))
+                (if (checkpoint_worker_dispatch_ready arena grant)
+                    (let ((words (circular_session_words arena)))
+                        (if (cc_arena_ok arena words)
+                            (checkpoint_project_status env operation
+                                (checkpoint_worker_guest_operation arena words operation args argc grant))
+                            -53))
+                    -50))
+            -50)
+        -50))

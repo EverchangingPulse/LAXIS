@@ -703,11 +703,21 @@ if [[ ${1:-} == --native-checkpoint-capture || ${1:-} == --native-checkpoint-pre
             cat -- "$root/android-runtime/$unit.lxs"; printf '\n'
         done
         if [[ $checkpoint == prepare ]]; then
-            cat -- "$root/android-runtime/native_checkpoint_worker_prepare.lxs" \
+            # Compile the changed child mapping and dispatcher, while
+            # linking the real worker launcher and collector from stock.
+            # Give recompiled definitions fixture-private labels so the
+            # stock archive keeps its ordinary worker definitions too.
+            sed -E 's/\b(worker_child_|worker_services_|checkpoint_guest_|checkpoint_owner_role)/fixture_\1/g' \
+                "$root/android-runtime/native_worker_environment.lxs" \
+                "$root/android-runtime/native_checkpoint_worker_prepare.lxs" \
                 "$root/android-runtime/native_checkpoint_worker_collect.lxs" \
-                "$root/tests/native-checkpoint-worker-launch-fixture.lxs"
+                "$root/android-runtime/native_checkpoint_worker_dispatch.lxs" \
+                "$root/android-runtime/native_checkpoint_console.lxs" \
+                "$root/tests/native-checkpoint-worker-launch-fixture.lxs" \
+                "$root/tests/native-checkpoint-worker-prepare-fixture.lxs"
+        else
+            cat -- "$root/tests/native-checkpoint-worker-capture-fixture.lxs"
         fi
-        cat -- "$root/tests/native-checkpoint-worker-$checkpoint-fixture.lxs"
     } > "$work/capture.lxs"
     "$bootstrap" call-task "$work/emit.lxs" "checkpoint_${checkpoint}_emit" "$work/capture.lxs" > "$work/fixture.lxd"
     "$bin/aarch64-linux-android26-clang" -x assembler -c "$work/fixture.lxd" -o "$work/fixture-object.lxc"

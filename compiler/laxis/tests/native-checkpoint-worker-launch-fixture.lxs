@@ -1,18 +1,58 @@
-; A real stock worker receives a selected checkpoint in its copied
-; closure and arrives from the new thread. The test-local descriptor
-; and grant getter are fixtures, not a Studio guest binding.
+; A real stock worker arrives through the Studio guest dispatcher.
+; Only the callback descriptor is a fixture. The grant belongs to the
+; child's mapping and is discovered from the running environment.
+
+(defn checkpoint_prepare_launch_boolean ((arena :i64) (words :i64)
+                                        (value :i64) (expected :i64)) :i64
+    (if (= (cc_kind arena words value) 4)
+        (= (cc_field arena words value 1) expected) 0))
+
+(defn checkpoint_prepare_launch_pending ((env :i64) (args :i64) (arena :i64)
+                                        (words :i64) (alias :i64) (payload :i64)) :i64
+    (let ((placed (word_buffer_set args 0 2 alias))
+          (positive (word_buffer_set args 1 2 payload)))
+        (if (= (+ placed positive) 0)
+            (if (= (checkpoint_guest_await env args 2) -50)
+                (let ((zero (cc_box_scalar arena words 3 0)))
+                    (if (< 0 zero)
+                        (let ((instant (word_buffer_set args 1 2 zero)))
+                            (if (= instant 0)
+                                (checkpoint_prepare_launch_boolean arena words
+                                    (checkpoint_guest_await env args 2) 0) 0))
+                        0))
+                0)
+            0)))
+
+(defn checkpoint_prepare_launch_arrive ((env :i64) (args :i64) (arena :i64)
+                                       (words :i64) (payload :i64)) :i64
+    (let ((before (word_buffer_get arena 0 words))
+          (capacity (word_buffer_get arena 1 words)))
+        ; A failed boolean reservation must not consume the arrival.
+        (let ((filled (word_buffer_set arena 0 words capacity)))
+            (let ((refused (checkpoint_guest_arrive env args 1)))
+                (let ((restored (word_buffer_set arena 0 words before)))
+                    (if (if (= filled 0) (if (= restored 0) (= refused -53) 0) 0)
+                        (let ((arrived (checkpoint_guest_arrive env args 1)))
+                            (if (checkpoint_prepare_launch_boolean arena words arrived 1)
+                                (let ((positive (word_buffer_set args 1 2 payload)))
+                                    (if (if (= positive 0)
+                                            (checkpoint_prepare_launch_boolean arena words
+                                                (checkpoint_guest_await env args 2) 1) 0)
+                                        payload -52))
+                                -52))
+                        -52))))))
 
 (defn checkpoint_prepare_launch_callback ((env :i64) (args :i64) (count :i64)) :i64
     (if (= count 2)
         (let ((arena (circular_session_arena env)))
             (let ((words (circular_session_words arena))
-                  (arg (word_buffer_get args 0 2))
+                  (payload (word_buffer_get args 0 2))
                   (cell (word_buffer_get args 1 2)))
                 (if (= (cc_kind arena words cell) 12)
                     (let ((alias (cc_field arena words cell 1)))
-                        (if (= (checkpoint_worker_alias_call arena words alias
-                                (checkpoint_prepare_launch_grant) 1) 1)
-                            arg -52))
+                        (if (checkpoint_prepare_launch_pending env args arena words alias payload)
+                            (checkpoint_prepare_launch_arrive env args arena words payload)
+                            -52))
                     -52)))
         -51))
 
@@ -46,20 +86,20 @@
             60)))
 
 (defn checkpoint_prepare_launch_run ((owner :i64) (child :i64) (job :i64)
-                                    (memo :i64) (table :i64) (pin :i64)
+                                    (memo :i64) (selected :i64) (pin :i64)
                                     (state :i64) (bundle :i64)) :i64
     ; A provisional record cannot be launched. A capacity refusal on a
     ; prepared record restores phase 1 and preserves the pin for retry.
     (if (= (worker_call_start state job (+ job 32)) -52)
-        (if (= (checkpoint_worker_scope_prepare owner child job bundle memo 33
-                (checkpoint_prepare_launch_grant)) 0)
+        (if (= (checkpoint_worker_scope_prepare_child owner child job bundle memo 33 pin selected) 0)
             (if (= (worker_call_start state job (+ job 32)) 0)
                 (if (if (= (word_buffer_get pin 0 6) job)
                         (= (word_buffer_get job 7 9) 1) 0)
                     (if (= (worker_state_configure state 2 0) 2)
                         (if (< 0 (worker_call_start state job (+ job 32)))
-                            (checkpoint_prepare_launch_join owner child job memo table pin
-                                (word_buffer_get table 1 8) state)
+                            (let ((table (word_buffer_get pin 2 6)))
+                                (checkpoint_prepare_launch_join owner child job memo table pin
+                                    (word_buffer_get table 1 8) state))
                             57)
                         56)
                     55)
@@ -71,7 +111,7 @@
                                      (checkpoint :i64) (bundle :i64)) :i64
     (let ((job (static_word_buffer 9)) (memo (static_word_buffer 33))
           (table (static_word_buffer 8)) (pin (static_word_buffer 6))
-          (state (static_word_buffer 40)) (grant (checkpoint_prepare_launch_grant)))
+          (state (static_word_buffer 40)))
         (let ((generation (checkpoint_shared_publish table 8 src 1)))
             (if (< 0 generation)
                 (let ((admit (checkpoint_shared_admit table 8 src generation 0))
@@ -79,14 +119,9 @@
                       (stage (word_buffer_set job 4 9 child))
                       (pool (worker_state_init state)))
                     (if (= (+ (+ admit seal) (+ stage pool)) 0)
-                        (let ((pinned (checkpoint_worker_receipt_pin pin job table src generation 0 1))
-                              (source (word_buffer_set grant 0 5 src))
-                              (selected (word_buffer_set grant 1 5 checkpoint))
-                              (target (word_buffer_set grant 2 5 (circular_session_arena child)))
-                              (receipt (word_buffer_set grant 3 5 pin)))
-                            (if (= (+ (+ pinned source) (+ selected (+ target receipt))) 0)
-                                (checkpoint_prepare_launch_run owner child job memo table pin state bundle)
-                                51))
+                        (if (= (checkpoint_worker_receipt_pin pin job table src generation 0 1) 0)
+                            (checkpoint_prepare_launch_run owner child job memo checkpoint pin state bundle)
+                            51)
                         50))
                 49))))
 

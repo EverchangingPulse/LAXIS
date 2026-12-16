@@ -564,7 +564,9 @@ LXS
               cat "$root/android-runtime/native_timer_event_layout.lxs"; printf '\n'
           fi
           for unit in native_checkpoint_owned native_checkpoint_conditions native_checkpoint_dispatch \
-              native_checkpoint_serial_guard native_checkpoint_console; do
+              native_checkpoint_serial_guard native_checkpoint_shared native_checkpoint_worker_receipt \
+              native_checkpoint_worker_capture native_checkpoint_worker_prepare native_checkpoint_worker_collect \
+              native_checkpoint_worker_dispatch native_checkpoint_console; do
               cat "$root/android-runtime/${unit}.lxs"; printf '\n'
           done
           for unit in native_heap_mark native_heap_roots; do
@@ -688,7 +690,7 @@ fi
     cat "$root/android-runtime/arm64_worker_platform.lxs"; printf '\n'
     if (( profile == 3 )); then
         cat -- "$managed/arm64-studio-console-window-emitter.lxs"; printf '\n'
-        for unit in native-checkpoint-emitter checkpoint-mark-profile; do
+        for unit in native-checkpoint-emitter checkpoint-mark-profile worker-reservation-abi; do
             cat -- "$managed/arm64-$unit.lxs"; printf '\n'
         done
         cat -- "$root/android-runtime/timer_condition_literals.lxs" \
@@ -726,11 +728,11 @@ fi
         printf '%s\n' '(defn launch-owned-console-assets? () false)'
     fi
     if [[ $mixed_retention == true ]]; then
-        cat -- "$managed/arm64-worker-reservation-abi.lxs" "$managed/arm64-worker-cleanup-pump-abi.lxs" \
+        cat -- "$managed/arm64-worker-cleanup-pump-abi.lxs" \
             "$root/studio_mixed_worker_retention_emitter.lxs"
         printf '%s\n' '(defn launch-mixed-worker-forms (stock) (studio-mixed-worker-forms stock))'
         printf '%s\n' '(defn launch-mixed-worker-imports () (studio-mixed-worker-imports))'
-        printf '%s\n' '(defn launch-mixed-worker-platform () (text+ (arm64-worker-reservation-abi) (arm64-worker-cleanup-pump-abi) (studio-mixed-worker-private-assembly)))'
+        printf '%s\n' '(defn launch-mixed-worker-platform () (text+ (arm64-worker-cleanup-phase-abi) (arm64-worker-cleanup-pump-abi) (studio-mixed-worker-private-assembly)))'
     else
         printf '%s\n' '(defn launch-mixed-worker-forms (stock) stock)'
         printf '%s\n' '(defn launch-mixed-worker-imports () nil)'
@@ -4348,6 +4350,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
               %studio-debug-watch-frame %studio-debug-expand-frame
               %studio-native-checkpoint-make %studio-native-checkpoint-arrive %studio-native-checkpoint-await)))
         (arm64-native-checkpoint-unit)
+        (arm64-worker-reservation-lock-abi)
         (checkpoint-condition-assembly)
         (if (launch-window-console?)
             (text+ (apply text+ (map (fn (name)
@@ -4398,8 +4401,13 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
               (worker_console_open_session 3 "laxis_worker_console_open")
               (worker_console_eval_session 3 "laxis_worker_console_eval")
               (session_owner_console_gate 1 "laxis_reader_session_owner_console_gate")
+              (checkpoint_shared_claim 1 "laxis_worker_reservation_claim")
+              (checkpoint_shared_unlock 1 "laxis_worker_reservation_unlock")
+              (checkpoint_shared_word_init 2 "laxis_native_checkpoint_init")
               (checkpoint_word_arrive 1 "laxis_native_checkpoint_arrive")
               (checkpoint_word_await 2 "laxis_native_checkpoint_await")
+              (checkpoint_shared_word_arrive 1 "laxis_native_checkpoint_arrive")
+              (checkpoint_shared_word_await 2 "laxis_native_checkpoint_await")
               (checkpoint_condition_text 2 "laxis_checkpoint_condition_message")
               (checkpoint_condition_type 2 "laxis_checkpoint_condition_type")
               (checkpoint_condition_raise 3 "laxis_reader_native_raise_error_value")
