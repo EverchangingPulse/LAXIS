@@ -91,7 +91,7 @@
                   (cli_kind 2 "laxis_arena_kind") (cli_scalar 2 "laxis_arena_scalar_payload")
                   (cli_run 6 "laxis_reader_boxed_producer_run_file")
                   (cli_save 5 "laxis_reader_boxed_producer_save_file") (cli_json 3 "laxis_reader_studio_json_model")
-                  (cli_bigint_repr 2 "laxis_reader_native_studio_data_repr")
+                  (cli_number_repr 2 "laxis_reader_native_studio_data_repr")
                   (cli_studio_main 2 "laxis_reader_studio_argv_main")
                   (cli_library 2 "laxis_reader_studio_native_library_cli")
                   (cli_library_run_command 1 "laxis_reader_library_run_command_p")

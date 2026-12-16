@@ -1598,6 +1598,33 @@ if [[ ${1:-} == --verify-call-task ]]; then
     echo 'PASS: call-task ARM64 stdout, status, bounds and isolation'
     exit
 fi
+if [[ ${1:-} == --verify-native-float-result ]]; then
+    (( $# == 3 )) || { echo 'Usage: --verify-native-float-result CLI QEMU' >&2; exit 2; }
+    runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/temporary"
+    export TMPDIR="$work/temporary"
+    cd "$work"
+    check_result() {
+        local name="$1" source="$2" expected="$3"
+        printf '%s\n' "$source" > "$name.lxs"
+        timeout 35 "${runner[@]}" compile-native "$name.lxs" "$name.lxc"
+        timeout 35 "${runner[@]}" run-compiled "$name.lxs" "$name.lxc" > "$name.out"
+        local actual
+        IFS= read -r actual < "$name.out"
+        [[ $actual == "$expected" && $(wc -l < "$name.out") == 1 ]]
+    }
+    check_result fraction "(restart-case (invoke-restart 'answer 1.5) (answer (n) (+ n .25)))" 1.75
+    check_result negative_zero "(restart-case (invoke-restart 'answer -0.0) (answer (n) n))" -0.0
+    check_result integer_float "(restart-case (invoke-restart 'answer 8.0) (answer (n) (+ n 3)))" 11.0
+    check_result scientific "(restart-case (invoke-restart 'answer 2.2250738585072014e-308) (answer (n) n))" 2.2250738585072014e-308
+    check_result precision "(restart-case (invoke-restart 'answer 0.1) (answer (n) n))" 0.10000000000000001
+    check_result bigint "(restart-case (invoke-restart 'answer 9223372036854775808n) (answer (n) n))" '"9223372036854775808n"'
+    check_result word "(restart-case (invoke-restart 'answer 7) (answer (n) (+ n 35)))" 42
+    printf '%s\n' 'PASS: saved native float results are JSON numbers and exact BigInt strings are unchanged'
+    exit 0
+fi
 if [[ ${1:-} == --verify-native-float-literal ]]; then
     (( $# == 3 )) || { echo 'Usage: --verify-native-float-literal CLI QEMU' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")

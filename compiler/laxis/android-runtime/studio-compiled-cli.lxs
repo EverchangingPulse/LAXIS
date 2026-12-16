@@ -41,14 +41,31 @@
                 (let ((closed (cli_close fd))) (if (= closed 0) n -1)))
             -1)))
 
-; Preserve arbitrary-precision output in JSON without relying on a
-; recipient's numeric precision. Ordinary JSON results are unchanged.
+; Only the native finite-float formatter supplies the number spelling.
+; Copy it into the CLI-owned buffer before the Studio owner is destroyed.
+(defn compiled_cli_encode_float ((arena :i64) (formatted :i64) (page :i64)) :i64
+    (if (< formatted 0) formatted
+        (let ((span (static_word_buffer 2)))
+            (let ((view (cli_task_text_view arena formatted span)))
+                (let ((source (word_buffer_get span 0 2)) (length (word_buffer_get span 1 2))
+                      (output (word_buffer_get page 0 3)) (capacity (word_buffer_get page 1 3)))
+                    (if (if (< 0 length) (if (< length 33) (= (< capacity length) 0) 0) 0)
+                        (if (if (< 0 source) (< 0 output) 0)
+                            (let ((copied (cli_memcpy output source length)))
+                                (if (= output copied) (word_buffer_set page 2 3 length) -52))
+                            -52)
+                        -52))))))
+
+; Float results remain JSON numbers. BigInt results use their exact string
+; spelling so a recipient's JSON numeric precision can never truncate them.
 (defn compiled_cli_encode_result ((owner :i64) (arena :i64) (value :i64)
                                  (page :i64)) :i64
-    (let ((output (if (= (cli_kind arena value) 10) (cli_bigint_repr owner value) value)))
-        (if (< output 0) output
-            (let ((reset (word_buffer_set page 2 3 0)))
-                (if (< (cli_json arena output page) 0) -52 0)))))
+    (let ((kind (cli_kind arena value)) (reset (word_buffer_set page 2 3 0)))
+        (if (= kind 9)
+            (compiled_cli_encode_float arena (cli_number_repr owner value) page)
+            (let ((output (if (= kind 10) (cli_number_repr owner value) value)))
+                (if (< output 0) output
+                    (if (< (cli_json arena output page) 0) -52 0))))))
 
 (defn compiled_cli_emit_result ((page :i64)) :i64
     (if (= (compiled_cli_write 1 (word_buffer_get page 0 3) (word_buffer_get page 2 3)) 0)
