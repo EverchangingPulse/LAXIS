@@ -1,0 +1,86 @@
+; Write each fixture to its named path under a new workspace:
+; project    projects/cli/cli.lxp
+; module     projects/cli/modules/util/util.lxd
+; dependency projects/cli/src/util.lxs
+; entry      projects/cli/src/main.lxs
+(defn emit-native-named-project-workspace-file (kind)
+    (list true
+        (cond
+            ((eq? kind "project")
+                (text+ '(project (name "cli") (version "1.0.0") (entry "src/main.lxs")
+                    (sources ("src/main.lxs")) (dependencies ()) (modules ("util"))
+                    (exports ()) (profiles ((Debug mixed) (Release mixed))) (tests ()))))
+            ((eq? kind "module")
+                (text+ '(lxd (kind module) (name "util")
+                    (payload (module (name "util") (version "1.0.0") (entry "")
+                        (sources ("src/util.lxs")) (dependencies ()) (exports ())
+                        (profiles ((Debug mixed) (Release mixed))) (tests ()))))))
+            ((eq? kind "dependency") "(defn dependency-leaf (x) x)\n")
+            ((eq? kind "entry")
+                (text+ "(load \"projects/cli/src/util.lxs\")\n"
+                    "(defn local-import (x) (dependency-leaf x))"))
+            (else (error "Expected project, module, dependency, or entry")))))
+
+; Native test boundary only: mutate a real saved file after the linked
+; compile-only call returns, before the actual boxed selector rereads it.
+(defn named_project_stale_mutation ((owner :i64) (args :i64) (arity :i64)) :i64
+    (let ((result (named_test_compile owner args arity)))
+        (if (< result 0) result
+            (let ((fd (named_test_open (named_test_fd owner) (named_test_path) 132097 0)))
+                (if (< fd 0) -53
+                    (let ((wrote (named_test_write fd (named_test_bytes) 27))
+                          (closed (named_test_close fd)))
+                        (if (if (= wrote 27) (= closed 0) 0) result -53)))))))
+
+(defn emit-named-project-stale-mutation (source)
+    (list true (text+
+        (arm64-standalone-reader-unit
+           (filter (fn (form) (eq? (at form 1) (quote named_project_stale_mutation)))
+               (read (text+ "(" (read-text-file source) "\n)")))
+           '((native_buffer_capability 0 "")
+             (named_test_compile 3 "__real_laxis_reader_project_profile_boxed_compile_only")
+             (named_test_fd 1 "laxis_reader_session_owner_fd")
+             (named_test_path 0 ".Lnamed_test_path_address")
+             (named_test_bytes 0 ".Lnamed_test_bytes_address")
+             (named_test_open 4 "openat")
+             (named_test_write 3 "write")
+             (named_test_close 1 "close")))
+        ".text\n.p2align 2\n.global __wrap_laxis_reader_project_profile_boxed_compile_only\n"
+        ".set __wrap_laxis_reader_project_profile_boxed_compile_only,laxis_reader_named_project_stale_mutation\n"
+        ".Lnamed_test_path_address:\n    adr x0,.Lnamed_test_path\n    ret\n"
+        ".Lnamed_test_bytes_address:\n    adr x0,.Lnamed_test_bytes\n    ret\n"
+        ".Lnamed_test_path: .asciz \"projects/cli/src/util.lxs\"\n"
+        ".Lnamed_test_bytes: .ascii \"\\n; changed after compiling\\n\"\n"
+        ".section .note.GNU-stack,\"\",%progbits\n")))
+
+; Parse the real CLI NDJSON with the same LaxON data model used by Studio.
+(defn named-project-workspace-replies (text rows)
+    (if (= (text-length text) 0) (reverse rows)
+        (let ((end (text-find text "\n")))
+            (if (< 0 end)
+                (named-project-workspace-replies
+                    (text-slice text (+ end 1) (text-length text))
+                    (cons (laxon-parse (text-slice text 0 end)) rows))
+                (error "Expected a complete Studio reply line")))))
+
+(defn named-project-workspace-has-text? (datum text)
+    (if (cons? datum)
+        (if (named-project-workspace-has-text? (car datum) text) true
+            (named-project-workspace-has-text? (cdr datum) text))
+        (eq? datum text)))
+
+; Apply this to switch-project, project-menu, file-command run-project-plan,
+; then panel Console. Pass the unchanged editor text with the last three
+; events; an empty editor buffer is a real edit, not an omitted argument.
+(defn verify-native-named-project-workspace (reply mode)
+    (let ((expected (cond
+                     ((eq? mode "stock") "Project Run needs a linked native image for project dependencies.\n")
+                     ((eq? mode "fresh") "Project compiled for verification only; not run.\n")
+                     ((eq? mode "stale") "Project inputs changed during compile-only verification; not run.\n")
+                     (else (error "Expected stock, fresh, or stale")))))
+        (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
+            (assert-equal 4 (length rows))
+            (assert-equal true (named-project-workspace-has-text? (at rows 1) "Run project with dependencies"))
+            (assert-equal true (named-project-workspace-has-text? (at rows 3) expected))
+            (assert-equal false (named-project-workspace-has-text? rows "Project run succeeded"))
+            (list true (text+ "Native named Project workspace: " mode)))))
