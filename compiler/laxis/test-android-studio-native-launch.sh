@@ -2,6 +2,41 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
+if [[ ${1:-} == --stock-console-managed-load ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --stock-console-managed-load LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI ARM64_COMPILER_FIXTURE" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3")
+    cli=$(realpath -- "$4"); image=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" \
+        "$root/tests/native-named-project-workspace-unit.lxs" \
+        "$root/tests/native-condition-editor-run.lxs" \
+        "$root/tests/native-stock-console-managed-load.lxs" > "$work/verify.lxs"
+    manifest="$root/tests/native-stock-project-module-set.lxs"
+    for project in cli beta; do
+        mkdir -p -- "$work/workspace/projects/$project/src"
+        "$bootstrap" call-task "$manifest" emit-stock-project-module-set-file scalar-project |
+            sed "s/\"cli\"/\"$project\"/g" > "$work/workspace/projects/$project/$project.lxp"
+        printf '(* 6 7)' > "$work/workspace/projects/$project/src/main.lxs"
+    done
+    project="$work/workspace/projects/cli"
+    cp -- "$image" "$project/unit.lxc"
+    printf '(+ 20 22)' > "$project/unit.lxs"
+    check() {
+        local variant=$1
+        shift
+        timeout 55 "$qemu" "$cli" studio-request "$work/workspace" switch-project cli '' panel Console '' \
+            "$@" eval '(+ 1 1)' '' > "$work/reply.lxd"
+        "$bootstrap" call-task "$work/verify.lxs" verify-stock-console-managed-load "$work/reply.lxd" "$variant"
+    }
+    check exact eval '(load "unit.lxc")' ''
+    check switch eval '(let ((+ (fn (a b) 77))) (load "unit.lxc"))' '' \
+        switch-project beta '' panel Console '' eval '(load "unit.lxc")' ''
+    printf '(+ 20 23)' > "$project/unit.lxs"
+    check stale eval '(load "unit.lxc")' ''
+    exit 0
+fi
 if [[ ${1:-} == --stock-project-module-set-cli ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --stock-project-module-set-cli LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")

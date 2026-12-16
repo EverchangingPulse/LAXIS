@@ -1,0 +1,17 @@
+; Native request borrow. Publish the UI owner last and revoke it first.
+(defn managed_selection_open ((slot :i64) (ui :i64) (proof :i64)) :i64
+    (if (if (word_buffer_valid slot 2)
+            (if (< 0 ui) (if (< -1 proof) (= (word_buffer_get slot 0 2) 0) 0) 0) 0)
+        (let ((saved (word_buffer_set slot 1 2 proof)))
+            (if (= saved 0) (word_buffer_set slot 0 2 ui) saved))
+        -50))
+
+(defn managed_selection_project ((slot :i64) (ui :i64)) :i64
+    (if (if (word_buffer_valid slot 2)
+            (if (< 0 ui) (= (word_buffer_get slot 0 2) ui) 0) 0)
+        (word_buffer_get slot 1 2) -50))
+
+(defn managed_selection_close ((slot :i64) (ui :i64)) :i64
+    (if (< (managed_selection_project slot ui) 0) -50
+        (let ((revoked (word_buffer_set slot 0 2 0)))
+            (if (= revoked 0) (word_buffer_set slot 1 2 0) revoked))))

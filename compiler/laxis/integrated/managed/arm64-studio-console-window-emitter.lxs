@@ -29,6 +29,28 @@
             (%li-arity arguments 2)
             (%studio-native-checkpoint-await (car arguments) (at arguments 1))))))
 
+(defn studio-add-managed-console-loader (body)
+    (if (launch-stock-project-module-set?)
+        (let ((wired (launch-rewrite-exact body '(laxis-interpreter-set-hot-bytecode! frame hot)
+                        '(do
+                            (laxis-interpreter-set-hot-bytecode! frame hot)
+                            (laxis-interpreter-install-compiled-load frame
+                                (fn (path)
+                                    (let ((reply (%studio-native-managed-console-load path)))
+                                        (let ((status (car reply)))
+                                            (cond
+                                                ((= status 0) (cdr reply))
+                                                ((= status -61) (error "load requires a safe path in the selected project"))
+                                                ((= status -62) (error "compiled file or its saved source was not found"))
+                                                ((= status -63) (error "compiled file or source is inaccessible"))
+                                                ((= status -64) (error "compiled file or source exceeds the load limit"))
+                                                ((= status -65) (error "compiled file does not match the saved source"))
+                                                ((= status -66) (error "compiled file uses an unsupported native form"))
+                                                (else (error "could not load compiled file")))))))))))
+            (arm64-require (not (= wired body)) "Retained managed Console opener anchor changed")
+            wired)
+        body))
+
 (defn studio-add-checkpoint-driver (body)
     (let ((wired (launch-rewrite-exact body '(laxis-interpreter-set-hot-bytecode! frame hot)
                     '(do
@@ -51,7 +73,7 @@
             (arm64-require (not (= body (at stock 3)))
                 "Retained Console checkpoint opener anchor changed")
             (list (list 'defn 'studio-runtime-open-checkpoint-session
-                        (at stock 2) (studio-add-checkpoint-driver body))))))
+                        (at stock 2) (studio-add-managed-console-loader (studio-add-checkpoint-driver body)))))))
 
 (defn window-console-runtime-forms (runtime additions)
     (let ((stock (launch-scalar-definition runtime 'studio-runtime-open-session)))
@@ -67,7 +89,7 @@
                 (filter (fn (form) (arm64-control-name-member? (at form 1) (window-console-runtime-names)))
                     additions)
                 (list (list 'defn 'studio-runtime-open-window-session (at stock 2)
-                                (studio-add-checkpoint-driver body)))))))
+                                (studio-add-managed-console-loader (studio-add-checkpoint-driver body))))))))
 
 (defn window-console-rewrite (form name from to)
     (if (eq? (at form 1) name)

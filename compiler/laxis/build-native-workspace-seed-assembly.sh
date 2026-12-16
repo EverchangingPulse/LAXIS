@@ -244,6 +244,34 @@ if [[ ${1:-} == --starter-journal-companion ]]; then
     exit
 fi
 
+if [[ ${1:-} == --managed-console-owner-assembly ]]; then
+    (( $# == 3 )) || { echo "Expected bootstrap and managed Console owner assembly output" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    managed="$root/integrated/managed"
+    bootstrap=$(realpath -- "$2")
+    output=$(realpath -- "$(dirname -- "$3")")/$(basename -- "$3")
+    [[ ! -L "$output" && ( ! -e "$output" || -f "$output" ) ]] || exit 2
+    work=$(mktemp -d)
+    pending=
+    trap 'rm -rf -- "$work"; if [[ -n "$pending" ]]; then rm -f -- "$pending"; fi' EXIT
+    {
+        while IFS= read -r unit; do
+            cat -- "$root/integrated/${unit%.lxc}.lxs"
+            printf '\n'
+        done < <(sed -nE 's/^\(load "([^"]+)"\)$/\1/p' "$root/integrated/load-compiler.lxs")
+        for unit in standalone-reader-backend managed-aot-frame-emitter studio-managed-console-replay \
+                    studio-managed-console-owner-object; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+    } > "$work/owner.lxs"
+    pending=$(mktemp --tmpdir="$(dirname -- "$output")" .laxis-console-owner-XXXXXXXX)
+    "$bootstrap" call-task "$work/owner.lxs" emit-managed-console-owner-object \
+        "$root/android-runtime" | cat > "$pending"
+    [[ -s "$pending" ]]
+    mv -fT -- "$pending" "$output"
+    exit 0
+fi
+
 # Independently generated optional Project objects, no Studio seed emitted by
 # these commands. The canonical selection and all inputs are build-owned.
 if [[ ${1:-} == --project-compile-only-compiler || ${1:-} == --project-named-compile-only-compiler ||
@@ -559,6 +587,11 @@ LXS
           cat "$root/android-runtime/native_worker_batch.lxs"; printf '\n'
           cat "$root/android-runtime/native_worker_program.lxs"; printf '\n'
           cat "$root/android-runtime/native_studio_console_owner.lxs"; printf '\n'
+          if [[ $stock_project_module_set == true ]]; then
+              for unit in native_managed_console_selection native_studio_console_compiled_load; do
+                  cat "$root/android-runtime/$unit.lxs"; printf '\n'
+              done
+          fi
           if [[ $owned_console_assets == true ]]; then
               for unit in studio_console_asset_lease studio_console_owned_assets native_studio_console_asset_owner; do
                   cat "$root/android-runtime/$unit.lxs"; printf '\n'
@@ -3780,7 +3813,14 @@ fi
             "\n.type " label ",%function\n.set " label ",.Llinked_boxed_" (at target 2) "\n")))
 
 (defn launch-runtime-assembly (studio macro-forms assets?)
-    (let ((catalogue (append (read (read-text-file "studio-runtime-worker.lxd"))
+    (let ((catalogue (append
+                (apply append
+                    (map (fn (name)
+                        (if (if (launch-stock-project-module-set?)
+                                (eq? name '%li-compiled-load-call) false)
+                            (list 'laxis-interpreter-install-compiled-load name)
+                            (list name)))
+                        (read (read-text-file "studio-runtime-worker.lxd"))))
                 (if (launch-native-random?) '(studio-runtime-random-binding) nil)
                 '(studio-runtime-open-checkpoint-session)
                 (if (launch-window-console?) (window-console-runtime-names) nil)
@@ -4009,7 +4049,18 @@ fi
                                         (funcall %studio-console-open (studio-runtime-root-bundle) false))
                                     unit)
                                     (funcall %studio-console-eval studio-console-session source))
-                                '(funcall %studio-owned-console-eval source (fn () (studio-runtime-root-bundle))))))
+                                (if (launch-stock-project-module-set?)
+                                    '(let ((selected project))
+                                        (%studio-compiled-console-eval source (fn () (studio-runtime-root-bundle))
+                                            (fn ()
+                                                (if (if (host-project-name? selected) (eq? selected project) false)
+                                                    (let ((checked (ps-read (text+ "projects/" selected "/" selected ".lxp"))))
+                                                        (if (if (car checked)
+                                                                (eq? (ps-field (at checked 1) 'name nil) selected)
+                                                                false)
+                                                            selected nil))
+                                                    nil))))
+                                    '(funcall %studio-owned-console-eval source (fn () (studio-runtime-root-bundle)))))))
                     report)))))
 
 (defn launch-runtime-debug (studio)
@@ -4347,6 +4398,9 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
 
 (defn launch-worker-runtime (sparse? audit?)
     (text+
+        (if (launch-stock-project-module-set?)
+            (apply text+ (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
+                '(%studio-compiled-console-eval %studio-native-managed-console-load))) "")
         (apply text+ (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
             '(%studio-worker-owner %studio-worker-limit %studio-worker-configure
               %studio-worker-stats %studio-worker-run-batch %studio-worker-run-checkpoint-batch
@@ -4389,6 +4443,12 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                     (if sparse? (launch-worker-sparse-imports (eq? audit? 3)) nil)
                     (launch-worker-service-imports)
                     (launch-worker-console-asset-imports)
+                    (if (launch-stock-project-module-set?)
+                        '((managed_console_workspace_fd 1 "laxis_reader_session_owner_fd")
+                          (managed_console_text_view 2 "laxis_arena_text_view")
+                          (managed_console_text_size 2 "laxis_native_text_size")
+                          (managed_console_project_load 6 "laxis_reader_managed_console_project_load"))
+                        nil)
                     (if (launch-window-console?) (window-console-worker-imports) nil)
                     (if (launch-window-preview-owner?) (window-preview-selected-worker-imports) nil)
                     (launch-worker-timer-layout-imports)

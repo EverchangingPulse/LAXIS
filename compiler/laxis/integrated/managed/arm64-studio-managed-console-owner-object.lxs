@@ -1,0 +1,43 @@
+; Native Studio-only owner companion.
+(defn managed-console-owner-sources (root)
+    (read (text+ "("
+        (read-text-file (text+ root "/native_managed_console_verify.lxs")) "\n"
+        (read-text-file (text+ root "/native_managed_console_replay.lxs")) "\n"
+        (read-text-file (text+ root "/native_managed_console_project.lxs")) "\n)")))
+
+(defn managed-console-owner-native-imports ()
+    '((native_buffer_capability 0 "")
+      (worker_program_bare_open 0 "laxis_reader_worker_program_bare_open")
+      (worker_program_close 1 "laxis_reader_worker_program_close")
+      (worker_program_session 1 "laxis_reader_worker_program_session")
+      (managed_verify_private_services 6 "laxis_reader_studio_worker_private_services")
+      (managed_console_compiler 3 "laxis_managed_console_compile")
+      (managed_console_code_size 0 "laxis_managed_console_code_size")
+      (managed_console_code_begin 0 "laxis_managed_console_code_begin")
+      (managed_console_enter_code 1 "laxis_managed_console_enter_code")
+      (managed_console_box 2 "laxis_native_box_i64")
+      (managed_verify_text 3 "laxis_native_startup_literal_text")
+      (managed_capture_bytes 0 "laxis_reader_managed_capture_bytes")
+      (managed_capture_project_open 4 "laxis_reader_managed_capture_project_open")
+      (managed_capture_pair 4 "laxis_reader_managed_capture_pair")
+      (managed_capture_path 4 "laxis_reader_managed_capture_path")
+      (managed_capture_source 1 "laxis_reader_managed_capture_source")
+      (managed_capture_image 1 "laxis_reader_managed_capture_image")
+      (managed_capture_source_size 1 "laxis_reader_managed_capture_source_size")
+      (managed_capture_image_size 1 "laxis_reader_managed_capture_image_size")
+      (managed_console_map 6 "mmap") (managed_console_unmap 2 "munmap")
+      (managed_console_close 1 "close")
+      (circular_session_arena 1 "laxis_reader_circular_session_arena")
+      (circular_session_words 1 "laxis_reader_circular_session_words")
+      (cc_count_list 4 "laxis_reader_cc_count_list")
+      (cc_kind 3 "laxis_reader_cc_kind")
+      (cc_field 4 "laxis_reader_cc_field")))
+
+(defn emit-managed-console-owner-object (root)
+    (list true
+        (text+
+            (arm64-standalone-reader-unit (managed-console-owner-sources root)
+                (managed-console-owner-native-imports))
+            (arm64-managed-aot-add-frame
+                (read (text+ "(" (read-text-file (text+ root "/native_managed_aot_frame.lxs")) "\n)")))
+            (at (emit-managed-console-prelinked-code nil) 1))))

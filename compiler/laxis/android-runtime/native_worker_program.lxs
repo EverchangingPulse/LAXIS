@@ -26,7 +26,7 @@
 (defn worker_program_checkpoint_batch_slot ((env :i64)) :i64
     (+ (worker_program_checkpoint_scope_slot env) 8))
 (defn worker_program_span () :i64
-    (+ (worker_program_checkpoint_batch_slot 0) 8))
+    (+ (worker_program_checkpoint_batch_slot 0) 24))
 
 (defn worker_program_allocate () :i64
     (let ((env (worker_platform_map 0 (worker_program_span) 3 34 -1 0)))

@@ -571,6 +571,32 @@ function(laxis_generate_workspace_seed target)
                     "${module_set_root}/tests/aot-compact-owner.lxs"
                 VERBATIM)
             list(APPEND seed_sources "${module_set_assembly}")
+            set(managed_console_runtime "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
+            set(managed_console_compiler "${CMAKE_CURRENT_BINARY_DIR}/${target}-managed-console-compiler.S")
+            set(managed_console_owner "${CMAKE_CURRENT_BINARY_DIR}/${target}-managed-console-owner.S")
+            add_custom_command(
+                OUTPUT "${managed_console_compiler}"
+                COMMAND "${laxis_seed_bash}" "${driver}" --managed-console-compact-compiler
+                        "${seed_BOOTSTRAP}" "${managed_console_compiler}"
+                DEPENDS "${driver}" "${seed_BOOTSTRAP}" ${module_set_compiler_inputs}
+                    "${module_set_root}/tests/aot-compact-owner.lxs"
+                    "${module_set_root}/tests/aot-compact-owner-catalogue.lxd"
+                VERBATIM)
+            add_custom_command(
+                OUTPUT "${managed_console_owner}"
+                COMMAND "${laxis_seed_bash}" "${driver}" --managed-console-owner-assembly
+                        "${seed_BOOTSTRAP}" "${managed_console_owner}"
+                DEPENDS "${driver}" "${seed_BOOTSTRAP}" ${module_set_compiler_inputs}
+                    "${module_set_root}/integrated/load-compiler.lxs"
+                    "${managed_console_runtime}/native_managed_aot_frame.lxs"
+                    "${managed_console_runtime}/native_managed_console_verify.lxs"
+                    "${managed_console_runtime}/native_managed_console_replay.lxs"
+                    "${managed_console_runtime}/native_managed_console_project.lxs"
+                VERBATIM)
+            list(APPEND seed_sources "${managed_console_compiler}" "${managed_console_owner}")
+            list(APPEND stage_policy
+                "${managed_console_runtime}/native_managed_console_selection.lxs"
+                "${managed_console_runtime}/native_studio_console_compiled_load.lxs")
         endif()
         set(condition_owner_inputs "")
         if(seed_CONDITION_SELECTED_RUN)

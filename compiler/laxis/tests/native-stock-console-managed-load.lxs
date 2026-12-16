@@ -1,0 +1,27 @@
+; Check the stock Console boundary, not the private loader directly.
+(defn verify-stock-console-managed-load (reply variant)
+    (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
+        (cond
+            ((eq? variant "exact")
+                (assert-equal 4 (length rows))
+                (assert-equal true (condition-editor-ends-with?
+                    (condition-editor-console (at rows 2)) "\n42\n")))
+            ((eq? variant "stale")
+                (assert-equal 4 (length rows))
+                (assert-equal true (text-contains?
+                    (condition-editor-console (at rows 2))
+                    "compiled file does not match the saved source")))
+            ((eq? variant "switch")
+                (assert-equal 7 (length rows))
+                (assert-equal true (text-contains?
+                    (condition-editor-console (at rows 2))
+                    "native load requires the original + binding"))
+                (assert-equal true (text-contains?
+                    (condition-editor-console (at rows 5))
+                    "compiled file or its saved source was not found"))
+                (assert-equal false (text-contains?
+                    (condition-editor-console (at rows 5)) "\n42\n")))
+            (else (error "unknown stock Console load test")))
+        (assert-equal true (condition-editor-ends-with?
+            (condition-editor-console (at rows (- (length rows) 1))) "\n2\n"))
+        (list true (text+ "PASS: stock Console compiled load " variant))))
