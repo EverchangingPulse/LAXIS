@@ -95,7 +95,7 @@
 
 (defn arm64-restart-abi-import-table-named (indexed address-name arity-name)
     (let ((imports (arm64-restart-link-imports)) (i 0))
-        (arm64-require (if (= (length imports) 42) true (= (length imports) 45))
+        (arm64-require (if (= (length imports) 42) true (= (length imports) 46))
             "Incompatible boxed restart import count")
         (text+ ".pushsection .data.rel.ro.laxis_restart_imports,\"aw\",%progbits\n"
              ".p2align 3\n.Lboxed_restart_runtime_imports:\n"
@@ -233,6 +233,7 @@
         ; function supplies x1; this symbol is not in the guest catalogue.
         ".text\n.p2align 2\n"
         ".hidden laxis_reader_boxed_compile_bigint_entry\n.hidden laxis_reader_boxed_compile_bigint_octets\n.hidden laxis_reader_boxed_compile_bigint_octets_from\n"
+        ".hidden laxis_reader_boxed_compile_float_entry\n.hidden laxis_reader_boxed_compile_float_bits\n"
         ".Llaxis_boxed_restart_branch_owned:\n    mov x16, x1\n    mov x1, #0\n    mov x2, #0\n    br x16\n"
         (arm64-standalone-reader-unit (if (eq? indexed true) (arm64-restart-abi-indexed-activation source) source)
             (append (if (eq? indexed true) '((boxed_run_indexed_child 5 "laxis_boxed_indexed_child")) nil)
@@ -261,6 +262,8 @@
               (boxed_run_text 3 "laxis_native_startup_literal_text")
               (boxed_run_bigint 3 "laxis_native_box_bigint")
               (boxed_compile_bigint_width 2 "laxis_native_bigint_width")
+              (boxed_compile_kind 2 "laxis_arena_kind")
+              (boxed_compile_scalar 2 "laxis_arena_scalar_payload")
               (boxed_compile_bigint_byte 3 "laxis_native_bigint_byte")
               (boxed_compile_bigint_box_word 2 "laxis_native_box_literal_i64")
               (boxed_compile_bigint_pair 3 "laxis_native_startup_pair")

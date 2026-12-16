@@ -1598,6 +1598,44 @@ if [[ ${1:-} == --verify-call-task ]]; then
     echo 'PASS: call-task ARM64 stdout, status, bounds and isolation'
     exit
 fi
+if [[ ${1:-} == --verify-native-float-literal ]]; then
+    (( $# == 3 )) || { echo 'Usage: --verify-native-float-literal CLI QEMU' >&2; exit 2; }
+    runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/temporary"
+    export TMPDIR="$work/temporary"
+    cd "$work"
+    run_cli() { timeout 35 "${runner[@]}" "$@"; }
+    check_literal() {
+        local name="$1" source="$2" expected="$3"
+        printf '%s\n' "$source" > "$name.lxs"
+        run_cli compile-native "$name.lxs" "$name.lxc"
+        [[ $(run_cli run-compiled "$name.lxs" "$name.lxc") == "$expected" ]]
+    }
+    check_literal control "(restart-case (invoke-restart 'answer 7) (answer (n) (+ n 35)))" 42
+    check_literal exact "(restart-case (invoke-restart 'answer 1.5) (answer (n) (if (= n 1.5) 43 0)))" 43
+    check_literal negative "(restart-case (invoke-restart 'answer -0.25) (answer (n) (if (= (+ n .5) 0.25) 44 0)))" 44
+    check_literal exponent "(restart-case (invoke-restart 'answer 1e17) (answer (n) (if (> n 99999999999999999) 45 0)))" 45
+    check_literal halfway "(restart-case (invoke-restart 'answer 1.00000000000000011102230246251565404236316680908203125) (answer (n) (if (= n 1) 46 0)))" 46
+    check_literal above "(restart-case (invoke-restart 'answer 1.00000000000000011102230246251565404236316680908203126) (answer (n) (if (> n 1) 47 0)))" 47
+    check_literal near_min "(restart-case (invoke-restart 'answer 2.2250738585072014e-308) (answer (n) (if (> n -0.0) 48 0)))" 48
+    sed 's/1\.5/1.6/g' exact.lxs > stale.lxs
+    local_status=0
+    run_cli run-compiled stale.lxs exact.lxc > refused.lxd 2>&1 || local_status=$?
+    [[ $local_status == 1 ]]
+    grep -Fxq 'native artifact: invalid native image or unsupported result' refused.lxd
+    run_cli compile-native stale.lxs fresh.lxc
+    [[ $(run_cli run-compiled stale.lxs fresh.lxc) == 43 ]]
+    # 1.0 and 1.5 need the same number of immediate instructions.
+    sed 's/1\.5/1.0/g' exact.lxs > same-shape.lxs
+    local_status=0
+    run_cli run-compiled same-shape.lxs exact.lxc > refused.lxd 2>&1 || local_status=$?
+    [[ $local_status == 1 ]]
+    grep -Fxq 'native artifact: image differs from the native compiler output' refused.lxd
+    printf '%s\n' 'PASS: saved ARM64 uses the exact binary64 literal and rejects stale source'
+    exit 0
+fi
 if [[ ${1:-} == --verify-native-bigint-literal ]]; then
     (( $# == 3 )) || { echo 'Usage: --verify-native-bigint-literal CLI QEMU' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")

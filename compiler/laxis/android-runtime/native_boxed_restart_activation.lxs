@@ -137,6 +137,19 @@
         (boxed_compile_bigint_octets env (word_buffer_get arguments 0 1))
         -52))
 
+(defn boxed_compile_float_bits ((env :i64) (value :i64)) :i64
+    (if (word_buffer_valid env 1)
+        (let ((arena (word_buffer_get env 0 1)))
+            (if (if (< 0 arena) (= (boxed_compile_kind arena value) 9) 0)
+                (boxed_compile_bigint_box_word env (boxed_compile_scalar arena value))
+                -52))
+        -52))
+
+(defn boxed_compile_float_entry ((env :i64) (arguments :i64) (count :i64)) :i64
+    (if (if (= count 1) (word_buffer_valid arguments 1) 0)
+        (boxed_compile_float_bits env (word_buffer_get arguments 0 1))
+        -52))
+
 (defn boxed_run_virtual_child ((parent :i64) (entry :i64) (ro :i64) (ro_size :i64)) :i64
     (let ((child (boxed_run_virtual_open)))
         (if (< 0 child)
