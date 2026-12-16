@@ -247,7 +247,8 @@ fi
 # Independently generated optional Project objects, no Studio seed emitted by
 # these commands. The canonical selection and all inputs are build-owned.
 if [[ ${1:-} == --project-compile-only-compiler || ${1:-} == --project-named-compile-only-compiler ||
-      ${1:-} == --project-compile-only-stage || ${1:-} == --project-named-compile-only-stage ]]; then
+      ${1:-} == --project-compile-only-stage || ${1:-} == --project-named-compile-only-stage ||
+      ${1:-} == --project-module-set-compiler ]]; then
     (( $# == 3 )) || { echo "Expected optional Project mode, bootstrap and output" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)
     managed="$root/integrated/managed"
@@ -270,6 +271,9 @@ if [[ ${1:-} == --project-compile-only-compiler || ${1:-} == --project-named-com
             # This file provides the build-time exact-declaration helper only.
             # No test function enters the emitted closure or is linked.
             cat -- "$root/tests/aot-compact-owner.lxs" "$managed/arm64-project-compiler-object.lxs"
+            if [[ $1 == --project-module-set-compiler ]]; then
+                cat -- "$managed/arm64-studio-condition-compiler-object.lxs"
+            fi
         else
             cat -- "$managed/arm64-project-compile-only-profile.lxs"
         fi
@@ -277,7 +281,9 @@ if [[ ${1:-} == --project-compile-only-compiler || ${1:-} == --project-named-com
     # Stream via cat so write failures cannot be hidden by the bootstrap's
     # buffered stdout; pipefail also preserves compilation failures.
     pending=$(mktemp --tmpdir="$(dirname -- "$output")" .laxis-project-XXXXXXXX)
-    if [[ $1 == --project-compile-only-compiler ]]; then
+    if [[ $1 == --project-module-set-compiler ]]; then
+        "$bootstrap" call-task "$work/compiler.lxs" emit-project-module-set-compiler-object "$managed" | cat > "$pending"
+    elif [[ $1 == --project-compile-only-compiler ]]; then
         "$bootstrap" call-task "$work/compiler.lxs" emit-project-compiler-object \
             "$root/tests/aot-compact-owner-catalogue.lxd" "$root/integrated" \
             "$managed/arm64-aot-owned-event-packet.lxs" "$managed/arm64-studio-project-compile-pair.lxs" | cat > "$pending"

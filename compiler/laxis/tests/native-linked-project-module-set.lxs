@@ -79,10 +79,25 @@
         1))
 
 (defn emit-linked-project-test-runner (fixture listing mode)
+    (linked-project-test-runner-assembly fixture listing mode false))
+
+(defn emit-linked-project-native-compiler-runner (fixture listing mode)
+    (linked-project-test-runner-assembly fixture listing mode true))
+
+(defn linked-project-test-literal (value)
+    (if (cons? value)
+        (cons 'list (map linked-project-test-literal value))
+        value))
+
+(defn linked-project-test-runner-assembly (fixture listing mode native?)
     (arm64-require (if (eq? mode "base") true (eq? mode "updated"))
         "Unsupported native linked Project test mode")
     (let ((forms (filter (fn (form) (text-prefix? (text+ (at form 1)) "linked_project_fixture_"))
-                      (read (text+ "(" (read-text-file fixture) "\n)")))))
+                      (read (text+ "(" (read-text-file fixture) "\n)"))))
+          (reference (read-text-file listing)))
+        ; call-task adds a newline after the returned assembly value.
+        (arm64-require (eq? (text-slice reference (- (text-length reference) 1) (text-length reference)) "\n")
+            "Missing compiler output framing")
         (list true (text+
             (arm64-standalone-reader-unit forms
                 '((native_buffer_capability 0 "")
@@ -104,13 +119,31 @@
                   (linked_project_fixture_open 3 "open") (linked_project_fixture_close 1 "close")
                   (linked_project_fixture_map 6 "mmap") (linked_project_fixture_unmap 2 "munmap")))
             ".text\n.global main\n.set main,laxis_reader_linked_project_fixture_main\n"
-            ".Llinked_project_listing:\n    adrp x1,.Llinked_project_bytes\n"
-            "    add x1,x1,:lo12:.Llinked_project_bytes\n"
+            (if native?
+                (text+ (arm64-boxed-linked-entry-with-state
+                           (list 'defn 'linked-project-fixture-capture nil
+                               (linked-project-test-literal (linked-project-test-capture mode))) 30 nil nil)
+                    ".text\n.Llinked_project_listing:\n"
+                    "    stp x19,x20,[sp,#-64]!\n    str x30,[sp,#16]\n"
+                    "    mov x19,x0\n    mov x1,#0\n    mov x2,#0\n"
+                    "    bl .Llinked_boxed_30\n    cmp x0,#0\n    b.le 1f\n"
+                    "    mov x20,x0\n    mov x0,x19\n    adr x1,.Llinked_project_root\n"
+                    "    mov x2,#8\n    bl laxis_native_startup_literal_text\n    cmp x0,#0\n    b.le 1f\n"
+                    "    stp x0,x20,[sp,#24]\n    mov x0,x19\n    add x1,sp,#24\n"
+                    "    mov x2,#2\n    bl laxis_project_compile_module_set\n    cmp x0,#0\n    b.le 1f\n"
+                    "    mov x20,x0\n    mov x0,x19\n    bl .Llinked_project_reference\n"
+                    "    cmp x0,#0\n    b.le 1f\n    mov x2,x0\n    mov x1,x20\n    mov x0,x19\n"
+                    "    bl laxis_reader_native_value_eq\n    cmp x0,#0\n    b.lt 1f\n    mov x1,x0\n    mov x0,x19\n    bl laxis_reader_native_value_truth\n    cmp x0,#1\n    mov x0,#-52\n    csel x0,x20,x0,eq\n"
+                    "1:  ldr x30,[sp,#16]\n    ldp x19,x20,[sp],#64\n    ret\n"
+                    ".Llinked_project_root: .ascii \"main.lxp\"\n"
+                    ".Llinked_project_reference:\n")
+                ".Llinked_project_listing:\n")
+            "    adrp x1,.Llinked_project_bytes\n    add x1,x1,:lo12:.Llinked_project_bytes\n"
             "    ldr x2,=.Llinked_project_bytes_end-.Llinked_project_bytes\n"
             "    b laxis_native_startup_literal_text\n"
             ".Llinked_project_expected:\n    mov x0,#" (if (eq? mode "base") 42 60) "\n    ret\n"
             ".Llinked_project_debug:\n    mov x1,x0\n    adr x0,.Llinked_project_failure\n    b printf\n"
             ".Llinked_project_failure: .asciz \"Unexpected linked Project reply: %ld\\n\"\n"
             ".pushsection .rodata\n.Llinked_project_bytes:\n"
-            (apply text+ (map (fn (byte) (text+ "    .byte " byte "\n")) (text->codepoints (read-text-file listing))))
+            (apply text+ (map (fn (byte) (text+ "    .byte " byte "\n")) (text->codepoints (text-slice reference 0 (- (text-length reference) 1)))))
             ".Llinked_project_bytes_end:\n.popsection\n.section .note.GNU-stack,\"\",%progbits\n"))))
