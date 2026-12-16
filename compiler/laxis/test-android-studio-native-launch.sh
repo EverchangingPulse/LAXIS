@@ -66,6 +66,54 @@ if [[ ${1:-} == --native-record-lifetime ]]; then
     printf '%s\n' 'PASS: production record publish, failed reserve, tail boundary and reuse'
     exit 0
 fi
+if [[ ${1:-} == --stock-compact-build-cli ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-compact-build-cli LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" \
+        "$root/tests/native-named-project-workspace-unit.lxs" \
+        "$root/tests/native-condition-editor-run.lxs" \
+        "$root/tests/native-stock-console-managed-load.lxs" > "$work/verify.lxs"
+    project="$work/workspace/projects/cli"
+    mkdir -p -- "$project/src/lib"
+    "$bootstrap" call-task "$root/tests/native-stock-project-module-set.lxs" emit-stock-project-module-set-file scalar-project |
+        sed 's@src/main.lxs@src/lib/unit.lxs@g' > "$project/cli.lxp"
+    source=$'(+ 20 22)\n'
+    printf '%s' "$source" > "$project/src/lib/unit.lxs"
+    printf '(* 6 7)\n' > "$project/src/lib/assembly-only.lxs"
+    timeout 75 "$qemu" "$cli" studio-request "$work/workspace" switch-project cli '' \
+        build-selected projects/cli/src/lib/assembly-only.lxs "$source" \
+        build-selected projects/cli/src/lib/unit.lxs "$source" panel Console "$source" \
+        eval '(load "src/lib/unit.lxc")' "$source" eval '(+ 1 1)' "$source" > "$work/reply.lxd"
+    test -s "$work/workspace/build-asm/projects/cli/src/lib/unit.lxs/module.S"
+    test -s "$work/workspace/build-asm/projects/cli/src/lib/assembly-only.lxs/module.S"
+    test ! -e "$project/src/lib/assembly-only.lxc"
+    test -s "$project/src/lib/unit.lxc"
+    "$bootstrap" call-task "$work/verify.lxs" verify-stock-console-managed-load "$work/reply.lxd" build
+    managed="$root/integrated/managed"
+    while IFS= read -r unit; do
+        cat -- "$root/integrated/${unit%.lxc}.lxs"
+        printf '\n'
+    done < <(sed -nE 's/^\(load "([^"]+)"\)$/\1/p' "$root/integrated/load-compiler.lxs") > "$work/producer.lxs"
+    cat -- "$root/integrated/artifact-writer.lxs" "$managed/arm64-studio-scalar-tree.lxs" \
+        "$managed/arm64-aot-owned-catalog.lxs" "$root/tests/native-managed-console-verify-producer.lxs" >> "$work/producer.lxs"
+    "$bootstrap" call-task "$work/producer.lxs" emit-managed-console-test-image-at src/lib/unit.lxs "$source" |
+        while IFS= read -r byte; do
+            [[ -n "$byte" ]] || continue
+            [[ "$byte" =~ ^[0-9]{1,3}$ ]] && (( 10#$byte < 256 )) || exit 1
+            printf -v octal '\\%03o' "$byte"
+            printf '%b' "$octal"
+        done > "$work/expected.lxc"
+    cmp -- "$work/expected.lxc" "$project/src/lib/unit.lxc"
+    changed=$'(+ 20 23)\n'
+    printf '%s' "$changed" > "$project/src/lib/unit.lxs"
+    timeout 60 "$qemu" "$cli" studio-request "$work/workspace" switch-project cli '' panel Console "$changed" \
+        eval '(load "src/lib/unit.lxc")' "$changed" eval '(+ 1 1)' "$changed" > "$work/reply.lxd"
+    "$bootstrap" call-task "$work/verify.lxs" verify-stock-console-managed-load "$work/reply.lxd" stale
+    exit 0
+fi
 if [[ ${1:-} == --stock-console-managed-load ]]; then
     (( $# == 5 )) || { echo "Usage: $0 --stock-console-managed-load LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI ARM64_COMPILER_FIXTURE" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3")

@@ -67,3 +67,24 @@
                                 -61))))
                 -50))
         -51))
+
+; Only the build-owned Studio dispatch registers this target. It runs in
+; the UI owner, under the workspace request, not in the guest interpreter.
+(defn worker_console_managed_build ((ui :i64) (args :i64) (count :i64)) :i64
+    (if (if (= count 2) (word_buffer_valid args 2) 0)
+        (let ((project (word_buffer_get args 0 2)) (name (word_buffer_get args 1 2))
+              (arena (circular_session_arena ui)) (workspace (managed_console_workspace_fd ui)))
+            (let ((words (circular_session_words arena)))
+                (if (if (< -1 workspace)
+                        (if (= (cc_kind arena words project) 1) (= (cc_kind arena words name) 1) 0) 0)
+                    (let ((project_text (managed_console_text_view arena project))
+                          (name_text (managed_console_text_view arena name))
+                          (project_size (managed_console_text_size arena project))
+                          (name_size (managed_console_text_size arena name)))
+                        (let ((result (if (if (< 0 project_text) (< 0 name_text) 0)
+                                          (managed_console_project_publish workspace project_text project_size
+                                              name_text name_size)
+                                          -61)))
+                            (cc_box_scalar arena words 3 result)))
+                    -52)))
+        -51))

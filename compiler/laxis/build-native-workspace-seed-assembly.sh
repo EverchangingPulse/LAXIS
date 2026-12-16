@@ -3692,6 +3692,43 @@ fi
                 "1:  mov x0,#0\n2:  ret\n"))
         ""))
 
+(defn launch-stock-compact-build-definitions (forms)
+    (let ((original '(defn build-files (paths)
+                       (studio-asm-build-files paths (project-files) "Native ARM64 assembly preview (not linked).\n"
+                           "ARM64 assembly written (unlinked)" false profile))))
+        (arm64-require (= (length (filter (fn (form) (= form original)) forms)) 1)
+            "Stock compact Build expected exactly one matching entry")
+        (apply append (map (fn (form)
+            (if (= form original)
+                '((defn studio-build-selected-compact (path)
+                     (if (if (host-project-name? project)
+                             (if (text-prefix? path project-prefix) (text-suffix? path ".lxs") false)
+                             false)
+                         (let ((checked (ps-read (text+ project-prefix project ".lxp"))))
+                             (if (if (car checked)
+                                     (eq? (ps-field (at checked 1) 'name nil) project) false)
+                                 (let ((name (text+ (text-slice path (text-length project-prefix)
+                                                             (- (text-length path) 1)) "c")))
+                                     (let ((published (%studio-native-managed-console-build project name)))
+                                         (cond
+                                             ((= published 0)
+                                                 (do (set status (text+ "Assembly and compact artifact written: "
+                                                                    project-prefix name)) true))
+                                             ((= published -66) true)
+                                             (else
+                                                 (do (set status (text+ "Assembly written; compact artifact not published ("
+                                                                    published ")"))
+                                                     false)))))
+                                 true))
+                         true))
+                  (defn build-files (paths)
+                     (if (studio-asm-build-files paths (project-files)
+                             "Native ARM64 assembly preview (not linked).\n"
+                             "ARM64 assembly written (unlinked)" false profile)
+                         (if (= (length paths) 1) (studio-build-selected-compact (car paths)) true)
+                         false)))
+                (list form))) forms))))
+
 (defn launch-stock-project-module-set-definitions (forms)
     (let ((original '(defn studio-project-run-plan (root) (studio-project-run-plan-by root nil))))
         (arm64-require (= (length (filter (fn (form) (= form original)) forms)) 1)
@@ -4400,7 +4437,8 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
     (text+
         (if (launch-stock-project-module-set?)
             (apply text+ (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
-                '(%studio-compiled-console-eval %studio-native-managed-console-load))) "")
+                '(%studio-compiled-console-eval %studio-native-managed-console-load
+                  %studio-native-managed-console-build))) "")
         (apply text+ (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
             '(%studio-worker-owner %studio-worker-limit %studio-worker-configure
               %studio-worker-stats %studio-worker-run-batch %studio-worker-run-checkpoint-batch
@@ -4447,7 +4485,8 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                         '((managed_console_workspace_fd 1 "laxis_reader_session_owner_fd")
                           (managed_console_text_view 2 "laxis_arena_text_view")
                           (managed_console_text_size 2 "laxis_native_text_size")
-                          (managed_console_project_load 6 "laxis_reader_managed_console_project_load"))
+                          (managed_console_project_load 6 "laxis_reader_managed_console_project_load")
+                          (managed_console_project_publish 5 "laxis_reader_managed_console_project_publish"))
                         nil)
                     (if (launch-window-console?) (window-console-worker-imports) nil)
                     (if (launch-window-preview-owner?) (window-preview-selected-worker-imports) nil)
@@ -4797,7 +4836,9 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                             (cond
                                 ((launch-project-named-native-run?) (project-profile-select-boxed definitions true))
                                 ((launch-project-compile-only?) (project-compile-only-select-boxed definitions))
-                                ((launch-stock-project-module-set?) (launch-stock-project-module-set-definitions definitions))
+                                ((launch-stock-project-module-set?)
+                                    (launch-stock-compact-build-definitions
+                                        (launch-stock-project-module-set-definitions definitions)))
                                 (else definitions))
                             assets?) bindings
                         (append (launch-scalar-groups)

@@ -1111,6 +1111,7 @@
         ((eq? name '%studio-worker-run-checkpoint-batch) '("worker_run_checkpoint_batch" 3 "laxis_reader_checkpoint_console_batch_guest_run"))
         ((eq? name '%studio-program-run) '("program_run" 2 "laxis_reader_worker_program_guest_run"))
         ((eq? name '%studio-compiled-console-eval) '("compiled_console_eval" 3 "laxis_reader_worker_console_compiled_eval"))
+        ((eq? name '%studio-native-managed-console-build) '("native_managed_console_build" 2 "laxis_reader_worker_console_managed_build"))
         ((eq? name '%studio-native-managed-console-load) '("native_managed_console_load" 1 "laxis_reader_worker_console_managed_load"))
         ((eq? name '%studio-owned-console-eval) '("owned_console_eval" 2 "laxis_reader_worker_console_guest_eval"))
         ((eq? name '%studio-owned-console-retire) '("owned_console_retire" 0 "laxis_reader_worker_console_guest_retire"))

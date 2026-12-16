@@ -21,6 +21,10 @@
                     "compiled file or its saved source was not found"))
                 (assert-equal false (text-contains?
                     (condition-editor-console (at rows 5)) "\n42\n")))
+            ((eq? variant "build")
+                (assert-equal 6 (length rows))
+                (assert-equal true (condition-editor-ends-with?
+                    (condition-editor-console (at rows 4)) "\n42\n")))
             (else (error "unknown stock Console load test")))
         (assert-equal true (condition-editor-ends-with?
             (condition-editor-console (at rows (- (length rows) 1))) "\n2\n"))
