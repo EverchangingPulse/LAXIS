@@ -1,6 +1,40 @@
 #!/usr/bin/env bash
 # Offline extraction and direct ARM64 lowering of a build-owned Studio seed.
 set -euo pipefail
+# The compiler object is the native source-to-listing service only.
+if [[ ${1:-} == --condition-compiler-object ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --condition-compiler-object LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    out=$(realpath -- "$(dirname -- "$3")")/$(basename -- "$3")
+    [[ -x "$bootstrap" && ! -L "$out" && ( ! -e "$out" || -f "$out" ) ]] || exit 2
+    work=$(mktemp -d)
+    pending=
+    trap 'rm -rf -- "$work"; if [[ -n "$pending" ]]; then rm -f -- "$pending"; fi' EXIT
+    integrated="$root/integrated"
+    managed="$integrated/managed"
+    {
+        while IFS= read -r unit; do
+            cat -- "$integrated/${unit%.lxc}.lxs"
+            printf '\n'
+        done < <(sed -nE 's/^\(load "([^"]+)"\)$/\1/p' "$integrated/load-compiler.lxs")
+        for unit in closed-boxed-startup closed-callbacks closed-startup closed-source-units \
+            standalone-reader-backend standalone-i64-decisions standalone-workspace \
+            independent-ir-program boxed-restart-abi-emitter boxed-compiler-source-pack; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$integrated/boxed-condition-profile.lxs" "$integrated/boxed-condition-profile-build.lxs" \
+            "$managed/arm64-studio-condition-compiler-object.lxs"
+    } > "$work/compiler.lxs"
+    pending=$(mktemp --tmpdir="$(dirname -- "$out")" .laxis-condition-XXXXXXXX)
+    "$bootstrap" call-task "$work/compiler.lxs" emit-studio-condition-compiler-object \
+        "$root/android-runtime/studio_boxed_selection_catalogue.lxd" "$managed" \
+        "$integrated/boxed-condition-profile.lxs" > "$pending"
+    test -s "$pending"
+    mv -fT -- "$pending" "$out"
+    pending=
+    exit 0
+fi
 # Build only the opt-in, directly linked starter runner. The explicitly chosen
 # offline bootstrap executes the LAXIS compiler sources for this generation;
 # it is not linked into, nor invoked by, the resulting executable.

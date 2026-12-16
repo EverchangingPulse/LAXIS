@@ -1,0 +1,85 @@
+; The compiler receives a form selected from the actual reader. Invalid
+; sources produce no listing; no caller can provide assembly.
+(defn condition-profile-compiler-declaration ()
+    '(defn condition-profile-compile-source (source)
+         (let ((parsed (studio-source-forms source)))
+             (if (car parsed)
+                 (let ((rows (at parsed 1)))
+                     (if (= (length rows) 1)
+                         (let ((form (at (car rows) 2)))
+                             (if (arm64-condition-profile-source? form)
+                                 (arm64-condition-profile-listing form) nil))
+                         nil))
+                 nil))))
+
+(defn condition-profile-dependency-names (node pool todo)
+    (if (cons? node)
+        (if (eq? (car node) 'quote) todo
+            (condition-profile-dependency-names (cdr node) pool
+                (condition-profile-dependency-names (car node) pool todo)))
+        (if (if (symbol? node) (sorted-dictionary-contains? pool node) false)
+            (if (arm64-control-name-member? node todo) todo (cons node todo))
+            todo)))
+
+(defn condition-profile-definition-closure (todo pool out)
+    (if (null? todo) (reverse out)
+        (let ((name (car todo)))
+            (if (sorted-dictionary-contains? pool name)
+                (let ((def (sorted-dictionary-get pool name))
+                      (left (sorted-dictionary-remove pool name)))
+                    (condition-profile-definition-closure
+                        (condition-profile-dependency-names (cdr (cdr def)) left (cdr todo))
+                        left (cons def out)))
+                (condition-profile-definition-closure (cdr todo) pool out)))))
+
+(defn condition-profile-lexical-map (node)
+    ; Scope this borrowed helper directly rather than registering a new
+    ; Studio-wide callable table entry for its single map callback.
+    (if (cons? node)
+        (if (eq? (car node) 'quote) node
+            (if (arm64-phase-form? node 'map 3)
+                (if (eq? (at node 1) 'arm64-boxed-parameter-annotation)
+                    '(map (fn (spec) (arm64-boxed-parameter-annotation spec)) raw)
+                    (cons (condition-profile-lexical-map (car node))
+                          (condition-profile-lexical-map (cdr node))))
+                (cons (condition-profile-lexical-map (car node))
+                      (condition-profile-lexical-map (cdr node)))))
+        node))
+
+(defn condition-profile-native-definitions (catalogue managed profile extras root)
+    (let ((forms (append (condition-profile-read profile) (cons (condition-profile-compiler-declaration) extras)))
+          (pool (sorted-dictionary)))
+        (for/list ((source-unit '("bits" "lane" "standalone-reader-backend" "closed-source-units" "closed-startup"
+                           "closed-boxed-startup" "closed-phase" "require" "control-name-member?"
+                           "control-syntax-name?" "control-global-name?" "independent-ir-program" "standalone-i64-decisions" "standalone-workspace")))
+            (set forms (append forms (condition-profile-read (text+ managed "/arm64-" source-unit ".lxs")))))
+        (for/list ((name (read (read-text-file catalogue)))) (condition-profile-form name forms))
+        (for/list ((def forms))
+            (if (if (cons? def) (eq? (car def) 'defn) false)
+                (set pool (sorted-dictionary-set pool (at def 1)
+                    (if (eq? (at def 1) 'arm64-boxed-linked-entry-with-policy)
+                        (condition-profile-lexical-map def) def))) false))
+        (set pool (sorted-dictionary-set pool 'arm64-boxed-circular-primitive
+             '(defn arm64-boxed-circular-primitive (name) nil)))
+        (condition-profile-definition-closure (list root) pool nil)))
+
+; Compile only the reader-selected native service, not a harness entry.
+(defn emit-studio-condition-compiler-object (catalogue managed profile)
+    (let ((defs (condition-profile-native-definitions
+                     catalogue managed profile nil 'condition-profile-compile-source)))
+        (let ((wide (filter (fn (row) (< 8 (at row 1))) (arm64-restart-abi-targets defs 9000))))
+            (let ((packed (map (fn (def) (launch-boxed-selection-pack-definition def wide)) defs)))
+                (let ((targets (arm64-restart-abi-targets packed 9000)))
+                    (list true (text+
+                        (apply text+ (map (fn (def)
+                            (let ((name (at def 1)))
+                                (try
+                                    (arm64-boxed-linked-entry-with-state def
+                                        (at (arm64-boxed-target name targets) 2)
+                                        targets '(("%studio-workspace-capability" 12)))
+                                    (catch condition failure
+                                        (error (text+ name ": " (ex-message failure))))))) packed))
+                        (arm64-restart-abi-alias "laxis_aot_condition_compile_source"
+                            (arm64-restart-abi-boxed-target targets 'condition-profile-compile-source))
+                        ".hidden laxis_aot_condition_compile_source\n"
+                        ".section .note.GNU-stack,\"\",%progbits\n")))))))

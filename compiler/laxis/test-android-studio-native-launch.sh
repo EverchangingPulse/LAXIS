@@ -151,8 +151,9 @@ if [[ ${1:-} == --condition-outer-owner-object ]]; then
     fi
     exit 0
 fi
-if [[ ${1:-} == --production-condition-profile || ${1:-} == --condition-compile-snapshot ]]; then
-    (( $# == 5 )) || { echo "Usage: $0 --production-condition-profile STUDIO_BUILD LLVM_BIN QEMU_AARCH64 LAXIS_BOOTSTRAP" >&2; exit 2; }
+if [[ ${1:-} == --production-condition-profile || ${1:-} == --condition-compile-snapshot ||
+      ${1:-} == --condition-product-compiler ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --production-condition-profile|--condition-compile-snapshot|--condition-product-compiler STUDIO_BUILD LLVM_BIN QEMU_AARCH64 LAXIS_BOOTSTRAP" >&2; exit 2; }
     build=$(realpath -- "$2"); llvm=$(realpath -- "$3")
     qemu=$(realpath -- "$4"); bootstrap=$(realpath -- "$5")
     work=$(mktemp -d)
@@ -171,8 +172,48 @@ if [[ ${1:-} == --production-condition-profile || ${1:-} == --condition-compile-
         done
         cat -- "$integrated/boxed-restart-link-plan.lxs" "$integrated/boxed-restart-text-words.lxs" \
             "$integrated/boxed-condition-profile.lxs" "$integrated/boxed-condition-profile-build.lxs" \
+            "$integrated/managed/arm64-studio-condition-compiler-object.lxs" \
             "$root/tests/native-condition-profile-proof-emitter.lxs"
     } > "$work/compiler.lxs"
+    if [[ $1 == --condition-product-compiler ]]; then
+        managed="$integrated/managed"
+        bash "$root/build-native-workspace-seed-assembly.sh" --condition-compiler-object \
+            "$bootstrap" "$work/product-source.lxd"
+        clang="$llvm/aarch64-linux-android26-clang"
+        "$clang" -c -x assembler "$work/product-source.lxd" -o "$work/product-source.lxc"
+        symbols=$("$llvm/llvm-readelf" --symbols --wide "$work/product-source.lxc")
+        awk '$8 == "laxis_aot_condition_compile_source" && $6 == "HIDDEN" && $7 != "UND" { found = 1 }
+            END { exit !found }' <<< "$symbols"
+        ! grep -Eq 'laxis_test_owner_|laxis_condition_fixture_source' <<< "$symbols"
+
+        "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-build-helpers \
+            "$integrated/boxed-restart-link-plan.lxs" "$managed/arm64-boxed-restart-abi-emitter.lxs" \
+            > "$work/qualified.lxs"
+        cat -- "$work/qualified.lxs" >> "$work/compiler.lxs"
+        "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-record-proof \
+            "$integrated/boxed-restart-link-plan.lxs" "$integrated/boxed-condition-profile-build.lxs" \
+            "$work/qualified.lxs" "$runtime/native_boxed_condition_producer.lxs" \
+            "$integrated/boxed-condition-profile.lxs" "$managed" > "$work/record.lxd"
+        "$bootstrap" call-task "$work/compiler.lxs" emit-condition-profile-record-runner no |
+            sed 's/bl laxis_condition_fixture_source$/bl laxis_aot_condition_compile_source/' > "$work/runner.lxd"
+        archives=(liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a
+            liblaxis_studio_seed_joint_run.a liblaxis_android_data_activation.a
+            liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a
+            liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a
+            liblaxis_studio_seed_boxed_restart_abi_relocations.a liblaxis_android_loader_frames.a)
+        for i in "${!archives[@]}"; do
+            archives[$i]="$build/${archives[$i]}"
+            test -s "${archives[$i]}"
+        done
+        "$clang" -static -Wl,--no-undefined,--gc-sections,--strip-debug,-z,max-page-size=16384 \
+            -Wl,--wrap=laxis_studio_launch_services \
+            -x assembler "$work/runner.lxd" "$work/record.lxd" \
+            -x none "$work/product-source.lxc" "$root/standalone-proof/bionic-test-tls.S" \
+            -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/product.lxc"
+        timeout 30 "$qemu" "$work/product.lxc"
+        printf 'PASS: Native Conditions compiler emits exact listing and metadata twice; malformed source leaves output untouched\n'
+        exit 0
+    fi
     if [[ $1 == --condition-compile-snapshot ]]; then
         cat -- "$integrated/managed/arm64-boxed-compiler-source-pack.lxs" \
             "$root/tests/native-condition-outer-owner-emitter.lxs" >> "$work/compiler.lxs"
