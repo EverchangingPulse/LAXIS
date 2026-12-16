@@ -57,3 +57,49 @@
                         (named-native-test-bytes "paired_wrong_name" paired-wrong-name)
                         (named-native-test-bytes "bad_padding" bad-padding)
                         (named-native-test-bytes "paired_bad_padding" paired-bad-padding))))))))
+(defn named-link-unit-check (image packet expected)
+    (text+
+        "    adr x0,.Lnamed_" image "\n    mov x1,#366\n"
+        "    adr x2,.Lnamed_" packet "\n    mov x3,#476\n"
+        "    adr x4,.Lplan\n    bl laxis_reader_project_named_link_geometry\n"
+        "    mov x9,#" expected "\n    cmp x0,x9\n    b.ne .Lfailed\n"
+        "    add x19,x19,#1\n"))
+
+(defn named-link-unit-value (slot expected)
+    (text+ "    adr x9,.Lplan\n    ldr x10,[x9,#" (* slot 8) "]\n"
+           "    mov x9,#" expected "\n    cmp x9,x10\n    b.ne .Lfailed\n"
+           "    add x19,x19,#1\n"))
+
+(defn native-named-link-unit (image-path packet-path)
+    (let ((image (read (text+ "(" (read-text-file image-path) ")")))
+          (packet (read (text+ "(" (read-text-file packet-path) ")"))))
+        (list true (text+
+            ".text\n.global _start\n_start:\n    mov x19,#1\n"
+            (named-link-unit-check "image" "packet" 0)
+            (named-link-unit-value 0 91)
+            (named-link-unit-value 1 9)
+            (named-link-unit-value 2 1)
+            (named-link-unit-value 3 0)
+            (named-link-unit-value 4 254)
+            (named-link-unit-value 5 28)
+            (named-link-unit-value 6 4)
+            (named-link-unit-value 7 1)
+            (named-link-unit-value 8 1)
+            (named-link-unit-check "bad_slot" "paired_slot" -52)
+            (named-link-unit-check "bad_result" "paired_result" -52)
+            (named-link-unit-check "image" "paired_slot" -52)
+            ; Neither immutable member can serve as private output scratch.
+            "    adr x0,.Lnamed_image\n    mov x1,#366\n"
+            "    adr x2,.Lnamed_packet\n    mov x3,#476\n    mov x4,x2\n"
+            "    bl laxis_reader_project_named_link_geometry\n"
+            "    cmn x0,#52\n    b.ne .Lfailed\n    add x19,x19,#1\n"
+            (named-link-unit-check "image" "packet" 0)
+            (named-link-unit-value 4 254)
+            "    mov x19,#0\n.Lfailed:\n    mov x0,x19\n    mov x8,#93\n    svc #0\n"
+            ".data\n.balign 8\n.Lplan: .skip 72\n"
+            (named-native-test-bytes "image" image)
+            (named-native-test-bytes "packet" packet)
+            (named-native-test-bytes "bad_slot" (named-native-test-change image 51 0))
+            (named-native-test-bytes "paired_slot" (named-native-test-change packet 161 0))
+            (named-native-test-bytes "bad_result" (named-native-test-change image 186 4))
+            (named-native-test-bytes "paired_result" (named-native-test-change packet 296 4))))))
