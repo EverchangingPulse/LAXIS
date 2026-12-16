@@ -17,3 +17,7 @@
 (defn verify-stock-editor-dictionary-lookup (reply)
     (verify-stock-editor-results reply '("23" "true" "17" "true")
         "Stock Editor Run: native dictionary hit, miss, optional default and stored nil"))
+
+(defn verify-stock-editor-single-map (reply)
+    (verify-stock-editor-results reply '("(3 4)" "(5 6)" "true")
+        "Stock Editor Run: native single-list map, captures and empty input"))

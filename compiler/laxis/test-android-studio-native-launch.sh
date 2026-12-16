@@ -1264,7 +1264,7 @@ if [[ ${1:-} == --native-decimal-reader-bits ]]; then
     exit 0
 fi
 
-if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionary-lookup ]]; then
+if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionary-lookup || ${1:-} == --stock-editor-single-map ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --stock-editor-list-access LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
@@ -1279,6 +1279,11 @@ if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionar
         verifier=verify-stock-editor-dictionary-lookup
         expressions=('(dictionary-get (dictionary 2 23) 2)' '(null? (dictionary-get (dictionary 2 23) 1))'
             '(dictionary-get (dictionary) 2 17)' '(null? (dictionary-get (dictionary 2 nil) 2 17))')
+    elif [[ $1 == --stock-editor-single-map ]]; then
+        verifier=verify-stock-editor-single-map
+        expressions=('(map (fn (x) (+ x 2)) (list 1 2))'
+            '(let ((n 4)) (map (fn (x) (+ x n)) (list 1 2)))'
+            '(null? (map (fn (x) (error "not called")) (list)))')
     else
         verifier=verify-stock-editor-list-access
         expressions=('(at (list 8 9) 1)' '(car (list 8 9))' '(cdr (list 8 9))'

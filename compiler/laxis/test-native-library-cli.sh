@@ -1663,6 +1663,35 @@ if [[ ${1:-} == --verify-native-float-literal ]]; then
     printf '%s\n' 'PASS: saved ARM64 uses the exact binary64 literal and rejects stale source'
     exit 0
 fi
+if [[ ${1:-} == --verify-native-single-map-cli ]]; then
+    (( $# == 3 )) || { echo 'Usage: --verify-native-single-map-cli CLI QEMU' >&2; exit 2; }
+    runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/temporary"
+    export TMPDIR="$work/temporary"
+    cd "$work"
+    check_native_map() {
+        local name="$1" source="$2" expected="$3" actual
+        printf '%s\n' "$source" > "$name.lxs"
+        timeout 35 "${runner[@]}" compile-native "$name.lxs" "$name.lxc"
+        actual=$(timeout 35 "${runner[@]}" run-compiled "$name.lxs" "$name.lxc")
+        [[ $actual == "$expected" ]] || {
+            printf 'Map %s: expected %s, got %s\n' "$name" "$expected" "$actual" >&2
+            exit 1
+        }
+    }
+    check_native_map order '(map (fn (x) (+ x 2)) (list 1 2))' '[3,4]'
+    check_native_map capture '(let ((n 4)) (map (fn (x) (+ x n)) (list 1 2)))' '[5,6]'
+    check_native_map empty '(null? (map (fn (x) (error "not called")) (list)))' true
+    printf '%s\n' '(map (fn (x) x) (cons 1 2))' > improper.lxs
+    timeout 35 "${runner[@]}" compile-native improper.lxs improper.lxc
+    status=0
+    timeout 35 "${runner[@]}" run-compiled improper.lxs improper.lxc > refused.out 2> refused.err || status=$?
+    [[ $status == 1 && ! -s refused.out && -s refused.err ]]
+    printf '%s\n' 'PASS: saved native single-list map preserves order, captures and empty inputs'
+    exit 0
+fi
 if [[ ${1:-} == --verify-native-dictionary-lookup-cli ]]; then
     (( $# == 3 )) || { echo 'Usage: --verify-native-dictionary-lookup-cli CLI QEMU' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")

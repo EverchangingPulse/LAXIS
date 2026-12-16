@@ -95,7 +95,7 @@
 
 (defn arm64-restart-abi-import-table-named (indexed address-name arity-name)
     (let ((imports (arm64-restart-link-imports)) (i 0))
-        (arm64-require (if (= (length imports) 42) true (= (length imports) 64))
+        (arm64-require (if (= (length imports) 42) true (= (length imports) 65))
             "Incompatible boxed restart import count")
         ; A build without the Studio random owner has no address to admit.
         (text+ (if (< 47 (length imports)) ".weak laxis_native_studio_random_value\n" "")

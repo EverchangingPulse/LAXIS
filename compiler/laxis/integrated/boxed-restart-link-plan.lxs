@@ -67,7 +67,8 @@
       ("laxis_reader_native_pred_list" 2 60)
       ("laxis_reader_native_dictionary_from_pairs" 2 61)
       ("laxis_reader_native_dictionary_get" 3 62)
-      ("laxis_reader_native_dictionary_get_default" 4 63)))
+      ("laxis_reader_native_dictionary_get_default" 4 63)
+      ("laxis_reader_native_map_list" 3 64)))
 
 (defn arm64-restart-find-import (name remaining)
     (if (null? remaining) nil
