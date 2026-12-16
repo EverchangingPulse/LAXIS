@@ -50,3 +50,28 @@
                             (let ((cleared (project_named_plan_clear scratch 0))) result)))
                     -52)))
         -52))
+
+; Use only the fixed Studio snapshot reader. The snapshot is the same boxed
+; argument that was copied to the child, not a row list supplied by a caller.
+; A positive result is a compile-only status, not a grant to execute.
+(defn project_named_fresh_status ((context :i64) (owner :i64)
+                                 (generation :i64) (capture :i64)) :i64
+    (let ((verified (project_named_verify_current context owner generation)))
+        (if (= verified 0)
+            (let ((fresh (project_named_snapshot_fresh owner capture)))
+                (if (= (project_compiler_discoverable context owner generation) 1)
+                    (if (= fresh 1) 2 (if (= fresh 0) 3 -52))
+                    -52))
+            verified)))
+
+; Still inside project_profile_enter, before that function revokes the
+; request nonce. Always drain once a retained context has been acquired.
+(defn project_named_stage_compile_only ((owner :i64) (fd :i64) (project :i64)
+                                        (generation :i64) (capture :i64) (stat :i64)) :i64
+    (let ((context (project_retained_context owner fd project generation stat)))
+        (if (< context 0) context
+            (let ((compiled (project_compiler_request context owner fd project generation capture)))
+                (let ((status (if (= compiled 1)
+                                  (project_named_fresh_status context owner generation capture)
+                                  compiled)))
+                    (project_retained_before_reply owner status))))))

@@ -15,19 +15,22 @@
 ; These are the definitions selected in place of stock
 ; studio-project-run-plan, not additions to the default runtime namespace.
 (defn project-compile-only-boxed-declarations ()
-    '((defn studio-project-compile-only-result (snapshot)
+    '((defn studio-project-compile-only-snapshot-fresh? (snapshot)
+         (if (car snapshot) (studio-project-input-fresh? (at snapshot 3)) false))
+      (defn studio-project-compile-only-result (snapshot)
          (let ((root (ps-root)))
              (let ((result (studio-owned-project-compile-only root snapshot)))
-                 (if (= result 1)
-                     ; The native lease verified and drained its immutable
-                     ; result. The enclosing dispatch still holds the Studio
-                     ; lock and its active workspace descriptor, but another
-                     ; process may have changed a saved file during compilation.
-                     (if (if (eq? root (ps-root))
-                             (studio-project-input-fresh? (at snapshot 3)) false)
-                         (list false "Project compiled for verification only; not run.")
-                         (list false "Project inputs changed during compile-only verification; not run."))
-                     (list false "Project compile-only verification refused.")))))
+                 (cond
+                     ((= result 2) (list false "Project compiled for verification only; not run."))
+                     ((= result 3) (list false "Project inputs changed during compile-only verification; not run."))
+                     ((= result 1)
+                         ; The scalar profile still verifies freshness after
+                         ; draining. The named profile does it under its lease.
+                         (if (if (eq? root (ps-root))
+                                 (studio-project-compile-only-snapshot-fresh? snapshot) false)
+                             (list false "Project compiled for verification only; not run.")
+                             (list false "Project inputs changed during compile-only verification; not run.")))
+                     (else (list false "Project compile-only verification refused."))))))
       (defn studio-project-run-plan (root)
          (studio-project-run-plan-by root (fn (snapshot) (studio-project-compile-only-result snapshot))))))
 
@@ -64,11 +67,19 @@
 ; The existing boxed declaration lowering matches named entries by index.
 ; Both labels below are generated for this selected profile, never accepted
 ; from the workspace. The compile bridge preserves env/argv/arity registers.
-(defn project-compile-only-boxed-aliases (compile-index root-index)
+(defn project-compile-only-boxed-aliases (compile-index root-index freshness-index)
     (text+
         ".text\n.Llinked_boxed_" compile-index ":\n    b laxis_reader_project_profile_boxed_compile_only\n"
         ".global laxis_project_profile_current_root\n.hidden laxis_project_profile_current_root\n"
-        ".set laxis_project_profile_current_root,.Llinked_boxed_" root-index "\n"))
+        ".set laxis_project_profile_current_root,.Llinked_boxed_" root-index "\n"
+        ".p2align 2\n.global laxis_project_named_snapshot_fresh\n.hidden laxis_project_named_snapshot_fresh\n"
+        ".type laxis_project_named_snapshot_fresh,%function\nlaxis_project_named_snapshot_fresh:\n"
+        "    stp x19,x30,[sp,#-32]!\n    mov x19,x0\n    str x1,[sp,#16]\n"
+        "    add x1,sp,#16\n    mov x2,#1\n    bl .Llinked_boxed_" freshness-index "\n"
+        "    cmp x0,#0\n    b.lt 1f\n    mov x1,x0\n    mov x0,x19\n"
+        "    bl laxis_reader_native_value_truth\n    b 2f\n"
+        "1:  mov x0,#-52\n2:  ldp x19,x30,[sp],#32\n    ret\n"
+        ".size laxis_project_named_snapshot_fresh,.-laxis_project_named_snapshot_fresh\n"))
 
 (defn project-compile-only-select-boxed (forms)
     (apply append (map (fn (form)
@@ -130,15 +141,17 @@
 
 (defn project-compile-only-picked-boxed-targets (targets)
     (let ((initial (arm64-boxed-target 'studio-owned-project-compile-only targets))
-          (root (arm64-boxed-target 'ps-root targets)))
+          (root (arm64-boxed-target 'ps-root targets))
+          (freshness (arm64-boxed-target 'studio-project-compile-only-snapshot-fresh? targets)))
         (arm64-require (not (null? root)) "Project compile-only profile requires its compiled ps-root")
+        (arm64-require (not (null? freshness)) "Project compile-only profile requires its compiled freshness predicate")
         (arm64-require (null? initial) "Duplicate private Project compile-only ABI target")
         (let ((bridge (project-compile-only-bridge-target)))
             (let ((index (at bridge 2)))
                 (arm64-require (null? (filter (fn (target) (= (at target 2) index)) targets))
                     "Project compile-only ABI label overlaps another definition")
                 (list (append targets (list bridge))
-                    (project-compile-only-boxed-aliases index (at root 2)))))))
+                    (project-compile-only-boxed-aliases index (at root 2) (at freshness 2)))))))
 
 (defn project-compile-only-named-stage (forms)
     (apply append (map (fn (form)
@@ -147,6 +160,10 @@
                 ((arm64-control-name-member? name
                     '(project_stage_scratch_bytes project_stage_verify_receipt managed_set_live_generation))
                     nil)
+                ((eq? name 'project_stage_compile_only)
+                    '((defn project_stage_compile_only ((owner :i64) (fd :i64) (project :i64)
+                                                       (generation :i64) (capture :i64) (stat :i64)) :i64
+                        (project_named_stage_compile_only owner fd project generation capture stat))))
                 ((eq? name 'project_stage_scratch_close)
                     ; The named verifier borrows the sealed pair in place. It
                     ; never allocates a scalar scratch map.
@@ -165,11 +182,12 @@
         forms)))
 
 (defn project-compile-only-named-imports ()
-    (map (fn (row)
+    (cons '(project_named_snapshot_fresh 2 "laxis_project_named_snapshot_fresh")
+        (map (fn (row)
         (if (eq? (car row) 'project_stage_compile)
             '(project_stage_compile_named 3 "laxis_project_compile_copied_named_pair")
             row))
-        (project-compile-only-imports)))
+            (project-compile-only-imports))))
 
 ; Private object only; owner, compiler object, boxed selector and launcher
 ; remain distinct targets. Helpers here are the exact low-level ABI (u8
