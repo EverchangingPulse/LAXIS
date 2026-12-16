@@ -1,0 +1,115 @@
+; Normalized base-256 division for comparable unsigned magnitudes. Normalizing
+; guarantees the high divisor octet is at least 128. Each quotient digit is
+; guessed from the high two bytes, corrected, and committed once.
+(defn quotient_significant_width ((bytes :i64) (width :i64)) :i64
+    (if (= width 0) 0
+        (if (= (native_big_load bytes (- width 1)) 0)
+            (quotient_significant_width bytes (- width 1)) width)))
+
+(defn quotient_scale ((bytes :i64) (width :i64) (index :i64)
+                      (factor :i64) (carry :i64)) :i64
+    (if (= index width) carry
+        (let ((next (+ (* factor (native_big_load bytes index)) carry)))
+            (let ((stored (native_big_store bytes index (bit-and next 255))))
+                (quotient_scale bytes width (+ index 1) factor (byte-carry next))))))
+
+(defn quotient_correct ((guess :i64) (residue :i64) (top :i64)
+                        (next :i64) (third :i64)) :i64
+    (if (if (< residue 256) (< (+ (* residue 256) third) (* guess next)) 0)
+        (quotient_correct (- guess 1) (+ residue top) top next third) guess))
+
+(defn quotient_digit_guess ((dividend :i64) (divisor :i64) (j :i64) (n :i64)) :i64
+    (let ((top (native_big_load divisor (- n 1))) (next (native_big_load divisor (- n 2)))
+          (high (native_big_load dividend (+ j n)))
+          (middle (native_big_load dividend (- (+ j n) 1)))
+          (third (native_big_load dividend (- (+ j n) 2))))
+        (let ((double (+ (* high 256) middle)))
+            (let ((raw (word_div double top)))
+                (let ((guess (if (< 255 raw) 255 raw)))
+                    (quotient_correct guess (- double (* guess top)) top next third))))))
+
+(defn quotient_subtract ((dividend :i64) (divisor :i64) (j :i64)
+                         (n :i64) (i :i64) (guess :i64) (carry :i64)) :i64
+    (let ((index (+ j i)))
+        (if (= i n)
+            (let ((top (- (native_big_load dividend index) carry)))
+                (let ((stored (native_big_store dividend index (bit-and top 255)))) (< top 0)))
+            (let ((term (+ (* guess (native_big_load divisor i)) carry)))
+                (let ((delta (- (native_big_load dividend index) (bit-and term 255))))
+                    (let ((stored (native_big_store dividend index (bit-and delta 255))))
+                        (quotient_subtract dividend divisor j n (+ i 1) guess
+                            (+ (byte-carry term) (< delta 0)))))))))
+
+(defn quotient_add_back ((dividend :i64) (divisor :i64) (j :i64)
+                         (n :i64) (i :i64) (carry :i64)) :i64
+    (let ((index (+ j i)))
+        (if (= i n)
+            (native_big_store dividend index (bit-and (+ (native_big_load dividend index) carry) 255))
+            (let ((sum (+ (+ (native_big_load dividend index) (native_big_load divisor i)) carry)))
+                (let ((stored (native_big_store dividend index (bit-and sum 255))))
+                    (quotient_add_back dividend divisor j n (+ i 1) (byte-carry sum)))))))
+
+(defn quotient_digits ((dividend :i64) (divisor :i64) (result :i64)
+                       (j :i64) (n :i64)) :i64
+    (if (< j 0) 0
+        (let ((guess (quotient_digit_guess dividend divisor j n)))
+            (let ((borrow (quotient_subtract dividend divisor j n 0 guess 0)))
+                (let ((corrected (if borrow (quotient_add_back dividend divisor j n 0 0) 0))
+                      (stored (native_big_store result j (- guess borrow))))
+                    (quotient_digits dividend divisor result (- j 1) n))))))
+
+(defn quotient_box ((env :i64) (bytes :i64) (width :i64) (negative :i64)) :i64
+    (let ((signed (if negative (product_negate bytes 0 width 1) 0)))
+        (native_big_box env bytes (native_big_normal_width bytes width))))
+
+(defn quotient_box_small_dividend ((env :i64) (a :i64) (m :i64)
+                                   (mode :i64) (signs :i64)) :i64
+    (if mode (quotient_box env a (+ m 1) (bit-and signs 1))
+        (let ((cleared (native_big_store a 0 0))) (native_big_box env a 1))))
+
+(defn quotient_normalized ((env :i64) (a :i64) (b :i64) (m :i64) (n :i64)
+                            (mode :i64) (signs :i64)) :i64
+    (let ((positions (+ (- m n) 1)))
+        ; Count one subtraction and one possible add-back per position, plus
+        ; setup and remainder rescaling. No implicit increase of the cap.
+        (if (< (+ (* positions (+ (* 2 n) 8)) (* 2 (+ m n))) 262145)
+            (let ((result (native_big_buffer (+ positions 1)))
+                  (factor (word_div 256 (+ (native_big_load b (- n 1)) 1))))
+                (if (= result 0) -53
+                    (native_big_release result
+                        (let ((b_carry (quotient_scale b n 0 factor 0))
+                              (a_carry (quotient_scale a m 0 factor 0))
+                              (sign_byte (native_big_store result positions 0)))
+                            (if (= b_carry 0)
+                                (let ((stored (native_big_store a m a_carry)))
+                                    (let ((written (quotient_digits a b result (- positions 1) n)))
+                                        (if mode
+                                            (let ((rest (division_word_digits a factor (- n 1) 0))
+                                                  (top (native_big_store a n 0)))
+                                                (if (= rest 0)
+                                                    (quotient_box env a (+ n 1) (bit-and signs 1)) -52))
+                                            (quotient_box env result (+ positions 1)
+                                                (bit-xor (bit-and signs 1) (< 1 signs))))))
+                                -52)))))
+            -53)))
+
+(defn quotient_large_magnitudes ((env :i64) (a :i64) (b :i64) (aw :i64) (bw :i64)
+                                  (mode :i64) (signs :i64)) :i64
+    (let ((m (quotient_significant_width a aw)) (n (quotient_significant_width b bw)))
+        (if (< m n) (quotient_box_small_dividend env a m mode signs)
+            (if (< 1 n) (quotient_normalized env a b m n mode signs) -52))))
+
+(defn quotient_large_load ((env :i64) (left :i64) (right :i64) (lw :i64)
+                           (rw :i64) (kinds :i64) (mode :i64)) :i64
+    (let ((aw (+ lw 1)) (bw (+ rw 1)))
+        (let ((a (native_big_buffer aw)) (b (native_big_buffer bw)))
+            (native_big_release a (native_big_release b
+                (if (if (= a 0) 0 (< 0 b))
+                    (let ((arena (native_arena env)) (left_word (bit-and kinds 1))
+                          (right_word (< 1 kinds)))
+                        (let ((na (< 127 (native_big_digit arena left left_word (- lw 1))))
+                              (nb (< 127 (native_big_digit arena right right_word (- rw 1)))))
+                            (let ((loaded_a (product_magnitude arena left left_word a 0 aw na na))
+                                  (loaded_b (product_magnitude arena right right_word b 0 bw nb nb)))
+                                (quotient_large_magnitudes env a b aw bw mode (+ na (* nb 2))))))
+                    -53))))))

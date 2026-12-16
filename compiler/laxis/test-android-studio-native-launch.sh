@@ -1319,6 +1319,29 @@ if [[ ${1:-} == --production-console-decimal-reader ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --production-console-bigint-quotient-digits ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --production-console-bigint-quotient-digits LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" \
+        "$root/tests/native-named-project-workspace-unit.lxs" \
+        "$root/tests/native-condition-editor-run.lxs" \
+        "$root/tests/native-stock-console-bigint-quotient-digits.lxs" > "$work/verify.lxs"
+    for ((first=0; first<20; first+=4)); do
+        mkdir -- "$work/$first"
+        args=(studio-request "$work/$first" panel Console '')
+        for ((index=first; index<first+4; index++)); do
+            source=$("$bootstrap" call-task "$work/verify.lxs" quotient-digit-fixture-form "$index")
+            args+=(eval "$source" '')
+        done
+        timeout 40 "$qemu" "$cli" "${args[@]}" > "$work/reply.lxd"
+        "$bootstrap" call-task "$work/verify.lxs" verify-stock-console-bigint-quotient-digits "$work/reply.lxd" "$first" 4
+    done
+    exit 0
+fi
+
 if [[ ${1:-} == --production-console-bigint-division ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --production-console-bigint-division LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
@@ -1357,7 +1380,7 @@ if [[ ${1:-} == --production-console-bigint-division ]]; then
     mkdir "$work/limit-workspace"
     limit_status=0
     timeout 20 "$qemu" "$cli" studio-request "$work/limit-workspace" panel Console '' \
-        eval "(% ${medium}n ${medium}n)" '' > "$work/limit.lxd" 2>&1 || limit_status=$?
+        eval "(% ${wide}n ${medium}n)" '' > "$work/limit.lxd" 2>&1 || limit_status=$?
     [[ $limit_status == 1 ]]
     grep -Fq 'Compiled Studio request failed (phase 0, status -53)' "$work/limit.lxd"
     exit 0

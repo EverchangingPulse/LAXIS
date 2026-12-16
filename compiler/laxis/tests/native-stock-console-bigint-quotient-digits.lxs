@@ -1,0 +1,40 @@
+; The common 256^640 factor preserves the leading quotient estimates while
+; taking each pair beyond the old restoring-division work bound. The first
+; three cases need one estimate correction, one add-back, and two corrections.
+(defn quotient-digit-fixture-cases ()
+    '((592509350n 13816497n 42n 12216476n)
+      (1468300161n 12767962n 114n 12752493n)
+      (1615753491n 8977382n 179n 8802113n)
+      (1468300161n 1468300161n 1n 0n)
+      (8977382n 13816497n 0n 8977382n)))
+
+(defn quotient-digit-fixture-form-index (index)
+    (let ((scale 1n) (byte 0) (case (at (quotient-digit-fixture-cases) (/ index 4))))
+        (loop (< byte 640)
+            (do (set scale (* scale 256n)) (set byte (+ byte 1))))
+        (let ((sa (if (< 1 (% index 4)) -1n 1n))
+              (sb (if (= (% index 2) 1) -1n 1n)))
+            (list true
+                (text+ "(let ((a " (* sa (* scale (at case 0))) ") (b " (* sb (* scale (at case 1)))
+                       ")) (if (= (/ a b) " (* (* sa sb) (at case 2)) ") "
+                       "(if (= (% a b) " (* sa (* scale (at case 3))) ") " (+ index 981) " 0) 0))")))))
+
+(defn verify-stock-console-bigint-quotient-values (reply first count)
+    (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
+        (assert-equal (+ count 1) (length rows))
+        (let ((position 1))
+            (loop (< position (+ count 1))
+                (do
+                    (let ((console (condition-editor-console (at rows position)))
+                          (marker (+ (+ first position) 980)))
+                        (if (condition-editor-ends-with? console (text+ "\n" marker "\n"))
+                            unit
+                            (error (text+ "Large quotient case " marker " did not return its marker"))))
+                    (set position (+ position 1)))))
+        (list true "Stock ARM64 Console: corrected normalized quotient digits and signed large remainders")))
+
+(defn quotient-digit-fixture-form (index)
+    (quotient-digit-fixture-form-index (read index)))
+
+(defn verify-stock-console-bigint-quotient-digits (reply first count)
+    (verify-stock-console-bigint-quotient-values reply (read first) (read count)))

@@ -216,8 +216,10 @@
 (defn division_general_bounded ((env :i64) (left :i64) (right :i64) (lw :i64)
                                  (rw :i64) (kinds :i64) (mode :i64)) :i64
     ; Bound the actual two-dimensional work and check widths before multiplying.
-    (if (if (< lw 8193) (if (< rw 8193) (< (* (+ lw 1) (+ rw 1)) 262145) 0) 0)
-        (division_load env left right lw rw kinds mode)
+    (if (if (< lw 8193) (< rw 8193) 0)
+        (if (< (* (+ lw 1) (+ rw 1)) 262145)
+            (division_load env left right lw rw kinds mode)
+            (quotient_large_load env left right lw rw kinds mode))
         -53))
 
 (defn division_big ((env :i64) (arena :i64) (left :i64) (right :i64)

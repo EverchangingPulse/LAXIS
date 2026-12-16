@@ -396,7 +396,7 @@ if [[ $profile != default ]]; then
     exit 0
 fi
 "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/android-runtime/native_callable.lxs")
-)" "($(cat "$root/android-runtime/native_product.lxs")
+)" "($(cat "$root/android-runtime/native_product.lxs" "$root/android-runtime/native-bigint-quotient-digits.lxs")
 )" "($(cat "$root/../../lib/native-text-utf8.lxs")
 )" "($(cat "$root/android-runtime/native_dictionary.lxs")
 )" "($(cat "$root/android-runtime/native_condition_trace.lxs")
