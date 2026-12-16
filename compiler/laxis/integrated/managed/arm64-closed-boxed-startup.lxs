@@ -1753,7 +1753,13 @@
                                 (arm64-boxed-studio-function-value target end)
                                 (if (if (< binding 0)
                                         (if (eq? value 'car)
-                                            (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12) false)
+                                            (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
+                                                true
+                                                (if (syntax-contextual? value) false
+                                                    (if (null? target)
+                                                        (= (arm64-startup-binding-op "%studio-closed-car-value" prior) 12)
+                                                        false)))
+                                            false)
                                         false)
                                     (text+ "    ldr x0, [x29, #16]\n    bl laxis_native_studio_car_function\n"
                                         (arm64-boxed-branch-error end))

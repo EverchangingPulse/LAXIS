@@ -92,7 +92,7 @@
 (defn studio-boxed-data-preview (form)
     (let ((listing (arm64-boxed-linked-entry-with-state
                 (list 'defn 'studio-selection-entry nil form) 1 nil
-                (studio-saved-random-capability))))
+                (cons '("%studio-closed-car-value" 12) (studio-saved-random-capability)))))
         (if (< 65536 (text-length listing))
             (list false "ARM64 selection preview exceeds the listing limit" "")
             (list true nil (text+

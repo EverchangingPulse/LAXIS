@@ -1283,7 +1283,9 @@ if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionar
         verifier=verify-stock-editor-single-map
         expressions=('(map (fn (x) (+ x 2)) (list 1 2))'
             '(let ((n 4)) (map (fn (x) (+ x n)) (list 1 2)))'
-            '(null? (map (fn (x) (error "not called")) (list)))')
+            '(null? (map (fn (x) (error "not called")) (list)))'
+            '(map car (list (list 8) (list 9)))'
+            '(let ((car (fn (x) (+ x 10)))) (map car (list 1 2)))')
     else
         verifier=verify-stock-editor-list-access
         expressions=('(at (list 8 9) 1)' '(car (list 8 9))' '(cdr (list 8 9))'

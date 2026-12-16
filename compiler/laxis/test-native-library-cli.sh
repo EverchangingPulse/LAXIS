@@ -1684,6 +1684,9 @@ if [[ ${1:-} == --verify-native-single-map-cli ]]; then
     check_native_map order '(map (fn (x) (+ x 2)) (list 1 2))' '[3,4]'
     check_native_map capture '(let ((n 4)) (map (fn (x) (+ x n)) (list 1 2)))' '[5,6]'
     check_native_map empty '(null? (map (fn (x) (error "not called")) (list)))' true
+    check_native_map named '(map car (list (list 8) (list 9)))' '[8,9]'
+    check_native_map identity '(let ((f car)) (if (eq? f car) (map f (list (list 8) (list 9))) false))' '[8,9]'
+    check_native_map shadow '(let ((car (fn (x) (+ x 10)))) (map car (list 1 2)))' '[11,12]'
     printf '%s\n' '(map (fn (x) x) (cons 1 2))' > improper.lxs
     timeout 35 "${runner[@]}" compile-native improper.lxs improper.lxc
     status=0
