@@ -2,6 +2,41 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
+if [[ ${1:-} == --native-record-lifetime ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --native-record-lifetime LAXIS_BOOTSTRAP NDK_LLVM_BIN QEMU_AARCH64 STOCK_STUDIO_ARCHIVE_DIR" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); bin=$(realpath -- "$3")
+    qemu=$(realpath -- "$4"); archives=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    managed="$root/integrated/managed"
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' \
+            'control-global-name?' closed-phase closed-source-units independent-ir-program standalone-reader-backend; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$root/tests/native-record-lifetime-emitter.lxs"
+    } > "$work/emit.lxs"
+    "$bootstrap" call-task "$work/emit.lxs" emit-record-lifetime-probe \
+        "$root/tests/native-record-lifetime-fixture.lxs" > "$work/fixture.lxd"
+    (
+        cd -- "$archives"
+        "$bin/aarch64-linux-android26-clang" -static -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384 \
+            -Wl,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64,--wrap=laxis_studio_launch_services \
+            -x assembler "$work/fixture.lxd" -x none "$root/standalone-proof/bionic-test-tls.S" \
+            -Wl,--start-group liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a liblaxis_studio_seed_joint_run.a \
+            liblaxis_android_data_activation.a liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a \
+            liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a liblaxis_studio_seed_boxed_restart_abi_relocations.a \
+            liblaxis_android_loader_frames.a -Wl,--end-group -lz -lm -o "$work/record.lxc"
+    )
+    if readelf -l "$work/record.lxc" | grep -q INTERP ||
+       readelf -d "$work/record.lxc" | grep -q NEEDED; then
+        echo 'Record lifetime fixture must be statically linked' >&2
+        exit 1
+    fi
+    timeout 20 "$qemu" "$work/record.lxc"
+    printf '%s\n' 'PASS: production record publish, failed reserve, tail boundary and reuse'
+    exit 0
+fi
 if [[ ${1:-} == --stock-console-managed-load ]]; then
     (( $# == 5 )) || { echo "Usage: $0 --stock-console-managed-load LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI ARM64_COMPILER_FIXTURE" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3")

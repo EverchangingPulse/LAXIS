@@ -1,0 +1,12 @@
+(defn emit-record-lifetime-probe (path)
+    (list true
+        (text+ (arm64-standalone-reader-unit
+                    (read (text+ "(" (read-text-file path) "\n)"))
+                    '((native_buffer_capability 0 "")
+                      (record_class_allocate 4 "laxis_reader_cr_class_allocate")
+                      (record_cell_allocate 2 "laxis_reader_cr_cell_slot_new")
+                      (record_allocate 4 "laxis_reader_cr_record_allocate")
+                      (record_meta 3 "laxis_reader_cr_record_meta")
+                      (record_read 3 "laxis_reader_cr_record_read")
+                      (record_console_reusable 1 "laxis_reader_worker_console_slot_kind")))
+            ".text\n.global main\nmain:\n    b laxis_reader_record_lifetime_probe\n")))
