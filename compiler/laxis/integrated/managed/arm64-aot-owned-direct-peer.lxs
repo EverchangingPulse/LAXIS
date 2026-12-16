@@ -57,7 +57,7 @@
     (let ((inputs (arm64-aot-direct-peer-inputs captured)))
         (let ((program (arm64-aot-owned-named-peer-program (at inputs 1) (at inputs 2))))
             (list (list 'peer-artifact (arm64-artifact (car inputs) program true))
-                  (at inputs 3) (at inputs 4)))))
+                  (at inputs 3) (at inputs 4) program))))
 
 (defn arm64-aot-owned-direct-peer (entry sources caller-index)
     (arm64-aot-owned-direct-peer-captured

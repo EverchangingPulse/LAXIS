@@ -3,6 +3,55 @@
 ; The argument bundle and result both live in the copied arena. Close its
 ; temporary environment before inspecting or sealing the result; retain the
 ; exact existing child and pco ledgers for retry if close fails.
+(defn project_named_admission_ledger ((context :i64)) :i64 (+ context 480))
+
+(defn project_named_clear_admission ((context :i64)) :i64
+    (let ((ledger (project_named_admission_ledger context)))
+        (let ((revoked (word_buffer_set ledger 0 4 0))
+              (base (word_buffer_set ledger 1 4 0))
+              (image (word_buffer_set ledger 2 4 0)))
+            (word_buffer_set ledger 3 4 0))))
+
+; Generation publishes last and is valid only for the exact phase-two pair.
+(defn project_named_publish_admission ((context :i64) (generation :i64)) :i64
+    (let ((ledger (project_named_admission_ledger context))
+          (receipt (project_compiler_receipt context)))
+        (let ((base (word_buffer_set ledger 1 4 (word_buffer_get receipt 4 7)))
+              (image (word_buffer_set ledger 2 4 (word_buffer_get receipt 5 7)))
+              (packet (word_buffer_set ledger 3 4 (word_buffer_get receipt 6 7))))
+            (word_buffer_set ledger 0 4 generation))))
+
+(defn project_named_forward_admitted ((context :i64) (owner :i64) (generation :i64)) :i64
+    (if (= (project_compiler_discoverable context owner generation) 1)
+        (let ((ledger (project_named_admission_ledger context))
+              (receipt (project_compiler_receipt context)))
+            (if (= (word_buffer_get ledger 0 4) generation)
+                (if (= (word_buffer_get ledger 1 4) (word_buffer_get receipt 4 7))
+                    (if (= (word_buffer_get ledger 2 4) (word_buffer_get receipt 5 7))
+                        (= (word_buffer_get ledger 3 4) (word_buffer_get receipt 6 7))
+                        0)
+                    0)
+                0))
+        0))
+
+(defn project_named_seal_attested ((context :i64) (scope :i64) (generation :i64)
+                                   (result :i64)) :i64
+    (if (< result 0) result
+        (let ((arena (pco_slot scope 4)))
+            (if (= (pco_kind arena result) 2)
+                (let ((admission (pco_car arena result)))
+                    (if (= (pco_kind arena admission) 4)
+                        (let ((accepted (pco_payload arena admission)))
+                            (if (if (< -1 accepted) (< accepted 2) 0)
+                                (let ((sealed (pair_seal_and_release (project_compiler_receipt context)
+                                                  context scope generation (pco_cdr arena result))))
+                                    (if (if (= sealed 0) (= accepted 1) 0)
+                                        (project_named_publish_admission context generation)
+                                        sealed))
+                                -52))
+                        -52))
+                -52))))
+
 (defn project_named_stage_child ((context :i64) (owner :i64) (generation :i64)) :i64
     (let ((argument (project_named_child_argument context owner generation)))
         (if (< argument 0) argument
@@ -13,6 +62,4 @@
                         (let ((result (project_stage_compile_named env (project_child_args env) 1)))
                             (let ((closed (project_child_close ledger context generation)))
                                 (if (< closed 0) closed
-                                    (if (< result 0) result
-                                        (pair_seal_and_release (project_compiler_receipt context)
-                                            context scope generation result)))))))))))
+                                    (project_named_seal_attested context scope generation result))))))))))

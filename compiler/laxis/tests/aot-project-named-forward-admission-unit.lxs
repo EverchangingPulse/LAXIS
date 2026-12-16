@@ -33,6 +33,16 @@
         (map studio-project-compile-copied-named-forward? (named-forward-admission-bundles)))
     (list true "Exact named forwarding admission: 9 host cases"))
 
+(defn named-forward-attested-host (unused)
+    (let ((bundles (named-forward-admission-bundles)))
+        ; Both non-forwarding numeric leaves still compile for verification.
+        (let ((cases (list (car bundles) (at bundles 1) (at bundles 2) (at bundles 3))))
+            (let ((attested (map studio-project-compile-copied-named-attested cases)))
+                (assert-equal '(true true false false) (map car attested))
+                (assert-equal (map studio-project-compile-copied-named-pair cases)
+                              (map cdr attested))
+                (list true "Admission accompanies exact emitted pairs; denied calls still compile")))))
+
 (defn emit-named-forward-admission-bundles (path)
     (let ((forms (read (text+ "(" (read-text-file path) "\n)"))))
         (project-compiler-object-assembly

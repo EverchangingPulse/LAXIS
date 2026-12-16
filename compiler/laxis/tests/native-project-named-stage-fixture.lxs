@@ -12,6 +12,18 @@
     (named_stage_test_get 0))
 (defn project_compiler_scope ((context :i64)) :i64 (+ context 64))
 (defn project_compiler_receipt ((context :i64)) :i64 (+ context 112))
+; The fixture's boxed attestation is (true . pair); the actual generated
+; compiler and arena are covered by the separate native lifecycle case.
+(defn pco_kind ((arena :i64) (value :i64)) :i64
+    (if (= value 77) 2 (if (= value 78) 4 0)))
+(defn pco_car ((arena :i64) (value :i64)) :i64 (if (= value 77) 78 -52))
+(defn pco_cdr ((arena :i64) (value :i64)) :i64 (if (= value 77) 79 -52))
+(defn pco_payload ((arena :i64) (value :i64)) :i64 (if (= value 78) 1 -52))
+(defn project_compiler_discoverable ((context :i64) (owner :i64) (generation :i64)) :i64
+    (if (= context (named_stage_test_context))
+        (if (= owner 11)
+            (if (= generation 7)
+                (= (word_buffer_get (project_compiler_receipt context) 0 7) 2) 0) 0) 0))
 (defn project_stage_child ((context :i64)) :i64 (+ context 192))
 (defn pco_slot ((scope :i64) (index :i64)) :i64 (word_buffer_get scope index 6))
 (defn project_child_private_services ((env :i64) (table :i64) (a :i64) (b :i64) (c :i64) (d :i64)) :i64
@@ -37,8 +49,29 @@
                 (if (= scope (project_compiler_scope owner)) (= receipt (project_compiler_receipt owner)) 0) 0) 0)
         (let ((seen (named_stage_test_put 4 (+ (named_stage_test_get 4) 1)))
               (event (named_stage_test_put 5 (+ (* (named_stage_test_get 5) 10) 3))))
-            (named_stage_test_put 6 value))
+            (let ((result (named_stage_test_put 6 value))
+                  (phase (word_buffer_set receipt 0 7 2))
+                  (base (word_buffer_set receipt 4 7 4096))
+                  (image (word_buffer_set receipt 5 7 366)))
+                (word_buffer_set receipt 6 7 476)))
         -52))
+
+(defn named_stage_test_admission ((context :i64)) :i64
+    (if (if (= (project_named_forward_admitted context 11 7) 1)
+            (if (= (project_named_forward_admitted context 12 7) 0)
+                (= (project_named_forward_admitted context 11 8) 0) 0) 0)
+        (let ((receipt (project_compiler_receipt context)))
+            (let ((different (word_buffer_set receipt 4 7 8192)))
+                (if (= (project_named_forward_admitted context 11 7) 0)
+                    (let ((original (word_buffer_set receipt 4 7 4096))
+                          (retired (word_buffer_set receipt 0 7 1)))
+                        (if (= (project_named_forward_admitted context 11 7) 0)
+                            (let ((sealed (word_buffer_set receipt 0 7 2))
+                                  (revoked (project_named_clear_admission context)))
+                                (= (project_named_forward_admitted context 11 7) 0))
+                            0))
+                    0)))
+        0))
 
 (defn named_stage_test_cases ((context :i64)) :i64
     (let ((rejected (project_named_stage_child context 11 7)))
@@ -61,7 +94,9 @@
                                                 (if (if (= (project_named_stage_child context 11 7) 0)
                                                         (if (= (named_stage_test_get 5) 123)
                                                             (if (= (named_stage_test_get 4) 1)
-                                                                (= (named_stage_test_get 6) 77) 0) 0) 0)
+                                                                (if (= (named_stage_test_get 6) 79)
+                                                                    (= (named_stage_test_admission context) 1)
+                                                                    0) 0) 0) 0)
                                                     0 6)) 5)) 4)) 3)) 2)) 1)))
 
 (defn named_stage_test_main () :i64

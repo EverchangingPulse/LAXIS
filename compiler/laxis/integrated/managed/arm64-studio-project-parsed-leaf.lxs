@@ -15,7 +15,7 @@
                 (let ((fragment (arm64-aot-direct-peer-padded source points span))
                       (program (arm64-compile-ordinary-named-program form)))
                     (list (list 'artifact (arm64-artifact fragment program true))
-                          span))))))
+                          span program))))))
 
 ; Called by the private named child compiler entry. The stock
 ; scalar profile and production selector remain unchanged.
@@ -25,3 +25,12 @@
               (leaf (studio-project-named-parsed-leaf captured)))
             (let ((image (studio-project-named-image-from-parts captured peer leaf)))
                 (list (car image) (studio-project-named-packet-from-image image))))))
+
+; The decision checks the same program values sent to the artifact writer,
+; not a second compilation or flags from the sealed image or caller.
+(defn studio-project-named-compile-with-admission (captured)
+    (let ((peer (arm64-aot-owned-named-peer-captured captured))
+          (leaf (studio-project-named-parsed-leaf captured)))
+        (let ((image (studio-project-named-image-from-parts captured peer leaf)))
+            (cons (studio-project-named-forward-emitted? captured (at peer 3) (at leaf 2))
+                  (list (car image) (studio-project-named-packet-from-image image))))))

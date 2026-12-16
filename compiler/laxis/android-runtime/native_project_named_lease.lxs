@@ -177,7 +177,9 @@
                                               (generation :i64) (capture :i64)) :i64
     (let ((fresh (project_named_fresh_status context owner generation capture)))
         (if (= fresh 2)
-            (project_named_open_link_buffer context owner generation)
+            (if (= (project_named_forward_admitted context owner generation) 1)
+                (project_named_open_link_buffer context owner generation)
+                -52)
             (if (< fresh 0) fresh -52))))
 
 ; Still inside project_profile_enter, before that function revokes the

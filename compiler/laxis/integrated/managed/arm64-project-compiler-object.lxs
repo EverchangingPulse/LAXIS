@@ -44,4 +44,5 @@
                 (read (text+ "(" (read-text-file
                     (text+ root "/managed/arm64-aot-owned-direct-import.lxs")) "\n)")))
             '((studio-project-compile-copied-named-pair "laxis_project_compile_copied_named_pair")
-              (studio-project-compile-copied-named-forward? "laxis_project_compile_copied_named_forward")))))
+              (studio-project-compile-copied-named-forward? "laxis_project_compile_copied_named_forward")
+              (studio-project-compile-copied-named-attested "laxis_project_compile_copied_named_attested")))))

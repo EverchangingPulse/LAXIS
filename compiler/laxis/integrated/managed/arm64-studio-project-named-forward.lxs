@@ -36,28 +36,39 @@
 ; compiler. Checking only source shape would let an export shadow a
 ; scoped primitive (such as list), whose emitted thunk/slots are different.
 ; Check the whole compiled program, including code and frame metadata.
-(defn studio-project-named-forward-programs? (caller leaf export)
+(defn studio-project-named-forward-programs-match? (caller-program leaf-program)
     (let ((required-leaf (arm64-managed-code '((arg 0 0)) 1 0 0 1)))
-        (if (studio-project-named-forward-program=? (arm64-compile-ordinary-named-program leaf)
-                                                     required-leaf)
+        (if (studio-project-named-forward-program=? leaf-program required-leaf)
             (let ((required-caller
                     (arm64-managed-code
                         '((frame) (arg 1 1) (call 36) (frame) (arg 1 2) (call 36)
                           (frame) (arg 1 1) (data-octets (0)) (arg 3 1) (arg 4 3)
                           (call 41) (arg 0 0))
                         4 1 0 1)))
-                (studio-project-named-forward-program=?
-                    (arm64-aot-owned-named-peer-program caller (cons export 1)) required-caller))
+                (studio-project-named-forward-program=? caller-program required-caller))
             false)))
 
-(defn studio-project-named-forward-capture? (captured)
+(defn studio-project-named-forward-shape? (captured)
     (let ((relation (car captured)))
         (if (= (at relation 6) 1)
             (let ((caller (at (at (at captured 2) (at relation 1)) 2))
                   (leaf (at (at (at captured 4) (at relation 5)) 2)))
                 (if (studio-project-named-forward-leaf? leaf)
-                    (if (studio-project-named-forward-caller? caller (at relation 4))
-                        (studio-project-named-forward-programs? caller leaf (at relation 4))
-                        false)
+                    (studio-project-named-forward-caller? caller (at relation 4))
                     false))
             false)))
+
+(defn studio-project-named-forward-emitted? (captured caller-program leaf-program)
+    (if (studio-project-named-forward-shape? captured)
+        (studio-project-named-forward-programs-match? caller-program leaf-program)
+        false))
+
+(defn studio-project-named-forward-capture? (captured)
+    (if (studio-project-named-forward-shape? captured)
+        (let ((relation (car captured)))
+            (let ((caller (at (at (at captured 2) (at relation 1)) 2))
+                  (leaf (at (at (at captured 4) (at relation 5)) 2)))
+                (studio-project-named-forward-programs-match?
+                    (arm64-aot-owned-named-peer-program caller (cons (at relation 4) 1))
+                    (arm64-compile-ordinary-named-program leaf))))
+        false))

@@ -20,3 +20,11 @@
         "Named Project child argument must contain root text and one capture")
     (studio-project-named-forward-capture?
         (studio-project-named-checked-capture (car bundle) (car (cdr bundle)))))
+
+; Selected only by the named native stage. The boxed result never escapes
+; its private arena: (compiler-admission image-octets packet-octets).
+(defn studio-project-compile-copied-named-attested (bundle)
+    (arm64-require (studio-project-named-compiler-bundle? bundle)
+        "Named Project child argument must contain root text and one capture")
+    (studio-project-named-compile-with-admission
+        (studio-project-named-checked-capture (car bundle) (car (cdr bundle)))))
