@@ -190,7 +190,7 @@ fi
 # Independently generated optional Project objects, no Studio seed emitted by
 # these commands. The canonical selection and all inputs are build-owned.
 if [[ ${1:-} == --project-compile-only-compiler || ${1:-} == --project-named-compile-only-compiler ||
-      ${1:-} == --project-compile-only-stage ]]; then
+      ${1:-} == --project-compile-only-stage || ${1:-} == --project-named-compile-only-stage ]]; then
     (( $# == 3 )) || { echo "Expected optional Project mode, bootstrap and output" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)
     managed="$root/integrated/managed"
@@ -205,7 +205,7 @@ if [[ ${1:-} == --project-compile-only-compiler || ${1:-} == --project-named-com
             closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
             cat -- "$managed/arm64-$unit.lxs"; printf '\n'
         done
-        if [[ $1 != --project-compile-only-stage ]]; then
+        if [[ $1 != *-stage ]]; then
             for unit in closed-source-units closed-library-set closed-callbacks closed-startup \
                 closed-boxed-startup boxed-compiler-source-pack; do
                 cat -- "$managed/arm64-$unit.lxs"; printf '\n'
@@ -228,13 +228,21 @@ if [[ ${1:-} == --project-compile-only-compiler || ${1:-} == --project-named-com
             "$managed/arm64-project-named-compiler-catalogue.lxd" > "$work/generated"
     else
         runtime="$root/android-runtime"
-        cat -- "$runtime"/native_project_compiler_{transfer,pair,child,retained,stage}.lxs \
-             "$runtime"/native_managed_aot_{action,set}.lxs \
-             "$runtime/native_project_compiler_events.lxs" > "$work/stage.lxs"
-        "$bootstrap" call-task "$work/compiler.lxs" emit-project-compile-only-native \
+        cat -- "$runtime"/native_project_compiler_{transfer,pair,child,retained,stage}.lxs > "$work/stage.lxs"
+        task=emit-project-compile-only-native
+        envelope='()'
+        if [[ $1 == --project-named-compile-only-stage ]]; then
+            cat -- "$runtime"/native_project_named_{child_argument,stage,lease,packet}.lxs >> "$work/stage.lxs"
+            task=emit-project-named-compile-only-native
+        else
+            cat -- "$runtime"/native_managed_aot_{action,set}.lxs \
+                 "$runtime/native_project_compiler_events.lxs" >> "$work/stage.lxs"
+            envelope="($(cat -- "$root/standalone-runtime/studio-aot-envelope.lxs"))"
+        fi
+        "$bootstrap" call-task "$work/compiler.lxs" "$task" \
             "($(cat -- "$runtime/native_project_compiler_controller.lxs"))" \
             "($(cat -- "$work/stage.lxs"))" \
-            "($(cat -- "$root/standalone-runtime/studio-aot-envelope.lxs"))" > "$work/generated"
+            "$envelope" > "$work/generated"
     fi
     test -s "$work/generated"
     pending=$(mktemp --tmpdir="$(dirname -- "$output")" .laxis-project-XXXXXXXX)

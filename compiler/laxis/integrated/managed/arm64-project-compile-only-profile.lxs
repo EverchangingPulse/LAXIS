@@ -140,22 +140,63 @@
                 (list (append targets (list bridge))
                     (project-compile-only-boxed-aliases index (at root 2)))))))
 
+(defn project-compile-only-named-stage (forms)
+    (apply append (map (fn (form)
+        (let ((name (at form 1)))
+            (cond
+                ((arm64-control-name-member? name
+                    '(project_stage_scratch_bytes project_stage_verify_receipt managed_set_live_generation))
+                    nil)
+                ((eq? name 'project_stage_scratch_close)
+                    ; The named verifier borrows the sealed pair in place. It
+                    ; never allocates a scalar scratch map.
+                    '((defn project_stage_scratch_close ((context :i64) (generation :i64)) :i64
+                        (let ((ledger (project_stage_scratch context)))
+                            (if (if (= (word_buffer_get ledger 0 2) 0)
+                                    (= (word_buffer_get ledger 1 2) 0) 0) 0 -52)))))
+                ((eq? name 'project_stage_verify)
+                    '((defn project_stage_verify ((context :i64) (owner :i64) (generation :i64)) :i64
+                        (project_named_verify_current context owner generation))))
+                ((eq? name 'project_stage_compile_copied)
+                    '((defn project_stage_compile_copied ((context :i64) (generation :i64)) :i64
+                        (project_named_stage_child context
+                            (project_compiler_field context 1) generation))))
+                (else (list form)))))
+        forms)))
+
+(defn project-compile-only-named-imports ()
+    (map (fn (row)
+        (if (eq? (car row) 'project_stage_compile)
+            '(project_stage_compile_named 3 "laxis_project_compile_copied_named_pair")
+            row))
+        (project-compile-only-imports)))
+
 ; Private object only; owner, compiler object, boxed selector and launcher
 ; remain distinct targets. Helpers here are the exact low-level ABI (u8
 ; store, existing w32 active descriptor) and introduce no parallel policy.
-(defn emit-project-compile-only-native (controller stage envelope)
-    (let ((owned (project-compile-only-native-declarations (read controller) (read stage)))
-          (framing (append (project-compile-only-envelope (read envelope))
+(defn emit-project-compile-only-stage-unit (controller stage envelope imports)
+    (let ((owned (project-compile-only-native-declarations controller stage))
+          (framing (if (null? envelope) nil (append (project-compile-only-envelope envelope)
                        '((defn project_profile_byte ((base :i64) (offset :i64)) :i64
-                           (literal_byte base offset))))))
+                           (literal_byte base offset)))))))
         (list true (text+
-            (arm64-standalone-reader-unit owned (project-compile-only-imports))
-            (arm64-standalone-reader-unit framing
-                '((native_buffer_capability 0 "")
-                  (aot_byte 2 "laxis_reader_project_profile_byte")
-                  (aot_emit_span 4 "laxis_reader_managed_set_event")))
+            (arm64-standalone-reader-unit owned imports)
+            (if (null? framing) ""
+                (arm64-standalone-reader-unit framing
+                    '((native_buffer_capability 0 "")
+                      (aot_byte 2 "laxis_reader_project_profile_byte")
+                      (aot_emit_span 4 "laxis_reader_managed_set_event"))))
             (apply text+ (map (fn (form) (text+ ".hidden laxis_reader_" (at form 1) "\n"))
                 (append owned framing)))
             ".text\n.Lproject_store_byte:\n    strb w2,[x0,x1]\n    mov x0,#0\n    ret\n"
             ".Lproject_launch_active_fd:\n    ldr w0,[x0,#120]\n    ret\n"
             ".section .note.GNU-stack,\"\",%progbits\n"))))
+
+(defn emit-project-compile-only-native (controller stage envelope)
+    (emit-project-compile-only-stage-unit
+        (read controller) (read stage) (read envelope) (project-compile-only-imports)))
+
+(defn emit-project-named-compile-only-native (controller stage unused)
+    (emit-project-compile-only-stage-unit
+        (read controller) (project-compile-only-named-stage (read stage))
+        nil (project-compile-only-named-imports)))
