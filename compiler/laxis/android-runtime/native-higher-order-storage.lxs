@@ -44,3 +44,12 @@
                 (let ((value (higher_map_zip env fn_value sources count rows scratch)))
                     (let ((released (higher_free scratch))) value))))
         -53))
+
+(defn higher_map_partial_storage ((env :i64) (fn_value :i64) (fixed :i64)
+                                  (arity :i64) (source :i64) (hole :i64) (rows :i64)) :i64
+    (if (if (< 0 arity) (if (< arity 9) (if (< 0 rows) (< rows 1048577) 0) 0) 0)
+        (let ((scratch (higher_malloc (* (+ rows arity) 8))))
+            (if (= scratch 0) -53
+                (let ((value (higher_map_partial env fn_value fixed arity source hole scratch)))
+                    (let ((released (higher_free scratch))) value))))
+        -53))

@@ -16,7 +16,7 @@
         (let ((kind (word_buffer_get record row n)) (id (word_buffer_get record (+ row 2) n)))
             (boxed_import_full_count_from record n (+ row 4)
                 (if (= kind 1)
-                    (if (if (< 39 id) (if (< id 68) (< required (+ id 1)) 0) 0)
+                    (if (if (< 39 id) (if (< id 69) (< required (+ id 1)) 0) 0)
                         (+ id 1)
                         (if (if (< 31 id) (if (< id 40) (< required 40) 0) 0)
                             40 required))

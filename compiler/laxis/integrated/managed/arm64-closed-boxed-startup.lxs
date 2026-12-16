@@ -345,6 +345,32 @@
             "    str x0, [sp, #" (* 8 index) "]\n"
             (arm64-boxed-call-args (cdr args) visible prior label end depth (+ index 1) params targets locals))))
 
+(defn arm64-boxed-map-hole (sources)
+    (let ((pending sources) (index 0) (hole nil))
+        (loop (cons? pending)
+            (if (eq? (car pending) '_)
+                (do
+                    (arm64-require (not (null? (cdr pending)))
+                        "map placeholder must precede the final sequence")
+                    (arm64-require (null? hole) "map requires exactly one placeholder")
+                    (set hole index))
+                unit)
+            (set index (+ index 1))
+            (set pending (cdr pending)))
+        hole))
+
+(defn arm64-boxed-partial-map (value count hole visible prior label end depth params targets locals)
+    (let ((bytes (* 16 (/ (+ count 1) 2)))
+          (args (cons (at value 1)
+                (filter (fn (item) (not (eq? item '_))) (cdr (cdr value))))))
+        (text+ "    sub sp, sp, #" bytes "\n"
+            (arm64-boxed-call-args args visible prior (text+ label "_partial_map_arg")
+                end (+ depth 1) 0 params targets locals)
+            "    ldr x0, [x29, #16]\n    ldr x1, [sp]\n    add x2, sp, #8\n"
+            "    mov x3, #" (- count 1) "\n    ldr x4, [sp, #" (* (- count 1) 8) "]\n"
+            "    mov x5, #" hole "\n    bl laxis_reader_native_map_partial_list\n"
+            "    add sp, sp, #" bytes "\n" (arm64-boxed-branch-error end))))
+
 (defn arm64-boxed-lexical-call? (form params locals)
     (if (cons? form)
         (let ((op (car form)))
@@ -2092,23 +2118,24 @@
                     "Native map requires a function and one to eight lists")
                 (arm64-require (arm64-boxed-unshadowed? (car value) visible prior params locals)
                     "map is shadowed")
-                (if (= count 1)
+                (let ((hole (arm64-boxed-map-hole (cdr (cdr value)))))
+                  (cond
+                    ((not (null? hole))
+                        (arm64-boxed-partial-map value count hole visible prior label end depth params targets locals))
+                    ((= count 1)
                     (text+ "    sub sp, sp, #16\n"
                         (arm64-boxed-call-args (cdr value) visible prior (text+ label "_map_arg")
                             end (+ depth 1) 0 params targets locals)
                         "    ldp x1, x2, [sp], #16\n    ldr x0, [x29, #16]\n"
-                        "    bl laxis_reader_native_map_list\n" (arm64-boxed-branch-error end))
-                    (do
-                        (arm64-require
-                            (not (arm64-control-name-member? '_ (cdr (cdr value))))
-                            "Native partial map is not supported by this route")
+                        "    bl laxis_reader_native_map_list\n" (arm64-boxed-branch-error end)))
+                    (else
                         (let ((bytes (* 16 (/ (+ count 2) 2))))
                             (text+ "    sub sp, sp, #" bytes "\n"
                                 (arm64-boxed-call-args (cdr value) visible prior
                                     (text+ label "_map_zip_arg") end (+ depth 1) 0 params targets locals)
                                 "    ldr x0, [x29, #16]\n    ldr x1, [sp]\n    add x2, sp, #8\n"
                                 "    mov x3, #" count "\n    bl laxis_reader_native_map_zip\n"
-                                "    add sp, sp, #" bytes "\n" (arm64-boxed-branch-error end)))))))
+                                "    add sp, sp, #" bytes "\n" (arm64-boxed-branch-error end))))))))
         ((arm64-source-head? value 'codepoints->text)
             ; Literal lists keep the original closed folding path. A computed
             ; list can only reach the native text owner in Studio's workspace lane.

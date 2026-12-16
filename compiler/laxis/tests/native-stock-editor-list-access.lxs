@@ -25,3 +25,7 @@
 (defn verify-stock-editor-zip-map (reply)
     (verify-stock-editor-results reply '("(111 222)" "((14 25) (36 47))" "true")
         "Stock Editor Run: compiled multi-list map, shortest zip and reentrant callbacks"))
+
+(defn verify-stock-editor-partial-list-map (reply)
+    (verify-stock-editor-results reply '("(9 8 7)" "(-9 -8 -7)" "(8 9)")
+        "Stock Editor Run: compiled placeholder map for lists"))

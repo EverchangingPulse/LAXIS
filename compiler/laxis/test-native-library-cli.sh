@@ -1663,6 +1663,37 @@ if [[ ${1:-} == --verify-native-float-literal ]]; then
     printf '%s\n' 'PASS: saved ARM64 uses the exact binary64 literal and rejects stale source'
     exit 0
 fi
+if [[ ${1:-} == --verify-native-partial-list-map-cli ]]; then
+    (( $# == 3 )) || { echo 'Usage: --verify-native-partial-list-map-cli CLI QEMU' >&2; exit 2; }
+    runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/temporary"
+    export TMPDIR="$work/temporary"
+    cd "$work"
+    check_placeholder() {
+        local name="$1" source="$2" expected="$3" actual
+        printf '%s\n' "$source" > "$name.lxs"
+        timeout 35 "${runner[@]}" compile-native "$name.lxs" "$name.lxc"
+        actual=$(timeout 35 "${runner[@]}" run-compiled "$name.lxs" "$name.lxc")
+        [[ $actual == "$expected" ]] || {
+            printf 'Placeholder %s: expected %s, got %s\n' "$name" "$expected" "$actual" >&2
+            exit 1
+        }
+    }
+    check_placeholder right '(map (fn (a b) (- a b)) 10 _ (list 1 2 3))' '[9,8,7]'
+    check_placeholder left '(map (fn (a b) (- a b)) _ 10 (list 1 2 3))' '[-9,-8,-7]'
+    check_placeholder named '(map car _ (list (list 8) (list 9)))' '[8,9]'
+    check_placeholder eager '(let ((n 0)) (list (map (do (set n 1) (fn (a b c) (list a b c))) (do (set n (+ (* n 10) 2)) 7) _ (do (set n (+ (* n 10) 3)) 8) (do (set n (+ (* n 10) 4)) (list 10 20))) n))' '[[[7,10,8],[7,20,8]],1234]'
+    for invalid in '(map (fn (a b) (+ a b)) _ _ (list 1 2))' '(map (fn (a b) (+ a b)) 10 _)'; do
+        printf '%s\n' "$invalid" > invalid.lxs
+        status=0
+        timeout 35 "${runner[@]}" compile-native invalid.lxs invalid.lxc > refused.out 2> refused.err || status=$?
+        [[ $status == 1 && ! -e invalid.lxc && ! -s refused.out && -s refused.err ]]
+    done
+    printf '%s\n' 'PASS: saved native list placeholders preserve slot, encounter order and one-time fixed arguments'
+    exit 0
+fi
 if [[ ${1:-} == --verify-native-zip-map-cli ]]; then
     (( $# == 3 )) || { echo 'Usage: --verify-native-zip-map-cli CLI QEMU' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
