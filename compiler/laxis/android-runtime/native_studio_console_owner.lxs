@@ -82,6 +82,49 @@
     (let ((ledger (worker_console_heap_roots_ledger child)))
         (if (< ledger 0) ledger (heap_temp_ledger_pop ledger child token))))
 
+; Boxed adapter for the trusted evaluator, never a guest binding. The
+; receipt is the first rooted handle of this native scope. Equal-valued
+; integers are not receipts. After end the caller must discard the box.
+(defn worker_console_heap_roots_boxed_abort ((child :i64) (raw :i64) (reason :i64)) :i64
+    (let ((released (worker_console_heap_roots_end child raw)))
+        (if (< released 0) released reason)))
+
+(defn worker_console_heap_roots_boxed_begin ((child :i64)) :i64
+    (let ((raw (worker_console_heap_roots_begin child)))
+        (if (< raw 0) raw
+            (let ((arena (circular_session_arena child)))
+                (let ((box (cc_box_word arena (circular_session_words arena) raw)))
+                    (if (< box 1)
+                        (worker_console_heap_roots_boxed_abort child raw (if (< box 0) box -53))
+                        (let ((saved (worker_console_heap_roots_add child raw box)))
+                            (if (< saved 0)
+                                (worker_console_heap_roots_boxed_abort child raw saved)
+                                box))))))))
+
+(defn worker_console_heap_roots_boxed_token ((child :i64) (box :i64)) :i64
+    (let ((ledger (worker_console_heap_roots_ledger child)))
+        (if (< ledger 0) ledger
+            (let ((arena (circular_session_arena child)))
+                (let ((aw (circular_session_words arena)) (lw (heap_temp_ledger_words)))
+                    (if (= (cc_kind arena aw box) 3)
+                        (let ((raw (cc_field arena aw box 1)))
+                            (let ((depth (heap_temp_ledger_top ledger child raw)))
+                                (if (< depth 0) depth
+                                    (let ((base (word_buffer_get ledger (heap_temp_ledger_frame depth) lw)))
+                                        (if (if (< -1 base) (< base (word_buffer_get ledger 1 lw)) 0)
+                                            (if (= (word_buffer_get (heap_temp_ledger_handles ledger) base 256) box)
+                                                raw -50)
+                                            -50)))))
+                        -52))))))
+
+(defn worker_console_heap_roots_boxed_add ((child :i64) (box :i64) (value :i64)) :i64
+    (let ((raw (worker_console_heap_roots_boxed_token child box)))
+        (if (< raw 0) raw (worker_console_heap_roots_add child raw value))))
+
+(defn worker_console_heap_roots_boxed_end ((child :i64) (box :i64)) :i64
+    (let ((raw (worker_console_heap_roots_boxed_token child box)))
+        (if (< raw 0) raw (worker_console_heap_roots_end child raw))))
+
 (defn worker_console_start ((ui :i64) (slot :i64) (provider :i64)
                             (memo :i64) (mw :i64)) :i64
     (let ((roots (worker_console_get_roots ui provider)))
