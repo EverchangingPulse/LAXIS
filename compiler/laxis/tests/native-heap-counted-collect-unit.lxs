@@ -48,6 +48,8 @@
 (defn circular_session_words ((arena :i64)) :i64 384)
 (defn worker_console_session_slot ((env :i64)) :i64 (real_control))
 (defn worker_console_scratch_words () :i64 300)
+(defn worker_child_arena ((env :i64)) :i64 (real_arena))
+(defn worker_program_session ((env :i64)) :i64 (real_prefix))
 (defn worker_console_heap_roots_ledger ((env :i64)) :i64
     (if (= env (real_env)) (real_ledger) -50))
 (defn worker_program_heap_collect_context ((env :i64)) :i64 (static_word_buffer 3))

@@ -33,12 +33,7 @@
                 (if (= session (word_buffer_get (worker_console_session_slot env) 0 1))
                     (let ((top (heap_temp_ledger_top ledger env token)))
                         (if (< top 0) top
-                            (let ((count (worker_console_collect_rooted env session scope_type scratch)))
-                                (if (< count 0) count
-                                    (let ((arena (circular_session_arena env)))
-                                        ; This allocator cannot invoke GC. The native caller
-                                        ; is responsible for adopting the box before another GC.
-                                        (cc_box_scalar arena (circular_session_words arena) 3 count)))))) -50)
+                            (worker_console_collect_rooted env session scope_type scratch))) -50)
                 -50))))
 
 ; Only the synchronous, locked retained owner may bracket a compiled
@@ -77,7 +72,7 @@
                             closed))
                     -50)))))
 
-(defn worker_console_collect_from_context ((env :i64) (ledger :i64) (token :i64)) :i64
+(defn worker_console_collect_count_from_context ((env :i64) (ledger :i64) (token :i64)) :i64
     (let ((expected (worker_console_heap_roots_ledger env)))
         (if (< expected 0) expected
             (if (= ledger expected)
@@ -88,6 +83,52 @@
                                 (word_buffer_get context 1 3) ledger token
                                 (word_buffer_get context 2 3) scratch)
                             -50)))
+                -50))))
+
+(defn worker_console_collect_from_context ((env :i64) (ledger :i64) (token :i64)) :i64
+    (let ((count (worker_console_collect_count_from_context env ledger token)))
+        (if (< count 0) count
+            (let ((arena (circular_session_arena env)))
+                ; This allocation does not collect. The caller adopts the result.
+                (cc_box_scalar arena (circular_session_words arena) 3 count)))))
+
+; A positive handle is success, zero is exact capacity exhaustion, and a
+; negative status is not a request to collect. A full dense arena has not
+; been touched. The caller runs this only with the locked retained owner.
+(defn worker_console_try_pair ((env :i64) (head :i64) (tail :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((aw (circular_session_words arena)))
+            (if (if (cc_arena_ok arena aw)
+                    (if (cc_handle_ok arena aw head) (cc_handle_ok arena aw tail) 0) 0)
+                (let ((reused (worker_console_take_slot env 2 head tail)))
+                    (if (= reused 0)
+                        (if (= (word_buffer_get arena 0 aw) (word_buffer_get arena 1 aw))
+                            0
+                            (cc_cons arena aw head tail))
+                        reused))
+                -52))))
+
+; The compiled caller publishes its other live values and owns this receipt;
+; adopt the two operands before the retry, then let its scope pop the receipt.
+; Using the raw count is essential: boxing a diagnostic can use the only slot.
+(defn worker_console_pair_at_safepoint ((env :i64) (ledger :i64) (token :i64)
+                                       (head :i64) (tail :i64)) :i64
+    (let ((expected (worker_console_heap_roots_ledger env)))
+        (if (< expected 0) expected
+            (if (= ledger expected)
+                (let ((top (heap_temp_ledger_top ledger env token)))
+                    (if (< top 0) top
+                        (let ((first (worker_console_try_pair env head tail)))
+                            (if (= first 0)
+                                (let ((a (heap_temp_ledger_add ledger env token head)))
+                                    (if (< a 0) a
+                                        (let ((b (heap_temp_ledger_add ledger env token tail)))
+                                            (if (< b 0) b
+                                                (let ((collected (worker_console_collect_count_from_context env ledger token)))
+                                                    (if (< collected 0) collected
+                                                        (let ((second (worker_console_try_pair env head tail)))
+                                                            (if (= second 0) -53 second))))))))
+                                first))))
                 -50))))
 
 ; Decode only the native condition ABI. Plain failure codes are not roots.
