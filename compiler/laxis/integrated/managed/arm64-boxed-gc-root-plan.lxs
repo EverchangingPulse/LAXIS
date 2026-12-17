@@ -61,3 +61,14 @@
                 "    cbnz x0, " failure "\n"
                 (if outcome (text+ label "_skip_" index ":\n") "")
                 (boxed-gc-emit-root-spills (cdr slots) label failure condition-decoder (+ index 1))))))
+
+; The owning caller saves x24 in its prologue. A successful pop passes
+; through its exact boxed result or encoded failure. A stale receipt is
+; reported without consuming an outer scope. This tail does not collect;
+; the receiving caller must root a propagated outcome before a safepoint.
+(defn boxed-gc-emit-scope-exit (label)
+    (text+
+        label ":\n    mov x24, x0\n"
+        "    mov x0, x19\n    mov x1, x20\n    mov x2, x21\n"
+        "    bl laxis_reader_heap_temp_ledger_pop\n"
+        "    cbnz x0, " label "_done\n    mov x0, x24\n" label "_done:\n"))

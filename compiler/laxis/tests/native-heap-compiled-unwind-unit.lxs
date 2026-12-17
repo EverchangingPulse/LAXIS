@@ -1,0 +1,42 @@
+; The generated exit must preserve the outcome and pop exactly its own
+; scope on success, condition propagation, and publication failure.
+(defn fixture_only_outer_scope ((ledger :i64) (env :i64)) :i64
+    (if (= (heap_temp_ledger_state ledger env) 1)
+        (= (word_buffer_get ledger 1 324) 1) 0))
+
+(defn fixture_compiled_exit ((ledger :i64) (env :i64)
+                             (outcome :i64) (blocked :i64)) :i64
+    (let ((inner (heap_temp_ledger_push ledger env)))
+        (if (< 0 inner)
+            (let ((fill (if blocked (word_buffer_set ledger 1 324 256) 0)))
+                (if (= fill 0)
+                    (let ((result (fixture_publish_call_roots ledger env inner outcome)))
+                        (if (= result (if blocked -53 outcome))
+                            (if (fixture_only_outer_scope ledger env)
+                                ; A replay must not consume the parent.
+                                (if (= (fixture_publish_call_roots ledger env inner outcome) -50)
+                                    (fixture_only_outer_scope ledger env) 0)
+                                0)
+                            0))
+                    0))
+            0)))
+
+(defn fixture_compiled_unwind () :i64
+    (let ((env (real_env)) (arena (real_arena)) (ledger (real_ledger)))
+        (let ((session (real_init_session env arena))
+              (tables (real_init_tables env))
+              (services (real_init_services env)))
+            (if (= (heap_temp_ledger_init ledger env) 0)
+                (let ((outer (heap_temp_ledger_push ledger env)))
+                    (if (if (< 0 outer) (= (heap_temp_ledger_add ledger env outer 25) 0) 0)
+                        (if (fixture_compiled_exit ledger env 74 0)
+                            (if (fixture_compiled_exit ledger env -1048597 0)
+                                (if (fixture_compiled_exit ledger env 74 1)
+                                    (if (if (= (heap_temp_ledger_pop ledger env outer) 0)
+                                            (= (heap_temp_ledger_state ledger env) 0) 0)
+                                        0 7)
+                                    6)
+                                5)
+                            4)
+                        3))
+                2))))

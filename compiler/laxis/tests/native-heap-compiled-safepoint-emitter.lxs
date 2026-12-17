@@ -5,7 +5,7 @@
         (text+ ".text\n.p2align 2\n.global fixture_publish_call_roots\nfixture_publish_call_roots:\n"
             "    stp x29, x30, [sp, #-256]!\n    mov x29, sp\n"
             "    stp x19, x20, [sp, #176]\n    stp x21, x22, [sp, #192]\n"
-            "    str x23, [sp, #208]\n"
+            "    stp x23, x24, [sp, #208]\n"
             "    mov x19, x0\n    mov x20, x1\n    mov x21, x2\n"
             "    add x22, sp, #224\n    mov x23, x29\n"
             ; The first argument and pending callee are initialized.
@@ -15,32 +15,45 @@
             "    mov x9, #25\n    str x9, [x29, #32]\n"
             "    mov x9, #73\n    str x9, [x29, #160]\n"
             "    mov x9, #41\n    str x9, [x29, #40]\n"
-            (if (eq? kind "condition")
-                "    mov x9, #1048576\n    add x9, x9, #21\n    neg x9, x9\n"
-                "    mov x9, #-52\n")
-            "    str x9, [x29, #48]\n"
+            (if (eq? kind "unwind")
+                "    str x3, [x29, #48]\n"
+                (text+ (if (eq? kind "condition")
+                        "    mov x9, #1048576\n    add x9, x9, #21\n    neg x9, x9\n"
+                        "    mov x9, #-52\n")
+                    "    str x9, [x29, #48]\n"))
             (boxed-gc-emit-root-spills
                 (append (boxed-gc-indirect-call-root-plan 2 1 1 '((known-local 0)))
                     (list (boxed-gc-cleanup-outcome-root 1)))
-                ".Lfixture_gc_root" ".Lfixture_gc_root_done"
+                ".Lfixture_gc_root"
+                (if (eq? kind "unwind") ".Lfixture_gc_root_finish" ".Lfixture_gc_root_done")
                 "laxis_reader_fixture_cleanup_status_root" 0)
-            "    mov x0, #0\n.Lfixture_gc_root_done:\n"
-            "    ldr x23, [sp, #208]\n    ldp x21, x22, [sp, #192]\n"
+            (if (eq? kind "unwind")
+                (text+ "    ldr x0, [x29, #48]\n"
+                    (boxed-gc-emit-scope-exit ".Lfixture_gc_root_finish"))
+                "    mov x0, #0\n.Lfixture_gc_root_done:\n")
+            "    ldp x23, x24, [sp, #208]\n    ldp x21, x22, [sp, #192]\n"
             "    ldp x19, x20, [sp, #176]\n    ldp x29, x30, [sp], #256\n    ret\n")))
 
 ; Test-only replacement: publish the roots from emitted ARM64 spill loads
 ; instead of adding the temporary scope directly in the counted fixture.
 (defn emit-compiled-safepoint-unit (support marker owner test kind)
-    (arm64-require (arm64-control-name-member? kind '("operand" "callee" "condition"))
+    (arm64-require (arm64-control-name-member? kind '("operand" "callee" "condition" "unwind"))
         "Invalid compiled safepoint unit variant")
     (let ((forms (map (fn (form)
                         (if (eq? (at form 1) 'fixture_register_temporary)
-                            '(defn fixture_register_temporary ((ledger :i64) (env :i64) (token :i64)) :i64
-                                (fixture_publish_call_roots ledger env token))
-                            form))
+                            (if (eq? kind "unwind")
+                                '(defn fixture_register_temporary ((ledger :i64) (env :i64) (token :i64)) :i64
+                                    (fixture_publish_call_roots ledger env token -1048597))
+                                '(defn fixture_register_temporary ((ledger :i64) (env :i64) (token :i64)) :i64
+                                    (fixture_publish_call_roots ledger env token)))
+                            (if (if (eq? kind "unwind")
+                                    (eq? (at form 1) 'fixture_heap_counted_collect) false)
+                                '(defn fixture_heap_counted_collect () :i64 (fixture_compiled_unwind))
+                                form)))
                         (read test))))
         (list true
             (text+ (at (emit_core support marker) 1) "\n"
                 (at (emit_fixture_with_extra support marker owner forms
-                    '((fixture_publish_call_roots 3 "fixture_publish_call_roots"))) 1) "\n"
+                    (list (list 'fixture_publish_call_roots (if (eq? kind "unwind") 4 3)
+                        "fixture_publish_call_roots"))) 1) "\n"
                 (at (emit-boxed-gc-fixture kind) 1)))))
