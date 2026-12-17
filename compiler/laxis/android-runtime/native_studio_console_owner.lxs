@@ -136,14 +136,14 @@
 (defn worker_console_publish_runs ((arena :i64) (aw :i64) (marks :i64) (mw :i64)
                                    (cut :i64) (slots :i64) (records :i64)) :i64
     (let ((ns (worker_console_fill_ranges arena aw marks mw (+ cut 1) 1 slots 0)))
-        (if (< ns 0) 0
+        (if (< ns 0) ns
             (let ((nr (worker_console_fill_record_runs arena aw marks mw cut 1 records 0)))
-                (if (< nr 0) 0
+                (if (< nr 0) nr
                     (if (= (word_buffer_set arena 0 aw cut) 0)
                         (let ((slot_commit (word_buffer_set slots 0 (worker_program_console_range_words) ns)))
                             (if (= slot_commit 0)
-                                (word_buffer_set records 0 (worker_program_record_reuse_words) nr) 0))
-                        0))))))
+                                (word_buffer_set records 0 (worker_program_record_reuse_words) nr) slot_commit))
+                        -53))))))
 
 (defn worker_console_retire_slots ((env :i64) (arena :i64) (aw :i64)
                                   (session :i64) (scratch :i64)) :i64
@@ -228,26 +228,69 @@
             (worker_console_retired_scopes arena aw type rows rw (- i 1)
                 (+ n (worker_console_scope_record arena aw type start))))))
 
+; Snapshot the exact observable population without allocating a result.
+; Retired rows may still contain old field data until their slots are reused.
+(defn worker_console_scope_population ((arena :i64) (aw :i64) (type :i64)
+                                       (rows :i64) (rw :i64) (n :i64)) :i64
+    (if (if (cc_arena_ok arena aw) (heap_mark_class_ok arena aw type) 0)
+        (if (if (< n 0) 0 (if (< n 16385) (< (* n 2) rw) 0))
+            (let ((total (worker_console_count_scopes arena aw type
+                           (word_buffer_get arena 0 aw) 1 0))
+                  (retired (worker_console_retired_scopes arena aw type rows rw n 0)))
+                (if (< total retired) -52 (- total retired)))
+            -52)
+        -52))
+
+(defn worker_console_collection_tables_ok ((arena :i64) (aw :i64)
+                                           (marks :i64) (mw :i64) (slots :i64) (records :i64)) :i64
+    (let ((rw (worker_program_record_reuse_words)) (sw (worker_program_console_range_words)))
+        (if (if (heap_roots_span marks mw arena aw)
+                (if (heap_roots_span slots sw arena aw)
+                    (heap_roots_span records rw arena aw) 0) 0)
+            (if (if (heap_mark_disjoint marks mw slots sw)
+                    (heap_mark_disjoint marks mw records rw) 0)
+                (heap_mark_disjoint slots sw records rw) 0)
+            0)))
+
+; For the quiescent owner only, after a completed mark. Use the actual
+; before/after population, not the number of unmarked cells: this counts
+; committed tail cuts and published record runs once, even across GCs.
+; A negative result is an infrastructure failure, never a guest count.
+(defn worker_console_publish_scope_collection ((arena :i64) (aw :i64) (type :i64)
+                                               (marks :i64) (mw :i64)
+                                               (slots :i64) (records :i64)) :i64
+    (if (if (cc_arena_ok arena aw) (heap_mark_class_ok arena aw type) 0)
+        (let ((used (word_buffer_get arena 0 aw)) (rw (worker_program_record_reuse_words)))
+            (if (if (< used mw)
+                    (worker_console_collection_tables_ok arena aw marks mw slots records) 0)
+                (if (= (word_buffer_get marks type mw) 1)
+                    (let ((before (worker_console_scope_population arena aw type records rw
+                                    (word_buffer_get records 0 rw)))
+                          (cut (heap_console_last_mark marks mw used)))
+                        (if (< before 0) before
+                            (let ((published (worker_console_publish_runs arena aw marks mw cut slots records)))
+                                (if (< published 0) published
+                                    (let ((after (worker_console_scope_population arena aw type records rw
+                                                   (word_buffer_get records 0 rw))))
+                                        (if (< after 0) after
+                                            (if (< before after) -52 (- before after))))))))
+                    -52)
+                -52))
+        -52))
+
 ; The class handle comes from trusted interpreter code, in this arena.
 ; The census neither traces nor adds roots; dropped closures can be swept.
 (defn worker_console_heap_scopes ((env :i64) (args :i64) (argc :i64)) :i64
     (if (= argc 1)
         (if (if (word_buffer_valid env 15) (word_buffer_valid args 1) 0)
             (let ((arena (word_buffer_get env 0 15)) (type (word_buffer_get args 0 1)))
-                (let ((aw (circular_session_words arena)))
-                    (if (if (cc_arena_ok arena aw) (heap_mark_class_ok arena aw type) 0)
-                        (let ((total (worker_console_count_scopes arena aw type
-                                       (word_buffer_get arena 0 aw) 1 0))
-                              (rows (worker_program_record_reuse_table env))
-                              (rw (worker_program_record_reuse_words)))
-                            (let ((n (if (= (worker_console_allocation_ranges env arena) 0) 0
-                                         (word_buffer_get rows 0 rw))))
-                                (if (if (< n 0) 0 (< (* n 2) rw))
-                                    (let ((retired (worker_console_retired_scopes arena aw type rows rw n 0)))
-                                        (if (< total retired) -52
-                                            (cc_box_scalar arena aw 3 (- total retired))))
-                                    -52)))
-                        -52)))
+                (let ((aw (circular_session_words arena))
+                      (rows (worker_program_record_reuse_table env))
+                      (rw (worker_program_record_reuse_words)))
+                    (let ((count (worker_console_scope_population arena aw type rows rw
+                                   (if (= (worker_console_allocation_ranges env arena) 0) 0
+                                       (word_buffer_get rows 0 rw)))))
+                        (if (< count 0) count (cc_box_scalar arena aw 3 count)))))
             -52)
         -51))
 
