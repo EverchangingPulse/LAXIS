@@ -19,3 +19,11 @@
                                         -52)))))
                     -55)
                 -50))))
+
+; Decode only the native condition ABI. Plain failure codes are not roots.
+; This projection never allocates and never changes the saved outcome.
+(defn native_heap_condition_status_root ((arena :i64) (aw :i64) (status :i64)) :i64
+    (if (< status -1048576)
+        (let ((value (- -1048576 status)))
+            (if (= (cc_kind arena aw value) 13) value 0))
+        0))

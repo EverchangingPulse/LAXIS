@@ -1,0 +1,63 @@
+; Private, unit-only plan for an ordinary indirect boxed call. The native
+; compiler writes argc argument words at SP and the saved callee after them.
+; Only the completed argument prefix is initialized at a nested safepoint.
+; Named frame locals and entry parameters already contain boxed handles.
+(defn boxed-gc-root-indices (base count index origin)
+    (if (= count index) nil
+        (cons (list origin (+ base (* index 8)))
+            (boxed-gc-root-indices base count (+ index 1) origin))))
+
+(defn boxed-gc-named-roots (bindings used)
+    (if (null? bindings) nil
+        (let ((binding (car bindings)))
+            (arm64-require (if (list? binding) (= (length binding) 2) false)
+                "Malformed boxed local")
+            (let ((index (at binding 1)))
+                (arm64-require (if (integer? index) (if (< -1 index) (< index 16) false) false)
+                    "Boxed live local outside named slots")
+                (if (arm64-control-name-member? index used) (boxed-gc-named-roots (cdr bindings) used)
+                    (cons (list 'fp (arm64-boxed-slot index))
+                        (boxed-gc-named-roots (cdr bindings) (cons index used))))))))
+
+(defn boxed-gc-indirect-call-root-plan (arity initialized parameters locals)
+    (arm64-require (if (integer? arity) (if (< -1 arity) (< arity 33) false) false)
+        "Invalid boxed call arity")
+    (arm64-require (if (integer? initialized)
+                    (if (< -1 initialized) (not (< arity initialized)) false) false)
+        "Invalid boxed initialized operand count")
+    (arm64-require (if (integer? parameters) (if (< -1 parameters) (< parameters 33) false) false)
+        "Invalid boxed parameter count")
+    (append (list (list 'sp (* arity 8)))
+        (boxed-gc-root-indices 0 initialized 0 'sp)
+        (boxed-gc-named-roots locals nil)
+        (boxed-gc-root-indices (arm64-boxed-param-slot 0) parameters 0 'fp)))
+
+; A cleanup reserves saved SP and outcome, in that order. The latter is
+; tagged in the map because it can contain a signed status, not a handle.
+(defn boxed-gc-cleanup-outcome-root (first)
+    (arm64-require (if (integer? first) (if (< -1 first) (< first 15) false) false)
+        "Invalid boxed cleanup outcome slot")
+    (list 'fp-outcome (arm64-boxed-slot (+ first 1))))
+
+; Private ARM64 spill publisher. The compiled caller holds its owner lock
+; and its active receipt. Callee-saved x19..x23 hold ledger, owner, token,
+; argument base, and boxed frame base. Neither helper may allocate. A nonzero
+; status branches to the caller's receipt-unwind path without starting GC.
+; Labels and the condition ABI entry come from the compiler, never guest data.
+(defn boxed-gc-emit-root-spills (slots label failure condition-decoder index)
+    (if (null? slots) ""
+        (let ((slot (car slots)) (outcome (eq? (car (car slots)) 'fp-outcome)))
+            (text+
+                "    ldr x3, [" (if (eq? (car slot) 'sp) "x22" "x23") ", #" (at slot 1) "]\n"
+                (if outcome
+                    (text+ "    tbz x3, #63, " label "_publish_" index "\n"
+                        "    mov x0, x20\n    mov x1, x3\n"
+                        "    bl " condition-decoder "\n"
+                        "    cbz x0, " label "_skip_" index "\n"
+                        "    mov x3, x0\n" label "_publish_" index ":\n")
+                    "")
+                "    mov x0, x19\n    mov x1, x20\n    mov x2, x21\n"
+                "    bl laxis_reader_heap_temp_ledger_add\n"
+                "    cbnz x0, " failure "\n"
+                (if outcome (text+ label "_skip_" index ":\n") "")
+                (boxed-gc-emit-root-spills (cdr slots) label failure condition-decoder (+ index 1))))))

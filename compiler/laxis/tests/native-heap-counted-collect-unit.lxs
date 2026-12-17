@@ -62,7 +62,8 @@
           (root_rest (word_buffer_set arena 78 384 20))
           (tail_kind (word_buffer_set arena 80 384 2))
           (tail_first (word_buffer_set arena 81 384 73))
-          (tail_rest (word_buffer_set arena 82 384 0)))
+          (tail_rest (word_buffer_set arena 82 384 0))
+          (condition (fixture_set_row arena 21 13 2 74 0)))
         (word_buffer_set env 0 2311 arena)))
 
 (defn real_init_tables ((env :i64)) :i64
@@ -103,11 +104,17 @@
                         (if (= (real_collect 19) 0) 0 10) 9) 8)))
         7))
 
+(defn fixture_cleanup_status_root ((env :i64) (status :i64)) :i64
+    (native_heap_condition_status_root (word_buffer_get env 0 2311) 384 status))
+
+(defn fixture_register_temporary ((ledger :i64) (env :i64) (token :i64)) :i64
+    (heap_temp_ledger_add ledger env token 74))
+
 (defn real_temporary ((env :i64) (arena :i64)) :i64
     (let ((ledger (real_ledger)))
         (if (= (heap_temp_ledger_init ledger env) 0)
             (let ((token (heap_temp_ledger_push ledger env)))
-                (if (if (< 0 token) (= (heap_temp_ledger_add ledger env token 74) 0) 0)
+                (if (if (< 0 token) (= (fixture_register_temporary ledger env token) 0) 0)
                     (if (= (real_collect 20) -50)
                         (if (= (word_buffer_get arena 0 384) 89)
                             (let ((first (real_collect 19)))

@@ -6,7 +6,7 @@
 (defn emit_core (support marker)
     (list true (arm64-standalone-reader-unit (fixture_core support marker)
         '((native_buffer_capability 0 "")))))
-(defn emit_fixture (support marker owner test)
+(defn emit_fixture_with_extra (support marker owner tests extra)
     (let ((imports (map (fn (form)
                         (let ((name (at form 1)))
                             (list name (length (at form 2)) (text+ "laxis_reader_" name))))
@@ -19,11 +19,11 @@
                       worker_console_fill_record_runs worker_console_publish_runs worker_console_scope_record
                       worker_console_count_scopes worker_console_retired_scopes worker_console_scope_population
                       worker_console_collection_tables_ok worker_console_publish_scope_collection))
-                    (read test))
-                (cons '(native_buffer_capability 0 "") imports))
+                    tests)
+                (append '((native_buffer_capability 0 "")) imports extra))
                 "\n.text\n.global main\n.set main,laxis_reader_fixture_heap_counted_collect\n"))))
 
 (defn emit-counted-collect (support marker owner test)
     (list true
         (text+ (at (emit_core support marker) 1) "\n"
-               (at (emit_fixture support marker owner test) 1))))
+               (at (emit_fixture_with_extra support marker owner (read test) nil) 1))))
