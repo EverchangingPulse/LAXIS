@@ -1560,33 +1560,61 @@
           (set result (%li-call callback (list result value) caller)))
         result)))
 
+(defn %li-with-lexical-roots (scopes child bindings body state evaluate)
+  (let ((token (funcall (car scopes))) (publish (at scopes 1)))
+    (unwind-protect
+      (do
+        ; The child owns all the earlier completed bindings. It is
+        ; not the current evaluator frame during sibling initializers.
+        (funcall publish token child)
+        (funcall publish token bindings)
+        (funcall publish token body)
+        (if state (funcall publish token state) unit)
+        (funcall publish token evaluate)
+        (funcall evaluate))
+      (funcall (at scopes 2) token))))
+
+(defn %li-let-evaluate (bindings body frame child)
+  (for/list ((binding (%li-list bindings)))
+    (%li-arity (%li-list binding) 2)
+    (let ((name (%li-name (car binding))))
+      (%li-frame-access child 'define name (laxis-interpreter-eval (at binding 1) frame))))
+  (%li-sequence body child))
+
 (defn %li-let (bindings body frame)
   (let ((child (%li-enter-frame frame)))
     (unwind-protect
-      (do
-        (for/list ((binding (%li-list bindings)))
-          (%li-arity (%li-list binding) 2)
-          (let ((name (%li-name (car binding))))
-            (%li-frame-access child 'define name (laxis-interpreter-eval (at binding 1) frame))))
-        (%li-sequence body child))
+      (let ((scopes (raw-slot (%li-phase-space frame) 'root-scopes)))
+        (if (null? scopes) (%li-let-evaluate bindings body frame child)
+            (%li-with-lexical-roots scopes child bindings body nil
+              (fn () (%li-let-evaluate bindings body frame child)))))
       (%li-leave-frame child))))
 
+(defn %li-let-values-evaluate (bindings body frame child seen-root)
+  (let ((seen (if seen-root (raw-slot seen-root 'value) (dictionary))))
+    (for/list ((binding (%li-list bindings)))
+      (%li-arity (%li-list binding) 2)
+      (let ((results (%li-list (laxis-interpreter-eval (at binding 1) frame)))
+            (names (%li-list (car binding))))
+        (if (= (length names) (length results)) unit (error "multiple value count mismatch"))
+        (for/list ((name names))
+          (%li-name name)
+          (if (dictionary-contains? seen name) (error "duplicate multiple-value binding") unit)
+          (set seen (dictionary-set seen name true))
+          (if seen-root (raw-set-slot seen-root 'value seen) unit)
+          (%li-frame-access child 'define name (car results))
+          (set results (cdr results)))))
+    (%li-sequence body child)))
+
 (defn %li-let-values (bindings body frame)
-  (let ((child (%li-enter-frame frame)) (seen (dictionary)))
+  (let ((child (%li-enter-frame frame)))
     (unwind-protect
-      (do
-        (for/list ((binding (%li-list bindings)))
-          (%li-arity (%li-list binding) 2)
-          (let ((results (%li-list (laxis-interpreter-eval (at binding 1) frame)))
-                (names (%li-list (car binding))))
-            (if (= (length names) (length results)) unit (error "multiple value count mismatch"))
-            (for/list ((name names))
-              (%li-name name)
-              (if (dictionary-contains? seen name) (error "duplicate multiple-value binding") unit)
-              (set seen (dictionary-set seen name true))
-              (%li-frame-access child 'define name (car results))
-              (set results (cdr results)))))
-        (%li-sequence body child))
+      (let ((scopes (raw-slot (%li-phase-space frame) 'root-scopes)))
+        (if (null? scopes) (%li-let-values-evaluate bindings body frame child nil)
+            ; This cell stays stable even when dictionary-set returns a new dictionary.
+            (let ((seen (new %li-cell (dictionary))))
+              (%li-with-lexical-roots scopes child bindings body seen
+                (fn () (%li-let-values-evaluate bindings body frame child seen))))))
       (%li-leave-frame child))))
 
 ; Build the expansion as data. Never evaluate a test or a body here.
