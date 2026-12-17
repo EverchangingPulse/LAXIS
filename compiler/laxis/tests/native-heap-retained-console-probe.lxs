@@ -1,0 +1,20 @@
+; ARM64 retained-seed probe. Only the test wrapper calls it.
+; args points to the one boxed source argument on the wrapper's stack.
+(defn fixture_linked_heap_collect ((child :i64) (published :i64)
+                                   (original :i64) (source :i64) (args :i64)) :i64
+    (let ((owner (checkpoint_serial_scope_owner (worker_program_checkpoint_scope_slot child)))
+          (arena (circular_session_arena child)))
+        (let ((words (circular_session_words arena)))
+            (if (if (= original published) 0 (= (cc_field arena words published 2) original))
+                (if (= (worker_console_collect_request owner child original args) -50)
+                    (let ((pair (worker_console_collect_request owner child published args)))
+                        (if (< pair 0) pair
+                            (if (if (= (cc_kind arena words pair) 2)
+                                    (= (cc_field arena words pair 1) source) 0)
+                                (if (= (cc_kind arena words (cc_field arena words pair 2)) 3)
+                                    (if (= (word_buffer_get (worker_program_heap_collect_context child) 0 3) 0)
+                                        0 -823)
+                                    -822)
+                                -821)))
+                    -820)
+                -819))))

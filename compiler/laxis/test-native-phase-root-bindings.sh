@@ -1,6 +1,65 @@
 #!/usr/bin/env bash
 # Verify private names in the compile-only worker's build-owned root table.
 set -euo pipefail
+# Optional ARM64 fixture. The input assembly must be a rooted Console seed;
+# link the output in place of that seed with its matching stock companions.
+# Nothing emitted here is a supported runtime entry point.
+if [[ ${1:-} == --emit-retained-heap-probe || ${1:-} == --run-retained-heap-probe ]]; then
+    { (( $# == 3 )) || { (( $# == 4 )) && [[ $1 == --run-retained-heap-probe ]]; }; } || {
+        echo "Usage: $0 --emit-retained-heap-probe BOOTSTRAP SEED_ASSEMBLY_OR_DASH" >&2
+        echo "       $0 --run-retained-heap-probe BOOTSTRAP STUDIO_PROBE_CLI [QEMU]" >&2
+        exit 2
+    }
+    probe_root=$(cd -- "$(dirname -- "$0")" && pwd)
+    probe_bootstrap=$(realpath -- "$2")
+    probe_work=$(mktemp -d)
+    trap 'rm -rf -- "$probe_work"' EXIT
+    if [[ $1 == --emit-retained-heap-probe ]]; then
+        managed="$probe_root/integrated/managed"
+        {
+            for name in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+                closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
+                standalone-reader-backend closed-source-units closed-library-set closed-callbacks closed-startup \
+                closed-boxed-startup boxed-gc-lowering boxed-gc-profile boxed-gc-root-plan; do
+                cat -- "$managed/arm64-$name.lxs"; printf '\n'
+            done
+            cat -- "$probe_root/tests/native-heap-retained-console-emitter.lxs"
+        } > "$probe_work/compiler.lxs"
+        "$probe_bootstrap" call-task "$probe_work/compiler.lxs" emit-linked-heap-collect \
+            "($(cat -- "$probe_root/android-runtime/native_heap_collect_rooted.lxs" \
+                      "$probe_root/android-runtime/native_heap_collect_request.lxs" \
+                      "$probe_root/tests/native-heap-retained-console-probe.lxs"))" > "$probe_work/probe.lxd"
+        "$probe_bootstrap" call-task "$probe_work/compiler.lxs" emit-retained-heap-probe-adapter '' > "$probe_work/adapter.lxd"
+        awk '
+            $0 == "laxis_worker_console_eval_rooted:" {
+                print; print "    b laxis_test_retained_heap_probe";
+                print ".Ltest_retained_heap_original:"; seen++; next;
+            }
+            { print }
+            END { if (seen != 1) exit 7; }' "$3"
+        cat -- "$probe_work/probe.lxd" "$probe_work/adapter.lxd"
+    else
+        runner=()
+        if (( $# == 4 )); then runner+=("$(realpath -- "$4")"); fi
+        mkdir -- "$probe_work/workspace"
+        "${runner[@]}" "$(realpath -- "$3")" studio-request "$probe_work/workspace" \
+            panel Console '' eval '(do (def heap-real-sample 41) heap-real-sample)' '' \
+            eval '(+ heap-real-sample 1)' '' \
+            > "$probe_work/reply.lxd" 2> "$probe_work/stderr.lxd"
+        if [[ $(grep -cFx 'retained-heap-pass' "$probe_work/stderr.lxd") != 2 ]] ||
+           [[ $(wc -l < "$probe_work/reply.lxd") != 3 ]]; then
+            cat -- "$probe_work/stderr.lxd" >&2
+            echo "Expected two completed Heap probes and three successful Console replies" >&2
+            exit 1
+        fi
+        repo=$(cd -- "$probe_root/../.." && pwd)
+        cat -- "$repo/lib/laxon.lxs" "$repo/scripts/linked-standalone-manifest.lxs" \
+            "$probe_root/tests/native-heap-retained-console-reply.lxs" > "$probe_work/verify.lxs"
+        for i in 1 2 3; do sed -n "${i}p" "$probe_work/reply.lxd" > "$probe_work/reply-$i.lxd"; done
+        "$probe_bootstrap" call-task "$probe_work/verify.lxs" fixture-console-verify "$probe_work"/reply-{1,2,3}.lxd
+    fi
+    exit 0
+fi
 if (( $# != 1 )); then echo "Usage: $0 LAXIS_BOOTSTRAP" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 root=$(cd -- "$(dirname -- "$0")" && pwd)

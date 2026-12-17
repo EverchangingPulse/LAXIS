@@ -1,0 +1,27 @@
+(defn fixture-console-find (value wanted)
+    (cond
+        ((string? value)
+            (let ((size (text-length value)) (need (text-length wanted)))
+                (if (< size need) false
+                    (eq? (text-slice value (- size need) size) wanted))))
+        ((laxon-tag? value 'json-array)
+            (fixture-console-find-child (laxon-items value) wanted))
+        (else false)))
+(defn fixture-console-find-child (rows wanted)
+    (if (null? rows) false
+        (if (fixture-console-find (car rows) wanted) true
+            (fixture-console-find-child (cdr rows) wanted))))
+(defn fixture-console-line (line wanted)
+    (let ((row (laxon-items (laxon-parse line))))
+        (if (null? row) false
+            (if (eq? (car row) true)
+                (if (eq? wanted "") true (fixture-console-find-child (cdr row) wanted))
+                false))))
+(defn fixture-console-verify (panel first second)
+    (if (if (fixture-console-line (read-text-file panel) "")
+          (if (fixture-console-line (read-text-file first) "> (do (def heap-real-sample 41) heap-real-sample)\n41\n")
+              (fixture-console-line (read-text-file second) "> (+ heap-real-sample 1)\n42\n")
+              false)
+          false)
+        (list true "PASS: retained Console returned 41, then reused the binding and returned 42")
+        (list false "FAIL: missing successful retained Console replies")))
