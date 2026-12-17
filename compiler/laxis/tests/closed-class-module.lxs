@@ -288,15 +288,24 @@
     '((register-slot-policy child-value non-inline nil))))
   (list true "PASS: inherited slot policy packaging and explicit unsafe-policy refusals"))
 
+(defn class-module-inherited-read-fixture ()
+  (class-module-inherited-policy-fixture
+    '((register-slot-policy child-value nil (fn (object key old desired) (+ desired 1))))))
+
+(defn class-module-inherited-write-fixture ()
+  (class-module-inherited-policy-fixture
+    '((register-slot-policy child-value (fn (object key value) (+ value 7)) nil))))
+
+(defn class-module-cleared-policy-fixture ()
+  (class-module-inherited-policy-fixture
+    '((register-slot-policy child-value (fn (object key value) (+ value 7)) nil)
+      (register-slot-policy child-value nil nil))))
+
 (defn emit-class-module-inherited-read ()
-  (list true (arm64-class-module-assembly (class-module-inherited-policy-fixture
-    '((register-slot-policy child-value nil (fn (object key old desired) (+ desired 1))))))))
+  (list true (arm64-class-module-assembly (class-module-inherited-read-fixture))))
 
 (defn emit-class-module-inherited-write ()
-  (list true (arm64-class-module-assembly (class-module-inherited-policy-fixture
-    '((register-slot-policy child-value (fn (object key value) (+ value 7)) nil))))))
+  (list true (arm64-class-module-assembly (class-module-inherited-write-fixture))))
 
 (defn emit-class-module-cleared-policy ()
-  (list true (arm64-class-module-assembly (class-module-inherited-policy-fixture
-    '((register-slot-policy child-value (fn (object key value) (+ value 7)) nil)
-      (register-slot-policy child-value nil nil))))))
+  (list true (arm64-class-module-assembly (class-module-cleared-policy-fixture))))
