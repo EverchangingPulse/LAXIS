@@ -77,7 +77,8 @@
 (defn emit-class-module-read-policy ()
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
-(defn emit-class-module-read-policy-runner ()
+(defn emit-class-module-runner (expected)
+  (assert-equal true (if (eq? expected "142") true (eq? expected "39")))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"
@@ -111,7 +112,7 @@
     "    mov x1,x0\n"
     "    base x0,.LA\n"
     "    bl laxis_arena_scalar_payload\n"
-    "    cmp x0,#142\n"
+    "    cmp x0,#" expected "\n"
     "    cset x0,ne\n"
     "    b .Lreturn\n"
     ".Lsetup:\n"
@@ -131,3 +132,29 @@
     ".LR: .skip 4096\n"
     ".section .note.GNU-stack,\"\",%progbits\n"
   )))
+
+(defn class-module-inheritance-fixture ()
+  '((defclass parent-value () (base))
+    (defclass child-value (parent-value) (local))
+    (defgeneric difference (receiver))
+    (defmethod difference ((receiver child-value))
+      (let ((base (raw-slot receiver 'base))
+            (local (raw-slot receiver 'local))) (- base local)))
+    (defn answer (x y) (difference (new child-value x y)))
+    (answer 40 1)))
+
+(defn class-module-inheritance-checks ()
+  (let ((forms (class-module-inheritance-fixture)))
+    (let ((plan (arm64-class-module-checked forms false)))
+      (assert-equal
+        '(let ((native-class-module-parent (class 'parent-value nil (list 'base))))
+           (class 'child-value native-class-module-parent (list 'local)))
+        (at plan 2))
+      (for/list ((declaration '((defclass child-value (parent-value) (base))
+                                 (defclass child-value (unknown) (local))
+                                 (defclass child-value (parent-value other) (local)))))
+        (class-module-must-refuse (cons (car forms) (cons declaration (cdr (cdr forms)))))))
+    (list true "PASS: inherited slots precede local slots, malformed inheritance fails closed")))
+
+(defn emit-class-module-inheritance ()
+  (list true (arm64-class-module-assembly (class-module-inheritance-fixture))))

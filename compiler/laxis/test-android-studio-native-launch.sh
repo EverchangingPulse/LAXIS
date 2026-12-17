@@ -2,8 +2,8 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
-if [[ ${1:-} == --compiled-class-read-policy ]]; then
-    (( $# == 5 )) || { echo "Usage: $0 --compiled-class-read-policy BOOTSTRAP LLVM_BIN QEMU STUDIO_ARCHIVE_DIR" >&2; exit 2; }
+if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inheritance ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --compiled-class-read-policy|--compiled-class-inheritance BOOTSTRAP LLVM_BIN QEMU STUDIO_ARCHIVE_DIR" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); llvm=$(realpath -- "$3")
     qemu=$(realpath -- "$4"); build=$(realpath -- "$5")
     work=$(mktemp -d)
@@ -22,9 +22,18 @@ if [[ ${1:-} == --compiled-class-read-policy ]]; then
         cat -- "$root/tests/closed-class-module.lxs"
     } > "$work/compiler.lxs"
     "$bootstrap" call-task "$work/compiler.lxs" class-module-compiler-checks
-    "$bootstrap" call-task "$work/compiler.lxs" class-module-read-policy-checks
-    "$bootstrap" call-task "$work/compiler.lxs" emit-class-module-read-policy > "$work/policy.lxd"
-    "$bootstrap" call-task "$work/compiler.lxs" emit-class-module-read-policy-runner > "$work/runner.lxd"
+    if [[ $1 == --compiled-class-read-policy ]]; then
+        verification=class-module-read-policy-checks
+        emission=emit-class-module-read-policy
+        expected=142
+    else
+        verification=class-module-inheritance-checks
+        emission=emit-class-module-inheritance
+        expected=39
+    fi
+    "$bootstrap" call-task "$work/compiler.lxs" "$verification"
+    "$bootstrap" call-task "$work/compiler.lxs" "$emission" > "$work/class-image.lxd"
+    "$bootstrap" call-task "$work/compiler.lxs" emit-class-module-runner "$expected" > "$work/runner.lxd"
     archives=(liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a
         liblaxis_studio_seed_joint_run.a liblaxis_android_data_activation.a
         liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a
@@ -37,11 +46,11 @@ if [[ ${1:-} == --compiled-class-read-policy ]]; then
     "$llvm/aarch64-linux-android26-clang" -static \
         -Wl,--no-undefined,--gc-sections,--strip-debug,-z,max-page-size=16384 \
         -Wl,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64,--wrap=laxis_studio_launch_services \
-        -x assembler "$work/runner.lxd" "$work/policy.lxd" \
+        -x assembler "$work/runner.lxd" "$work/class-image.lxd" \
         -x none "$root/standalone-proof/bionic-test-tls.S" \
         -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/policy.lxc"
     timeout 20 "$qemu" "$work/policy.lxc"
-    printf 'PASS: compiled ARM64 class read policy returns 142 with raw-slot bypass\n'
+    printf 'PASS: %s native ARM64 returned %s\n' "$1" "$expected"
     exit 0
 fi
 if [[ ${1:-} == --stock-slot-policy ]]; then
