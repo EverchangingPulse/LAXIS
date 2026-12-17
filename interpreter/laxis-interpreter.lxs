@@ -1525,7 +1525,7 @@
     (if plan (%li-map-placeholder callback plan caller)
         (%li-map-lists callback sources caller))))
 
-(defn %li-map-lists (callback sources caller)
+(defn %li-map-lists-run (callback sources caller state)
   (let ((limit (length (%li-list (car sources)))))
     (for/list ((source (cdr sources)))
       (let ((size (length (%li-list source))))
@@ -1536,10 +1536,26 @@
           (for/list ((source remaining))
             (set inputs (cons (car source) inputs))
             (set tails (cons (cdr source) tails)))
-          (set out (cons (%li-call callback (reverse inputs) caller) out))
+          (let ((arguments (reverse inputs)))
+            ; One mutable root owns the unconsumed sources, prior output
+            ; and both pending lists during the next guest callback.
+            (if state
+                (raw-set-slot state 'value (list callback remaining out arguments tails))
+                unit)
+            (set out (cons (%li-call callback arguments caller) out)))
           (set remaining (reverse tails)))
         (set limit (- limit 1)))
       (reverse out))))
+
+(defn %li-map-lists (callback sources caller)
+  (let ((scopes (raw-slot (%li-phase-space caller) 'root-scopes)))
+    (if (null? scopes) (%li-map-lists-run callback sources caller nil)
+        (let ((state (new %li-cell nil)) (token (funcall (car scopes))))
+          (unwind-protect
+            (do (funcall (at scopes 1) token caller)
+                (funcall (at scopes 1) token state)
+                (%li-map-lists-run callback sources caller state))
+            (funcall (at scopes 2) token))))))
 
 (defn %li-filter (callback source caller)
   (if (%li-function? callback) unit (error "expected function"))
