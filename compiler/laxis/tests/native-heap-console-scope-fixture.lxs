@@ -53,10 +53,31 @@
                     115))
             116)))
 
+; Both values are well-formed cons handles. Only the exact published
+; wrapper owns admission; its valid evaluator tail is not its identity.
+(defn fixture_scope_wrapped_admission ((child :i64)) :i64
+    (let ((arena (worker_child_arena child))
+          (slot (worker_console_session_slot child))
+          (ledger (worker_program_heap_temporary_ledger child)))
+        (let ((wrapped (word_buffer_set arena 6 12 2))
+              (session_kind (word_buffer_set arena 8 12 2))
+              (published (word_buffer_set slot 0 1 1)))
+            (let ((original (cc_field arena 12 1 2)))
+                (let ((exact (worker_console_heap_roots_admit child 1))
+                      (wrong (worker_console_heap_roots_admit child original)))
+                    (let ((tail_reset (word_buffer_set arena 6 12 0))
+                          (kind_reset (word_buffer_set arena 8 12 3))
+                          (slot_reset (word_buffer_set slot 0 1 0)))
+                        (if (if (= original 2)
+                                (if (= exact 0)
+                                    (if (= wrong -52) (= (heap_temp_ledger_state ledger child) 0) 0)
+                                    0) 0) 0 117)))))))
+
 (defn fixture_scope_compare_workers ((child :i64) (other :i64)) :i64
     (if (= (fixture_scope_prepare child) 0)
         (if (= (fixture_scope_prepare other) 0)
-            (let ((admission (fixture_scope_admission child other)))
+            (let ((admission (if (= (fixture_scope_wrapped_admission child) 0)
+                                (fixture_scope_admission child other) 117)))
                 (if (= admission 0)
                     (if (= (worker_console_heap_roots_begin child) -50)
                         (let ((wrong (word_buffer_set (worker_console_session_slot child) 0 1 2)))
