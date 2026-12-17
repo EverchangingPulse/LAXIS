@@ -77,7 +77,7 @@ if [[ ${1:-} == --stock-slot-policy ]]; then
         "$root/tests/native-named-project-workspace-unit.lxs" \
         "$root/tests/native-condition-editor-run.lxs" \
         "$root/tests/native-stock-slot-policy.lxs" > "$work/verify.lxs"
-    for variant in inherit promise dispatch; do
+    for variant in inherit promise dispatch ranks; do
         source=$("$bootstrap" call-task "$work/verify.lxs" stock-slot-policy-form "$variant")
         mkdir -- "$work/$variant"
         timeout 55 "$qemu" "$cli" studio-request "$work/$variant" panel Console '' \
