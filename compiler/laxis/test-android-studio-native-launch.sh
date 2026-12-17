@@ -3,8 +3,8 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
 if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inheritance ||
-      ${1:-} == --compiled-class-write-policy ]]; then
-    (( $# == 5 )) || { echo "Usage: $0 --compiled-class-read-policy|--compiled-class-inheritance|--compiled-class-write-policy BOOTSTRAP LLVM_BIN QEMU STUDIO_ARCHIVE_DIR" >&2; exit 2; }
+      ${1:-} == --compiled-class-write-policy || ${1:-} == --compiled-class-dispatch ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --compiled-class-read-policy|--compiled-class-inheritance|--compiled-class-write-policy|--compiled-class-dispatch BOOTSTRAP LLVM_BIN QEMU STUDIO_ARCHIVE_DIR" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); llvm=$(realpath -- "$3")
     qemu=$(realpath -- "$4"); build=$(realpath -- "$5")
     work=$(mktemp -d)
@@ -32,6 +32,10 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         verification=class-module-inheritance-checks
         emission=emit-class-module-inheritance
         expected=39
+    elif [[ $1 == --compiled-class-dispatch ]]; then
+        verification=class-module-compiled-dispatch-checks
+        emission=emit-class-module-paired-dispatch
+        expected=100
     else
         verification=class-module-write-policy-checks
         emission=emit-class-module-write-policy
@@ -64,6 +68,8 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
     if [[ $1 == --compiled-class-write-policy ]]; then
         "$bootstrap" call-task "$work/compiler.lxs" class-module-write-policy-imports
         class_run emit-class-module-nested-write-policy 244
+    elif [[ $1 == --compiled-class-dispatch ]]; then
+        class_run emit-class-module-reverse-paired-dispatch 100
     fi
     exit 0
 fi

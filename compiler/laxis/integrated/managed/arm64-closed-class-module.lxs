@@ -1,7 +1,7 @@
-; Native lowering for a closed, declaration-first module with one nominal
-; class and one unary generic method. Actual instances and raw slot values
-; survive lowering. The unobservable generic table becomes a guarded direct
-; call only because no class/generic/dispatch binding can escape or be rebound.
+; A closed declaration-first unary generic has one specialized method,
+; or two methods for a sealed parent/child pair. Actual instances and slots
+; survive lowering. Runtime class guards replace the table only because
+; class and generic bindings cannot escape or be rebound.
 (defn arm64-class-module-name? (name)
     (if (symbol? name)
         (let ((text (text+ name)))
@@ -12,7 +12,7 @@
                             (if (arm64-boxed-primitive-name? name) false
                                 (not (arm64-control-name-member? name
                                     '(class new generic add-method raw-slot slot set-slot register-slot-policy instance? values error
-                                      native-class-module-owner native-class-module-parent native-class-module-entry native-class-write-value)))))
+                                      native-class-module-owner native-class-module-parent native-class-module-entry native-class-write-value native-class-dispatch-receiver)))))
                         false)
                     false)
                 false))
@@ -40,6 +40,20 @@
         (if (eq? name (car (car peers))) (car peers)
             (arm64-class-module-peer name (cdr peers)))))
 
+(defn arm64-class-module-constructor-owner (name arity class slots)
+    (if (cons? class)
+        (let ((child (car class)) (parent (at class 1)) (parent-width (at class 2)))
+            (cond ((if (eq? name child) (= arity (+ 1 (length slots))) false)
+                    '(cdr native-class-module-owner))
+                  ((if (eq? name parent) (= arity (+ 1 parent-width)) false)
+                    '(car native-class-module-owner))
+                  (else (error "New must use a module class and all its declared slots"))))
+        (do
+            (arm64-require (if (symbol? class) (if (= arity (+ 1 (length slots)))
+                (eq? name class) false) false)
+                "New must use the module class and all declared slots")
+            'native-class-module-owner)))
+
 (defn arm64-class-module-expression (form locals class generic slots peers depth)
     (arm64-require (< depth 33) "Closed class module expression depth limit")
     (cond
@@ -55,11 +69,9 @@
                         (arm64-require (= (length args) 2) "Wrong closed class arithmetic arity")
                         (cons op (arm64-class-module-arguments args locals class generic slots peers (+ depth 1))))
                     ((eq? op 'new)
-                        (arm64-require (if (symbol? class) (if (= (length args) (+ 1 (length slots)))
-                            (eq? (car args) class) false) false)
-                            "New must use the module class and all declared slots")
-                        (cons 'new (cons 'native-class-module-owner
-                            (arm64-class-module-arguments (cdr args) locals class generic slots peers (+ depth 1)))))
+                        (let ((owner (arm64-class-module-constructor-owner (car args) (length args) class slots)))
+                            (cons 'new (cons owner
+                                (arm64-class-module-arguments (cdr args) locals class generic slots peers (+ depth 1))))))
                     (else
                         (let ((peer (arm64-class-module-peer op peers)))
                             (arm64-require (if (if (symbol? generic) (eq? op generic) false) (= (length args) 1)
@@ -151,7 +163,7 @@
                     (list (list (car (car policy)) (cons 'raw-slot (cdr read-slot))))
                     (at policy 1))))))
 
-(defn arm64-class-module-method (form class generic slots reserved policy)
+(defn arm64-class-module-method-body (form class generic slots reserved policy)
     (arm64-require (if (arm64-class-module-form? form 'defmethod 4)
         (eq? (at form 1) generic) false) "Expected the sole method for the module generic")
     (let ((parameters (at form 2)) (body (at form 3)))
@@ -169,12 +181,41 @@
                 (let ((checked (map (fn (binding) (arm64-class-module-method-slot binding receiver slots reader)) bindings)))
                     (arm64-require (arm64-class-module-names? (map car checked) (cons receiver reserved))
                         "Closed method slot bindings are duplicate or shadow a module name")
-                    (list 'defn generic (list 'native-class-module-owner receiver)
-                        (list 'if (list 'instance? receiver 'native-class-module-owner)
-                            (list 'let checked
-                                (arm64-class-module-method-result (at body 2) (map car checked) receiver slots
-                                    (if (null? policy) nil (at policy 1)) 0))
-                            '(error "no applicable method"))))))))
+                    (list receiver
+                        (list 'let checked
+                            (arm64-class-module-method-result (at body 2) (map car checked) receiver slots
+                                (if (null? policy) nil (at policy 1)) 0))))))))
+
+(defn arm64-class-module-method (form class generic slots reserved policy)
+    (let ((method (arm64-class-module-method-body form class generic slots reserved policy)))
+        (list 'defn generic (list 'native-class-module-owner (car method))
+            (list 'if (list 'instance? (car method) 'native-class-module-owner)
+                (at method 1) '(error "no applicable method")))))
+
+(defn arm64-class-module-specializer (form generic)
+    (let ((parameters (at form 2)))
+        (arm64-require (if (arm64-class-module-form? form 'defmethod 4)
+            (if (eq? (at form 1) generic)
+                (if (list? parameters) (if (= (length parameters) 1)
+                    (if (list? (car parameters)) (= (length (car parameters)) 2) false) false) false)
+                false) false)
+            "Expected one unary method for the module generic")
+        (at (car parameters) 1)))
+
+; Use the child's guard first: this order must not depend on declaration
+; order, and a descendant may also satisfy the ancestor guard.
+(defn arm64-class-module-paired-method (first second shape generic reserved)
+    (let ((child (car shape)) (parent (at (at shape 4) 1)))
+        (let ((child-first (eq? (arm64-class-module-specializer first generic) child)))
+            (let ((child-form (if child-first first second)) (parent-form (if child-first second first)))
+                (let ((child-body (arm64-class-module-method-body child-form child generic (at shape 1) reserved nil))
+                      (parent-body (arm64-class-module-method-body parent-form parent generic (at shape 5) reserved nil)))
+                    (list 'defn generic '(native-class-module-owner native-class-dispatch-receiver)
+                        (list 'if '(instance? native-class-dispatch-receiver (cdr native-class-module-owner))
+                            (list 'let (list (list (car child-body) 'native-class-dispatch-receiver)) (at child-body 1))
+                            (list 'if '(instance? native-class-dispatch-receiver (car native-class-module-owner))
+                                (list 'let (list (list (car parent-body) 'native-class-dispatch-receiver)) (at parent-body 1))
+                                '(error "no applicable method")))))))))
 
 (defn arm64-class-module-budget (value remaining depth)
     (arm64-require (if (< 0 remaining) (< depth 65) false)
@@ -217,9 +258,27 @@
                                     (arm64-class-module-class-constructor class 'native-class-module-parent own-slots))
                                 (arm64-class-module-class-constructor class nil own-slots)))))))))
 
+; The generated owner carries both original class identities in one cons.
+; The child constructor and parent branch share the very same parent class.
+(defn arm64-class-module-pair-shape (shape root child)
+    (arm64-require (not (null? child)) "Two sealed methods require a root and its child")
+    (let ((parent (at root 1)) (slots (at root 3)))
+        (append shape (list (list (car shape) parent (length slots)) slots
+            (list 'let (list (list 'native-class-module-parent
+                (arm64-class-module-class-constructor parent nil slots)))
+                (list 'cons 'native-class-module-parent
+                    (arm64-class-module-class-constructor (car shape) 'native-class-module-parent (at child 3))))))))
+
+(defn arm64-class-module-environment (shape)
+    (if (< 4 (length shape)) (at shape 6) (at shape 3)))
+
 (defn arm64-class-module-program (shape generic method-form tail unit?)
-    (let ((class (car shape)) (slots (at shape 1))
+    (let ((class (if (< 4 (length shape)) (at shape 4) (car shape))) (slots (at shape 1))
           (reserved (cons generic (at shape 2))) (policy nil))
+        (if (cons? class)
+            (arm64-require (if (cons? (car tail)) (not (eq? (car (car tail)) 'register-slot-policy)) true)
+                "Paired sealed methods do not support registered slot policies")
+            unit)
         (if (if unit? false (if (cons? (car tail))
                 (eq? (car (car tail)) 'register-slot-policy) false))
             (do (set policy (arm64-class-module-slot-policy (car tail) class))
@@ -241,11 +300,20 @@
                     (set decls (cons (list 'defn name (cons 'native-class-module-owner parameters)
                         (arm64-class-module-expression (at defn-form 3) parameters class generic slots peers 0)) decls))
                     (set peers (cons (list name (length parameters)) peers))))
-            (let ((method (arm64-class-module-method method-form class generic slots
-                            (append reserved (map car peers)) policy)))
-                (list (cons method (reverse decls)) (reverse peers) (at shape 3)
+            (let ((known (append reserved (map car peers))))
+                (let ((method (if (cons? class)
+                    (arm64-class-module-paired-method (car method-form) (at method-form 1) shape generic known)
+                    (arm64-class-module-method method-form class generic slots known policy))))
+                  (list (cons method (reverse decls)) (reverse peers) (arm64-class-module-environment shape)
                     (if unit? nil
-                        (arm64-class-module-expression (car program) nil class generic slots peers 0)))))))
+                        (arm64-class-module-expression (car program) nil class generic slots peers 0))))))))
+
+(defn arm64-class-module-dispatch-plan (shape root child generic declarations unit?)
+    (let ((method (car declarations)) (tail (cdr declarations)))
+        (if (if unit? false (arm64-class-module-form? (car tail) 'defmethod 4))
+            (arm64-class-module-program (arm64-class-module-pair-shape shape root child)
+                generic (list method (car tail)) (cdr tail) false)
+            (arm64-class-module-program shape generic method tail unit?))))
 
 (defn arm64-class-module-checked (forms unit?)
     (arm64-require (if (list? forms) (if (< (if unit? 3 4) (length forms)) (< (length forms) 36) false) false)
@@ -263,8 +331,7 @@
                             (arm64-require (if (list? parameters) (if (= (length parameters) 1)
                                 (arm64-class-module-names? parameters (cons generic (at shape 2))) false) false)
                                 "Expected one unreserved generic argument")
-                            (arm64-class-module-program shape generic (at declarations 1)
-                                (cdr (cdr declarations)) unit?))))))))
+                            (arm64-class-module-dispatch-plan shape root child generic (cdr declarations) unit?))))))))
 
 (defn arm64-class-module-plan (forms)
     (let ((plan (arm64-class-module-checked forms false)))

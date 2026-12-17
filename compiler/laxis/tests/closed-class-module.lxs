@@ -78,7 +78,7 @@
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
 (defn emit-class-module-runner (expected)
-  (assert-equal true (if (eq? expected "142") true (if (eq? expected "39") true (if (eq? expected "122") true (eq? expected "244")))))
+  (assert-equal true (if (eq? expected "142") true (if (eq? expected "39") true (if (eq? expected "122") true (if (eq? expected "100") true (eq? expected "244"))))))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"
@@ -212,3 +212,47 @@
           (if (= (car row) 1) (if (= (at row 2) 88) (= (at row 3) 4) false) false))
           rows))))))
   (list true "PASS: sealed class image identifies one native slot-write relocation"))
+
+(defn class-module-compiled-dispatch-fixture ()
+  '((defclass rank-parent () (x y))
+    (defclass rank-child (rank-parent) ())
+    (defgeneric rank-pair (receiver))
+    (defmethod rank-pair ((receiver rank-parent))
+      (let ((x (raw-slot receiver 'x)) (y (raw-slot receiver 'y))) (+ x y)))
+    (defmethod rank-pair ((receiver rank-child))
+      (let ((x (raw-slot receiver 'x)) (y (raw-slot receiver 'y))) (+ 100 (+ x y))))
+    (defn answer (x y)
+      (- (rank-pair (new rank-child x y)) (rank-pair (new rank-parent x y))))
+    (answer 19 23)))
+
+(defn class-module-dispatch-with-methods (forms first second)
+  (append (list (car forms) (at forms 1) (at forms 2) first second)
+      (cdr (cdr (cdr (cdr (cdr forms)))))))
+
+(defn class-module-dispatch-link-check (forms)
+  (let ((image (arm64-restart-canonical-image (arm64-class-module-owned-listing forms))))
+    (let ((rows (at (car (car image)) 4)))
+      (for/list ((id '(7 33 54 55)))
+        (if (null? (filter (fn (row) (if (= (car row) 1) (= (at row 2) id) false)) rows))
+            (error (text+ "Missing sealed dispatch relocation " id))
+            unit)))))
+
+(defn class-module-compiled-dispatch-checks ()
+  (let ((forms (class-module-compiled-dispatch-fixture)))
+    (class-module-dispatch-link-check forms)
+    (let ((parent (at forms 3)) (child (at forms 4)))
+      (assert-equal (arm64-class-module-plan forms)
+        (arm64-class-module-plan (class-module-dispatch-with-methods forms child parent)))
+      (class-module-must-refuse (class-module-dispatch-with-methods forms parent parent))
+      (class-module-must-refuse (class-module-dispatch-with-methods forms child child))
+      (class-module-must-refuse (class-module-dispatch-with-methods forms parent
+        '(defmethod rank-pair ((receiver unrelated)) (+ 10 20))))))
+  (list true "PASS: sealed dispatch order independent of declaration and malformed pairs refused"))
+
+(defn emit-class-module-paired-dispatch ()
+  (list true (arm64-class-module-assembly (class-module-compiled-dispatch-fixture))))
+
+(defn emit-class-module-reverse-paired-dispatch ()
+  (let ((forms (class-module-compiled-dispatch-fixture)))
+    (list true (arm64-class-module-assembly
+      (class-module-dispatch-with-methods forms (at forms 4) (at forms 3))))))
