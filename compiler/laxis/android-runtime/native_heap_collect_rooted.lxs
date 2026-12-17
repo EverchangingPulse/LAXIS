@@ -1,0 +1,21 @@
+; Private collector entry, deliberately not exposed by the Console.
+; The owner must be locked by the evaluator. Safepoint callers must publish
+; every live temporary in the exact owner's ledger before entering here.
+(defn worker_console_collect_rooted ((env :i64) (session :i64)
+                                     (scope_type :i64) (scratch :i64)) :i64
+    (let ((ledger (worker_console_heap_roots_ledger env)))
+        (if (< ledger 0) ledger
+            (if (= session (word_buffer_get (worker_console_session_slot env) 0 1))
+                (if (= (word_buffer_get (worker_program_checkpoint_batch_slot env) 0 1) 0)
+                    (let ((arena (circular_session_arena env)) (sw (worker_console_scratch_words)))
+                        (let ((aw (circular_session_words arena)))
+                            (let ((split (heap_temp_ledger_mark_console ledger env aw session scratch sw)))
+                                (if (< split 0) split
+                                    (if (if (< 0 split) (< split sw) 0)
+                                        (worker_console_publish_scope_collection arena aw scope_type
+                                            (+ scratch (* split 8)) (- sw split)
+                                            (worker_program_console_ranges env)
+                                            (worker_program_record_reuse_table env))
+                                        -52)))))
+                    -55)
+                -50))))

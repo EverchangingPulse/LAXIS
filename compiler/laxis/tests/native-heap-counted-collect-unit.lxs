@@ -1,0 +1,132 @@
+; Arena layout: 1 is the frame class, 25 is a persistent scope,
+; 41 is garbage, 57 is an inactive frame, and 74 is a temporary scope.
+; Each scope has 15 inline fields. Field 15 is the scope census flag.
+(defn fixture_set_row ((arena :i64) (row :i64) (tag :i64)
+                      (one :i64) (two :i64) (three :i64)) :i64
+    (let ((at (* row 4)))
+        (let ((a (word_buffer_set arena at 384 tag))
+              (b (word_buffer_set arena (+ at 1) 384 one))
+              (c (word_buffer_set arena (+ at 2) 384 two)))
+            (word_buffer_set arena (+ at 3) 384 three))))
+
+(defn fixture_fields ((arena :i64) (at :i64) (last :i64) (flag :i64)) :i64
+    (if (= at last) (fixture_set_row arena at 18 flag 0 0)
+        (let ((put (fixture_set_row arena at 18 0 0 0)))
+            (fixture_fields arena (+ at 1) last flag))))
+
+(defn fixture_scope ((arena :i64) (row :i64) (flag :i64)) :i64
+    (let ((head (fixture_set_row arena row 17 1 15 0)))
+        (fixture_fields arena (+ row 1) (+ row 15) flag)))
+
+(defn fixture_class_fields ((arena :i64) (at :i64)) :i64
+    (if (= at 17) (fixture_set_row arena at 2 2 0 0)
+        (let ((put (fixture_set_row arena at 2 2 (+ at 1) 0)))
+            (fixture_class_fields arena (+ at 1)))))
+
+(defn gc_unit_fill ((arena :i64)) :i64
+    (let ((header (fixture_set_row arena 0 89 95 0 0))
+          (type (fixture_set_row arena 1 16 2 0 3))
+          (symbol (fixture_set_row arena 2 7 0 0 0))
+          (fields (fixture_class_fields arena 3))
+          (flag (fixture_set_row arena 18 7 0 0 0))
+          (persistent (fixture_scope arena 25 18))
+          (dead (fixture_scope arena 41 18))
+          (inactive (fixture_scope arena 57 0))
+          (sentinel (fixture_set_row arena 73 3 0 0 0)))
+        (fixture_scope arena 74 18)))
+(defn real_env () :i64 (static_word_buffer 2311))
+(defn real_arena () :i64 (static_word_buffer 384))
+(defn real_timer () :i64 (static_word_buffer 267))
+(defn real_event () :i64 (static_word_buffer 200))
+(defn real_prefix () :i64 (static_word_buffer 25))
+(defn real_frames () :i64 (static_word_buffer 2))
+(defn real_bindings () :i64 (static_word_buffer 4))
+(defn real_control () :i64 (static_word_buffer 2))
+(defn real_ledger () :i64 (static_word_buffer 324))
+(defn real_scratch () :i64 (static_word_buffer 300))
+(defn circular_session_arena ((env :i64)) :i64 (real_arena))
+(defn circular_session_words ((arena :i64)) :i64 384)
+(defn worker_console_session_slot ((env :i64)) :i64 (real_control))
+(defn worker_console_scratch_words () :i64 300)
+(defn worker_console_heap_roots_ledger ((env :i64)) :i64
+    (if (= env (real_env)) (real_ledger) -50))
+(defn worker_program_checkpoint_batch_slot ((env :i64)) :i64 (+ (real_control) 8))
+(defn worker_program_console_ranges ((env :i64)) :i64 (static_word_buffer 16385))
+(defn worker_program_record_reuse_table ((env :i64)) :i64 (static_word_buffer 16385))
+
+(defn real_init_session ((env :i64) (arena :i64)) :i64
+    (let ((built (gc_unit_fill arena))
+          (session (word_buffer_set (real_control) 0 2 19))
+          (root_kind (word_buffer_set arena 76 384 2))
+          (root_first (word_buffer_set arena 77 384 25))
+          (root_rest (word_buffer_set arena 78 384 20))
+          (tail_kind (word_buffer_set arena 80 384 2))
+          (tail_first (word_buffer_set arena 81 384 73))
+          (tail_rest (word_buffer_set arena 82 384 0)))
+        (word_buffer_set env 0 2311 arena)))
+
+(defn real_init_tables ((env :i64)) :i64
+    (let ((frames (real_frames)) (rows (real_bindings)))
+        (let ((f (word_buffer_set env 1 2311 frames))
+              (r (word_buffer_set env 2 2311 rows))
+              (fc (word_buffer_set env 3 2311 1))
+              (rc (word_buffer_set env 4 2311 1))
+              (fu (word_buffer_set env 5 2311 1))
+              (fe (word_buffer_set env 7 2311 1))
+              (parent (word_buffer_set frames 0 2 -1)))
+            (word_buffer_set frames 1 2 -1))))
+
+(defn real_init_services ((env :i64)) :i64
+    (let ((p (real_prefix)) (t (real_timer)) (e (real_event)))
+        (let ((tp (word_buffer_set p 0 25 t)) (ep (word_buffer_set p 1 25 e))
+              (own (word_buffer_set p 2 25 env)) (epoch (word_buffer_set p 3 25 245))
+              (role (word_buffer_set p 15 25 4)) (attached (word_buffer_set env 14 2311 p)))
+            (let ((tm (word_buffer_set t 0 267 5498704197976141142))
+                  (to (word_buffer_set t 1 267 env))
+                  (tc (word_buffer_set t 2 267 64))
+                  (ti (word_buffer_set t 3 267 1))
+                  (em (word_buffer_set e 0 200 5498704197976141143))
+                  (eo (word_buffer_set e 1 200 env))
+                  (ec (word_buffer_set e 2 200 64))
+                  (el (word_buffer_set e 3 200 64)))
+                (word_buffer_set e 5 200 1)))))
+
+(defn real_collect ((session :i64)) :i64
+    (worker_console_collect_rooted (real_env) session 1 (real_scratch)))
+
+(defn real_drop ((ledger :i64) (env :i64) (token :i64) (arena :i64)) :i64
+    (if (= (heap_temp_ledger_pop ledger env token) 0)
+        (let ((second (real_collect 19)))
+            (if (< second 0) (- 0 second)
+                (if (= second 1)
+                    (if (= (word_buffer_get arena 0 384) 73)
+                        (if (= (real_collect 19) 0) 0 10) 9) 8)))
+        7))
+
+(defn real_temporary ((env :i64) (arena :i64)) :i64
+    (let ((ledger (real_ledger)))
+        (if (= (heap_temp_ledger_init ledger env) 0)
+            (let ((token (heap_temp_ledger_push ledger env)))
+                (if (if (< 0 token) (= (heap_temp_ledger_add ledger env token 74) 0) 0)
+                    (if (= (real_collect 20) -50)
+                        (if (= (word_buffer_get arena 0 384) 89)
+                            (let ((first (real_collect 19)))
+                                (if (< first 0) (- 0 first)
+                                    (if (if (= first 1)
+                                            (if (= (word_buffer_get arena 0 384) 89)
+                                                (= (word_buffer_get arena 356 384) 18) 0) 0)
+                                        (real_drop ledger env token arena)
+                                        6)))
+                            5)
+                        4)
+                    3))
+            2)))
+
+(defn fixture_heap_counted_collect () :i64
+    (let ((env (real_env)) (arena (real_arena)))
+        (let ((session (real_init_session env arena))
+              (tables (real_init_tables env))
+              (services (real_init_services env)))
+            (real_temporary env arena))))
+(defn worker_program_console_range_words () :i64 16385)
+(defn worker_program_record_reuse_words () :i64 16385)

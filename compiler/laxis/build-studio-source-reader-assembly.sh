@@ -63,12 +63,13 @@ case ${1:-} in
     --elf-object-probe) profile=elf-object-probe; shift ;;
     --workspace-enumeration) profile=workspace-enumeration; shift ;;
     --heap-live-owner-test) profile=heap-live-test; shift ;;
+    --heap-counted-collect-unit) profile=heap-counted-collect-unit; shift ;;
     --heap-worker-layout-test) profile=heap-worker-layout-test; shift ;;
     --heap-console-scope-test) profile=heap-console-scope-test; shift ;;
     --heap-roots-test) profile=heap-test; shift ;;
     --heap-sparse-test) profile=heap-sparse-test; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-worker-layout-test | --heap-console-scope-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-counted-collect-unit | --heap-worker-layout-test | --heap-console-scope-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -1121,6 +1122,9 @@ cd "$work"
           (native_reverse_tail 4 "laxis_reader_native_reverse_tail"))))))
 LXS
     cat "$root/integrated/managed/arm64-studio-scalar-owner-emitter.lxs"
+    if [[ $profile == heap-counted-collect-unit ]]; then
+        cat "$root/tests/native-heap-counted-collect-emitter.lxs"
+    fi
 } > compiler.lxs
 if [[ $profile == voice ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-voice-lexer "($(cat "$root/android-runtime/studio_voice_lexer.lxs")
@@ -1317,6 +1321,16 @@ elif [[ $profile == workspace-enumeration ]]; then
 )" >> generated.S
     "$bootstrap" call-task "$work/compiler.lxs" emit-workspace-write-owner "($(cat "$root/android-runtime/studio-workspace-write-owner.lxs")
 )" >> generated.S
+elif [[ $profile == heap-counted-collect-unit ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-counted-collect \
+        "($(cat "$root/native_circular_cons.lxs")
+)" \
+        "($(cat "$root"/android-runtime/native_timer_event_layout.lxs "$root"/android-runtime/native_heap_{mark,roots,temporary_ledger}.lxs)
+)" \
+        "($(cat "$root/android-runtime/native_studio_console_owner.lxs")
+)" \
+        "($(cat "$root/android-runtime/native_heap_collect_rooted.lxs" "$root/tests/native-heap-counted-collect-unit.lxs")
+)" > generated.S
 elif [[ $profile == heap-live-test ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-heap-live-test "($(cat "$root/native_circular_cons.lxs")
 )" "($(cat "$root"/android-runtime/native_timer_event_layout.lxs "$root"/android-runtime/native_heap_{mark,roots,temporary_ledger}.lxs "$root/tests/native-heap-live-owner-fixture.lxs")
