@@ -2,6 +2,48 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
+if [[ ${1:-} == --compiled-class-read-policy ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --compiled-class-read-policy BOOTSTRAP LLVM_BIN QEMU STUDIO_ARCHIVE_DIR" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4"); build=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    integrated="$root/integrated"
+    {
+        while IFS= read -r unit; do
+            cat -- "$integrated/${unit%.lxc}.lxs"
+            printf '\n'
+        done < <(sed -nE 's/^\(load "([^"]+)"\)$/\1/p' "$integrated/load-compiler.lxs")
+        for unit in closed-boxed-startup closed-callbacks closed-startup closed-source-units \
+            standalone-reader-backend standalone-i64-decisions standalone-workspace \
+            independent-ir-program closed-class-module; do
+            cat -- "$integrated/managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$root/tests/closed-class-module.lxs"
+    } > "$work/compiler.lxs"
+    "$bootstrap" call-task "$work/compiler.lxs" class-module-compiler-checks
+    "$bootstrap" call-task "$work/compiler.lxs" class-module-read-policy-checks
+    "$bootstrap" call-task "$work/compiler.lxs" emit-class-module-read-policy > "$work/policy.lxd"
+    "$bootstrap" call-task "$work/compiler.lxs" emit-class-module-read-policy-runner > "$work/runner.lxd"
+    archives=(liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a
+        liblaxis_studio_seed_joint_run.a liblaxis_android_data_activation.a
+        liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a
+        liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a
+        liblaxis_studio_seed_boxed_restart_abi_relocations.a liblaxis_android_loader_frames.a)
+    for i in "${!archives[@]}"; do
+        archives[$i]="$build/${archives[$i]}"
+        [[ -s ${archives[$i]} ]] || { echo "Missing native archive: ${archives[$i]}" >&2; exit 1; }
+    done
+    "$llvm/aarch64-linux-android26-clang" -static \
+        -Wl,--no-undefined,--gc-sections,--strip-debug,-z,max-page-size=16384 \
+        -Wl,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64,--wrap=laxis_studio_launch_services \
+        -x assembler "$work/runner.lxd" "$work/policy.lxd" \
+        -x none "$root/standalone-proof/bionic-test-tls.S" \
+        -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/policy.lxc"
+    timeout 20 "$qemu" "$work/policy.lxc"
+    printf 'PASS: compiled ARM64 class read policy returns 142 with raw-slot bypass\n'
+    exit 0
+fi
 if [[ ${1:-} == --stock-slot-policy ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --stock-slot-policy LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")

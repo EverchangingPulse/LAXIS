@@ -11,7 +11,7 @@
                         (if (arm64-control-syntax-name? name) false
                             (if (arm64-boxed-primitive-name? name) false
                                 (not (arm64-control-name-member? name
-                                    '(class new generic add-method raw-slot instance? values error
+                                    '(class new generic add-method raw-slot slot register-slot-policy instance? values error
                                       native-class-module-owner native-class-module-entry)))))
                         false)
                     false)
@@ -73,19 +73,43 @@
                 "Closed class module expression needs a machine integer, boolean or nil")
             form)))
 
-(defn arm64-class-module-method-slot (binding receiver slots)
+; Only the sealed executable lane can own this policy: every instance and
+; invocation stays inside the same source. The policy cannot mutate the
+; instance, observe receiver/key, escape, or invoke an externally bound hook.
+(defn arm64-class-module-read-policy (registration class)
+    (arm64-require (if (arm64-class-module-form? registration 'register-slot-policy 4)
+        (if (eq? (at registration 1) class) (null? (at registration 3)) false) false)
+        "Closed class module supports one read policy on its own class")
+    (let ((hook (at registration 2)))
+        (arm64-require (arm64-class-module-form? hook 'fn 3)
+            "Closed slot read policy needs an inline function")
+        (let ((parameters (at hook 1)))
+            (arm64-require (if (list? parameters)
+                (if (= (length parameters) 3)
+                    (arm64-class-module-names? parameters (list class)) false) false)
+                "Closed slot read policy needs distinct object, key and raw arguments")
+            (let ((raw (at parameters 2)))
+                (list raw (arm64-class-module-expression (at hook 2)
+                    (list raw) nil nil nil nil 0))))))
+
+(defn arm64-class-module-method-slot (binding receiver slots policy)
     (arm64-require (if (list? binding) (= (length binding) 2) false)
         "Malformed closed class method slot binding")
     (let ((read-slot (at binding 1)) (slot (car binding)))
-        (arm64-require (if (arm64-class-module-form? read-slot 'raw-slot 3)
+        (arm64-require (if (if (arm64-class-module-form? read-slot 'raw-slot 3) true
+            (if (null? policy) false (arm64-class-module-form? read-slot 'slot 3)))
             (if (eq? (at read-slot 1) receiver)
                 (if (arm64-class-module-form? (at read-slot 2) 'quote 2)
                     (eq? (at (at read-slot 2) 1) slot) false) false) false)
-            "Closed class method requires a raw read of its named slot")
+            "Closed class method requires an authorized read of its named slot")
         (arm64-require (arm64-control-name-member? slot slots) "Closed method reads an undeclared slot")
-        binding))
+        (if (eq? (car read-slot) 'raw-slot) binding
+            (list slot
+                (list 'let
+                    (list (list (car policy) (cons 'raw-slot (cdr read-slot))))
+                    (at policy 1))))))
 
-(defn arm64-class-module-method (form class generic slots reserved)
+(defn arm64-class-module-method (form class generic slots reserved policy)
     (arm64-require (if (arm64-class-module-form? form 'defmethod 4)
         (eq? (at form 1) generic) false) "Expected the sole method for the module generic")
     (let ((parameters (at form 2)) (body (at form 3)))
@@ -99,8 +123,8 @@
             (arm64-require (arm64-class-module-form? body 'let 3) "Closed class method requires one slot let")
             (let ((bindings (at body 1)))
                 (arm64-require (if (list? bindings) (= (length bindings) (length slots)) false)
-                    "Closed class method must bind each raw slot exactly once")
-                (let ((checked (map (fn (binding) (arm64-class-module-method-slot binding receiver slots)) bindings)))
+                    "Closed class method must bind each slot exactly once")
+                (let ((checked (map (fn (binding) (arm64-class-module-method-slot binding receiver slots policy)) bindings)))
                     (arm64-require (arm64-class-module-names? (map car checked) (cons receiver reserved))
                         "Closed method slot bindings are duplicate or shadow a module name")
                     (list 'defn generic (list 'native-class-module-owner receiver)
@@ -137,27 +161,34 @@
             (arm64-require (if (list? generic-parameters) (if (= (length generic-parameters) 1)
                 (arm64-class-module-names? generic-parameters (list class generic)) false) false)
                 "Expected one unreserved generic argument")
-            (let ((program (reverse (cdr (cdr (cdr forms)))))
-                  (peers nil) (decls nil))
-                (for/list ((defn-form (reverse (if unit? program (cdr program)))))
-                    (arm64-require (arm64-class-module-form? defn-form 'defn 4)
-                        "Closed class module requires a plain single-expression defn")
-                    (let ((name (at defn-form 1)) (parameters (at defn-form 2)))
-                        (arm64-require (arm64-class-module-names? (list name)
-                            (cons class (cons generic (map car peers)))) "Duplicate or shadowing definition")
-                        (arm64-require (if (list? parameters) (if (< (length parameters) 8)
-                            (arm64-class-module-names? parameters (cons class (cons generic (cons name (map car peers)))))
-                            false) false) "Unbounded or shadowing function arguments")
-                        (set decls (cons (list 'defn name (cons 'native-class-module-owner parameters)
-                            (arm64-class-module-expression (at defn-form 3) parameters class generic slots peers 0)) decls))
-                        (set peers (cons (list name (length parameters)) peers))))
-                (let ((method (arm64-class-module-method method-form class generic slots
-                                    (cons class (cons generic (map car peers)))))
-                      (construct (list 'class (list 'quote class) nil
-                                    (cons 'list (map (fn (slot) (list 'quote slot)) slots)))))
-                    (list (cons method (reverse decls)) (reverse peers) construct
-                        (if unit? nil
-                            (arm64-class-module-expression (car program) nil class generic slots peers 0))))))))
+            (let ((tail (cdr (cdr (cdr forms)))) (policy nil))
+                (if (if unit? false (if (cons? (car tail))
+                        (eq? (car (car tail)) 'register-slot-policy) false))
+                    (do (set policy (arm64-class-module-read-policy (car tail) class))
+                        (set tail (cdr tail)))
+                    unit)
+                (arm64-require (if unit? (cons? tail) (if (cons? tail) (cons? (cdr tail)) false))
+                    "Closed class module requires a function and an entry")
+                (let ((program (reverse tail)) (peers nil) (decls nil))
+                    (for/list ((defn-form (reverse (if unit? program (cdr program)))))
+                        (arm64-require (arm64-class-module-form? defn-form 'defn 4)
+                            "Closed class module requires a plain single-expression defn")
+                        (let ((name (at defn-form 1)) (parameters (at defn-form 2)))
+                            (arm64-require (arm64-class-module-names? (list name)
+                                (cons class (cons generic (map car peers)))) "Duplicate or shadowing definition")
+                            (arm64-require (if (list? parameters) (if (< (length parameters) 8)
+                                (arm64-class-module-names? parameters (cons class (cons generic (cons name (map car peers)))))
+                                false) false) "Unbounded or shadowing function arguments")
+                            (set decls (cons (list 'defn name (cons 'native-class-module-owner parameters)
+                                (arm64-class-module-expression (at defn-form 3) parameters class generic slots peers 0)) decls))
+                            (set peers (cons (list name (length parameters)) peers))))
+                    (let ((method (arm64-class-module-method method-form class generic slots
+                                        (cons class (cons generic (map car peers))) policy))
+                          (construct (list 'class (list 'quote class) nil
+                                        (cons 'list (map (fn (slot) (list 'quote slot)) slots)))))
+                        (list (cons method (reverse decls)) (reverse peers) construct
+                            (if unit? nil
+                                (arm64-class-module-expression (car program) nil class generic slots peers 0)))))))))
 
 (defn arm64-class-module-plan (forms)
     (let ((plan (arm64-class-module-checked forms false)))
