@@ -57,7 +57,11 @@
             (let ((source (host-read path)) (assembly-path (text+ "build-asm/" path "/module.S")))
                 (let ((cache (studio-asm-cache-find path source chosen studio-asm-cache)))
                     (if (if force false (if (null? cache) false (studio-assembly-matches? assembly-path (at cache 3))))
-                        (list true path assembly-path 'cached)
+                        ; Matching output alone is not enough: the initial source
+                        ; read may be stale by the time the comparison finishes.
+                        (if (eq? source (host-read path))
+                            (list true path assembly-path 'cached)
+                            (list false path "Source changed during cache validation; no artifact reused"))
                         (let ((result (studio-asm-source source)))
                             (if (car result)
                                 (if (eq? source (host-read path))
