@@ -84,11 +84,11 @@
             (boxed-gc-emit-root-spills (list (list 'sp (* 8 index))) label failure "" 0)
             (boxed-gc-emit-safepoint-operands (cdr operands) label failure (+ index 1)))))
 
-; This private emitter exercises the ordinary native-call ABI. On entry
+; This private emitter exercises both native-call ABIs. On entry
 ; x19/x20 hold ledger/owner, x22 holds the aligned argument block, and x23
 ; holds the boxed frame base. The caller preserves x19..x24. The generated
 ; body owns only its inner receipt, not any enclosing scope.
-(defn boxed-gc-emit-safepoint-call (callee operands params locals invoke label)
+(defn boxed-gc-emit-safepoint-call (callee operands params locals invoke disposable label)
     (let ((n (length operands)) (finish (text+ label "_finish")) (done (text+ label "_done")))
         (text+ "    mov x0, x19\n    mov x1, x20\n"
             "    bl laxis_reader_heap_temp_ledger_push\n    tbnz x0, #63, " done "\n"
@@ -101,8 +101,13 @@
             "    str x0, [x22, #" (* 8 n) "]\n"
             (boxed-gc-emit-root-spills (list (list 'sp (* 8 n))) (text+ label "_callee") finish "" 0)
             (boxed-gc-emit-safepoint-operands operands (text+ label "_arguments") finish 0)
-            "    mov x0, x20\n    ldr x1, [x22, #" (* 8 n) "]\n    mov x2, #-1\n"
-            (if (= n 0) "    mov x3, #0\n" "    mov x3, x22\n")
-            "    mov x4, #" n "\n    bl " invoke "\n"
+            "    mov x0, x20\n    ldr x1, [x22, #" (* 8 n) "]\n"
+            (if disposable
+                (text+ (if (= n 0) "    mov x2, #0\n" "    mov x2, x22\n")
+                    "    mov x3, #" n "\n")
+                (text+ "    mov x2, #-1\n"
+                    (if (= n 0) "    mov x3, #0\n" "    mov x3, x22\n")
+                    "    mov x4, #" n "\n"))
+            "    bl " invoke "\n"
             (boxed-gc-emit-scope-exit finish)
             done ":\n")))
