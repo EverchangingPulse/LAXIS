@@ -13,6 +13,13 @@ cp "$root/../../interpreter/laxis-interpreter.lxs" "$w/interpreter.lxs"
         standalone-reader-backend closed-source-units closed-callbacks closed-startup closed-boxed-startup; do
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
+    # This fixture uses the ordinary launch profile, not a feature-specific seed.
+    cat <<'LXS'
+(defn launch-project-compile-only? () false)
+(defn launch-project-named-native-run? () false)
+(defn launch-condition-selected-run? () false)
+(defn launch-stock-project-module-set? () false)
+LXS
     sed -n '/^(defn launch-helper-name?/,/^(defn launch-dispatch/{ /^(defn launch-dispatch/!p; }' "$root/build-native-workspace-seed-assembly.sh"
     cat <<'LXS'
 (defn check (mode)
