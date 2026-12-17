@@ -358,6 +358,41 @@
             (if (< word 0) word
                 (let ((pair (native_pair env word out)))
                     (if (< pair 0) pair (native_word_range_tail env (- n 1) pair)))))))
+; Count signed, directional terms before allocating cells. Native word
+; arithmetic wraps; a wrapped next term fails the monotonic direction check.
+(defn native_step_range_count ((current :i64) (end :i64) (step :i64) (count :i64)) :i64
+    (if (if (< 0 step) (< current end) (< end current))
+        (if (= count 1000000) -53
+            (let ((next (+ current step)))
+                (if (if (< 0 step) (< current next) (< next current))
+                    (native_step_range_count next end step (+ count 1)) (+ count 1))))
+        count))
+
+; The unboxed last word is recovered modulo 2^64. Every predecessor of a
+; counted term is representable, so no reverse copy or scratch list is needed.
+(defn native_step_range_build ((env :i64) (last :i64) (step :i64) (count :i64) (tail :i64)) :i64
+    (if (= count 0) tail
+        (let ((word (native_box_word env last)))
+            (if (< word 0) word
+                (let ((pair (native_pair env word tail)))
+                    (if (< pair 0) pair
+                        (native_step_range_build env (- last step) step (- count 1) pair)))))))
+
+(defn native_step_range ((env :i64) (first :i64) (limit :i64) (stride :i64)
+                         (explicit_step :i64)) :i64
+    (let ((arena (native_arena env)))
+        (if (if (= (native_kind arena first) 3)
+                (if (= (native_kind arena limit) 3)
+                    (if explicit_step (= (native_kind arena stride) 3) 1) 0) 0)
+            (let ((start (native_bool_payload arena first)) (end (native_bool_payload arena limit))
+                  (step (if explicit_step (native_bool_payload arena stride) 1)))
+                (if (= step 0) -51
+                    (let ((count (native_step_range_count start end step 0)))
+                        (if (< 0 count)
+                            (native_step_range_build env (+ start (* (- count 1) step)) step count 0)
+                            count))))
+            -52)))
+
 (defn native_word_range ((env :i64) (count :i64)) :i64
     (let ((arena (native_arena env)))
         (if (= (native_kind arena count) 3)

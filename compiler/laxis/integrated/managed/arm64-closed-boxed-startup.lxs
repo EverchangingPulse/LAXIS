@@ -2054,6 +2054,21 @@
                             (if wait "laxis_reader_interpreter_wall_wait" "laxis_reader_interpreter_wall_now")
                             (if wait "laxis_native_interpreter_wall_wait" "laxis_native_interpreter_wall_now"))
                         "\n" (arm64-boxed-branch-error end)))))
+        ((if (arm64-source-head? value 'range) (cons? (cdr (cdr value))) false)
+            (arm64-require (if (list? value)
+                (if (= (length value) 3) true (= (length value) 4)) false)
+                "Native range requires end, or start and end with optional step")
+            (arm64-require (arm64-boxed-unshadowed? 'range visible prior params locals)
+                "range is shadowed")
+            (let ((explicit-step (= (length value) 4)))
+                (text+ "    sub sp, sp, #32\n"
+                    (arm64-boxed-call-args (cdr value) visible prior (text+ label "_range_arg")
+                        end (+ depth 1) 0 params targets locals)
+                    "    ldr x0, [x29, #16]\n    ldp x1, x2, [sp]\n"
+                    (if explicit-step "    ldr x3, [sp, #16]\n    mov x4, #1\n"
+                        "    mov x3, #0\n    mov x4, #0\n")
+                    "    add sp, sp, #32\n    bl laxis_reader_native_step_range\n"
+                    (arm64-boxed-branch-error end))))
         ((arm64-source-head? value 'reduce)
             (arm64-require (if (list? value)
                 (if (= (length value) 3) true (= (length value) 4)) false)

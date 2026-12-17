@@ -1663,6 +1663,42 @@ if [[ ${1:-} == --verify-native-float-literal ]]; then
     printf '%s\n' 'PASS: saved ARM64 uses the exact binary64 literal and rejects stale source'
     exit 0
 fi
+if [[ ${1:-} == --verify-native-stepped-range-cli ]]; then
+    (( $# == 3 )) || { echo 'Usage: --verify-native-stepped-range-cli CLI QEMU' >&2; exit 2; }
+    runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/temporary"
+    export TMPDIR="$work/temporary"
+    cd "$work"
+    check_range() {
+        local name="$1" source="$2" expected="$3" actual
+        printf '%s\n' "$source" > "$name.lxs"
+        timeout 35 "${runner[@]}" compile-native "$name.lxs" "$name.lxc"
+        actual=$(timeout 35 "${runner[@]}" run-compiled "$name.lxs" "$name.lxc")
+        [[ $actual == "$expected" ]] || {
+            printf 'Range %s: expected %s, got %s\n' "$name" "$expected" "$actual" >&2
+            exit 1
+        }
+    }
+    check_range default '(range 2 5)' '[2,3,4]'
+    check_range ascending '(range 1 7 2)' '[1,3,5]'
+    check_range descending '(range 7 0 -2)' '[7,5,3,1]'
+    check_range opposite '(null? (range 1 7 -2))' true
+    check_range upper '(range 9223372036854775806 9223372036854775807 2)' '[9223372036854775806]'
+    check_range lower '(range -9223372036854775807 -9223372036854775808 -2)' '[-9223372036854775807]'
+    check_range min_step '(range 0 -9223372036854775808 -9223372036854775808)' '[0]'
+    for source in '(range 1 7 0)' '(range 0 1000001 1)'; do
+        printf '%s\n' "$source" > refused.lxs
+        timeout 35 "${runner[@]}" compile-native refused.lxs refused.lxc
+        status=0
+        timeout 35 "${runner[@]}" run-compiled refused.lxs refused.lxc > refused.out 2> refused.err || status=$?
+        [[ $status == 1 && ! -s refused.out && -s refused.err ]]
+        rm -f -- refused.lxc
+    done
+    printf '%s\n' 'PASS: compiled stepped range preserves signed boundaries, cap and zero-step rejection'
+    exit 0
+fi
 if [[ ${1:-} == --verify-native-line-index-cli ]]; then
     (( $# == 3 )) || { echo 'Usage: --verify-native-line-index-cli CLI QEMU' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")

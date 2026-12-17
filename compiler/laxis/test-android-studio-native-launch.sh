@@ -1264,7 +1264,7 @@ if [[ ${1:-} == --native-decimal-reader-bits ]]; then
     exit 0
 fi
 
-if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionary-lookup || ${1:-} == --stock-editor-single-map || ${1:-} == --stock-editor-zip-map || ${1:-} == --stock-editor-partial-list-map || ${1:-} == --stock-editor-partial-array-map || ${1:-} == --stock-editor-standard-lists || ${1:-} == --stock-editor-dictionary-suite || ${1:-} == --stock-editor-line-index ]]; then
+if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionary-lookup || ${1:-} == --stock-editor-single-map || ${1:-} == --stock-editor-zip-map || ${1:-} == --stock-editor-partial-list-map || ${1:-} == --stock-editor-partial-array-map || ${1:-} == --stock-editor-standard-lists || ${1:-} == --stock-editor-dictionary-suite || ${1:-} == --stock-editor-line-index || ${1:-} == --stock-editor-stepped-range ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --stock-editor-list-access LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
@@ -1316,6 +1316,10 @@ if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionar
         verifier=verify-stock-editor-line-index
         expressions=('(let ((i (text-line-index "α\r\nβ\n"))) (list (text-line-index? i) (text-line-count i) (text-line-at i 1) (text-line-at i 2)))'
             '(text-line-count (text-line-index ""))')
+    elif [[ $1 == --stock-editor-stepped-range ]]; then
+        verifier=verify-stock-editor-stepped-range
+        expressions=('(range 2 5)' '(range 7 0 -2)' '(null? (range 1 7 -2))'
+            '(range 9223372036854775806 9223372036854775807 2)')
     else
         verifier=verify-stock-editor-list-access
         expressions=('(at (list 8 9) 1)' '(car (list 8 9))' '(cdr (list 8 9))'
