@@ -52,6 +52,7 @@ echo 'PASS: native phase root read requires an exact committed binding and Studi
 for op in begin add end; do
     grep -Fq "bl laxis_reader_worker_console_heap_roots_boxed_$op" linked.S
 done
+grep -Fq 'bl laxis_reader_worker_console_heap_roots_admit' linked.S
 reject_root_scope() {
     if "$bootstrap" call-task "$w/compiler.lxs" heap-root-scope-unit "$1" > rejected 2>&1; then
         echo "Unexpected acceptance of a private root scope form: $1" >&2; exit 1

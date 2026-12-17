@@ -349,6 +349,7 @@
 ; not first-class bindings or calls available to guest programs.
 (defn arm64-boxed-retained-root-operation (name)
     (cond
+        ((eq? name '%studio-retained-root-admit) '(2 "admit"))
         ((eq? name '%studio-retained-root-begin) '(1 "begin"))
         ((eq? name '%studio-retained-root-add) '(3 "add"))
         ((eq? name '%studio-retained-root-end) '(2 "end"))
@@ -373,7 +374,8 @@
                             (arm64-boxed-call-args (cdr form) visible prior
                                 (text+ label "_root_operand") end (+ depth 1) 0 params targets locals)
                             "    ldp x1, x2, [sp], #16\n")))
-            "    ldr x0, [x29, #16]\n    bl laxis_reader_worker_console_heap_roots_boxed_"
+            "    ldr x0, [x29, #16]\n    bl laxis_reader_worker_console_heap_roots_"
+            (if (eq? op '%studio-retained-root-admit) "" "boxed_")
             (at operation 1) "\n" (arm64-boxed-branch-error end))))
 
 (defn arm64-boxed-map-hole (sources)

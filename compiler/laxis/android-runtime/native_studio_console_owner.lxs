@@ -62,6 +62,16 @@
                 -50))
         -50))
 
+; The locked dispatcher must supply the original child, not a child
+; inferred from a guest handle. Compare that child's published session
+; before touching the ledger; nested root scopes do not enter this gateway.
+(defn worker_console_heap_roots_admit ((child :i64) (session :i64)) :i64
+    (let ((ledger (worker_console_heap_roots_ledger child)))
+        (if (< ledger 0) ledger
+            (if (= session (word_buffer_get (worker_console_session_slot child) 0 1))
+                (if (= (heap_temp_ledger_state ledger child) 0) 0 -50)
+                -52))))
+
 (defn worker_console_heap_roots_begin ((child :i64)) :i64
     (let ((ledger (worker_console_heap_roots_ledger child)))
         (if (< ledger 0) ledger (heap_temp_ledger_push ledger child))))

@@ -32,14 +32,38 @@
                                                         94) 93) 92) 91) 90) 89) 88))
                         87) 86) 85))))
 
+(defn fixture_scope_admission ((child :i64) (other :i64)) :i64
+    (let ((ledger (worker_program_heap_temporary_ledger child))
+          (slot (worker_console_session_slot child)))
+        (if (if (= (worker_console_heap_roots_admit child 1) -50)
+                (= (worker_console_heap_roots_admit other 1) -50) 0)
+            (let ((published (word_buffer_set slot 0 1 1)))
+                (if (if (= (worker_console_heap_roots_admit child 2) -52)
+                        (if (= (worker_console_heap_roots_admit child 0) -52)
+                            (= (worker_console_heap_roots_admit child 1) 0) 0) 0)
+                    (let ((outer (worker_console_heap_roots_begin child)))
+                        (if (if (< 0 outer)
+                                (if (= (worker_console_heap_roots_admit child 1) -50)
+                                    (= (heap_temp_ledger_state ledger child) 1) 0) 0)
+                            (let ((ended (worker_console_heap_roots_end child outer))
+                                  (reset (word_buffer_set slot 0 1 0)))
+                                (if (if (= ended 0) (= (heap_temp_ledger_state ledger child) 0) 0)
+                                    0 113))
+                            114))
+                    115))
+            116)))
+
 (defn fixture_scope_compare_workers ((child :i64) (other :i64)) :i64
     (if (= (fixture_scope_prepare child) 0)
         (if (= (fixture_scope_prepare other) 0)
-            (if (= (worker_console_heap_roots_begin child) -50)
-                (let ((wrong (word_buffer_set (worker_console_session_slot child) 0 1 2)))
-                    (if (= (worker_console_heap_roots_begin child) -52)
-                        (fixture_scope_ready child other) 84))
-                83) 82) 81))
+            (let ((admission (fixture_scope_admission child other)))
+                (if (= admission 0)
+                    (if (= (worker_console_heap_roots_begin child) -50)
+                        (let ((wrong (word_buffer_set (worker_console_session_slot child) 0 1 2)))
+                            (if (= (worker_console_heap_roots_begin child) -52)
+                                (fixture_scope_ready child other) 84))
+                        83)
+                    admission)) 82) 81))
 
 ; Count entry to the existing mark and publish boundary, not the marker's
 ; graph semantics (which are covered by the separate live-owner fixture).

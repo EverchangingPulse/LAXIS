@@ -1010,7 +1010,7 @@ cd "$work"
             '(worker_console_start_reserved worker_console_init_heap_ledger))))
             (heap-worker-layout-support forms))
         (filter (fn (form) (arm64-control-name-member? (at form 1)
-            '(worker_console_heap_roots_ledger worker_console_heap_roots_begin
+            '(worker_console_heap_roots_ledger worker_console_heap_roots_admit worker_console_heap_roots_begin
               worker_console_heap_roots_add worker_console_heap_roots_end
               circular_session_arena circular_session_words cc_arena_ok cc_handle_ok
               cc_kind heap_temp_ledger_state heap_temp_ledger_handles
