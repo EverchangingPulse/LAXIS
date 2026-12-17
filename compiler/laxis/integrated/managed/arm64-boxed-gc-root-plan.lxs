@@ -133,3 +133,17 @@
             "    ldr x0, [x23, #" (at slot 1) "]\n"
             (boxed-gc-emit-scope-exit finish)
             done ":\n")))
+
+; The compiler supplies the two expression fragments and the primitive
+; target. Blanking or reusing the left spill is safe only after invocation.
+(defn boxed-gc-emit-safepoint-binary (operands params locals invoke label)
+    (let ((finish (text+ label "_finish")) (done (text+ label "_done")))
+        (text+ "    mov x0, x19\n    mov x1, x20\n"
+            "    bl laxis_reader_heap_temp_ledger_push\n    tbnz x0, #63, " done "\n"
+            "    mov x21, x0\n"
+            (boxed-gc-emit-root-spills (cdr (boxed-gc-indirect-call-root-plan 2 0 params locals))
+                (text+ label "_frame") finish "" 0)
+            (boxed-gc-emit-safepoint-operands operands (text+ label "_arguments") finish 0)
+            "    mov x0, x20\n    ldp x1, x2, [x22]\n    bl " invoke "\n"
+            (boxed-gc-emit-scope-exit finish)
+            done ":\n")))

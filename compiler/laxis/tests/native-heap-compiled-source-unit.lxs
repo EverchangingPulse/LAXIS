@@ -33,6 +33,11 @@
                 -66))
         -67))
 
+(defn fixture_source_binary ((owner :i64) (left :i64) (right :i64)) :i64
+    (if (if (= owner (real_env)) (if (= left 74) (= right 25) 0) 0)
+        (fixture_source_transition 2 3 left)
+        -70))
+
 (defn fixture_source_case ((env :i64) (ledger :i64) (fail :i64)) :i64
     (let ((arena (real_arena)) (trace (fixture_source_trace)) (args (fixture_source_args)))
         (let ((session (real_init_session env arena))

@@ -8,26 +8,42 @@
             (boxed-gc-source-operands (cdr args) visible prior label finish depth
                 params targets locals (+ index 1)))))
 
+(defn boxed-gc-source-frame (bytes done end emit)
+    (text+ "    stp x19, x20, [sp, #-48]!\n"
+        "    stp x21, x22, [sp, #16]\n    stp x23, x24, [sp, #32]\n"
+        "    sub sp, sp, #" bytes "\n    mov x22, sp\n    mov x23, x29\n"
+        "    ldr x20, [x29, #16]\n    mov x0, x20\n"
+        "    bl laxis_reader_worker_console_heap_roots_ledger\n"
+        (arm64-boxed-branch-error done)
+        "    mov x19, x0\n"
+        emit
+        done ":\n    add sp, sp, #" bytes "\n"
+        "    ldp x21, x22, [sp, #16]\n    ldp x23, x24, [sp, #32]\n"
+        "    ldp x19, x20, [sp], #48\n"
+        (arm64-boxed-branch-error end)))
+
 (defn arm64-boxed-indirect-call (callee args visible prior label end depth params targets locals)
     (arm64-require (list? args) "Improper boxed indirect call")
     (let ((n (length args)) (finish (text+ label "_source_gc_finish"))
           (done (text+ label "_source_gc_release")))
         (arm64-require (< n 33) "Boxed indirect call argument limit")
-        (let ((bytes (* 16 (/ (+ n 2) 2))))
-            (text+ "    stp x19, x20, [sp, #-48]!\n"
-                "    stp x21, x22, [sp, #16]\n    stp x23, x24, [sp, #32]\n"
-                "    sub sp, sp, #" bytes "\n    mov x22, sp\n    mov x23, x29\n"
-                "    ldr x20, [x29, #16]\n    mov x0, x20\n"
-                "    bl laxis_reader_worker_console_heap_roots_ledger\n"
-                (arm64-boxed-branch-error done)
-                "    mov x19, x0\n"
-                (boxed-gc-emit-safepoint-call
-                    (arm64-boxed-startup-value callee visible prior
-                        (text+ label "_callee") finish (+ depth 1) params targets locals)
-                    (boxed-gc-source-operands args visible prior (text+ label "_args")
-                        finish depth params targets locals 0)
-                    (length params) (car locals) "laxis_native_call" false (text+ label "_source_gc"))
-                done ":\n    add sp, sp, #" bytes "\n"
-                "    ldp x21, x22, [sp, #16]\n    ldp x23, x24, [sp, #32]\n"
-                "    ldp x19, x20, [sp], #48\n"
-                (arm64-boxed-branch-error end)))))
+        (boxed-gc-source-frame (* 16 (/ (+ n 2) 2)) done end
+            (boxed-gc-emit-safepoint-call
+                (arm64-boxed-startup-value callee visible prior
+                    (text+ label "_callee") finish (+ depth 1) params targets locals)
+                (boxed-gc-source-operands args visible prior (text+ label "_args")
+                    finish depth params targets locals 0)
+                (length params) (car locals) "laxis_native_call" false (text+ label "_source_gc")))))
+
+; Only the ordinary + lane belongs to this test profile. The stock emitter
+; owns specialized equality, I/O, and every other binary primitive.
+(defn fixture-rooted-boxed-binary (value visible prior label end depth params targets locals)
+    (arm64-require (arm64-phase-form? value '+ 3) "Unproved source GC binary operation")
+    (arm64-require (arm64-boxed-unshadowed? '+ visible prior params locals)
+        "Boxed binary primitive is shadowed or contextual")
+    (let ((finish (text+ label "_source_gc_finish")) (done (text+ label "_source_gc_release")))
+        (boxed-gc-source-frame 16 done end
+            (boxed-gc-emit-safepoint-binary
+                (boxed-gc-source-operands (cdr value) visible prior (text+ label "_args")
+                    finish depth params targets locals 0)
+                (length params) (car locals) "laxis_reader_native_value_add" (text+ label "_source_gc")))))
