@@ -1,4 +1,14 @@
 ; Append to the boxed ARM64 backend sources and run heap-root-scope-unit.
+(defn heap-root-scope-guarded-unit (ignored)
+    (list true
+        (arm64-boxed-linked-entry-with-state
+            '(defn root-guarded (value)
+                (let ((token (%studio-retained-root-begin)))
+                    (unwind-protect
+                        (do (%studio-retained-root-add token value) value)
+                        (%studio-retained-root-end token))))
+            3 nil '(("%studio-retained-heap-root-scope-capability" 12)))))
+
 (defn heap-root-scope-unit (mode)
     (let ((capability '("%studio-retained-heap-root-scope-capability" 12)))
         (if (eq? mode "allowed")

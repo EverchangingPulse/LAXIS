@@ -55,3 +55,8 @@ reject_root_scope wrong-arity 'Wrong retained root scope arity'
 reject_root_scope shadowed 'Retained root scope operation is shadowed'
 reject_root_scope bare 'Invalid boxed startup binding name: %studio-retained-root-begin'
 echo 'PASS: native retained root calls require the private profile, exact arity and unshadowed operator'
+
+"$bootstrap" call-task "$w/compiler.lxs" heap-root-scope-guarded-unit '' > guarded.S
+grep -Fq 'b .Llinked_boxed_3_body0_cleanup' guarded.S
+grep -Fq 'bl laxis_reader_worker_console_heap_roots_boxed_end' guarded.S
+echo 'PASS: guarded root publication emits an error edge and native scope cleanup'
