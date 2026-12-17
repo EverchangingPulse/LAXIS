@@ -36,7 +36,7 @@
  %li-reader-transformer %li-define-reader %li-read laxis-interpreter-set-hot-bytecode! %li-hot-param-index
  %li-hot-compile-form %li-hot-run %li-hot-session-eligible? %li-hot-arguments-safe? %li-hot-plan
  %li-procedure-body %li-call %li-map-placeholder-plan %li-map-placeholder %li-map %li-map-lists %li-filter
- %li-reduce %li-with-lexical-roots %li-let-evaluate %li-let
+ %li-reduce %li-with-lexical-roots %li-unwind-rooted %li-let-evaluate %li-let
  %li-let-values-evaluate %li-let-values %li-cond-else? %li-cond-expand %li-cond %li-loop %li-comprehension
  %li-iterations %li-new-transformer %li-make-transformer %li-bind-transformer %li-expand %li-run-transformer %li-identifier-frame
  %li-identifier-key %li-lookup-identifier %li-operative-at %li-define-operative %li-resolve-syntax-override

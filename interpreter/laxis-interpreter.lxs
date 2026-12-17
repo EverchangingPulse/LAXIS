@@ -1574,6 +1574,21 @@
         (funcall evaluate))
       (funcall (at scopes 2) token))))
 
+; The protected result remains live while cleanup evaluates other code.
+; The outer receipt also closes if the protected form or cleanup throws.
+(defn %li-unwind-rooted (args frame scopes)
+  (let ((token (funcall (car scopes))) (publish (at scopes 1)))
+    (unwind-protect
+      (do
+        (funcall publish token frame)
+        (funcall publish token args)
+        (unwind-protect
+          (let ((result (laxis-interpreter-eval (car args) frame)))
+            (funcall publish token result)
+            result)
+          (%li-sequence (cdr args) frame)))
+      (funcall (at scopes 2) token))))
+
 (defn %li-let-evaluate (bindings body frame child)
   (for/list ((binding (%li-list bindings)))
     (%li-arity (%li-list binding) 2)
@@ -2495,8 +2510,11 @@
       ((eq? operator 'handler-case) (%li-try args frame true))
       ((eq? operator 'unwind-protect)
         (%li-minimum args 2)
-        (unwind-protect (laxis-interpreter-eval (car args) frame)
-          (%li-sequence (cdr args) frame)))
+        (let ((scopes (raw-slot (%li-phase-space frame) 'root-scopes)))
+          (if (null? scopes)
+              (unwind-protect (laxis-interpreter-eval (car args) frame)
+                (%li-sequence (cdr args) frame))
+              (%li-unwind-rooted args frame scopes))))
       ((eq? operator 'do) (%li-sequence args frame))
       ((eq? operator 'def)
         (%li-arity args 2)

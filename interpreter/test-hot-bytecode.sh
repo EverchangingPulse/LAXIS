@@ -12,3 +12,5 @@ cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-rooted-operands.lx
 "$bootstrap" call-task "$w/rooted.lxs" check-rooted-operands ""
 cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-rooted-lexical.lxs" > "$w/lexical.lxs"
 "$bootstrap" call-task "$w/lexical.lxs" check-rooted-lexical ""
+cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-rooted-cleanup.lxs" > "$w/cleanup.lxs"
+"$bootstrap" call-task "$w/cleanup.lxs" check-rooted-cleanup ""

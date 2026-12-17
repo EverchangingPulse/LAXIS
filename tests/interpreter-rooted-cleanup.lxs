@@ -1,0 +1,40 @@
+(defn fixture-cleanup-observed? (roots value)
+    (if (null? roots) false
+        (if (= (car roots) value) true
+            (fixture-cleanup-observed? (cdr roots) value))))
+
+(defn check-rooted-cleanup (ignored)
+    (let ((guest (%li-frame nil)) (stack nil) (observations nil))
+        (%li-frame-access guest 'define 'list list)
+        (%li-frame-access guest 'define 'observe
+            (fn () (set observations (cons
+                (fixture-cleanup-observed? (apply append stack) '(41)) observations))))
+        (%li-frame-access guest 'define 'protected-failure (fn () (error "protected failure")))
+        (%li-frame-access guest 'define 'cleanup-failure (fn () (error "cleanup failure")))
+        (let ((scopes (list
+                (fn () (set stack (cons nil stack)) (length stack))
+                (fn (token value)
+                    (assert-equal (length stack) token)
+                    (set stack (cons (cons value (car stack)) (cdr stack))))
+                (fn (token)
+                    (assert-equal (length stack) token)
+                    (set stack (cdr stack))))))
+            (assert-equal '(41) (laxis-interpreter-with-root-scopes guest scopes (fn ()
+                (laxis-interpreter-eval '(unwind-protect (list 41) (observe)) guest))))
+            (assert-equal '(true) observations)
+            (assert-equal nil stack)
+            (assert-equal "cleanup failure"
+                (try (laxis-interpreter-with-root-scopes guest scopes (fn ()
+                    (laxis-interpreter-eval
+                        '(unwind-protect (list 41) (observe) (cleanup-failure)) guest)))
+                    (catch condition failure (ex-message failure))))
+            (assert-equal '(true true) observations)
+            (assert-equal nil stack)
+            (assert-equal "protected failure"
+                (try (laxis-interpreter-with-root-scopes guest scopes (fn ()
+                    (laxis-interpreter-eval
+                        '(unwind-protect (protected-failure) (observe)) guest)))
+                    (catch condition failure (ex-message failure))))
+            (assert-equal '(false true true) observations)
+            (assert-equal nil stack)
+            (list true "PASS: pending unwind-protect result survives cleanup; receipts release on failure"))))
