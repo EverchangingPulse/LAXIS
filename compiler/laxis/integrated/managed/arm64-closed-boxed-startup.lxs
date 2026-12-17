@@ -345,6 +345,37 @@
             "    str x0, [sp, #" (* 8 index) "]\n"
             (arm64-boxed-call-args (cdr args) visible prior label end depth (+ index 1) params targets locals))))
 
+; These operations are compiler syntax for a build-owned retained evaluator,
+; not first-class bindings or calls available to guest programs.
+(defn arm64-boxed-retained-root-operation (name)
+    (cond
+        ((eq? name '%studio-retained-root-begin) '(1 "begin"))
+        ((eq? name '%studio-retained-root-add) '(3 "add"))
+        ((eq? name '%studio-retained-root-end) '(2 "end"))
+        (else nil)))
+
+(defn arm64-boxed-retained-root-call (form operation visible prior label end depth params targets locals)
+    (let ((op (car form)) (size (car operation)))
+        (arm64-require (= (arm64-startup-binding-op "%studio-retained-heap-root-scope-capability" prior) 12)
+            "Root scope requires the private retained Console profile")
+        (arm64-require (arm64-phase-form? form op size) "Wrong retained root scope arity")
+        (arm64-require (if (arm64-boxed-unshadowed? op visible prior params locals)
+                (null? (arm64-boxed-target op targets)) false)
+            "Retained root scope operation is shadowed")
+        (text+ (cond
+                    ((= size 1) "")
+                    ((= size 2)
+                        (text+ (arm64-boxed-startup-value (at form 1) visible prior
+                                    (text+ label "_root_token") end (+ depth 1) params targets locals)
+                            "    mov x1, x0\n"))
+                    (else
+                        (text+ "    sub sp, sp, #16\n"
+                            (arm64-boxed-call-args (cdr form) visible prior
+                                (text+ label "_root_operand") end (+ depth 1) 0 params targets locals)
+                            "    ldp x1, x2, [sp], #16\n")))
+            "    ldr x0, [x29, #16]\n    bl laxis_reader_worker_console_heap_roots_boxed_"
+            (at operation 1) "\n" (arm64-boxed-branch-error end))))
+
 (defn arm64-boxed-map-hole (sources)
     (let ((pending sources) (index 0) (hole nil))
         (loop (cons? pending)
@@ -2291,6 +2322,9 @@
                 "Workspace I/O requires the Studio launch profile")
             (text+ "    ldr x0, [x29, #16]\n    bl laxis_native_studio_workspace_files\n"
                 (arm64-boxed-branch-error end)))
+        ((if (cons? value) (not (null? (arm64-boxed-retained-root-operation (car value)))) false)
+            (arm64-boxed-retained-root-call value (arm64-boxed-retained-root-operation (car value))
+                visible prior label end depth params targets locals))
         ((arm64-source-head? value 'studio-starter-fs-io)
             (arm64-require (arm64-phase-form? value 'studio-starter-fs-io 5)
                 "Starter filesystem transport requires four operands")

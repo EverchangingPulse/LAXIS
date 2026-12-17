@@ -1,0 +1,23 @@
+; Append to the boxed ARM64 backend sources and run heap-root-scope-unit.
+(defn heap-root-scope-unit (mode)
+    (let ((capability '("%studio-retained-heap-root-scope-capability" 12)))
+        (if (eq? mode "allowed")
+            (list true
+                (text+
+                    (arm64-boxed-linked-entry-with-state
+                        '(defn root-begin () (%studio-retained-root-begin)) 0 nil (list capability))
+                    (arm64-boxed-linked-entry-with-state
+                        '(defn root-add (token value) (%studio-retained-root-add token value)) 1 nil (list capability))
+                    (arm64-boxed-linked-entry-with-state
+                        '(defn root-end (token) (%studio-retained-root-end token)) 2 nil (list capability))))
+            (let ((form (cond
+                          ((eq? mode "wrong-arity") '(defn attempt (token) (%studio-retained-root-add token)))
+                          ((eq? mode "shadowed") '(defn attempt () (%studio-retained-root-end nil)))
+                          ((eq? mode "bare") '(defn attempt () %studio-retained-root-begin))
+                          (else '(defn attempt () (%studio-retained-root-begin)))))
+                  (roots (cond
+                           ((eq? mode "no-capability") nil)
+                           ((eq? mode "wrong-capability") '(("%studio-retained-heap-root-scope-capability" 11)))
+                           ((eq? mode "shadowed") (list capability '("%studio-retained-root-end" 11)))
+                           (else (list capability)))))
+                (list true (arm64-boxed-linked-entry-with-state form 0 nil roots))))))

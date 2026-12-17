@@ -26,6 +26,7 @@ cd "$w"
             (list true (arm64-boxed-linked-entry-with-state
                 '(defn phase-private-root () %li-frame-class) 0 nil roots)))))
 LXS
+    cat "$root/test-native-heap-root-scope-lowering.lxs"
 } > compiler.lxs
 "$bootstrap" call-task "$w/compiler.lxs" check allowed > linked.S
 grep -Fq 'bl laxis_native_committed_read' linked.S
@@ -37,3 +38,20 @@ for mode in absent uncommitted no-capability; do
     grep -Fq 'Invalid boxed startup binding name: %li-frame-class' rejected
 done
 echo 'PASS: native phase root read requires an exact committed binding and Studio capability'
+
+"$bootstrap" call-task "$w/compiler.lxs" heap-root-scope-unit allowed > linked.S
+for op in begin add end; do
+    grep -Fq "bl laxis_reader_worker_console_heap_roots_boxed_$op" linked.S
+done
+reject_root_scope() {
+    if "$bootstrap" call-task "$w/compiler.lxs" heap-root-scope-unit "$1" > rejected 2>&1; then
+        echo "Unexpected acceptance of a private root scope form: $1" >&2; exit 1
+    fi
+    grep -Fq "$2" rejected
+}
+reject_root_scope no-capability 'Root scope requires the private retained Console profile'
+reject_root_scope wrong-capability 'Root scope requires the private retained Console profile'
+reject_root_scope wrong-arity 'Wrong retained root scope arity'
+reject_root_scope shadowed 'Retained root scope operation is shadowed'
+reject_root_scope bare 'Invalid boxed startup binding name: %studio-retained-root-begin'
+echo 'PASS: native retained root calls require the private profile, exact arity and unshadowed operator'
