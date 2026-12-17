@@ -382,6 +382,7 @@ function(laxis_generate_workspace_seed target)
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_timer_event_layout.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_heap_mark.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_heap_roots.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_heap_temporary_ledger.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_worker_bindings.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_runtime_worker.lxs"
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_runtime_worker.lxd"

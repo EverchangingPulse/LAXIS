@@ -982,7 +982,9 @@ cd "$work"
                 worker_program_record_reuse_table worker_program_record_reuse_words
                 worker_program_heap_temporary_ledger worker_program_span worker_program_allocate
                 worker_program_timer_slot worker_program_event_slot worker_program_table_close
-                worker_program_close heap_temp_ledger_words heap_temp_ledger_init))
+                worker_program_close heap_temp_ledger_words heap_temp_ledger_init
+                worker_mixed_role worker_console_session_slot worker_console_start_reserved
+                worker_console_init_heap_ledger))
             (cons (car forms) (heap-worker-layout-support (cdr forms)))
             (heap-worker-layout-support (cdr forms)))))
 
@@ -999,7 +1001,7 @@ cd "$work"
                     (heap-worker-layout-support (read ledger)) (read src))
             '((native_buffer_capability 0 "")
               (worker_platform_map 6 "mmap") (worker_platform_unmap 2 "munmap")))
-            "\n.text\n.global main\n.set main,laxis_reader_fixture_worker_root_lifecycle\n")))
+            "\n.text\n.global main\n.set main,laxis_reader_fixture_worker_heap_suite\n")))
 
 (defn emit-heap-sparse-test (support src)
     (list true (arm64-standalone-reader-unit
@@ -1293,7 +1295,7 @@ elif [[ $profile == heap-live-test ]]; then
 )" "($(cat "$root"/android-runtime/native_timer_event_layout.lxs "$root"/android-runtime/native_heap_{mark,roots,temporary_ledger}.lxs "$root/tests/native-heap-live-owner-fixture.lxs")
 )" > generated.S
 elif [[ $profile == heap-worker-layout-test ]]; then
-    "$bootstrap" call-task "$work/compiler.lxs" emit-heap-worker-layout-test "($(cat "$root"/android-runtime/native_worker_{environment,program}.lxs)
+    "$bootstrap" call-task "$work/compiler.lxs" emit-heap-worker-layout-test "($(cat "$root"/android-runtime/native_worker_{environment,program,mixed_retention}.lxs "$root/android-runtime/native_studio_console_owner.lxs")
 )" "($(cat "$root/android-runtime/native_heap_temporary_ledger.lxs")
 )" "($(cat "$root/tests/native-heap-worker-layout-fixture.lxs")
 )" > generated.S

@@ -25,3 +25,66 @@
                 (if (= (worker_program_close env) 0) status 71))
             70)))
 (defn fixture_different ((a :i64) (b :i64)) :i64 (if (= a b) 0 1))
+
+; The real startup gate is tested with controlled service/boot hooks and
+; a real ARM64 mapped worker. Tests never turn on a guest collect route.
+(defn worker_program_initialize ((child :i64)) :i64 0)
+(defn worker_program_open_tables ((child :i64)) :i64 0)
+(defn worker_console_abort_start ((ui :i64) (status :i64)) :i64
+    (let ((recorded (word_buffer_set ui 1 3 status))) status))
+(defn worker_console_boot ((ui :i64) (child :i64) (roots :i64)
+                           (memo :i64) (mw :i64)) :i64
+    (let ((booted (word_buffer_set ui 2 3 1))
+          (owner (word_buffer_get (worker_program_heap_temporary_ledger child) 0 (heap_temp_ledger_words))))
+        (if (= owner child) 7 -81)))
+
+(defn fixture_set_worker_role ((child :i64) (role :i64) (back :i64)) :i64
+    (let ((prefix (worker_program_session child)))
+        (let ((store (word_buffer_set child 14 2311 prefix))
+              (setting (word_buffer_set prefix 15 25 role)))
+            (word_buffer_set prefix 2 25 back))))
+
+(defn fixture_worker_reject_used_ledger ((ui :i64) (child :i64)) :i64
+    (let ((ledger (worker_program_heap_temporary_ledger child))
+          (reserved (word_buffer_set ui 0 3 (- 0 child))))
+        (let ((occupied (word_buffer_set ledger 0 (heap_temp_ledger_words) (+ child 8))))
+            (let ((refused (worker_console_start_reserved ui ui child 0 0 0)))
+                (if (fixture_different refused -50) 84
+                    (if (fixture_different (word_buffer_get ui 1 3) -50) 85
+                        (if (fixture_different (word_buffer_get ui 2 3) 0) 86
+                            (if (fixture_different (word_buffer_get ui 0 3) (- 0 child)) 87
+                                (word_buffer_set ledger 0 (heap_temp_ledger_words) 0)))))))))
+
+(defn fixture_worker_console_ready ((ui :i64) (child :i64)) :i64
+    (let ((owned (fixture_set_worker_role child 4 child)))
+        (if (fixture_different (worker_console_start_reserved ui ui child 0 0 0) -52) 76
+            (let ((rejection (fixture_worker_reject_used_ledger ui child)))
+                (if (fixture_different rejection 0) rejection
+                    (if (fixture_different (worker_console_start_reserved ui ui child 0 0 0) child) 77
+                        (if (fixture_different (word_buffer_get ui 0 3) child) 78
+                            (if (fixture_different (word_buffer_get ui 2 3) 1) 79
+                                (if (fixture_different (word_buffer_get (worker_console_session_slot child) 0 1) 7) 80
+                                    0)))))))))
+
+(defn fixture_worker_console_map ((child :i64)) :i64
+    (let ((ui (static_word_buffer 3)))
+        (let ((reservation (word_buffer_set ui 0 3 (- 0 child)))
+              (role (fixture_set_worker_role child 3 child)))
+            (if (fixture_different (worker_console_start_reserved ui ui child 0 0 0) -52) 72
+                (let ((foreign (fixture_set_worker_role child 4 (+ child 8))))
+                    (if (fixture_different (worker_console_start_reserved ui ui child 0 0 0) -52) 73
+                        (if (fixture_different (word_buffer_get ui 2 3) 0) 74
+                            (if (fixture_different (word_buffer_get (worker_program_heap_temporary_ledger child) 0 (heap_temp_ledger_words)) 0) 75
+                                (let ((empty (word_buffer_set ui 0 3 0)))
+                                    (fixture_worker_console_ready ui child))))))))))
+
+(defn fixture_worker_console_lifecycle () :i64
+    (let ((child (worker_program_allocate)))
+        (if (< 0 child)
+            (let ((status (fixture_worker_console_map child)))
+                (if (= (worker_program_close child) 0) status 82))
+            83)))
+
+(defn fixture_worker_heap_suite () :i64
+    (let ((layout (fixture_worker_root_lifecycle)))
+        (if (= layout 0) (fixture_worker_console_lifecycle) layout)))

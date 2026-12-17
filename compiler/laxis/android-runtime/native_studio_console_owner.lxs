@@ -21,18 +21,29 @@
 (defn worker_console_abort_start ((ui :i64) (status :i64)) :i64
     (if (= (worker_console_retire_ui ui) 0) status -53))
 
+; Only the exact startup reservation, under the retained Console owner
+; lock, may initialize the private roots. Role 4 alone also admits Mixed.
+(defn worker_console_init_heap_ledger ((slot :i64) (child :i64)) :i64
+    (if (if (< 0 child)
+            (if (word_buffer_valid slot 1)
+                (if (= (word_buffer_get slot 0 1) (- 0 child)) (worker_mixed_role child) 0) 0) 0)
+        (heap_temp_ledger_init (worker_program_heap_temporary_ledger child) child)
+        -52))
+
 (defn worker_console_start_reserved ((ui :i64) (slot :i64) (child :i64)
                                     (roots :i64) (memo :i64) (mw :i64)) :i64
     (let ((initialized (worker_program_initialize child)))
         (if (< initialized 0) (worker_console_abort_start ui initialized)
             (let ((services (worker_program_open_tables child)))
                 (if (< services 0) (worker_console_abort_start ui services)
-                    (let ((session (worker_console_boot ui child roots memo mw)))
-                        (if (< session 0) (worker_console_abort_start ui session)
-                            (if (if (< 0 session) (= (word_buffer_set (worker_console_session_slot child) 0 1 session) 0) 0)
-                                (if (= (word_buffer_set slot 0 1 child) 0) child
-                                    (worker_console_abort_start ui -53))
-                                (worker_console_abort_start ui -53)))))))))
+                    (let ((ledger (worker_console_init_heap_ledger slot child)))
+                        (if (< ledger 0) (worker_console_abort_start ui ledger)
+                            (let ((session (worker_console_boot ui child roots memo mw)))
+                                (if (< session 0) (worker_console_abort_start ui session)
+                                    (if (if (< 0 session) (= (word_buffer_set (worker_console_session_slot child) 0 1 session) 0) 0)
+                                        (if (= (word_buffer_set slot 0 1 child) 0) child
+                                            (worker_console_abort_start ui -53))
+                                        (worker_console_abort_start ui -53)))))))))))
 
 (defn worker_console_start ((ui :i64) (slot :i64) (provider :i64)
                             (memo :i64) (mw :i64)) :i64
