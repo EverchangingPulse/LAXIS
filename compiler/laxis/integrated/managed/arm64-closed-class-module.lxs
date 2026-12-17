@@ -113,9 +113,9 @@
     (let ((hook (if (null? child) nil (at child side))))
         (if (null? hook) (if (null? parent) nil (at parent side)) hook)))
 
-; The method can only see child instances. Resolve the read and write policies
-; separately, just as a lookup starting at the child's class would. Later
-; registrations replace both sides of that class's entry, including nil.
+; Keep both owners' policies. The child resolves each side independently;
+; the parent branch must not see the child's hooks. The last registration
+; replaces both fields for its own class, including nil.
 (defn arm64-class-module-policy-prefix (tail owners child parent)
     (if (arm64-class-module-form? (car tail) 'register-slot-policy 4)
         (let ((registration (car tail)))
@@ -123,11 +123,12 @@
                 (if (eq? (at registration 1) (car owners))
                     (arm64-class-module-policy-prefix (cdr tail) owners policy parent)
                     (arm64-class-module-policy-prefix (cdr tail) owners child policy))))
-        (list tail
+        (list tail (list
             (if (if (null? child) (null? parent) false)
                 nil
                 (list (arm64-class-module-policy-side child parent 0)
-                      (arm64-class-module-policy-side child parent 1))))))
+                      (arm64-class-module-policy-side child parent 1)))
+            parent))))
 
 (defn arm64-class-module-slot-key (form receiver slots)
     (let ((key (at form 2)))
@@ -224,12 +225,12 @@
 
 ; Use the child's guard first: this order must not depend on declaration
 ; order, and a descendant may also satisfy the ancestor guard.
-(defn arm64-class-module-paired-method (first second shape generic reserved)
+(defn arm64-class-module-paired-method (first second shape generic reserved policies)
     (let ((child (car shape)) (parent (at (at shape 4) 1)))
         (let ((child-first (eq? (arm64-class-module-specializer first generic) child)))
             (let ((child-form (if child-first first second)) (parent-form (if child-first second first)))
-                (let ((child-body (arm64-class-module-method-body child-form child generic (at shape 1) reserved nil))
-                      (parent-body (arm64-class-module-method-body parent-form parent generic (at shape 5) reserved nil)))
+                (let ((child-body (arm64-class-module-method-body child-form child generic (at shape 1) reserved (car policies)))
+                      (parent-body (arm64-class-module-method-body parent-form parent generic (at shape 5) reserved (at policies 1))))
                     (list 'defn generic '(native-class-module-owner native-class-dispatch-receiver)
                         (list 'if '(instance? native-class-dispatch-receiver (cdr native-class-module-owner))
                             (list 'let (list (list (car child-body) 'native-class-dispatch-receiver)) (at child-body 1))
@@ -294,16 +295,12 @@
 
 (defn arm64-class-module-program (shape generic method-form tail unit?)
     (let ((class (if (< 4 (length shape)) (at shape 4) (car shape))) (slots (at shape 1))
-          (reserved (cons generic (at shape 2))) (policy nil))
-        (if (cons? class)
-            (arm64-require (if (cons? (car tail)) (not (eq? (car (car tail)) 'register-slot-policy)) true)
-                "Paired sealed methods do not support registered slot policies")
-            unit)
-        (if (if unit? false (not (cons? class)))
+          (reserved (cons generic (at shape 2))) (policies nil))
+        (if unit?
+            unit
             (let ((prefix (arm64-class-module-policy-prefix tail (at shape 2) nil nil)))
                 (set tail (car prefix))
-                (set policy (at prefix 1)))
-            unit)
+                (set policies (at prefix 1))))
         (arm64-require (if unit? (cons? tail) (if (cons? tail) (cons? (cdr tail)) false))
             "Closed class module requires a function and an entry")
         (let ((program (reverse tail)) (peers nil) (decls nil))
@@ -322,8 +319,8 @@
                     (set peers (cons (list name (length parameters)) peers))))
             (let ((known (append reserved (map car peers))))
                 (let ((method (if (cons? class)
-                    (arm64-class-module-paired-method (car method-form) (at method-form 1) shape generic known)
-                    (arm64-class-module-method method-form class generic slots known policy))))
+                    (arm64-class-module-paired-method (car method-form) (at method-form 1) shape generic known policies)
+                    (arm64-class-module-method method-form class generic slots known (if unit? nil (car policies))))))
                   (list (cons method (reverse decls)) (reverse peers) (arm64-class-module-environment shape)
                     (if unit? nil
                         (arm64-class-module-expression (car program) nil class generic slots peers 0))))))))

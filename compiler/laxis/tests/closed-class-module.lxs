@@ -78,7 +78,7 @@
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
 (defn emit-class-module-runner (expected)
-  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39")))
+  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7")))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"
@@ -309,3 +309,35 @@
 
 (defn emit-class-module-cleared-policy ()
   (list true (arm64-class-module-assembly (class-module-cleared-policy-fixture))))
+
+(defn class-module-paired-policy-fixture ()
+  '((defclass rank-parent () (x y))
+    (defclass rank-child (rank-parent) ())
+    (defgeneric rank-pair (receiver))
+    (defmethod rank-pair ((receiver rank-parent))
+      (let ((x (slot receiver 'x)) (y (raw-slot receiver 'y))) (+ x y)))
+    (defmethod rank-pair ((receiver rank-child))
+      (let ((x (slot receiver 'x)) (y (raw-slot receiver 'y))) (+ 100 (+ x y))))
+    (register-slot-policy rank-parent (fn (object key value) (+ value 100)) nil)
+    (register-slot-policy rank-child (fn (object key value) (+ value 7)) nil)
+    (defn answer (x y)
+      (- (rank-pair (new rank-child x y)) (rank-pair (new rank-parent x y))))
+    (answer 19 23)))
+
+(defn emit-class-module-paired-policy ()
+  (list true (arm64-class-module-assembly (class-module-paired-policy-fixture))))
+
+(defn emit-class-module-reverse-paired-policy ()
+  (let ((forms (class-module-paired-policy-fixture)))
+    (list true (arm64-class-module-assembly
+      (class-module-dispatch-with-methods forms (at forms 4) (at forms 3))))))
+
+(defn class-module-paired-policy-checks ()
+  (let ((forms (class-module-paired-policy-fixture)))
+    (assert-equal (arm64-class-module-plan forms)
+      (arm64-class-module-plan (class-module-dispatch-with-methods forms (at forms 4) (at forms 3))))
+    (class-module-must-refuse
+      (append (list (car forms) (at forms 1) (at forms 2) (at forms 3) (at forms 4))
+        (list '(register-slot-policy rank-child runtime-hook nil))
+        (cdr (cdr (cdr (cdr (cdr forms))))))))
+  (list true "PASS: paired policy order independent of method order; dynamic hooks refused"))

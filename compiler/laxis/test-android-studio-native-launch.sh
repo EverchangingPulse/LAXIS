@@ -4,8 +4,8 @@ root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
 if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inheritance ||
       ${1:-} == --compiled-class-write-policy || ${1:-} == --compiled-class-dispatch ||
-      ${1:-} == --compiled-class-inherited-policy ]]; then
-    (( $# == 5 )) || { echo "Usage: $0 --compiled-class-read-policy|--compiled-class-inheritance|--compiled-class-write-policy|--compiled-class-dispatch|--compiled-class-inherited-policy BOOTSTRAP LLVM_BIN QEMU STUDIO_ARCHIVE_DIR" >&2; exit 2; }
+      ${1:-} == --compiled-class-inherited-policy || ${1:-} == --compiled-class-paired-policy ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --compiled-class-read-policy|--compiled-class-inheritance|--compiled-class-write-policy|--compiled-class-dispatch|--compiled-class-inherited-policy|--compiled-class-paired-policy BOOTSTRAP LLVM_BIN QEMU STUDIO_ARCHIVE_DIR" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); llvm=$(realpath -- "$3")
     qemu=$(realpath -- "$4"); build=$(realpath -- "$5")
     work=$(mktemp -d)
@@ -41,6 +41,10 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         verification=class-module-inherited-policy-checks
         emission=emit-class-module-inherited-read
         expected=160
+    elif [[ $1 == --compiled-class-paired-policy ]]; then
+        verification=class-module-paired-policy-checks
+        emission=emit-class-module-paired-policy
+        expected=7
     else
         verification=class-module-write-policy-checks
         emission=emit-class-module-write-policy
@@ -78,6 +82,8 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
     elif [[ $1 == --compiled-class-inherited-policy ]]; then
         class_run emit-class-module-inherited-write 145
         class_run emit-class-module-cleared-policy 238
+    elif [[ $1 == --compiled-class-paired-policy ]]; then
+        class_run emit-class-module-reverse-paired-policy 7
     fi
     exit 0
 fi
