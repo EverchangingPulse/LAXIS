@@ -1,0 +1,115 @@
+; Native layout, mmap, locks, worker startup, timers and event tables are
+; real. The final interpreter boot installs a minimal committed test
+; catalog instead of loading the complete interpreter program.
+(defn worker_program_arena_init ((arena :i64) (bytes :i64) (slots :i64) (text :i64)) :i64
+    (let ((aw (word_div bytes 8)))
+        (if (= (cc_init arena aw slots) 0)
+            (word_buffer_set arena 3 aw text)
+            -53)))
+
+(defn checkpoint_batch_retry ((slot :i64) (env :i64)) :i64
+    (if (= (word_buffer_get slot 0 1) 0) 0 -55))
+
+(defn worker_console_abort_start ((ui :i64) (status :i64)) :i64 status)
+
+(defn fixture_boot_store ((arena :i64) (aw :i64) (at :i64) (tag :i64)
+                         (a :i64) (b :i64) (c :i64)) :i64
+    (let ((word (* at 4)))
+        (let ((k (word_buffer_set arena word aw tag))
+              (x (word_buffer_set arena (+ word 1) aw a))
+              (y (word_buffer_set arena (+ word 2) aw b)))
+            (word_buffer_set arena (+ word 3) aw c))))
+
+(defn worker_console_boot ((ui :i64) (env :i64) (roots :i64) (memo :i64) (mw :i64)) :i64
+    (let ((arena (circular_session_arena env)) (rows (worker_child_rows env))
+          (frames (worker_child_frames env)))
+        (let ((aw (circular_session_words arena))
+              (slab (+ 4 (* 4 (worker_program_slots)))))
+            (let ((s (fixture_boot_store arena aw 1 7 0 15 0))
+                  (c (fixture_boot_store arena aw 2 16 1 0 0))
+                  (root (fixture_boot_store arena aw 3 2 0 0 0))
+                  (live (fixture_boot_store arena aw 4 3 42 0 0))
+                  (dead (fixture_boot_store arena aw 5 3 501 0 0))
+                  (key_a (word_buffer_set arena slab aw 7881706606049192997))
+                  (key_b (word_buffer_set arena (+ slab 1) aw 32496484589186405))
+                  (text (word_buffer_set arena 2 aw 15))
+                  (head (word_buffer_set frames 1 2 0))
+                  (r0 (word_buffer_set rows 0 4 0)) (r1 (word_buffer_set rows 1 4 1))
+                  (r2 (word_buffer_set rows 2 4 2)) (r3 (word_buffer_set rows 3 4 -1))
+                  (used (word_buffer_set env 6 2311 1))
+                  (committed (word_buffer_set env 8 2311 1)))
+                (if (= (word_buffer_set arena 0 aw 5) 0) 3 -53)))))
+
+(defn binding_symbol_scope ((arena :i64) (ref :i64)) :i64
+    (cc_field arena (circular_session_words arena) ref 3))
+
+(defn binding_symbol_length ((arena :i64) (ref :i64)) :i64
+    (cc_field arena (circular_session_words arena) ref 2))
+
+(defn binding_symbol_address ((arena :i64) (ref :i64)) :i64
+    (+ (+ arena (* 8 (+ 4 (* 4 (worker_program_slots)))))
+        (cc_field arena (circular_session_words arena) ref 1)))
+
+(defn fixture_boot_trace_enter ((env :i64) (frame :i64) (name :i64) (length :i64)) :i64
+    (word_buffer_set frame 0 1 761))
+(defn fixture_boot_trace_leave ((env :i64) (frame :i64) (value :i64)) :i64
+    (if (= (word_buffer_get frame 0 1) 761) value -61))
+
+(defn fixture_boot_check ((env :i64) (value :i64)) :i64
+    (let ((arena (circular_session_arena env)))
+        (let ((aw (circular_session_words arena)))
+            (if (if (= value 6) (= (cc_kind arena aw value) 2) 0)
+                (if (if (= (cc_field arena aw value 1) 4)
+                        (if (= (cc_field arena aw 4 1) 42)
+                            (= (cc_field arena aw value 2) 5) 0) 0)
+                    (if (if (= (cc_kind arena aw 5) 3) (= (cc_field arena aw 5 1) 0) 0)
+                        (if (= (word_buffer_get (worker_program_heap_collect_context env) 0 3) 0) 0 76)
+                        75)
+                    74)
+                (if (< value 0) (- 0 value) 73)))))
+
+(defn fixture_boot_requests ((ui :i64) (env :i64)) :i64
+    (let ((args (static_word_buffer 1)))
+        (let ((written (word_buffer_set args 0 1 4)))
+            (if (= (worker_console_collect_request ui env 4 args) -50)
+                (let ((value (worker_console_collect_request ui env 3 args)))
+                    (let ((check (fixture_boot_check env value)))
+                        (if (= check 0)
+                            ; Add the first result to the owning session before
+                            ; the next request, where it must survive a new mark.
+                            (let ((saved (word_buffer_set (circular_session_arena env) 13
+                                            (circular_session_words (circular_session_arena env)) value)))
+                                (if (= saved 0)
+                                    (let ((second (worker_console_collect_request ui env 3 args)))
+                                        (if (= second 8) (fixture_boot_check env value) 77))
+                                    78))
+                            check)))
+                79))))
+
+(defn fixture_boot_worker ((ui :i64) (slot :i64)) :i64
+    (let ((env (worker_program_allocate)))
+        (if (< 0 env)
+            (let ((reserved (word_buffer_set slot 0 1 (- 0 env))))
+                (let ((ready (worker_console_start_reserved ui slot env 0 0 0)))
+                    (let ((result (if (= ready env) (fixture_boot_requests ui env) (- 0 ready))))
+                        (if (= (worker_program_close env) 0)
+                            (let ((clear (word_buffer_set slot 0 1 0))) result)
+                            80))))
+            81)))
+
+(defn fixture_boot_ui ((ui :i64)) :i64
+    (let ((prefix (+ ui (session_owner_environment_bytes))) (lock (session_owner_lock ui)))
+        (let ((role (word_buffer_set prefix 15 25 3)) (link (word_buffer_set ui 14 2311 prefix))
+              (arena (word_buffer_set ui 0 2311 (session_owner_arena ui))))
+            (if (= (fixture_claim lock) 1)
+                (let ((status (fixture_boot_worker ui (session_owner_console_gate ui))))
+                    (if (= (fixture_unlock lock) 0) status 82))
+                83))))
+
+(defn fixture_retained_boot_main () :i64
+    (let ((bytes 2000000))
+        (let ((ui (worker_platform_map 0 bytes 3 34 -1 0)))
+            (if (< 0 ui)
+                (let ((result (fixture_boot_ui ui)))
+                    (if (= (worker_platform_unmap ui bytes) 0) result 84))
+                85))))

@@ -322,3 +322,48 @@
                 ".global laxis_native_collect_safepoint\n.set laxis_native_collect_safepoint,laxis_reader_worker_console_collect_from_context\n"
                 ".global laxis_native_trace_enter\n.set laxis_native_trace_enter,laxis_reader_fixture_source_trace_enter\n"
                 ".global laxis_native_trace_leave\n.set laxis_native_trace_leave,laxis_reader_fixture_source_trace_leave\n"))))
+
+(defn retained-boot-split (forms remaining prior)
+    (if (if (= remaining 0) true (null? forms)) (list (reverse prior) forms)
+        (retained-boot-split (cdr forms) (- remaining 1) (cons (car forms) prior))))
+
+(defn retained-boot-chunks (forms prior imports)
+    (if (null? forms) ""
+        (let ((split (retained-boot-split forms 64 nil)))
+            (let ((chunk (car split)) (rest (at split 1)))
+                (text+ (arm64-standalone-reader-unit chunk
+                            (arm64-reader-entry-catalog (append prior rest) imports))
+                    (retained-boot-chunks rest (append prior chunk) imports))))))
+
+(defn emit-compiled-safepoint-retained-boot-unit (support marker owner test kind)
+    (let ((core (fixture_core support marker)))
+        (let ((native-imports (map (fn (form) (let ((name (at form 1)))
+                                 (list name (length (at form 2)) (text+ "laxis_reader_" name)))) core)))
+            (list true (text+ (at (emit_core support marker) 1) "\n"
+                (retained-boot-chunks (read test) nil
+                    (append native-imports
+                        '((native_buffer_capability 0 "")
+                          (worker_platform_map 6 "mmap") (worker_platform_unmap 2 "munmap")
+                          (owned_wall_gettime 2 "clock_gettime")
+                          (worker_program_attach_session 6 "laxis_reader_studio_worker_program_services")
+                          (studio_live_event_bind 3 "laxis_reader_owned_event_live_bind")
+                          (binding_control 2 "laxis_reader_storage_control")
+                          (binding_frame 3 "laxis_reader_storage_frame")
+                          (binding_row 3 "laxis_reader_storage_row")
+                          (binding_name_equal 4 "laxis_reader_storage_name_equal")
+                          (binding_load 1 "laxis_fixture_binding_load") (binding_equal_bytes 3 "memcmp")
+                          (worker_bindings_lookup 5 "laxis_reader_bindings_lookup")
+                          (fixture_claim 1 "laxis_worker_reservation_claim")
+                          (fixture_unlock 1 "laxis_worker_reservation_unlock")
+                          (worker_console_collect_frame_class 1 "laxis_worker_console_gc_frame_class")
+                          (worker_console_collect_request_invoke 2 ".Llinked_boxed_0"))))
+                (arm64-boxed-gc-linked-entry '(defn source_gc_probe (value) (cons value (collect))) 0 nil)
+                (arm64-boxed-gc-frame-class-entry 1)
+                (arm64-worker-reservation-lock-abi)
+                ".global laxis_fixture_binding_load\nlaxis_fixture_binding_load:\n    ldr x0,[x0]\n    ret\n"
+                ".global laxis_native_trace_enter\n.set laxis_native_trace_enter,laxis_reader_fixture_boot_trace_enter\n"
+                ".global laxis_native_trace_leave\n.set laxis_native_trace_leave,laxis_reader_fixture_boot_trace_leave\n"
+                ".global laxis_reader_stack_trace_enter\n.set laxis_reader_stack_trace_enter,laxis_reader_fixture_boot_trace_enter\n"
+                ".global laxis_reader_stack_trace_leave\n.set laxis_reader_stack_trace_leave,laxis_reader_fixture_boot_trace_leave\n"
+                ".global laxis_native_collect_safepoint\n.set laxis_native_collect_safepoint,laxis_reader_worker_console_collect_from_context\n"
+                ".global main\n.set main,laxis_reader_fixture_retained_boot_main\n")))))

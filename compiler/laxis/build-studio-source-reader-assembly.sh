@@ -68,6 +68,7 @@ case ${1:-} in
     --heap-compiled-safepoint-callee-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=callee; shift ;;
     --heap-compiled-safepoint-condition-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=condition; shift ;;
     --heap-compiled-safepoint-cleanup-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=cleanup; shift ;;
+    --heap-compiled-safepoint-source-retained-boot-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-retained-boot; shift ;;
     --heap-compiled-safepoint-source-direct-collect-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-direct-collect; shift ;;
     --heap-compiled-safepoint-source-guarded-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-guarded; shift ;;
     --heap-compiled-safepoint-source-mutable-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-mutable; shift ;;
@@ -86,7 +87,7 @@ case ${1:-} in
     --heap-roots-test) profile=heap-test; shift ;;
     --heap-sparse-test) profile=heap-sparse-test; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-counted-collect-unit | --heap-compiled-safepoint-{operand,callee,condition,unwind,call,cleanup,source,source-unrooted,source-binary,source-binary-indirect-only,source-let,source-let-call-only,source-values,source-values-call-only,source-mutable,source-guarded,source-direct-collect}-unit | --heap-worker-layout-test | --heap-console-scope-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-counted-collect-unit | --heap-compiled-safepoint-{operand,callee,condition,unwind,call,cleanup,source,source-unrooted,source-binary,source-binary-indirect-only,source-let,source-let-call-only,source-values,source-values-call-only,source-mutable,source-guarded,source-direct-collect,source-retained-boot}-unit | --heap-worker-layout-test | --heap-console-scope-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -1145,8 +1146,8 @@ LXS
     if [[ $profile == heap-compiled-safepoint-unit ]]; then
         if [[ $safepoint_variant == source* ]]; then
             cat -- "$root/integrated/managed"/arm64-closed-{source-units,library-set,callbacks,startup}.lxs
-            if [[ $safepoint_variant == source-guarded || $safepoint_variant == source-direct-collect ]]; then
-                if [[ $safepoint_variant == source-direct-collect ]]; then
+            if [[ $safepoint_variant == source-guarded || $safepoint_variant == source-direct-collect || $safepoint_variant == source-retained-boot ]]; then
+                if [[ $safepoint_variant == source-direct-collect || $safepoint_variant == source-retained-boot ]]; then
                     cat "$root/integrated/managed/arm64-worker-reservation-abi.lxs"
                 fi
                 cat -- "$root/integrated/managed/arm64-closed-boxed-startup.lxs" \
@@ -1386,7 +1387,13 @@ elif [[ $profile == heap-compiled-safepoint-unit ]]; then
     elif [[ $safepoint_variant == cleanup ]]; then
         unit_sources+=("$root/tests/native-heap-compiled-cleanup-unit.lxs")
     elif [[ $safepoint_variant == source* ]]; then
-        if [[ $safepoint_variant == source-direct-collect ]]; then
+        if [[ $safepoint_variant == source-retained-boot ]]; then
+            awk '/^\(defn / { keep = ($2 ~ /^(session_owner_(environment_bytes|timer_bytes|frames|rows|timer_slot|event_slot|arena|arena_bytes|lock|fd_slot|console_slot|console_gate)|checkpoint_serial_console_current|checkpoint_owner_role|worker_runtime_root_read|bindings_(in_range|find_row|scan_frame|scan_scope|lookup)|binding_(address|get|faddr|raddr)|storage_(control|frame|row|symbol_equal|name_equal)|circular_session_(arena|words)|worker_child_(environment_bytes|frame_count|row_count|frames|rows|arena|header)|worker_services_(bytes|session_bytes|timers_bytes|events_bytes)|worker_program_(slots|text_bytes|arena_bytes|session|service_ledger|console_ranges|console_range_words|checkpoint_scope_slot|checkpoint_batch_slot|record_reuse_table|record_reuse_words|heap_temporary_ledger|heap_collect_context|span|allocate|initialize|timer_slot|event_slot|table_open|table_close|close|open_tables)|worker_mixed_role|worker_console_(session_slot|init_heap_ledger|start_reserved|heap_roots_ledger|heap_roots_admit|scratch_words|slot_kind|dead_slot|run_end|record_unmarked|dead_record_width|fill_ranges|fill_record_runs|publish_runs|scope_record|count_scopes|retired_scopes|scope_population|collection_tables_ok|publish_scope_collection|allocation_ranges|take_slot)|studio_(services_slot|services_storage_ok|services_publish|public_services_attach|worker_program_services)|owned_timer_(magic|rows_end|core_words|disjoint|blank|arena|arena_words|attachable|wall_state_for_capacity)|owned_wall_(words|milliseconds|sample|capture)|owned_event_(magic|disjoint|live_span|live_bind|arena_words|blank|owner_ok))$/) } keep' \
+                "$root"/android-runtime/{studio_session_owner,native_checkpoint_serial_guard,native_checkpoint_console,native_worker_call,runtime-bindings,runtime-bindings-storage,native_circular_cons_calls,native_worker_environment,native_worker_program,native_worker_mixed_retention,native_studio_console_owner,native_studio_live_services,native_owned_virtual_timer,native_owned_wall_clock,native_owned_event}.lxs > "$work/retained-boot.lxs"
+            unit_sources=("$root/android-runtime/native_heap_collect_rooted.lxs"
+                "$root/android-runtime/native_heap_collect_request.lxs" "$work/retained-boot.lxs"
+                "$root/tests/native-heap-retained-worker-boot-unit.lxs")
+        elif [[ $safepoint_variant == source-direct-collect ]]; then
             awk '/^\(defn / { keep = ($2 ~ /^fixture_source_trace_(enter|leave)$/) } keep' \
                 "$root/tests/native-heap-compiled-source-unit.lxs" > "$work/source-trace.lxs"
             awk '/^\(defn / { keep = ($2 ~ /^(session_owner_(environment_bytes|timer_bytes|frames|rows|timer_slot|event_slot|arena|arena_bytes|lock|fd_slot|console_slot|console_gate)|checkpoint_serial_console_current|checkpoint_owner_role|worker_runtime_root_read|bindings_(in_range|find_row|scan_frame|scan_scope|lookup)|binding_(address|get|faddr|raddr)|storage_(control|frame|row|symbol_equal|name_equal))$/) } keep' \
@@ -1413,6 +1420,8 @@ elif [[ $profile == heap-compiled-safepoint-unit ]]; then
         emit_task=emit-compiled-safepoint-call-unit
     elif [[ $safepoint_variant == cleanup ]]; then
         emit_task=emit-compiled-safepoint-cleanup-unit
+    elif [[ $safepoint_variant == source-retained-boot ]]; then
+        emit_task=emit-compiled-safepoint-retained-boot-unit
     elif [[ $safepoint_variant == source-direct-collect ]]; then
         emit_task=emit-compiled-safepoint-source-direct-collect-unit
     elif [[ $safepoint_variant == source-mutable || $safepoint_variant == source-guarded ]]; then

@@ -1,7 +1,7 @@
 (defn fixture_dependencies (forms names)
     (filter (fn (form) (arm64-control-name-member? (at form 1) names)) forms))
 (defn fixture_core (support marker)
-    (append (fixture_dependencies (read support) '(cc_arena_ok cc_handle_ok cc_kind cc_field cc_box_scalar cc_cons))
+    (append (fixture_dependencies (read support) '(cc_arena_ok cc_handle_ok cc_kind cc_field cc_box_scalar cc_cons cc_init))
         (read marker)))
 (defn emit_core (support marker)
     (list true (arm64-standalone-reader-unit (fixture_core support marker)
