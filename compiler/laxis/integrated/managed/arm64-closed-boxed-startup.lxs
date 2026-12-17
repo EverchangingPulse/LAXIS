@@ -1792,6 +1792,10 @@
     (cond
         ((null? value) "    mov x0, #0\n")
         ((if (= (arm64-startup-binding-op "%boxed-safepoint-proof" prior) 12)
+                (arm64-source-head? value 'collect) false)
+            (arm64-require (arm64-phase-form? value 'collect 1) "Safepoint profile: collect takes no arguments")
+            (boxed-gc-direct-collect params locals label end))
+        ((if (= (arm64-startup-binding-op "%boxed-safepoint-proof" prior) 12)
                 (arm64-boxed-lexical-call? value params locals) false)
             (arm64-boxed-indirect-call (car value) (cdr value) visible prior label end depth params targets locals))
         ((unit? value)

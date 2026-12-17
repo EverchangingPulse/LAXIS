@@ -149,3 +149,21 @@
                             done ":\n"))
                     (arm64-boxed-body (cdr (cdr expr)) visible prior label end (+ depth 1) 0 params
                         targets (list (append (at plan 1) (car locals)) reserved cells) self))))))
+
+; This call target is linked by the trusted owner, not a guest binding.
+; The innermost receipt and owner are machine arguments, never Lisp data.
+(defn boxed-gc-direct-collect (params locals label end)
+    (let ((base (text+ label "_explicit_collect")))
+        (let ((finish (text+ base "_finish")) (done (text+ base "_done")))
+            (boxed-gc-source-frame 0 (text+ base "_release") end
+                (text+ "    mov x0, x19\n    mov x1, x20\n"
+                    "    bl laxis_reader_heap_temp_ledger_push\n"
+                    (arm64-boxed-branch-error done)
+                    "    mov x21, x0\n"
+                    (boxed-gc-emit-root-spills
+                        (cdr (boxed-gc-indirect-call-root-plan 0 0 (length params) (car locals)))
+                        (text+ base "_frame") finish "" 0)
+                    "    mov x0, x20\n    mov x1, x19\n    mov x2, x21\n"
+                    "    bl laxis_native_collect_safepoint\n"
+                    (boxed-gc-emit-scope-exit finish)
+                    done ":\n")))))

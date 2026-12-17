@@ -4,7 +4,7 @@
 ; No implicit collecting allocator, guest/global/direct call or fallback.
 (defn boxed-gc-policy-reserved? (name entry)
     (if (eq? name entry) true
-        (arm64-control-name-member? name '(do let let-values set))))
+        (arm64-control-name-member? name '(do let let-values set collect))))
 
 (defn boxed-gc-policy-check-names (names entry seen)
     (if (null? names) seen
@@ -66,6 +66,8 @@
             (let ((op (car form)) (n (length form)) (inner (+ depth 1)))
                 (arm64-require (not (syntax-contextual? op)) "Safepoint profile: contextual call")
                 (cond
+                    ((eq? op 'collect)
+                        (arm64-require (= n 1) "Safepoint profile: collect takes no arguments"))
                     ((eq? op 'do)
                         (arm64-require (if (< 1 n) (< n 34) false) "Safepoint profile: do arity")
                         (boxed-gc-policy-check-seq (cdr form) names callbacks entry inner))

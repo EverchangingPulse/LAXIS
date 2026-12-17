@@ -20,6 +20,27 @@
                     -55)
                 -50))))
 
+; Native ABI for a compiler safepoint. The trusted locked owner chooses
+; the session, frame class and scratch. The supplied ledger must be this
+; owner's exact ledger, and the active top receipt must still match.
+; Do not consume the receipt: only the issuing compiled scope pops it.
+(defn worker_console_collect_at_safepoint ((env :i64) (session :i64)
+                                          (ledger :i64) (token :i64)
+                                          (scope_type :i64) (scratch :i64)) :i64
+    (let ((expected (worker_console_heap_roots_ledger env)))
+        (if (< expected 0) expected
+            (if (if (= ledger expected) (< 0 session) 0)
+                (if (= session (word_buffer_get (worker_console_session_slot env) 0 1))
+                    (let ((top (heap_temp_ledger_top ledger env token)))
+                        (if (< top 0) top
+                            (let ((count (worker_console_collect_rooted env session scope_type scratch)))
+                                (if (< count 0) count
+                                    (let ((arena (circular_session_arena env)))
+                                        ; This allocator cannot invoke GC. The native caller
+                                        ; is responsible for adopting the box before another GC.
+                                        (cc_box_scalar arena (circular_session_words arena) 3 count)))))) -50)
+                -50))))
+
 ; Decode only the native condition ABI. Plain failure codes are not roots.
 ; This projection never allocates and never changes the saved outcome.
 (defn native_heap_condition_status_root ((arena :i64) (aw :i64) (status :i64)) :i64
