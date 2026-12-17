@@ -58,8 +58,11 @@
                         "fixture_publish_call_roots"))) 1) "\n"
                 (at (emit-boxed-gc-fixture kind) 1)))))
 
-(defn emit-boxed-gc-call-fixture (disposable)
-    (let ((name (if disposable "fixture_run_rooted_closure" "fixture_run_rooted_call")))
+(defn emit-boxed-gc-call-fixture (kind)
+    (let ((disposable (not (eq? kind 'ordinary)))
+          (name (cond ((eq? kind 'nested) "fixture_run_nested_closure")
+                      ((eq? kind 'closure) "fixture_run_rooted_closure")
+                      (else "fixture_run_rooted_call"))))
         (text+ ".text\n.p2align 2\n.global " name "\n" name ":\n"
         "    stp x29, x30, [sp, #-256]!\n    mov x29, sp\n"
         "    stp x19, x20, [sp, #176]\n    stp x21, x22, [sp, #192]\n"
@@ -69,12 +72,20 @@
         "    mov x9, #41\n    str x9, [x22, #8]\n    str x9, [x29, #16]\n"
         "    mov x9, #73\n    str x9, [x29, #160]\n"
         (boxed-gc-emit-safepoint-call
-            (if disposable "    bl laxis_reader_fixture_closure_operator\n"
-                "    bl laxis_reader_fixture_call_operator\n")
-            (if disposable nil
-                '("    bl laxis_reader_fixture_call_first\n" "    bl laxis_reader_fixture_call_collect\n"))
+            (cond ((eq? kind 'nested) "    bl laxis_reader_fixture_nested_operator\n")
+                  (disposable "    bl laxis_reader_fixture_closure_operator\n")
+                  (else "    bl laxis_reader_fixture_call_operator\n"))
+            (cond ((eq? kind 'nested)
+                      '("    bl laxis_reader_fixture_nested_first\n"
+                        "    bl laxis_reader_fixture_nested_second\n"))
+                  (disposable nil)
+                  (else
+                      '("    bl laxis_reader_fixture_call_first\n"
+                        "    bl laxis_reader_fixture_call_second\n")))
             1 nil
-            (if disposable "laxis_reader_fixture_closure_invoke" "laxis_reader_fixture_call_invoke")
+            (cond ((eq? kind 'nested) "laxis_reader_fixture_nested_invoke")
+                  (disposable "laxis_reader_fixture_closure_invoke")
+                  (else "laxis_reader_fixture_call_invoke"))
             disposable (text+ ".L" name))
         "    ldp x23, x24, [sp, #208]\n    ldp x21, x22, [sp, #192]\n"
         "    ldp x19, x20, [sp, #176]\n    ldp x29, x30, [sp], #256\n    ret\n")))
@@ -89,6 +100,8 @@
             (text+ (at (emit_core support marker) 1) "\n"
                 (at (emit_fixture_with_extra support marker owner forms
                     '((fixture_run_rooted_call 2 "fixture_run_rooted_call")
-                      (fixture_run_rooted_closure 2 "fixture_run_rooted_closure"))) 1) "\n"
-                (emit-boxed-gc-call-fixture false) "\n"
-                (emit-boxed-gc-call-fixture true)))))
+                      (fixture_run_rooted_closure 2 "fixture_run_rooted_closure")
+                      (fixture_run_nested_closure 2 "fixture_run_nested_closure"))) 1) "\n"
+                (emit-boxed-gc-call-fixture 'ordinary) "\n"
+                (emit-boxed-gc-call-fixture 'closure) "\n"
+                (emit-boxed-gc-call-fixture 'nested)))))
