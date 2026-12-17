@@ -195,24 +195,28 @@
 
 (defn worker_console_retire_slots ((env :i64) (arena :i64) (aw :i64)
                                   (session :i64) (scratch :i64)) :i64
-    (let ((used (word_buffer_get arena 0 aw))
-          (ranges (worker_program_console_ranges env))
-          (records (worker_program_record_reuse_table env)))
-        (let ((clear (word_buffer_set ranges 0 (worker_program_console_range_words) 0)))
-            ; When no new collection runs, existing record runs are still
-            ; retired. They are either carried over or consumed by new.
-            (if (if (= clear 0) (= (< used (word_div (worker_program_slots) 2)) 0) 0)
-                (let ((sw (worker_console_scratch_words)))
-                    ; Keep the previously published record rows until a
-                    ; complete mark is available to replace them. A skipped
-                    ; collection must not resurrect retired frame counts.
-                    (let ((roots (native_heap_console_marked_words env aw session scratch sw)))
-                        ; Resource-backed or unknown graphs skip collection.
-                        (if (< roots 0) 0
-                            (let ((marks (+ scratch (* roots 8))) (mw (- sw roots)))
-                                (let ((cut (heap_console_last_mark marks mw (- roots 1))))
-                                    (worker_console_publish_runs arena aw marks mw cut ranges records))))))
-                0))))
+    ; Normal retirement is only safe at a verified quiescent boundary.
+    ; An active or invalid ledger must not discard prior published runs.
+    (if (= (heap_temp_ledger_state (worker_program_heap_temporary_ledger env) env) 0)
+        (let ((used (word_buffer_get arena 0 aw))
+              (ranges (worker_program_console_ranges env))
+              (records (worker_program_record_reuse_table env)))
+            (let ((clear (word_buffer_set ranges 0 (worker_program_console_range_words) 0)))
+                ; When no new collection runs, existing record runs are still
+                ; retired. They are either carried over or consumed by new.
+                (if (if (= clear 0) (= (< used (word_div (worker_program_slots) 2)) 0) 0)
+                    (let ((sw (worker_console_scratch_words)))
+                        ; Keep the previously published record rows until a
+                        ; complete mark is available to replace them. A skipped
+                        ; collection must not resurrect retired frame counts.
+                        (let ((roots (native_heap_console_marked_words env aw session scratch sw)))
+                            ; Resource-backed or unknown graphs skip collection.
+                            (if (< roots 0) 0
+                                (let ((marks (+ scratch (* roots 8))) (mw (- sw roots)))
+                                    (let ((cut (heap_console_last_mark marks mw (- roots 1))))
+                                        (worker_console_publish_runs arena aw marks mw cut ranges records))))))
+                    0)))
+        0))
 
 ; Only the admitted Console owner may consume reclaimed runs. Binding
 ; previews must continue allocating beyond their transaction checkpoint.

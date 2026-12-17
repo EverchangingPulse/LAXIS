@@ -1015,7 +1015,8 @@ cd "$work"
               circular_session_arena circular_session_words cc_arena_ok cc_handle_ok
               cc_kind heap_temp_ledger_state heap_temp_ledger_handles
               heap_temp_ledger_frame heap_temp_ledger_push heap_temp_ledger_top
-              heap_temp_ledger_add heap_temp_ledger_pop)))
+              heap_temp_ledger_add heap_temp_ledger_pop
+              worker_console_scratch_words worker_console_retire_slots)))
             forms)))
 
 (defn emit-heap-console-scope-test (worker ledger src)
