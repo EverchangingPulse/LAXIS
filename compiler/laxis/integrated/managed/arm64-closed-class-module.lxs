@@ -102,12 +102,32 @@
                     (list values (arm64-class-module-expression (at hook 2)
                         values nil nil nil nil 0)))))))
 
-(defn arm64-class-module-slot-policy (registration class)
-    (arm64-require (if (arm64-class-module-form? registration 'register-slot-policy 4)
-        (eq? (at registration 1) class) false)
-        "Closed class module supports one slot policy on its own class")
-    (list (arm64-class-module-policy-hook (at registration 2) class 3)
-          (arm64-class-module-policy-hook (at registration 3) class 4)))
+(defn arm64-class-module-slot-policy (registration owners)
+    (let ((owner (at registration 1)))
+        (arm64-require (arm64-control-name-member? owner owners)
+            "Closed slot policy must name a class in its module")
+        (list (arm64-class-module-policy-hook (at registration 2) owner 3)
+              (arm64-class-module-policy-hook (at registration 3) owner 4))))
+
+(defn arm64-class-module-policy-side (child parent side)
+    (let ((hook (if (null? child) nil (at child side))))
+        (if (null? hook) (if (null? parent) nil (at parent side)) hook)))
+
+; The method can only see child instances. Resolve the read and write policies
+; separately, just as a lookup starting at the child's class would. Later
+; registrations replace both sides of that class's entry, including nil.
+(defn arm64-class-module-policy-prefix (tail owners child parent)
+    (if (arm64-class-module-form? (car tail) 'register-slot-policy 4)
+        (let ((registration (car tail)))
+            (let ((policy (arm64-class-module-slot-policy registration owners)))
+                (if (eq? (at registration 1) (car owners))
+                    (arm64-class-module-policy-prefix (cdr tail) owners policy parent)
+                    (arm64-class-module-policy-prefix (cdr tail) owners child policy))))
+        (list tail
+            (if (if (null? child) (null? parent) false)
+                nil
+                (list (arm64-class-module-policy-side child parent 0)
+                      (arm64-class-module-policy-side child parent 1))))))
 
 (defn arm64-class-module-slot-key (form receiver slots)
     (let ((key (at form 2)))
@@ -279,10 +299,10 @@
             (arm64-require (if (cons? (car tail)) (not (eq? (car (car tail)) 'register-slot-policy)) true)
                 "Paired sealed methods do not support registered slot policies")
             unit)
-        (if (if unit? false (if (cons? (car tail))
-                (eq? (car (car tail)) 'register-slot-policy) false))
-            (do (set policy (arm64-class-module-slot-policy (car tail) class))
-                (set tail (cdr tail)))
+        (if (if unit? false (not (cons? class)))
+            (let ((prefix (arm64-class-module-policy-prefix tail (at shape 2) nil nil)))
+                (set tail (car prefix))
+                (set policy (at prefix 1)))
             unit)
         (arm64-require (if unit? (cons? tail) (if (cons? tail) (cons? (cdr tail)) false))
             "Closed class module requires a function and an entry")

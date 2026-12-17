@@ -3685,6 +3685,7 @@ fi
           arm64-class-module-specializer arm64-class-module-paired-method
           arm64-class-module-pair-shape arm64-class-module-environment arm64-class-module-dispatch-plan
           arm64-class-module-policy-hook arm64-class-module-slot-policy arm64-class-module-slot-key
+          arm64-class-module-policy-side arm64-class-module-policy-prefix
           arm64-class-module-write-slot arm64-class-module-method-result
           arm64-class-module-method-slot arm64-class-module-method arm64-class-module-budget
           arm64-class-module-class-constructor arm64-class-module-class-shape arm64-class-module-program

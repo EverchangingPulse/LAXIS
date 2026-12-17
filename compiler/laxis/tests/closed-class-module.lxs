@@ -78,7 +78,7 @@
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
 (defn emit-class-module-runner (expected)
-  (assert-equal true (if (eq? expected "142") true (if (eq? expected "39") true (if (eq? expected "122") true (if (eq? expected "100") true (eq? expected "244"))))))
+  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39")))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"
@@ -258,3 +258,45 @@
   (let ((forms (class-module-compiled-dispatch-fixture)))
     (list true (arm64-class-module-assembly
       (class-module-dispatch-with-methods forms (at forms 4) (at forms 3))))))
+
+(defn class-module-inherited-policy-fixture (child-rows)
+  (append
+    '((defclass parent-value () (base))
+      (defclass child-value (parent-value) (local))
+      (defgeneric calculate (receiver))
+      (defmethod calculate ((receiver child-value))
+        (let ((base (slot receiver 'base))
+              (local (raw-slot receiver 'local)))
+          (+ base (+ (set-slot receiver 'base local) (raw-slot receiver 'base)))))
+      (register-slot-policy parent-value
+        (fn (object key value) (+ value 100))
+        (fn (object key old desired) (+ old desired))))
+    child-rows
+    '((defn answer (x y) (calculate (new child-value x y)))
+      (answer 40 9))))
+
+(defn class-module-inherited-policy-checks ()
+  (let ((forms (class-module-inherited-policy-fixture
+      '((register-slot-policy child-value nil (fn (object key old desired) (+ desired 1)))))))
+    (let ((listing (arm64-class-module-owned-listing forms)))
+      (class-module-must-emit listing "laxis_reader_native_raw_slot")
+      (class-module-must-emit listing "laxis_reader_native_raw_set_slot")
+      (arm64-restart-canonical-image listing)))
+  (class-module-must-refuse (class-module-inherited-policy-fixture
+    '((register-slot-policy another nil nil))))
+  (class-module-must-refuse (class-module-inherited-policy-fixture
+    '((register-slot-policy child-value non-inline nil))))
+  (list true "PASS: inherited slot policy packaging and explicit unsafe-policy refusals"))
+
+(defn emit-class-module-inherited-read ()
+  (list true (arm64-class-module-assembly (class-module-inherited-policy-fixture
+    '((register-slot-policy child-value nil (fn (object key old desired) (+ desired 1))))))))
+
+(defn emit-class-module-inherited-write ()
+  (list true (arm64-class-module-assembly (class-module-inherited-policy-fixture
+    '((register-slot-policy child-value (fn (object key value) (+ value 7)) nil))))))
+
+(defn emit-class-module-cleared-policy ()
+  (list true (arm64-class-module-assembly (class-module-inherited-policy-fixture
+    '((register-slot-policy child-value (fn (object key value) (+ value 7)) nil)
+      (register-slot-policy child-value nil nil))))))
