@@ -73,6 +73,25 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
     fi
     exit 0
 fi
+if [[ ${1:-} == --stock-class-editor-run ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-class-editor-run LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" \
+        "$root/tests/native-named-project-workspace-unit.lxs" \
+        "$root/tests/native-condition-editor-run.lxs" "$root/tests/closed-class-module.lxs" \
+        "$root/tests/native-class-editor-run.lxs" > "$work/verify.lxs"
+    for variant in read inherit write dispatch dynamic duplicate; do
+        source=$("$bootstrap" call-task "$work/verify.lxs" class-editor-source "$variant")
+        mkdir -- "$work/$variant"
+        timeout 55 "$qemu" "$cli" studio-request "$work/$variant" \
+            run-mode '' "$source" > "$work/reply.lxd"
+        "$bootstrap" call-task "$work/verify.lxs" verify-class-editor-run "$work/reply.lxd" "$variant"
+    done
+    exit 0
+fi
 if [[ ${1:-} == --stock-slot-policy ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --stock-slot-policy LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")

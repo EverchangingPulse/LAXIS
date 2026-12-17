@@ -1,0 +1,35 @@
+; Replay the public Run action, not an isolated class emitter.
+(defn class-editor-dynamic-policy-fixture ()
+  (let ((forms (class-module-read-policy-fixture)))
+    (append (list (car forms) (at forms 1) (at forms 2)
+              '(register-slot-policy sum-input
+                 (fn (object key value) (+ value 100)) dynamic-write))
+      (cdr (cdr (cdr (cdr forms)))))))
+
+(defn class-editor-duplicate-slot-fixture ()
+  (let ((forms (class-module-inheritance-fixture)))
+    (cons (car forms)
+      (cons '(defclass child-value (parent-value) (base)) (cdr (cdr forms))))))
+
+(defn class-editor-expectation (kind)
+  (cond ((eq? kind "read") (list (class-module-read-policy-fixture) "\n142\n"))
+        ((eq? kind "inherit") (list (class-module-inheritance-fixture) "\n39\n"))
+        ((eq? kind "write") (list (class-module-nested-write-policy-fixture) "\n244\n"))
+        ((eq? kind "dispatch") (list (class-module-compiled-dispatch-fixture) "\n100\n"))
+        ((eq? kind "dynamic") (list (class-editor-dynamic-policy-fixture) "Closed slot policy needs an inline function"))
+        ((eq? kind "duplicate") (list (class-editor-duplicate-slot-fixture) "Duplicate or shadowing class slot"))
+        (else (error "Unknown native class Editor Run fixture"))))
+
+(defn class-editor-source (kind)
+  (let ((forms (car (class-editor-expectation kind))))
+    (list true (apply text+ (map (fn (form) (text+ form "\n")) forms)))))
+
+(defn verify-class-editor-run (reply kind)
+  (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
+    (assert-equal 1 (length rows))
+    (let ((out (condition-editor-console (car rows)))
+          (expected (at (class-editor-expectation kind) 1)))
+      (assert-equal true (if (if (eq? kind "dynamic") true (eq? kind "duplicate"))
+          (eq? out expected)
+          (condition-editor-ends-with? out expected)))))
+  (list true (text+ "PASS: stock native class Editor Run " kind)))

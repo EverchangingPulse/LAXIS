@@ -194,15 +194,17 @@
 
 ; Inner store changes the same slot before the outer hook reads its old value.
 ; Starting at 19, the inner hook writes 61; the outer hook sees 61 + 61.
-(defn emit-class-module-nested-write-policy ()
+(defn class-module-nested-write-policy-fixture ()
   (let ((forms (class-module-write-policy-fixture)))
-    (list true (arm64-class-module-assembly
-      (append (list (car forms) (at forms 1))
-        '((defmethod sum-two ((receiver sum-input))
-            (let ((x (raw-slot receiver 'x)) (y (raw-slot receiver 'y)))
-              (+ (set-slot receiver 'x (set-slot receiver 'x (+ x y)))
-                 (raw-slot receiver 'x)))))
-        (cdr (cdr (cdr forms))))))))
+    (append (list (car forms) (at forms 1))
+      '((defmethod sum-two ((receiver sum-input))
+          (let ((x (raw-slot receiver 'x)) (y (raw-slot receiver 'y)))
+            (+ (set-slot receiver 'x (set-slot receiver 'x (+ x y)))
+               (raw-slot receiver 'x)))))
+      (cdr (cdr (cdr forms))))))
+
+(defn emit-class-module-nested-write-policy ()
+  (list true (arm64-class-module-assembly (class-module-nested-write-policy-fixture))))
 
 (defn class-module-write-policy-imports ()
   (let ((listing (arm64-class-module-owned-listing (class-module-write-policy-fixture))))
