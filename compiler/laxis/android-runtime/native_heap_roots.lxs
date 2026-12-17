@@ -409,8 +409,11 @@
 
 (defn heap_console_last_mark ((marks :i64) (words :i64) (at :i64)) :i64
     (if (= at 0) 0
-        (if (= (word_buffer_get marks at words) 1) at
-            (heap_console_last_mark marks words (- at 1)))))
+        (let ((mark (word_buffer_get marks at words)))
+            ; Mark 2 is inline storage owned by a live head. The
+            ; highest live handle can be below the end of its fields.
+            (if (if (= mark 1) 1 (= mark 2)) at
+                (heap_console_last_mark marks words (- at 1))))))
 
 ; Snapshot layout is [roots | marks | work queue]. The returned length
 ; is the exact number of words before the mark bitmap (including nil).

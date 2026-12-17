@@ -267,9 +267,19 @@
                             status)) 2)
                 1))))
 
+; Marks of 2 are storage owned by a live head (mark 1), including
+; fields past the highest live handle. The cutoff must retain them.
+(defn fixture_live_tail_cut () :i64
+    (let ((marks (static_word_buffer 8)))
+        (let ((head (word_buffer_set marks 3 8 1))
+              (first (word_buffer_set marks 4 8 2))
+              (second (word_buffer_set marks 5 8 2)))
+            (= (heap_console_last_mark marks 8 7) 5))))
+
 (defn heap_live_fixture () :i64
     (let ((mem (fixture_map 0 131072 3 34 -1 0)))
         (if (< 0 mem)
             (let ((status (fixture_live_run mem)))
-                (let ((cleanup (fixture_unmap mem 131072))) status))
+                (let ((cleanup (fixture_unmap mem 131072)))
+                    (if (= status 0) (if (fixture_live_tail_cut) 0 37) status)))
             10)))

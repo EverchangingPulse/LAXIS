@@ -236,15 +236,17 @@
 
 (defn worker_console_publish_runs ((arena :i64) (aw :i64) (marks :i64) (mw :i64)
                                    (cut :i64) (slots :i64) (records :i64)) :i64
-    (let ((ns (worker_console_fill_ranges arena aw marks mw (+ cut 1) 1 slots 0)))
-        (if (< ns 0) ns
-            (let ((nr (worker_console_fill_record_runs arena aw marks mw cut 1 records 0)))
-                (if (< nr 0) nr
-                    (if (= (word_buffer_set arena 0 aw cut) 0)
-                        (let ((slot_commit (word_buffer_set slots 0 (worker_program_console_range_words) ns)))
-                            (if (= slot_commit 0)
-                                (word_buffer_set records 0 (worker_program_record_reuse_words) nr) slot_commit))
-                        -53))))))
+    (let ((clear (word_buffer_set slots 0 (worker_program_console_range_words) 0)))
+        (if (< clear 0) clear
+            (let ((ns (worker_console_fill_ranges arena aw marks mw (+ cut 1) 1 slots 0)))
+                (if (< ns 0) ns
+                    (let ((nr (worker_console_fill_record_runs arena aw marks mw cut 1 records 0)))
+                        (if (< nr 0) nr
+                            (if (= (word_buffer_set arena 0 aw cut) 0)
+                                (let ((slot_commit (word_buffer_set slots 0 (worker_program_console_range_words) ns)))
+                                    (if (= slot_commit 0)
+                                        (word_buffer_set records 0 (worker_program_record_reuse_words) nr) slot_commit))
+                                -53))))))))
 
 (defn worker_console_retire_slots ((env :i64) (arena :i64) (aw :i64)
                                   (session :i64) (scratch :i64)) :i64
@@ -254,21 +256,14 @@
         (let ((used (word_buffer_get arena 0 aw))
               (ranges (worker_program_console_ranges env))
               (records (worker_program_record_reuse_table env)))
-            (let ((clear (word_buffer_set ranges 0 (worker_program_console_range_words) 0)))
-                ; When no new collection runs, existing record runs are still
-                ; retired. They are either carried over or consumed by new.
-                (if (if (= clear 0) (= (< used (word_div (worker_program_slots) 2)) 0) 0)
-                    (let ((sw (worker_console_scratch_words)))
-                        ; Keep the previously published record rows until a
-                        ; complete mark is available to replace them. A skipped
-                        ; collection must not resurrect retired frame counts.
-                        (let ((roots (native_heap_console_marked_words env aw session scratch sw)))
-                            ; Resource-backed or unknown graphs skip collection.
-                            (if (< roots 0) 0
-                                (let ((marks (+ scratch (* roots 8))) (mw (- sw roots)))
-                                    (let ((cut (heap_console_last_mark marks mw (- roots 1))))
-                                        (worker_console_publish_runs arena aw marks mw cut ranges records))))))
-                    0)))
+            (if (< used (word_div (worker_program_slots) 2)) 0
+                (let ((sw (worker_console_scratch_words)))
+                    ; A skipped or refused mark must leave prior runs intact.
+                    (let ((roots (native_heap_console_marked_words env aw session scratch sw)))
+                        (if (< roots 0) 0
+                            (let ((marks (+ scratch (* roots 8))) (mw (- sw roots)))
+                                (let ((cut (heap_console_last_mark marks mw (- roots 1))))
+                                    (worker_console_publish_runs arena aw marks mw cut ranges records))))))))
         0))
 
 ; Only the admitted Console owner may consume reclaimed runs. Binding
