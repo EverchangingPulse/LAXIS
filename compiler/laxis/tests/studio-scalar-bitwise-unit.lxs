@@ -1,0 +1,41 @@
+; Run with the production scalar IR, preview emitter, and machine emitter.
+; Test-only equivalent of the native i64 lane reader.
+(defn studio-i64-lane (word lane)
+    (let ((low (arm64-lane word)))
+        (if (= lane 0) low (studio-i64-lane (/ (- word low) 65536) (- lane 1)))))
+
+(defn check-studio-scalar-bitwise (op opcode mnemonic)
+    (let ((ir (arm64-scalar-native-ir (list op -1 42))))
+        (assert-equal
+            (list 'native-ir-v1 nil nil ':i64
+                (list op ':i64 0 '((constant :i64 -1 nil) (constant :i64 42 nil))))
+            ir)
+        (assert-equal true (text-contains? (arm64-scalar-emit-ir ir) mnemonic))
+        (let ((words (arm64-scalar-machine-ir ir)))
+            (assert-equal #xd503245f (car words))
+            (let ((tail (reverse words)))
+                (assert-equal (list #xd65f03c0 opcode #xf84107e9)
+                    (list (car tail) (at tail 1) (at tail 2)))))))
+
+(defn verify-studio-scalar-bitwise ()
+    (do
+        (check-studio-scalar-bitwise 'bit-and #x8a000120 "    and x0, x9, x0\n")
+        (check-studio-scalar-bitwise 'bit-or #xaa000120 "    orr x0, x9, x0\n")
+        (check-studio-scalar-bitwise 'bit-xor #xca000120 "    eor x0, x9, x0\n")
+        (let ((typed (arm64-scalar-native-ir
+                        '(defn mask ((x :i64) (y :i64)) :i64 (bit-and (bit-xor x y) -1)))))
+            (assert-equal '(bit-and :i64 0 ((bit-xor :i64 0 ((argument :i64 0 nil) (argument :i64 1 nil)))
+                                           (constant :i64 -1 nil)))
+                (at typed 4))
+            (assert-equal true (text-contains? (arm64-scalar-emit-ir typed) "    eor x0, x9, x0\n"))
+            (assert-equal "Native Run needs a closed i64 expression, not a function definition"
+                (handler-case (arm64-scalar-machine-ir typed) (error (c) (ex-message c)))))
+        (assert-equal "Expected a binary scalar operation"
+            (handler-case (arm64-scalar-native-ir '(bit-xor 1 2 3)) (error (c) (ex-message c))))
+        (assert-equal "native operand type mismatch"
+            (handler-case (arm64-scalar-native-ir '(bit-or true 1)) (error (c) (ex-message c))))
+        (assert-equal "Malformed binary scalar IR"
+            (handler-case
+                (arm64-scalar-machine-ir '(native-ir-v1 nil nil :i64 (bit-and :i64 1 ((constant :i64 2 nil) (constant :i64 3 nil)))))
+                (error (c) (ex-message c))))
+        (list true "PASS: checked bitwise IR, textual ARM64, machine words, and refusal paths")))

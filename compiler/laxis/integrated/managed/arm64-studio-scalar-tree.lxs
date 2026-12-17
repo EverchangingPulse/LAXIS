@@ -1,7 +1,7 @@
 ; Extend the independent scalar lane for plain closed i64 trees. No runtime
 ; binding or interpreted evaluation is consulted by either phase.
 (defn arm64-scalar-operator? (operator)
-    (if (eq? operator '+) true (if (eq? operator '-) true (eq? operator '*))))
+    (arm64-control-name-member? operator '(+ - * bit-and bit-or bit-xor)))
 
 (defn arm64-scalar-signature (params seen)
     (if (null? params) true
@@ -68,6 +68,9 @@
     (cond ((eq? operator '+) "    add x0, x9, x0\n")
           ((eq? operator '-) "    sub x0, x9, x0\n")
           ((eq? operator '*) "    mul x0, x9, x0\n")
+          ((eq? operator 'bit-and) "    and x0, x9, x0\n")
+          ((eq? operator 'bit-or) "    orr x0, x9, x0\n")
+          ((eq? operator 'bit-xor) "    eor x0, x9, x0\n")
           (else (error "Unsupported scalar IR instruction"))))
 
 (defn arm64-scalar-emit-binary (node count depth)

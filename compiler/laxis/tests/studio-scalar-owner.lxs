@@ -24,6 +24,18 @@
                 (let ((left (scalar_fixture_push arena 3531604096 (scalar_fixture_push arena 4162785248 right))))
                     (scalar_fixture_exec env arena left expected))))))
 
+(defn scalar_fixture_bitwise ((env :i64) (arena :i64)) :i64
+    (let ((ret (scalar_fixture_push arena #xd65f03c0 0)))
+        (let ((bad (scalar_fixture_push arena #xd2800020
+                        (scalar_fixture_push arena #xf81f0fe0
+                            (scalar_fixture_push arena #xd2800040
+                                (scalar_fixture_push arena #xf84107e9
+                                    (scalar_fixture_push arena #x8a000121 ret)))))))
+            (if (scalar_fixture_ops env arena #x8a000120 0)
+                (if (scalar_fixture_ops env arena #xaa000120 7)
+                    (if (scalar_fixture_ops env arena #xca000120 7)
+                        (scalar_fixture_refuse env arena bad) 0) 0) 0))))
+
 (defn scalar_fixture_spill_inputs ((arena :i64) (count :i64) (tail :i64)) :i64
     (if (= count 0) tail
         (let ((saved (scalar_fixture_push arena 4162785248 tail)))
@@ -82,7 +94,8 @@
                     (if (scalar_fixture_ops env arena 2600500512 12)
                         (if (scalar_fixture_bad_words env arena ret)
                             (if (scalar_fixture_bad_flow env arena ret)
-                                (if (scalar_fixture_limits env arena) 0 10) 9) 8) 7) 6) 5)
+                                (if (scalar_fixture_limits env arena)
+                                    (if (scalar_fixture_bitwise env arena) 0 12) 10) 9) 8) 7) 6) 5)
             4)))
 
 (defn scalar_fixture_owner ((env :i64) (arena :i64)) :i64

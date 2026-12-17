@@ -11,6 +11,9 @@
     (cond ((eq? operator '+) #x8b000120)
           ((eq? operator '-) #xcb000120)
           ((eq? operator '*) #x9b007d20)
+          ((eq? operator 'bit-and) #x8a000120)
+          ((eq? operator 'bit-or) #xaa000120)
+          ((eq? operator 'bit-xor) #xca000120)
           (else (error "Unsupported native scalar instruction"))))
 
 (defn arm64-scalar-machine-binary (node depth words)
