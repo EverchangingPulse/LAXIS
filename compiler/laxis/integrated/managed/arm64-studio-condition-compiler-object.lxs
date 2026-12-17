@@ -57,7 +57,7 @@
         (for/list ((def forms))
             (if (if (cons? def) (eq? (car def) 'defn) false)
                 (set pool (sorted-dictionary-set pool (at def 1)
-                    (if (eq? (at def 1) 'arm64-boxed-linked-entry-with-policy)
+                    (if (eq? (at def 1) 'arm64-boxed-linked-entry-with-root-policy)
                         (condition-profile-lexical-map def) def))) false))
         (set pool (sorted-dictionary-set pool 'arm64-boxed-circular-primitive
              '(defn arm64-boxed-circular-primitive (name) nil)))
