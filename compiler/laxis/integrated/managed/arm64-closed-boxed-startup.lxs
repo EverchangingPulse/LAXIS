@@ -208,6 +208,45 @@
                 (arm64-boxed-branch-error end))
             "")))
 
+; Studio's stock compiler objects are closed over a fixed symbol set.
+; Fold the exact private GC predicate only while packing build-owned mixed
+; definitions into those objects. The offline compiler retains both lanes.
+(defn arm64-boxed-stock-gc-guard? (form)
+    (= form '(= (arm64-startup-binding-op "%boxed-safepoint-proof" prior) 12)))
+
+(defn arm64-boxed-stock-gc-clause? (clause)
+    (if (cons? clause)
+        (let ((test (car clause)))
+            (if (arm64-phase-form? test 'if 4)
+                (if (eq? (at test 3) false)
+                    (arm64-boxed-stock-gc-guard? (at test 1)) false)
+                false))
+        false))
+
+(defn arm64-boxed-stock-compiler-definition (form)
+    (let ((name (at form 1)) (args (at form 2)) (body (cdr (cdr (cdr form)))))
+        (cond
+            ((arm64-startup-symbol-in? name
+                '(arm64-boxed-let-bindings arm64-boxed-let-values arm64-boxed-indirect-call))
+                (let ((gate (car body)))
+                    (arm64-require (if (= (length body) 1)
+                        (if (arm64-phase-form? gate 'if 4)
+                            (arm64-boxed-stock-gc-guard? (at gate 1)) false) false)
+                        (text+ "Stock compiler lost its private GC boundary: " name))
+                    (list 'defn name args (at gate 3))))
+            ((eq? name 'arm64-boxed-startup-value)
+                (let ((last (reverse body)))
+                    (arm64-require (arm64-source-head? (car last) 'cond)
+                        "Stock compiler lost its boxed expression dispatcher")
+                    (let ((clauses (cdr (car last))))
+                        (let ((stock (filter (fn (clause)
+                                     (not (arm64-boxed-stock-gc-clause? clause))) clauses)))
+                            (arm64-require (= (- (length clauses) (length stock)) 3)
+                                "Stock compiler expected three private GC clauses")
+                            (append (list 'defn name args) (reverse (cdr last))
+                                (list (cons 'cond stock)))))))
+            (else form))))
+
 (defn arm64-boxed-let-bindings (bindings visible prior label end depth params targets locals slot pending)
     (if (= (arm64-startup-binding-op "%boxed-safepoint-proof" prior) 12)
         (boxed-gc-let-bindings bindings visible prior label end depth params targets locals slot pending)

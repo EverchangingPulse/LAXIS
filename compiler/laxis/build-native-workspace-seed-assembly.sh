@@ -3649,6 +3649,10 @@ fi
               (launch-boxed-selection-packed-bindings (cdr names) (+ index 1)))))
 
 (defn launch-boxed-selection-pack-definition (form wide)
+    (let ((stock (arm64-boxed-stock-compiler-definition form)))
+        (launch-boxed-selection-pack-stock-definition stock wide)))
+
+(defn launch-boxed-selection-pack-stock-definition (form wide)
     (let ((name (at form 1)) (args (at form 2)) (body (cdr (cdr (cdr form)))))
         (let ((rewritten (launch-boxed-selection-pack-calls body wide)))
             (if (null? (arm64-boxed-target name wide))
