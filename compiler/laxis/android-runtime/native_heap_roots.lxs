@@ -416,17 +416,41 @@
 ; is the exact number of words before the mark bitmap (including nil).
 ; Consumers must not infer the split from a possibly changed arena header.
 ; This computes reachability only; it does not reserve or publish slots.
+;
+; A nonempty temporary lane must be an exact, pinned snapshot of boxed
+; handles from this owner. An arbitrary stack/register spill is not a
+; root lane. This helper cannot certify the caller's root completeness.
+(defn heap_console_add_temporary_roots ((arena :i64) (aw :i64) (roots :i64) (rw :i64)
+                                        (temporary :i64) (count :i64) (at :i64)) :i64
+    (if (= at count) 0
+        (let ((handle (word_buffer_get temporary at count)))
+            (if (< handle 0) -52
+                (if (= (heap_root_put arena aw roots rw handle 0) 0)
+                    (heap_console_add_temporary_roots arena aw roots rw temporary count (+ at 1))
+                    -52)))))
+
+(defn native_heap_console_mark_with_temporaries ((env :i64) (aw :i64) (session :i64)
+                                                 (scratch :i64) (sw :i64)
+                                                 (temporary :i64) (count :i64)) :i64
+    (if (if (= count 0) (= temporary 0)
+            (if (if (< 0 count) (< count 257) 0)
+                (heap_roots_span temporary count scratch sw) 0))
+        (let ((roots (native_heap_capture_console_roots env aw session scratch sw)))
+            (if (< roots 0) roots
+                (let ((arena (word_buffer_get env 0 2311)) (used (- roots 1))
+                      (marks (+ scratch (* roots 8))) (mw (- sw roots)))
+                    (if (< mw (+ (* used 2) 1)) -53
+                        (let ((extra (heap_console_add_temporary_roots arena aw scratch roots temporary count 0)))
+                            (if (< extra 0) extra
+                                (let ((symbols (heap_console_pin_symbols arena aw scratch roots 1)))
+                                    (if (< symbols 0) symbols
+                                        (let ((live (native_heap_mark_root_bitmap arena aw scratch roots marks mw)))
+                                            (if (< live 0) live roots))))))))))
+        -52))
+
 (defn native_heap_console_marked_words ((env :i64) (aw :i64) (session :i64)
                                        (scratch :i64) (sw :i64)) :i64
-    (let ((roots (native_heap_capture_console_roots env aw session scratch sw)))
-        (if (< roots 0) roots
-            (let ((arena (word_buffer_get env 0 2311)) (used (- roots 1))
-                  (marks (+ scratch (* roots 8))) (mw (- sw roots)))
-                (if (< mw (+ (* used 2) 1)) -53
-                    (let ((symbols (heap_console_pin_symbols arena aw scratch roots 1)))
-                        (if (< symbols 0) symbols
-                            (let ((live (native_heap_mark_root_bitmap arena aw scratch roots marks mw)))
-                                (if (< live 0) live roots)))))))))
+    (native_heap_console_mark_with_temporaries env aw session scratch sw 0 0))
 
 ; Read-only cut point for slot-only, nonmoving retirement.
 (defn native_heap_console_slot_cut ((env :i64) (aw :i64) (session :i64)
