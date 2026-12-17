@@ -1,6 +1,11 @@
 ; Native projection of the editor's existing top-level debugger. One
 ; debugger frame is retained independently from the Console and Mixed Run.
+(defn studio-debug-current-direct ()
+    (if (null? studio-debug-session) nil (at studio-debug-session 1)))
+
 (defn studio-debug-stop-frame ()
+    (let ((direct (studio-debug-current-direct)))
+        (if (null? direct) unit (funcall %studio-debug-direct-control direct "close" nil)))
     (set debug-active false)
     (set debug-paused false)
     (set studio-debug-origin nil)
@@ -19,7 +24,7 @@
 (defn studio-debug-reset-frame (snapshot)
     (if (null? (at snapshot 1)) unit
         (let ((session (funcall %studio-console-open (studio-runtime-root-bundle) false)))
-            (set studio-debug-session session)
+            (set studio-debug-session (list session nil))
             (set studio-debug-origin snapshot))))
 
 (defn studio-debug-failure-location (index)
@@ -38,18 +43,69 @@
 
 (defn studio-debug-step-form (source index)
     (let ((start (%timer-monotonic-ms)))
-        (let ((reply (funcall %studio-console-eval studio-debug-session source)))
+        (let ((reply (funcall %studio-console-eval (car studio-debug-session) source)))
             (let ((ok (car reply)) (elapsed (* 1000 (- (%timer-monotonic-ms) start))))
                 (let ((message (at reply 1)))
                     (list ok (if ok message (text+ message (studio-debug-failure-location index)))
                         elapsed))))))
 
 (defn studio-debug-expand-form (source)
-    (if (null? studio-debug-session)
-        (list false "No debug session")
-        (funcall %studio-debug-expand-frame studio-debug-session source)))
+    (cond
+        ((null? studio-debug-session) (list false "No debug session"))
+        ((null? (studio-debug-current-direct))
+            (funcall %studio-debug-expand-frame (car studio-debug-session) source))
+        (else (list false "Resume or stop the paused direct call first."))))
 
 (defn studio-debug-watch-value (name)
-    (if (null? studio-debug-session)
-        (list false "No debug session")
-        (funcall %studio-debug-watch-frame studio-debug-session name)))
+    (cond
+        ((null? studio-debug-session) (list false "No debug session"))
+        ((null? (studio-debug-current-direct))
+            (funcall %studio-debug-watch-frame (car studio-debug-session) name))
+        (else (funcall %studio-debug-direct-control (studio-debug-current-direct) "watch" name))))
+
+(defn studio-debug-direct-note (text)
+    (set debug-log (text+ debug-log "\n" text))
+    (set panel "Debug")
+    (set bottom-visible true))
+
+; Explicit request syntax: (function-name (argument-form ...)). Read it as
+; data through Studio's reader, not through guest-supplied reader macros.
+(defn studio-debug-direct-arguments (source)
+    (let ((parsed (studio-source-forms source)))
+        (if (car parsed)
+            (let ((rows (at parsed 1)))
+                (if (= (length rows) 1)
+                    (let ((data (at (car rows) 2)))
+                        (if (if (list? data)
+                                (if (= (length data) 2)
+                                    (if (symbol? (car data)) (list? (at data 1)) false)
+                                    false) false) data nil))
+                    nil))
+            nil)))
+
+(defn studio-debug-direct-enter (source)
+    (cond
+        ((null? studio-debug-session) (studio-debug-direct-note "No debug session"))
+        ((not (null? (studio-debug-current-direct)))
+            (studio-debug-direct-note "Resume or stop the paused direct call first."))
+        (else
+            (let ((data (studio-debug-direct-arguments source)))
+                (if (null? data)
+                    (studio-debug-direct-note "Expected (function-name (argument-form ...)).")
+                    (let ((owner (funcall %studio-debug-direct-control (car studio-debug-session) "open" nil)))
+                        (let ((reply (funcall %studio-debug-direct-control owner "enter" data)))
+                            (if (car reply) (set studio-debug-session (list (car studio-debug-session) owner)) unit)
+                            (studio-debug-direct-note (at reply 1)))))))))
+
+(defn studio-debug-direct-resume ()
+    (if (null? (studio-debug-current-direct))
+        (studio-debug-direct-note "No paused direct debug call")
+        (let ((reply (funcall %studio-debug-direct-control (studio-debug-current-direct) "resume" nil)))
+            (set studio-debug-session (list (car studio-debug-session) nil))
+            (studio-debug-direct-note (text+ "Direct call => " (at reply 1))))))
+
+(defn studio-debug-direct-event (event argument)
+    (cond
+        ((eq? event "debug-enter-call") (studio-debug-direct-enter argument))
+        ((eq? event "debug-resume-call") (studio-debug-direct-resume))
+        (else unit)))

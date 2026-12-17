@@ -62,7 +62,7 @@
 (def %li-restart-entry (class '%li-restart-entry nil '(kind)))
 (def %li-file-entry (class '%li-file-entry nil '(kind)))
 (def %li-host-service (class '%li-host-service nil '(entry)))
-(def %li-debug-session (class '%li-debug-session nil '(frame running)))
+(def %li-debug-session (class '%li-debug-session nil '(frame running pending-call)))
 (def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers readers phases compiler-macros compiler-expansion hot-bytecode expansion-budget heap-scope)))
 
 ; Closures retain the frame and share its mutable cells. The dictionary
@@ -2562,31 +2562,96 @@
   (laxis-interpreter-eval (%li-read (list source) frame) frame))
 
 
-; The host owns the serial debug request stream. A session is suspended at
-; top-level form boundaries and never shares an environment with the Studio
-; dispatcher, ordinary Console evaluation, or a compiled program.
+; The host owns the serial debug request stream. Normal stepping uses
+; top-level form boundaries. Explicit direct entry pauses once at a named
+; closure's body, without implying a general nested continuation.
+(defn laxis-interpreter-debug-open-frame (frame)
+  (if (%li-object-of? frame %li-frame-class) (new %li-debug-session frame false nil)
+      (error "Expected an interpreter debug frame")))
+
 (defn laxis-interpreter-debug-open ()
-  (new %li-debug-session (laxis-interpreter-environment) false))
+  (laxis-interpreter-debug-open-frame (laxis-interpreter-environment)))
 
 (defn %li-debug-checked-session (session)
   (if (%li-object-of? session %li-debug-session) session
       (error "Expected an interpreter debug session")))
 
-(defn laxis-interpreter-debug-step (session form)
+(defn %li-debug-idle-frame (session)
   (%li-debug-checked-session session)
   (let ((frame (raw-slot session 'frame)))
     (if (null? frame) (error "No debug session") unit)
-    (if (raw-slot session 'running) (error "Debug session is already running") unit)
+    (if (raw-slot session 'running) (error "Debug session is already running") frame)))
+
+(defn %li-debug-unpaused (session)
+  (if (raw-slot session 'pending-call) (error "Resume or close the paused debug call") unit))
+
+(defn laxis-interpreter-debug-step (session form)
+  (let ((frame (%li-debug-idle-frame session)))
+    (%li-debug-unpaused session)
     (raw-set-slot session 'running true)
     (unwind-protect (laxis-interpreter-eval form frame)
       (raw-set-slot session 'running false))))
 
+; This is explicit invocation by name, not evaluation of an arbitrary call
+; form. The target must be an ordinary closure before any operand is run.
+(defn %li-debug-direct-target (name frame)
+  (let ((target
+          (if (if (symbol? name) (not (syntax-contextual? name)) false)
+              (%li-frame-access frame 'probe name nil) nil)))
+    (if (%li-object-of? target %li-procedure) target
+        (error "Debug entry requires a named interpreted closure"))))
+
+(defn %li-debug-prepare-call (session original arguments)
+  ; Capture the effective body after evaluating operands, as normal calls do.
+  (let ((effective (%li-resolve-procedure original)))
+    (let ((parameters (raw-slot effective 'parameters))
+          (frame (%li-enter-frame (raw-slot effective 'frame)))
+          (published false))
+      (unwind-protect
+        (do (%li-arity arguments (length parameters))
+            (%li-bind-parameters parameters arguments frame)
+            (raw-set-slot session 'pending-call
+              (list frame (raw-slot effective 'body) (raw-slot effective 'result)))
+            (set published true)
+            'paused)
+        (if published unit (%li-leave-frame frame))))))
+
+(defn laxis-interpreter-debug-enter-direct (session name operands)
+  (let ((frame (%li-debug-idle-frame session)))
+    (%li-debug-unpaused session)
+    (let ((target (%li-debug-direct-target name frame)))
+      (%li-list operands)
+      (raw-set-slot session 'running true)
+      (unwind-protect
+        (%li-debug-prepare-call session target (%li-operands operands frame nil false))
+        (raw-set-slot session 'running false)))))
+
+(defn %li-debug-release-call (session pending)
+  (if (null? pending) unit
+      (do (raw-set-slot session 'pending-call nil)
+          (%li-leave-frame (car pending)))))
+
+(defn laxis-interpreter-debug-resume (session)
+  (%li-debug-idle-frame session)
+  (let ((pending (raw-slot session 'pending-call)))
+    (if (null? pending) (error "No paused debug call") unit)
+    (raw-set-slot session 'running true)
+    (unwind-protect
+      (let ((value (%li-sequence (at pending 1) (car pending))) (tag (at pending 2)))
+        (if (null? tag) value (%li-check tag value)))
+      (%li-debug-release-call session pending)
+      (raw-set-slot session 'running false))))
+
 (defn laxis-interpreter-debug-session-watch (session name)
   (%li-debug-checked-session session)
-  (laxis-interpreter-debug-watch
-    (if (raw-slot session 'running) nil (raw-slot session 'frame)) name))
+  (let ((pending (raw-slot session 'pending-call)))
+    (laxis-interpreter-debug-watch
+      (cond ((raw-slot session 'running) nil)
+            ((null? pending) (raw-slot session 'frame))
+            (else (car pending))) name)))
 
 (defn laxis-interpreter-debug-close (session)
   (%li-debug-checked-session session)
   (if (raw-slot session 'running) (error "Debug session is already running")
-      (do (raw-set-slot session 'frame nil) unit)))
+      (do (%li-debug-release-call session (raw-slot session 'pending-call))
+          (raw-set-slot session 'frame nil) unit)))

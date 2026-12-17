@@ -149,17 +149,44 @@
 (defn studio-runtime-execute (source roots)
     (studio-runtime-eval-session-mode (studio-runtime-open-session roots true) source (string? source)))
 
-; The stopped frame can be inspected without evaluating a watch expression.
-(defn studio-runtime-watch-session (session name)
+(defn studio-runtime-watch-key (name inspect)
     (let ((key (studio-debug-watch-key name)))
         (cond
             ((null? key) (list false "Unavailable in this frame"))
             ((symbol? key)
-                (let ((watched (laxis-interpreter-debug-watch (car session) key)))
+                (let ((watched (funcall inspect key)))
                     (if (car watched)
                         (list true (%native-test-repr (at watched 1)))
                         watched)))
             (else (list false "Watch must be a variable name")))))
+
+; The stopped frame can be inspected without evaluating a watch expression.
+(defn studio-runtime-watch-session (session name)
+    (studio-runtime-watch-key name
+        (fn (key) (laxis-interpreter-debug-watch (car session) key))))
+
+; Wrap the existing retained Debug root, never the ordinary Console session.
+(defn studio-runtime-debug-direct-control (session action data)
+    (if (eq? action "open")
+        (list (laxis-interpreter-debug-open-frame (car session)) session)
+        (let ((debugger (car session)) (runtime (at session 1)))
+            (cond
+                ((eq? action "close") (laxis-interpreter-debug-close debugger))
+                ((eq? action "watch")
+                    (studio-runtime-watch-key data
+                        (fn (key) (laxis-interpreter-debug-session-watch debugger key))))
+                (else
+                    (let ((read-output (at runtime 2)))
+                        (funcall (at runtime 1))
+                        (try
+                            (if (eq? action "enter")
+                                (do
+                                    (laxis-interpreter-debug-enter-direct debugger (car data) (at data 1))
+                                    (list true (text+ (funcall read-output) "Paused before function body: " (car data))))
+                                (let ((value (laxis-interpreter-debug-resume debugger)))
+                                    (list true (text+ (funcall read-output) (%native-test-repr value)))))
+                            (catch condition failure
+                                (list false (studio-runtime-error-report (funcall read-output) failure))))))))))
 
 (defn studio-runtime-expand-session (session source)
     (try

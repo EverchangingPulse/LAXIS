@@ -3469,6 +3469,26 @@ fi
         (arm64-require (not (= optimized dispatch)) "Studio active source checks changed")
         optimized))
 
+(defn launch-debug-direct-routing (ui)
+    (let ((with-event (launch-rewrite-exact ui
+                '(if (eq? event "debug-start") (debug-start) unit)
+                '(do (studio-debug-direct-event event argument)
+                     (if (eq? event "debug-start") (debug-start) unit)))))
+        (arm64-require (not (= with-event ui)) "Stock Debug start changed")
+        (let ((step (launch-rewrite-exact with-event
+                '(if (eq? event "debug-step") (debug-step) unit)
+                '(if (eq? event "debug-step")
+                     (if (null? (studio-debug-current-direct)) (debug-step)
+                         (studio-debug-direct-note "Resume or stop the paused direct call first.")) unit))))
+            (arm64-require (not (= step with-event)) "Stock Debug step changed")
+            (let ((continued (launch-rewrite-exact step
+                    '(if (eq? event "debug-continue") (debug-continue debug-paused) unit)
+                    '(if (eq? event "debug-continue")
+                         (if (null? (studio-debug-current-direct)) (debug-continue debug-paused)
+                             (studio-debug-direct-note "Resume or stop the paused direct call first.")) unit))))
+                (arm64-require (not (= continued step)) "Stock Debug continue changed")
+                continued))))
+
 (defn launch-production-dispatchers (forms)
     (let ((entries (launch-renderer-declarations forms '(dispatch-ui dispatch-base dispatch-unsafe dispatch)
                         "production dispatcher")))
@@ -3500,7 +3520,7 @@ fi
                                             '(if (eq? event "debug-stop") (set debug-active false) unit)
                                             '(if (eq? event "debug-stop") (studio-debug-stop-frame) unit))))
                                     (arm64-require (not (= stopped expand)) "Stock Debug stop changed")
-                                    (list stopped (list 'defn (at base 1) (at base 2) route)
+                                    (list (launch-debug-direct-routing stopped) (list 'defn (at base 1) (at base 2) route)
                                         (launch-production-cold-dispatch (at entries 2))
                                         (at entries 3)))))))))))
 (defn launch-macro-forms ()
@@ -3962,7 +3982,9 @@ fi
                         (launch-runtime-export 'studio-runtime-watch-session
                             "laxis_aot_studio_debug_watch_frame" (car emitted))
                         (launch-runtime-export 'studio-runtime-expand-session
-                            "laxis_aot_studio_debug_expand_frame" (car emitted))))))))
+                            "laxis_aot_studio_debug_expand_frame" (car emitted))
+                        (launch-runtime-export 'studio-runtime-debug-direct-control
+                            "laxis_aot_studio_debug_direct_control" (car emitted))))))))
 
 (defn launch-runtime-route (studio macro-forms)
     (let ((root-names (append (map (fn (form) (at form 1)) (launch-macro-roots macro-forms))
@@ -4518,7 +4540,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
               %studio-program-run %studio-owned-console-eval
               %studio-owned-console-retire
               %studio-console-open %studio-console-eval
-              %studio-debug-watch-frame %studio-debug-expand-frame
+              %studio-debug-watch-frame %studio-debug-expand-frame %studio-debug-direct-control
               %studio-native-checkpoint-make %studio-native-checkpoint-arrive %studio-native-checkpoint-await)))
         (arm64-native-checkpoint-unit)
         (arm64-worker-reservation-lock-abi)

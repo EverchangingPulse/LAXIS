@@ -1,0 +1,61 @@
+(defn debug-direct-message (thunk)
+    (try (do (funcall thunk) "No error")
+         (catch error failure (ex-message failure))))
+
+(defn debug-direct-entry-fixture (unused)
+    (let ((root (laxis-interpreter-compiler-environment 10000)))
+      (let ((session (laxis-interpreter-debug-open-frame root)))
+        (laxis-interpreter-debug-step session
+          '(do (def trace 0) (def probe 90) (def outer-only 91)
+               (defn pair ((probe :i64) (other :i64)) :i64
+                 (do (set trace (+ trace 100)) (+ probe other)))
+               (defn bad (x) (error "body failed"))
+               (defmacro fake (x) x)))
+        (assert-equal '(true 90) (laxis-interpreter-debug-session-watch session 'probe))
+        (assert-equal 'paused
+          (laxis-interpreter-debug-enter-direct session 'pair
+            '((do (set trace (+ (* trace 10) 1)) 10)
+              (do (set trace (+ (* trace 10) 2)) 32))))
+        (assert-equal '(true 10) (laxis-interpreter-debug-session-watch session 'probe))
+        (assert-equal '(true 32) (laxis-interpreter-debug-session-watch session 'other))
+        (assert-equal '(false "Unavailable in this frame")
+          (laxis-interpreter-debug-session-watch session 'outer-only))
+        (assert-equal 12 (laxis-interpreter-eval 'trace root))
+        (assert-equal "Resume or close the paused debug call"
+          (debug-direct-message (fn () (laxis-interpreter-debug-step session '(set trace 999)))))
+        (assert-equal 42 (laxis-interpreter-debug-resume session))
+        (assert-equal 112 (laxis-interpreter-eval 'trace root))
+        (assert-equal "No paused debug call"
+          (debug-direct-message (fn () (laxis-interpreter-debug-resume session))))
+        (assert-equal '(true 90) (laxis-interpreter-debug-session-watch session 'probe))
+        (for/list ((name '(fake + absent)))
+          (assert-equal "Debug entry requires a named interpreted closure"
+            (debug-direct-message
+              (fn () (laxis-interpreter-debug-enter-direct session name '((set trace 999)))))))
+        (assert-equal 112 (laxis-interpreter-eval 'trace root))
+        (assert-equal "first operand failed"
+          (debug-direct-message (fn ()
+            (laxis-interpreter-debug-enter-direct session 'pair
+              '((error "first operand failed") (set trace 999))))))
+        (assert-equal 112 (laxis-interpreter-eval 'trace root))
+        (assert-equal "second operand took precedence"
+          (debug-direct-message (fn ()
+            (laxis-interpreter-debug-enter-direct session 'pair
+              '("invalid integer" (error "second operand took precedence"))))))
+        (assert-equal "expected integer"
+          (debug-direct-message (fn ()
+            (laxis-interpreter-debug-enter-direct session 'pair '("invalid integer" 1)))))
+        (assert-equal "No paused debug call"
+          (debug-direct-message (fn () (laxis-interpreter-debug-resume session))))
+        (assert-equal 112 (laxis-interpreter-eval 'trace root))
+        (assert-equal 'paused (laxis-interpreter-debug-enter-direct session 'bad '(42)))
+        (assert-equal "body failed"
+          (debug-direct-message (fn () (laxis-interpreter-debug-resume session))))
+        (assert-equal "No paused debug call"
+          (debug-direct-message (fn () (laxis-interpreter-debug-resume session))))
+        (assert-equal 'paused (laxis-interpreter-debug-enter-direct session 'pair '(13 29)))
+        (laxis-interpreter-debug-close session)
+        (assert-equal 112 (laxis-interpreter-eval 'trace root))
+        (assert-equal '(false "No paused debug frame")
+          (laxis-interpreter-debug-session-watch session 'probe))))
+    (list true "PASS: debugger direct lexical pause, left-to-right once, resume and cleanup"))
