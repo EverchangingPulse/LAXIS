@@ -351,7 +351,11 @@
                           (binding_frame 3 "laxis_reader_storage_frame")
                           (binding_row 3 "laxis_reader_storage_row")
                           (binding_name_equal 4 "laxis_reader_storage_name_equal")
-                          (binding_load 1 "laxis_fixture_binding_load") (binding_equal_bytes 3 "memcmp")
+                          (binding_store_row_value 3 "laxis_reader_storage_store_row_value")
+                          (binding_value_kind 2 "laxis_reader_storage_value_kind")
+                          (binding_arena_kind 2 "laxis_reader_fixture_boot_kind")
+                          (binding_load 1 "laxis_fixture_binding_load")
+                          (binding_store 2 "laxis_fixture_binding_store") (binding_equal_bytes 3 "memcmp")
                           (worker_bindings_lookup 5 "laxis_reader_bindings_lookup")
                           (fixture_claim 1 "laxis_worker_reservation_claim")
                           (fixture_unlock 1 "laxis_worker_reservation_unlock")
@@ -361,6 +365,7 @@
                 (arm64-boxed-gc-frame-class-entry 1)
                 (arm64-worker-reservation-lock-abi)
                 ".global laxis_fixture_binding_load\nlaxis_fixture_binding_load:\n    ldr x0,[x0]\n    ret\n"
+                ".global laxis_fixture_binding_store\nlaxis_fixture_binding_store:\n    str x1,[x0]\n    mov x0,#0\n    ret\n"
                 ".global laxis_native_trace_enter\n.set laxis_native_trace_enter,laxis_reader_fixture_boot_trace_enter\n"
                 ".global laxis_native_trace_leave\n.set laxis_native_trace_leave,laxis_reader_fixture_boot_trace_leave\n"
                 ".global laxis_reader_stack_trace_enter\n.set laxis_reader_stack_trace_enter,laxis_reader_fixture_boot_trace_enter\n"

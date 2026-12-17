@@ -30,15 +30,22 @@
                   (root (fixture_boot_store arena aw 3 2 0 0 0))
                   (live (fixture_boot_store arena aw 4 3 42 0 0))
                   (dead (fixture_boot_store arena aw 5 3 501 0 0))
+                  (saved (fixture_boot_store arena aw 6 7 16 8 0))
                   (key_a (word_buffer_set arena slab aw 7881706606049192997))
                   (key_b (word_buffer_set arena (+ slab 1) aw 32496484589186405))
-                  (text (word_buffer_set arena 2 aw 15))
-                  (head (word_buffer_set frames 1 2 0))
+                  (key_saved (word_buffer_set arena (+ slab 2) aw 7956013557187962216))
+                  (text (word_buffer_set arena 2 aw 24))
+                  (head (word_buffer_set frames 1 2 1))
                   (r0 (word_buffer_set rows 0 4 0)) (r1 (word_buffer_set rows 1 4 1))
                   (r2 (word_buffer_set rows 2 4 2)) (r3 (word_buffer_set rows 3 4 -1))
-                  (used (word_buffer_set env 6 2311 1))
-                  (committed (word_buffer_set env 8 2311 1)))
-                (if (= (word_buffer_set arena 0 aw 5) 0) 3 -53)))))
+                  (s0 (word_buffer_set rows 4 8 0)) (s1 (word_buffer_set rows 5 8 6))
+                  (s2 (word_buffer_set rows 6 8 0)) (s3 (word_buffer_set rows 7 8 0))
+                  (used (word_buffer_set env 6 2311 2))
+                  (committed (word_buffer_set env 8 2311 2)))
+                (if (= (word_buffer_set arena 0 aw 6) 0) 3 -53)))))
+
+(defn fixture_boot_kind ((arena :i64) (ref :i64)) :i64
+    (cc_kind arena (circular_session_words arena) ref))
 
 (defn binding_symbol_scope ((arena :i64) (ref :i64)) :i64
     (cc_field arena (circular_session_words arena) ref 3))
@@ -58,31 +65,46 @@
 (defn fixture_boot_check ((env :i64) (value :i64)) :i64
     (let ((arena (circular_session_arena env)))
         (let ((aw (circular_session_words arena)))
-            (if (if (= value 6) (= (cc_kind arena aw value) 2) 0)
+            (if (if (= value 5) (= (cc_kind arena aw value) 2) 0)
                 (if (if (= (cc_field arena aw value 1) 4)
                         (if (= (cc_field arena aw 4 1) 42)
-                            (= (cc_field arena aw value 2) 5) 0) 0)
-                    (if (if (= (cc_kind arena aw 5) 3) (= (cc_field arena aw 5 1) 0) 0)
+                            (= (cc_field arena aw value 2) 7) 0) 0)
+                    (if (if (= (cc_kind arena aw 7) 3) (= (cc_field arena aw 7 1) 0) 0)
                         (if (= (word_buffer_get (worker_program_heap_collect_context env) 0 3) 0) 0 76)
                         75)
                     74)
                 (if (< value 0) (- 0 value) 73)))))
 
+(defn fixture_boot_saved_name ((env :i64)) :i64
+    (binding_symbol_address (circular_session_arena env) 6))
+
+(defn fixture_boot_reclaim ((ui :i64) (env :i64) (args :i64)
+                            (session :i64) (value :i64) (second :i64)) :i64
+    (let ((name (fixture_boot_saved_name env)) (arena (circular_session_arena env)))
+        (if (if (= second 9) (= (fixture_boot_check env value) 0) 0)
+            (if (if (= (worker_runtime_root_read env name 8) value)
+                    (= (cc_field arena (circular_session_words arena) session 1) 0) 0)
+                (if (= (bindings_assign_root env name 8 0) 0)
+                    (let ((third (worker_console_collect_request ui env session args)))
+                        (if (if (= third value) (< (cc_kind arena (circular_session_words arena) second) 0) 0)
+                            (fixture_boot_check env third) 86))
+                    87)
+                77)
+            88)))
+
 (defn fixture_boot_requests ((ui :i64) (env :i64)) :i64
     (let ((args (static_word_buffer 1)))
-        (let ((written (word_buffer_set args 0 1 4)))
+        (let ((written (word_buffer_set args 0 1 4)) (session 3))
             (if (= (worker_console_collect_request ui env 4 args) -50)
-                (let ((value (worker_console_collect_request ui env 3 args)))
+                (let ((value (worker_console_collect_request ui env session args)))
                     (let ((check (fixture_boot_check env value)))
                         (if (= check 0)
-                            ; Add the first result to the owning session before
-                            ; the next request, where it must survive a new mark.
-                            (let ((saved (word_buffer_set (circular_session_arena env) 13
-                                            (circular_session_words (circular_session_arena env)) value)))
-                                (if (= saved 0)
-                                    (let ((second (worker_console_collect_request ui env 3 args)))
-                                        (if (= second 8) (fixture_boot_check env value) 77))
-                                    78))
+                            ; Retain via the real committed frame-0 binding.
+                            ; The session list itself is never rewritten.
+                            (if (= (bindings_assign_root env (fixture_boot_saved_name env) 8 value) value)
+                                (fixture_boot_reclaim ui env args session value
+                                    (worker_console_collect_request ui env session args))
+                                78)
                             check)))
                 79))))
 
