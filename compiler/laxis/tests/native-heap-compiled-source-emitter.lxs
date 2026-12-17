@@ -63,6 +63,9 @@
                       (more (fixture-rooted-let-stages (cdr bindings) visible prior label finish depth
                                     params targets locals (+ slot 1) (cons (list name slot) pending))))
                     (list (text+ value (arm64-boxed-branch-error finish)
+                              ; The native cell allocator does not collect. Publish
+                              ; the cell, not a snapshot of its mutable referent.
+                              (if (arm64-boxed-cell-mode? locals) (arm64-boxed-cell-new finish) "")
                               "    str x0, [x23, #" offset "]\n"
                               (boxed-gc-emit-root-spills (list (list 'fp offset))
                                   (text+ label "_slot" slot) finish "" 0)
@@ -73,7 +76,6 @@
     (if (null? bindings) (list "" pending)
         (let ((base (text+ label "_staged_let"))
               (frame (cdr (boxed-gc-indirect-call-root-plan 0 0 (length params) (car locals)))))
-            (arm64-require (not (arm64-boxed-cell-mode? locals)) "Unproved source GC cell-mode let")
             (let ((finish (text+ base "_finish")) (done (text+ base "_done"))
                   (release (text+ base "_release")))
                 (let ((stage (fixture-rooted-let-stages bindings visible prior base finish depth

@@ -185,14 +185,23 @@
                             form))
                         (read test)))
           (entry '(defn source_gc_probe (consume make_operand collect_now target)
-                       (consume (do (set target (make_operand)) (collect_now)) target))))
+                       (consume (do (set target (make_operand)) (collect_now)) target)))
+          (local-entry '(defn source_gc_probe (consume make_operand collect_now target)
+                              (let ((target (make_operand)))
+                                  (consume (do (set target (make_operand)) (collect_now)) target)))))
         (list true
             (text+ (at (emit_core support marker) 1) "\n"
                 (at (emit_fixture_with_extra support marker owner forms
                     '((fixture_run_mutable_raw 2 "fixture_run_mutable_raw")
-                      (fixture_run_mutable_cells 2 "fixture_run_mutable_cells"))) 1) "\n"
+                      (fixture_run_mutable_cells 2 "fixture_run_mutable_cells")
+                      (fixture_run_mutable_local_raw 2 "fixture_run_mutable_local_raw")
+                      (fixture_run_mutable_local_cells 2 "fixture_run_mutable_local_cells"))) 1) "\n"
                 (arm64-boxed-linked-entry-with-root-policy entry 0 nil nil false false)
                 (arm64-boxed-linked-entry-with-root-policy entry 1 nil nil false true)
+                (arm64-boxed-linked-entry-with-root-policy local-entry 2 nil nil false false)
+                (arm64-boxed-linked-entry-with-root-policy local-entry 3 nil nil false true)
+                ".global fixture_run_mutable_local_raw\n.set fixture_run_mutable_local_raw,.Llinked_boxed_2\n"
+                ".global fixture_run_mutable_local_cells\n.set fixture_run_mutable_local_cells,.Llinked_boxed_3\n"
                 ".text\n.global fixture_run_mutable_raw\n.set fixture_run_mutable_raw,.Llinked_boxed_0\n"
                 ".global fixture_run_mutable_cells\n.set fixture_run_mutable_cells,.Llinked_boxed_1\n"
                 ".global laxis_native_call\n.set laxis_native_call,laxis_reader_fixture_mutable_dispatch\n"

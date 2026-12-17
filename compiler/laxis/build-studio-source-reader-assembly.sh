@@ -1151,7 +1151,7 @@ LXS
                 if [[ $safepoint_variant == source-binary ]]; then
                     compiler_substitutions+=(-e 's/^(defn arm64-boxed-binary /(defn fixture-stock-boxed-binary /')
                     fixture_substitutions+=(-e 's/^(defn fixture-rooted-boxed-binary /(defn arm64-boxed-binary /')
-                elif [[ $safepoint_variant == source-let ]]; then
+                elif [[ $safepoint_variant == source-let || $safepoint_variant == source-mutable ]]; then
                     compiler_substitutions+=(-e 's/^(defn arm64-boxed-let-bindings /(defn fixture-stock-boxed-let-bindings /')
                     fixture_substitutions+=(-e 's/^(defn fixture-rooted-boxed-let-bindings /(defn arm64-boxed-let-bindings /')
                 elif [[ $safepoint_variant == source-values ]]; then
