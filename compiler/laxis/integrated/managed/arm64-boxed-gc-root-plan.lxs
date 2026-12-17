@@ -111,3 +111,25 @@
             "    bl " invoke "\n"
             (boxed-gc-emit-scope-exit finish)
             done ":\n")))
+
+; The protected expression owns its own temporary scopes before control
+; reaches this boundary. Restore its saved SP, save the outcome separately,
+; then root that outcome while the cleanup runs. Ledger helpers do not
+; allocate, so the outcome stays live between storage and publication.
+(defn boxed-gc-emit-cleanup-safepoint (protected cleanup first decoder label)
+    (let ((resume (text+ label "_cleanup")) (finish (text+ label "_finish"))
+          (done (text+ label "_done")) (saved-sp (arm64-boxed-slot first))
+          (slot (boxed-gc-cleanup-outcome-root first)))
+        (text+ "    mov x9, sp\n    str x9, [x23, #" saved-sp "]\n"
+            (funcall protected resume)
+            resume ":\n    ldr x9, [x23, #" saved-sp "]\n    mov sp, x9\n"
+            "    str x0, [x23, #" (at slot 1) "]\n"
+            "    mov x0, x19\n    mov x1, x20\n"
+            "    bl laxis_reader_heap_temp_ledger_push\n    tbnz x0, #63, " done "\n"
+            "    mov x21, x0\n"
+            (boxed-gc-emit-root-spills (list slot) (text+ label "_outcome") finish decoder 0)
+            (funcall cleanup finish)
+            "    tbnz x0, #63, " finish "\n"
+            "    ldr x0, [x23, #" (at slot 1) "]\n"
+            (boxed-gc-emit-scope-exit finish)
+            done ":\n")))

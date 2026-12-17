@@ -1,0 +1,58 @@
+; [test case, cleanup invocation count].
+(defn fixture_cleanup_trace () :i64 (static_word_buffer 2))
+
+(defn fixture_cleanup_protected () :i64
+    (let ((test_case (word_buffer_get (fixture_cleanup_trace) 0 2)))
+        (if (= test_case 0) 74
+            (if (= test_case 3) -52 -1048597))))
+
+(defn fixture_cleanup_collect () :i64
+    (let ((trace (fixture_cleanup_trace)))
+        (if (= (word_buffer_get trace 1 2) 0)
+            (let ((step (word_buffer_set trace 1 2 1))
+                  (test_case (word_buffer_get trace 0 2))
+                  (count (real_collect 19)) (arena (real_arena)))
+                (if (if (= count (if (= test_case 3) 2 1))
+                        (= (word_buffer_get arena 0 384) (if (= test_case 3) 73 89)) 0)
+                    (if (= test_case 2) -51 25)
+                    -62))
+            -63)))
+
+(defn fixture_cleanup_case ((env :i64) (ledger :i64) (test_case :i64)) :i64
+    (let ((arena (real_arena)) (trace (fixture_cleanup_trace)))
+        (let ((session (real_init_session env arena))
+              (tables (real_init_tables env))
+              (services (real_init_services env))
+              (slots (word_buffer_set (worker_program_console_ranges env) 0 16385 0))
+              (records (word_buffer_set (worker_program_record_reuse_table env) 0 16385 0))
+              (phase (word_buffer_set trace 1 2 0))
+              (mode (word_buffer_set trace 0 2 test_case)))
+            (let ((parent (heap_temp_ledger_push ledger env)))
+                (if (if (< 0 parent) (= (heap_temp_ledger_add ledger env parent 25) 0) 0)
+                    (let ((outcome (fixture_run_rooted_cleanup ledger env)))
+                        (if (= outcome (if (= test_case 0) 74
+                                            (if (= test_case 1) -1048597
+                                                (if (= test_case 2) -51 -52))))
+                            (if (if (= (heap_temp_ledger_state ledger env) 1)
+                                    (if (= (word_buffer_get ledger 1 324) 1)
+                                        (= (word_buffer_get trace 1 2) 1) 0) 0)
+                                (if (= test_case 3)
+                                    (if (= (heap_temp_ledger_pop ledger env parent) 0)
+                                        (if (= (real_collect 19) 0) 0 14) 15)
+                                    (real_drop ledger env parent arena))
+                                13)
+                            (if (< outcome 0) (- 0 outcome) 12)))
+                    11)))))
+
+(defn fixture_cleanup_cases ((env :i64) (ledger :i64) (test_case :i64)) :i64
+    (if (= test_case 4) 0
+        (let ((result (fixture_cleanup_case env ledger test_case)))
+            (if (= result 0)
+                (fixture_cleanup_cases env ledger (+ test_case 1))
+                result))))
+
+(defn fixture_compiled_cleanup () :i64
+    (let ((env (real_env)) (ledger (real_ledger)))
+        (if (= (heap_temp_ledger_init ledger env) 0)
+            (fixture_cleanup_cases env ledger 0)
+            10)))
