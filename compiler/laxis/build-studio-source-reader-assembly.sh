@@ -68,6 +68,8 @@ case ${1:-} in
     --heap-compiled-safepoint-callee-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=callee; shift ;;
     --heap-compiled-safepoint-condition-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=condition; shift ;;
     --heap-compiled-safepoint-cleanup-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=cleanup; shift ;;
+    --heap-compiled-safepoint-source-values-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-values; shift ;;
+    --heap-compiled-safepoint-source-values-call-only-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-values-call-only; shift ;;
     --heap-compiled-safepoint-source-let-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-let; shift ;;
     --heap-compiled-safepoint-source-let-call-only-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-let-call-only; shift ;;
     --heap-compiled-safepoint-source-binary-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-binary; shift ;;
@@ -81,7 +83,7 @@ case ${1:-} in
     --heap-roots-test) profile=heap-test; shift ;;
     --heap-sparse-test) profile=heap-sparse-test; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-counted-collect-unit | --heap-compiled-safepoint-{operand,callee,condition,unwind,call,cleanup,source,source-unrooted,source-binary,source-binary-indirect-only,source-let,source-let-call-only}-unit | --heap-worker-layout-test | --heap-console-scope-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-counted-collect-unit | --heap-compiled-safepoint-{operand,callee,condition,unwind,call,cleanup,source,source-unrooted,source-binary,source-binary-indirect-only,source-let,source-let-call-only,source-values,source-values-call-only}-unit | --heap-worker-layout-test | --heap-console-scope-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -1151,6 +1153,9 @@ LXS
                 elif [[ $safepoint_variant == source-let ]]; then
                     compiler_substitutions+=(-e 's/^(defn arm64-boxed-let-bindings /(defn fixture-stock-boxed-let-bindings /')
                     fixture_substitutions+=(-e 's/^(defn fixture-rooted-boxed-let-bindings /(defn arm64-boxed-let-bindings /')
+                elif [[ $safepoint_variant == source-values ]]; then
+                    compiler_substitutions+=(-e 's/^(defn arm64-boxed-let-values /(defn fixture-stock-boxed-let-values /')
+                    fixture_substitutions+=(-e 's/^(defn fixture-rooted-boxed-let-values /(defn arm64-boxed-let-values /')
                 fi
                 sed "${compiler_substitutions[@]}" "$root/integrated/managed/arm64-closed-boxed-startup.lxs"
                 if (( ${#fixture_substitutions[@]} )); then
@@ -1371,6 +1376,11 @@ elif [[ $profile == heap-compiled-safepoint-unit ]]; then
         unit_sources+=("$root/tests/native-heap-compiled-cleanup-unit.lxs")
     elif [[ $safepoint_variant == source* ]]; then
         unit_sources+=("$root/tests/native-heap-compiled-source-unit.lxs")
+        if [[ $safepoint_variant == source-values* ]]; then
+            awk '/^\(defn / { keep = ($2 ~ /^(native_require_values|native_read_car|native_read_cdr|native_map_list_size)$/) } keep' \
+                "$root/android-runtime/native_callable.lxs" > "$work/values-readers.lxs"
+            unit_sources+=("$work/values-readers.lxs")
+        fi
     fi
     if [[ $safepoint_variant == call ]]; then
         emit_task=emit-compiled-safepoint-call-unit

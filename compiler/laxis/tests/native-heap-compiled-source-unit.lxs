@@ -1,5 +1,15 @@
 (defn fixture_source_trace () :i64 (static_word_buffer 2))
 (defn fixture_source_args () :i64 (static_word_buffer 3))
+(defn fixture_source_values_mode () :i64 0)
+
+; The values unit links the real native value-list validation/accessors.
+; These arena primitives adapt them to the shared test session.
+(defn native_arena ((env :i64)) :i64 (word_buffer_get env 0 2311))
+(defn native_kind ((arena :i64) (value :i64)) :i64 (cc_kind arena 384 value))
+(defn native_car ((arena :i64) (value :i64)) :i64
+    (if (= (native_kind arena value) 2) (cc_field arena 384 value 1) -52))
+(defn native_cdr ((arena :i64) (value :i64)) :i64
+    (if (= (native_kind arena value) 2) (cc_field arena 384 value 2) -52))
 
 (defn fixture_source_transition ((from :i64) (to :i64) (value :i64)) :i64
     (let ((trace (fixture_source_trace)))
@@ -13,7 +23,9 @@
             ; In the unmodified compiler, 74 exists only on the unregistered
             ; operand stack. Skipping publication must make this check fail.
             (if (if (= count 1) (= (word_buffer_get arena 0 384) 89) 0)
-                (if (= (word_buffer_get (fixture_source_trace) 1 2) 1) -1048597 25)
+                (let ((mode (word_buffer_get (fixture_source_trace) 1 2)))
+                    (if (= mode 1) -1048597
+                        (if (fixture_source_values_mode) (if (= mode 2) 0 19) 25)))
                 -63))
         -62))
 
@@ -28,7 +40,7 @@
                         (= (word_buffer_get argv 1 2) 25) 0) 0)
                 (fixture_source_transition 2 3 74) -64)
             (if (= operator 20)
-                (if (if (= argc 0) (= argv 0) 0) (fixture_source_transition 0 1 74) -66)
+                (if (if (= argc 0) (= argv 0) 0) (fixture_source_transition 0 1 (if (fixture_source_values_mode) 22 74)) -66)
                 (if (= operator 2)
                     (if (if (= argc 0) (= argv 0)
                             (if (= argc 1) (= (word_buffer_get argv 0 1) 20) 0))
@@ -44,6 +56,8 @@
 (defn fixture_source_case ((env :i64) (ledger :i64) (fail :i64)) :i64
     (let ((arena (real_arena)) (trace (fixture_source_trace)) (args (fixture_source_args)))
         (let ((session (real_init_session env arena))
+              (head (fixture_set_row arena 22 2 74 23 0))
+              (tail (fixture_set_row arena 23 2 57 0 0))
               (tables (real_init_tables env))
               (services (real_init_services env))
               (slots (word_buffer_set (worker_program_console_ranges env) 0 16385 0))
@@ -56,7 +70,7 @@
             (let ((parent (heap_temp_ledger_push ledger env)))
                 (if (if (< 0 parent) (= (heap_temp_ledger_add ledger env parent 25) 0) 0)
                     (let ((result (fixture_run_source_gc env args)))
-                        (if (= result (if fail -1048597 74))
+                        (if (= result (if (= fail 1) -1048597 (if (= fail 2) -51 74)))
                             (if (if (= (word_buffer_get trace 0 2) (if fail 2 3))
                                     (if (= (heap_temp_ledger_state ledger env) 1)
                                         (= (word_buffer_get ledger 1 324) 1) 0) 0)
@@ -68,7 +82,11 @@
     (let ((env (real_env)) (ledger (real_ledger)))
         (if (= (heap_temp_ledger_init ledger env) 0)
             (let ((normal (fixture_source_case env ledger 0)))
-                (if (= normal 0) (fixture_source_case env ledger 1) normal))
+                (if (= normal 0)
+                    (let ((failed (fixture_source_case env ledger 1)))
+                        (if (if (= failed 0) (fixture_source_values_mode) 0)
+                            (fixture_source_case env ledger 2) failed))
+                    normal))
             10)))
 
 ; The fixture has no managed trace service. Use the actual frame-owned

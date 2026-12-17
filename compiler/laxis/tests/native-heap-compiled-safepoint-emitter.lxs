@@ -148,6 +148,11 @@
                         (let ((make_operand (make_operand))
                               (result (collect_now make_operand)))
                             (consume make_operand result))))
+                ((arm64-control-name-member? kind '("source-values" "source-values-call-only"))
+                    '(defn source_gc_probe (consume make_operand collect_now)
+                        (let-values (((make_operand extra) (make_operand))
+                                     ((result extra_two) (collect_now make_operand)))
+                            (consume make_operand result))))
                 (else
                     '(defn source_gc_probe (consume make_operand collect_now)
                         (consume (make_operand) (collect_now)))))
@@ -162,7 +167,10 @@
     (let ((forms (map (fn (form)
                         (if (eq? (at form 1) 'fixture_heap_counted_collect)
                             '(defn fixture_heap_counted_collect () :i64 (fixture_compiled_source_gc))
-                            form))
+                            (if (if (eq? (at form 1) 'fixture_source_values_mode)
+                                    (arm64-control-name-member? kind '("source-values" "source-values-call-only")) false)
+                                '(defn fixture_source_values_mode () :i64 1)
+                                form)))
                         (read test))))
         (list true
             (text+ (at (emit_core support marker) 1) "\n"
