@@ -257,6 +257,16 @@
 (defn emit-compiled-safepoint-source-direct-collect-unit (support marker owner test kind)
     (safepoint-test-rejection '(defn probe (invoke value) (collect value))
         "Safepoint profile: collect takes no arguments")
+    (safepoint-test-rejection '(defn probe (invoke value) (cons value))
+        "Safepoint profile: cons takes two arguments")
+    (safepoint-test-rejection '(defn probe (invoke cons) (cons nil nil))
+        "Safepoint profile: invalid, reserved or duplicate binding")
+    (let ((stock (arm64-boxed-linked-entry-with-policy
+                    '(defn source_gc_probe (head tail) (cons head tail)) 0 nil nil false)))
+        (arm64-require (if (text-contains? stock "bl laxis_native_startup_pair")
+                            (not (text-contains? stock "worker_console_pair_at_safepoint"))
+                            false)
+            "Ordinary cons must keep its original allocator"))
     (let ((forms (map (fn (form)
                         (if (eq? (at form 1) 'fixture_heap_counted_collect)
                             '(defn fixture_heap_counted_collect () :i64 (fixture_compiled_direct_collect))
@@ -266,7 +276,10 @@
             (text+ (at (emit_core support marker) 1) "\n"
                 (at (emit_fixture_with_extra support marker owner forms
                     '((fixture_run_direct_collect 2 "fixture_run_direct_collect")
-                      (fixture_run_double_collect 2 "fixture_run_double_collect"))) 1) "\n"
+                      (fixture_run_double_collect 2 "fixture_run_double_collect")
+                      (fixture_run_pair 2 "fixture_run_pair")
+                      (fixture_run_pair_collect 2 "fixture_run_pair_collect")
+                      (fixture_run_pair_failed_tail 2 "fixture_run_pair_failed_tail"))) 1) "\n"
                 (arm64-boxed-gc-linked-entry
                     '(defn source_gc_probe (consume make_operand)
                         (consume (make_operand) (collect)))
@@ -274,6 +287,18 @@
                 (arm64-boxed-gc-linked-entry
                     '(defn source_gc_probe (consume) (consume (collect) (collect)))
                     1 '((consume 2)))
+                (arm64-boxed-gc-linked-entry
+                    '(defn source_gc_probe (head tail) (cons head tail))
+                    2 nil)
+                (arm64-boxed-gc-linked-entry
+                    '(defn source_gc_probe (make_operand) (cons (make_operand) (collect)))
+                    3 '((make_operand 0)))
+                (arm64-boxed-gc-linked-entry
+                    '(defn source_gc_probe (make_operand fail_operand) (cons (make_operand) (fail_operand)))
+                    4 '((make_operand 0) (fail_operand 0)))
+                ".global fixture_run_pair\n.set fixture_run_pair,.Llinked_boxed_2\n"
+                ".global fixture_run_pair_collect\n.set fixture_run_pair_collect,.Llinked_boxed_3\n"
+                ".global fixture_run_pair_failed_tail\n.set fixture_run_pair_failed_tail,.Llinked_boxed_4\n"
                 ".global fixture_run_double_collect\n.set fixture_run_double_collect,.Llinked_boxed_1\n"
                 ".text\n.global fixture_run_direct_collect\n.set fixture_run_direct_collect,.Llinked_boxed_0\n"
                 ".global laxis_native_call\n.set laxis_native_call,laxis_reader_fixture_direct_dispatch\n"

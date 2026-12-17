@@ -1,10 +1,11 @@
 ; Closed, opt-in native profile. The native caller is responsible for
 ; supplying the declared callbacks under the exact locked heap owner and
 ; for ensuring that any collection inside each callback is itself rooted.
-; No implicit collecting allocator, guest/global/direct call or fallback.
+; Only the canonical pair allocator may collect implicitly; arbitrary
+; guest/global/direct calls and fallback remain excluded.
 (defn boxed-gc-policy-reserved? (name entry)
     (if (eq? name entry) true
-        (arm64-control-name-member? name '(do let let-values set collect))))
+        (arm64-control-name-member? name '(do let let-values set collect cons))))
 
 (defn boxed-gc-policy-check-names (names entry seen)
     (if (null? names) seen
@@ -68,6 +69,9 @@
                 (cond
                     ((eq? op 'collect)
                         (arm64-require (= n 1) "Safepoint profile: collect takes no arguments"))
+                    ((eq? op 'cons)
+                        (arm64-require (= n 3) "Safepoint profile: cons takes two arguments")
+                        (boxed-gc-policy-check-seq (cdr form) names callbacks entry inner))
                     ((eq? op 'do)
                         (arm64-require (if (< 1 n) (< n 34) false) "Safepoint profile: do arity")
                         (boxed-gc-policy-check-seq (cdr form) names callbacks entry inner))

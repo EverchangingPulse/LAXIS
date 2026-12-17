@@ -35,7 +35,8 @@
     (if (if (= env (real_env)) (= selector -1) 0)
         (if (= operator 20)
             (if (if (= argc 0) (= args 0) 0) 74 -61)
-            (if (if (= operator 73) (= argc 2) 0)
+            (if (if (= operator 28) (= argc 0) 0) -61
+                (if (if (= operator 73) (= argc 2) 0)
                 (let ((arena (real_arena)) (left (word_buffer_get args 0 2))
                       (boxed_count (word_buffer_get args 1 2)))
                     (if (= (word_buffer_get (fixture_direct_mode) 0 1) 7)
@@ -49,7 +50,7 @@
                                     (= (cc_field arena 384 boxed_count 1) 1) 0)
                                 74 -62)
                             -63)))
-                -64))
+                -64)))
         -65))
 
 (defn fixture_direct_active_case ((env :i64) (ledger :i64) (mode :i64)) :i64
@@ -160,7 +161,44 @@
                     120))
             119)))
 
-(defn fixture_pair_case ((env :i64) (ledger :i64) (mode :i64)) :i64
+(defn fixture_compiled_pair_result ((arena :i64) (value :i64) (mode :i64)) :i64
+    (if (= mode 7)
+        (if (if (= value 91) (= (cc_kind arena 384 value) 2) 0)
+            (if (if (= (cc_field arena 384 value 1) 74)
+                    (= (cc_kind arena 384 74) 17) 0)
+                (let ((count (cc_field arena 384 value 2)))
+                    (if (if (= (cc_kind arena 384 count) 3)
+                            (= (cc_field arena 384 count 1) 1) 0) 0 145))
+                144)
+            143)
+        (if (= mode 8)
+            (if (= value -61) (if (= (word_buffer_get arena 0 384) 90) 0 146) (if (< value 0) (- 0 value) 147))
+            (fixture_pair_expect arena value mode))))
+
+(defn fixture_compiled_pair_active ((env :i64) (ledger :i64) (mode :i64)) :i64
+    (let ((arena (real_arena)) (args (fixture_direct_args)))
+        (let ((outer (heap_temp_ledger_push ledger env)))
+            (if (< 0 outer)
+                (let ((keep (if (if (= mode 2) 1 (= mode 6))
+                                (heap_temp_ledger_add ledger env outer 90) 0))
+                      (a (word_buffer_set args 0 2 (if (< 6 mode) 20 (if (= mode 3) 91 74))))
+                      (b (word_buffer_set args 1 2 (if (= mode 8) 28 57))))
+                    (if (= keep 0)
+                        (let ((value (if (= mode 7) (fixture_run_pair_collect env args)
+                                       (if (= mode 8) (fixture_run_pair_failed_tail env args)
+                                           (fixture_run_pair env args)))))
+                            (if (= (heap_temp_ledger_top ledger env outer) 1)
+                                (let ((result (fixture_compiled_pair_result arena value mode)))
+                                    (if (= (heap_temp_ledger_pop ledger env outer) 0) result 142))
+                                141))
+                        140))
+                139))))
+
+(defn fixture_pair_dispatch ((env :i64) (ledger :i64) (mode :i64) (compiled :i64)) :i64
+    (if (= compiled 0) (fixture_pair_active env ledger mode)
+        (fixture_compiled_pair_active env ledger mode)))
+
+(defn fixture_pair_case ((env :i64) (ledger :i64) (mode :i64) (compiled :i64)) :i64
     (let ((arena (real_arena)))
         (let ((boot (real_init_session env arena)) (tables (real_init_tables env))
               (services (real_init_services env))
@@ -169,18 +207,18 @@
               (batch (word_buffer_set (worker_program_checkpoint_batch_slot env) 0 1 (= mode 4)))
               (tail (fixture_set_row arena 90 3 606 0 0))
               (hole (fixture_set_row arena 24 (if (= mode 6) 3 0) 303 0 0))
-              (capacity (word_buffer_set arena 1 384 90))
+              (capacity (word_buffer_set arena 1 384 (if (< 6 mode) 91 90)))
               (used (word_buffer_set arena 0 384 (if (= mode 0) 89 90))))
-            (if (= mode 5) (fixture_pair_active env ledger mode)
+            (if (= mode 5) (fixture_pair_dispatch env ledger mode compiled)
                 (if (= (worker_console_collect_context_open env 19 1 (real_scratch)) 0)
-                    (let ((result (fixture_pair_active env ledger mode)))
+                    (let ((result (fixture_pair_dispatch env ledger mode compiled)))
                         (if (= (worker_console_collect_context_close env 19 (real_scratch)) 0) result 118))
                     117)))))
 
-(defn fixture_pair_cases ((env :i64) (ledger :i64) (mode :i64)) :i64
+(defn fixture_pair_cases ((env :i64) (ledger :i64) (mode :i64) (compiled :i64)) :i64
     (if (< mode 0) 0
-        (let ((result (fixture_pair_case env ledger mode)))
-            (if (= result 0) (fixture_pair_cases env ledger (- mode 1)) result))))
+        (let ((result (fixture_pair_case env ledger mode compiled)))
+            (if (= result 0) (fixture_pair_cases env ledger (- mode 1) compiled) result))))
 
 (defn fixture_compiled_direct_collect () :i64
     (let ((env (real_env)) (ledger (real_ledger)))
@@ -188,6 +226,9 @@
             (let ((cases (fixture_direct_cases env ledger 7)))
                 (if (= cases 0)
                     (let ((leak (fixture_context_leak env ledger)))
-                        (if (= leak 0) (fixture_pair_cases env ledger 6) leak))
+                        (if (= leak 0)
+                            (let ((native (fixture_pair_cases env ledger 6 0)))
+                                (if (= native 0) (fixture_pair_cases env ledger 8 1) native))
+                            leak))
                     cases))
             10)))

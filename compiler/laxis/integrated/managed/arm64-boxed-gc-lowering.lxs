@@ -167,3 +167,18 @@
                     "    bl laxis_native_collect_safepoint\n"
                     (boxed-gc-emit-scope-exit finish)
                     done ":\n")))))
+
+; Head and tail are evaluated once, in source order. The head spill is in
+; the same ledger before the tail executes, even if the tail itself collects.
+(defn boxed-gc-pair (value visible prior label end depth params targets locals)
+    (arm64-require (arm64-phase-form? value 'cons 3) "Safepoint profile: cons takes two arguments")
+    (arm64-require (arm64-boxed-unshadowed? 'cons visible prior params locals)
+        "Safepoint profile: shadowed cons")
+    (let ((finish (text+ label "_source_gc_finish")) (done (text+ label "_source_gc_release")))
+        (boxed-gc-source-frame 16 done end
+            (boxed-gc-emit-safepoint-binary-call
+                (boxed-gc-source-operands (cdr value) visible prior (text+ label "_args")
+                    finish depth params targets locals 0)
+                (length params) (car locals)
+                "    mov x0, x20\n    mov x1, x19\n    mov x2, x21\n    ldp x3, x4, [x22]\n"
+                "laxis_reader_worker_console_pair_at_safepoint" (text+ label "_source_gc")))))
