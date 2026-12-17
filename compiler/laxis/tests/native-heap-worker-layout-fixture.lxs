@@ -1,0 +1,27 @@
+; Native layout fixture for the actual worker allocator and ledger.
+(defn fixture_worker_root_layout ((env :i64)) :i64
+    (let ((records (worker_program_record_reuse_table env))
+          (ledger (worker_program_heap_temporary_ledger env)))
+        (if (fixture_different (- records env) 1751424) 61
+            (if (fixture_different (- ledger env) 1882504) 62
+                (if (fixture_different (worker_program_span) (+ (- ledger env) (* 8 (heap_temp_ledger_words)))) 63
+                    (let ((last (- (worker_program_record_reuse_words) 1)))
+                        (if (fixture_different (word_buffer_get ledger 323 324) 0) 64
+                            (if (fixture_different (word_buffer_set records last (worker_program_record_reuse_words) 42) 0) 65
+                                (if (fixture_different (heap_temp_ledger_init ledger env) 0) 66
+                                    (if (fixture_different (heap_temp_ledger_init ledger (+ env 8)) -50) 67
+                                        (if (fixture_different (word_buffer_set ledger 323 324 82) 0) 68
+                                            (if (fixture_different (word_buffer_get records last (worker_program_record_reuse_words)) 42) 69
+                                                0))))))))))))
+
+; No unfinished checkpoint batch in the fresh fixture mapping.
+(defn checkpoint_batch_retry ((slot :i64) (env :i64)) :i64
+    (if (= (word_buffer_get slot 0 1) 0) 0 -52))
+
+(defn fixture_worker_root_lifecycle () :i64
+    (let ((env (worker_program_allocate)))
+        (if (< 0 env)
+            (let ((status (fixture_worker_root_layout env)))
+                (if (= (worker_program_close env) 0) status 71))
+            70)))
+(defn fixture_different ((a :i64) (b :i64)) :i64 (if (= a b) 0 1))

@@ -63,10 +63,11 @@ case ${1:-} in
     --elf-object-probe) profile=elf-object-probe; shift ;;
     --workspace-enumeration) profile=workspace-enumeration; shift ;;
     --heap-live-owner-test) profile=heap-live-test; shift ;;
+    --heap-worker-layout-test) profile=heap-worker-layout-test; shift ;;
     --heap-roots-test) profile=heap-test; shift ;;
     --heap-sparse-test) profile=heap-sparse-test; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-worker-layout-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -968,12 +969,37 @@ cd "$work"
         (append (heap-test-support (read support)) (read src))
         '((native_buffer_capability 0 "")))))
 
+(defn heap-worker-layout-support (forms)
+    (if (null? forms) nil
+        (if (arm64-control-name-member? (at (car forms) 1)
+              '(worker_child_environment_bytes worker_child_frame_count worker_child_row_count
+                worker_child_frames worker_child_rows worker_child_arena
+                worker_services_session_bytes worker_services_timers_bytes worker_services_events_bytes
+                worker_services_bytes worker_program_slots worker_program_text_bytes
+                worker_program_arena_bytes worker_program_session worker_program_service_ledger
+                worker_program_console_ranges worker_program_console_range_words
+                worker_program_checkpoint_scope_slot worker_program_checkpoint_batch_slot
+                worker_program_record_reuse_table worker_program_record_reuse_words
+                worker_program_heap_temporary_ledger worker_program_span worker_program_allocate
+                worker_program_timer_slot worker_program_event_slot worker_program_table_close
+                worker_program_close heap_temp_ledger_words heap_temp_ledger_init))
+            (cons (car forms) (heap-worker-layout-support (cdr forms)))
+            (heap-worker-layout-support (cdr forms)))))
+
 (defn emit-heap-live-test (support src)
     (list true (text+ (arm64-standalone-reader-unit
         (append (heap-test-support (read support)) (read src))
         '((native_buffer_capability 0 "")
           (fixture_map 6 "mmap") (fixture_unmap 2 "munmap")))
         "\n.text\n.global main\n.set main,laxis_reader_heap_live_fixture\n")))
+
+(defn emit-heap-worker-layout-test (worker ledger src)
+    (list true (text+ (arm64-standalone-reader-unit
+            (append (heap-worker-layout-support (read worker))
+                    (heap-worker-layout-support (read ledger)) (read src))
+            '((native_buffer_capability 0 "")
+              (worker_platform_map 6 "mmap") (worker_platform_unmap 2 "munmap")))
+            "\n.text\n.global main\n.set main,laxis_reader_fixture_worker_root_lifecycle\n")))
 
 (defn emit-heap-sparse-test (support src)
     (list true (arm64-standalone-reader-unit
@@ -1265,6 +1291,11 @@ elif [[ $profile == workspace-enumeration ]]; then
 elif [[ $profile == heap-live-test ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-heap-live-test "($(cat "$root/native_circular_cons.lxs")
 )" "($(cat "$root"/android-runtime/native_timer_event_layout.lxs "$root"/android-runtime/native_heap_{mark,roots,temporary_ledger}.lxs "$root/tests/native-heap-live-owner-fixture.lxs")
+)" > generated.S
+elif [[ $profile == heap-worker-layout-test ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-heap-worker-layout-test "($(cat "$root"/android-runtime/native_worker_{environment,program}.lxs)
+)" "($(cat "$root/android-runtime/native_heap_temporary_ledger.lxs")
+)" "($(cat "$root/tests/native-heap-worker-layout-fixture.lxs")
 )" > generated.S
 elif [[ $profile == heap-test ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-heap-roots-test "($(cat "$root/native_circular_cons.lxs")
