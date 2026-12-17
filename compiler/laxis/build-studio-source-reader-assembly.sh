@@ -68,6 +68,8 @@ case ${1:-} in
     --heap-compiled-safepoint-callee-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=callee; shift ;;
     --heap-compiled-safepoint-condition-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=condition; shift ;;
     --heap-compiled-safepoint-cleanup-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=cleanup; shift ;;
+    --heap-compiled-safepoint-source-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source; shift ;;
+    --heap-compiled-safepoint-source-unrooted-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-unrooted; shift ;;
     --heap-compiled-safepoint-call-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=call; shift ;;
     --heap-compiled-safepoint-unwind-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=unwind; shift ;;
     --heap-worker-layout-test) profile=heap-worker-layout-test; shift ;;
@@ -75,7 +77,7 @@ case ${1:-} in
     --heap-roots-test) profile=heap-test; shift ;;
     --heap-sparse-test) profile=heap-sparse-test; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-counted-collect-unit | --heap-compiled-safepoint-{operand,callee,condition,unwind,call,cleanup}-unit | --heap-worker-layout-test | --heap-console-scope-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-counted-collect-unit | --heap-compiled-safepoint-{operand,callee,condition,unwind,call,cleanup,source,source-unrooted}-unit | --heap-worker-layout-test | --heap-console-scope-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -1132,7 +1134,18 @@ LXS
         cat "$root/tests/native-heap-counted-collect-emitter.lxs"
     fi
     if [[ $profile == heap-compiled-safepoint-unit ]]; then
-        grep -E '^\(defn arm64-boxed-(slot|param-slot) ' "$root/integrated/managed/arm64-closed-boxed-startup.lxs"
+        if [[ $safepoint_variant == source || $safepoint_variant == source-unrooted ]]; then
+            cat -- "$root/integrated/managed"/arm64-closed-{source-units,library-set,callbacks,startup}.lxs
+            if [[ $safepoint_variant == source ]]; then
+                sed 's/^(defn arm64-boxed-indirect-call /(defn fixture-stock-boxed-indirect-call /' \
+                    "$root/integrated/managed/arm64-closed-boxed-startup.lxs"
+                cat -- "$root/tests/native-heap-compiled-source-emitter.lxs"
+            else
+                cat -- "$root/integrated/managed/arm64-closed-boxed-startup.lxs"
+            fi
+        else
+            grep -E '^\(defn arm64-boxed-(slot|param-slot) ' "$root/integrated/managed/arm64-closed-boxed-startup.lxs"
+        fi
         cat "$root/integrated/managed/arm64-boxed-gc-root-plan.lxs" \
             "$root/tests/native-heap-compiled-safepoint-emitter.lxs"
     fi
@@ -1340,11 +1353,15 @@ elif [[ $profile == heap-compiled-safepoint-unit ]]; then
         unit_sources+=("$root/tests/native-heap-compiled-call-unit.lxs")
     elif [[ $safepoint_variant == cleanup ]]; then
         unit_sources+=("$root/tests/native-heap-compiled-cleanup-unit.lxs")
+    elif [[ $safepoint_variant == source || $safepoint_variant == source-unrooted ]]; then
+        unit_sources+=("$root/tests/native-heap-compiled-source-unit.lxs")
     fi
     if [[ $safepoint_variant == call ]]; then
         emit_task=emit-compiled-safepoint-call-unit
     elif [[ $safepoint_variant == cleanup ]]; then
         emit_task=emit-compiled-safepoint-cleanup-unit
+    elif [[ $safepoint_variant == source || $safepoint_variant == source-unrooted ]]; then
+        emit_task=emit-compiled-safepoint-source-unit
     else
         emit_task=emit-compiled-safepoint-unit
     fi

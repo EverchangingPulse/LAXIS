@@ -133,3 +133,28 @@
                 (at (emit_fixture_with_extra support marker owner forms
                     '((fixture_run_rooted_cleanup 2 "fixture_run_rooted_cleanup"))) 1) "\n"
                 (emit-boxed-gc-cleanup-fixture)))))
+
+; The ordinary linked-entry prologue and boxed source compiler lower this
+; lexical expression. Only the test loader substitutes the call emitter.
+(defn emit-boxed-gc-source-fixture ()
+    (text+
+        (arm64-boxed-linked-entry-with-policy
+            '(defn source_gc_probe (consume make_operand collect_now)
+                (consume (make_operand) (collect_now)))
+            0 nil nil false)
+        ".text\n.global fixture_run_source_gc\n.set fixture_run_source_gc,.Llinked_boxed_0\n"
+        ".global laxis_native_call\n.set laxis_native_call,laxis_reader_fixture_source_dispatch\n"
+        ".global laxis_native_trace_enter\n.set laxis_native_trace_enter,laxis_reader_fixture_source_trace_enter\n"
+        ".global laxis_native_trace_leave\n.set laxis_native_trace_leave,laxis_reader_fixture_source_trace_leave\n"))
+
+(defn emit-compiled-safepoint-source-unit (support marker owner test kind)
+    (let ((forms (map (fn (form)
+                        (if (eq? (at form 1) 'fixture_heap_counted_collect)
+                            '(defn fixture_heap_counted_collect () :i64 (fixture_compiled_source_gc))
+                            form))
+                        (read test))))
+        (list true
+            (text+ (at (emit_core support marker) 1) "\n"
+                (at (emit_fixture_with_extra support marker owner forms
+                    '((fixture_run_source_gc 2 "fixture_run_source_gc"))) 1) "\n"
+                (emit-boxed-gc-source-fixture)))))
