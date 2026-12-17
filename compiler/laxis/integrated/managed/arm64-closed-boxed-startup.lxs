@@ -2625,7 +2625,9 @@
     (let ((row (arm64-boxed-target name targets)))
         (if (null? row) nil (at row 3))))
 
-(defn arm64-boxed-linked-entry-with-policy (form index targets prior descriptor?)
+; Opt-in safepoint callers need a stable root for reassignable frame
+; bindings. The ordinary entry keeps its existing allocation policy.
+(defn arm64-boxed-linked-entry-with-root-policy (form index targets prior descriptor? mutable-roots?)
     (arm64-require (if (list? form) (if (arm64-source-head? form 'defn)
         (< 3 (length form)) false) false)
         "Boxed entry needs 1..32 body expressions")
@@ -2642,11 +2644,12 @@
             (arm64-require (if (cons? body) (< (length body) 33) false)
                 "Boxed entry needs 1..32 body expressions")
             (let ((params (map car specs)) (arity (length specs))
-                  (cells (if (arm64-boxed-tree-has? body 'fn true) true
-                            (if (arm64-boxed-public-restart-lane? prior)
-                                (if (arm64-boxed-tree-has? body 'restart-case true) true
-                                    (arm64-boxed-tree-has? body 'for/list true))
-                                (arm64-boxed-tree-has? body 'for/list true)))))
+                  (cells (cond
+                            ((arm64-boxed-tree-has? body 'fn true) true)
+                            ((arm64-boxed-tree-has? body 'for/list true) true)
+                            ((if mutable-roots? (arm64-boxed-tree-has? body 'set true) false) true)
+                            (else (if (arm64-boxed-public-restart-lane? prior)
+                                      (arm64-boxed-tree-has? body 'restart-case true) false)))))
                 (arm64-boxed-entry-params params nil)
                 (let ((self (list (at form 1) arity index (arm64-boxed-current-slot (at form 1) targets) true)))
                     (text+ ".text\n.p2align 2\n" label ":\n"
@@ -2669,6 +2672,9 @@
                                 "    .quad " arity ", " label "\n.popsection\n")
                             "")
                         ".section .note.GNU-stack,\"\",%progbits\n"))))))
+
+(defn arm64-boxed-linked-entry-with-policy (form index targets prior descriptor?)
+    (arm64-boxed-linked-entry-with-root-policy form index targets prior descriptor? false))
 
 (defn arm64-boxed-linked-entry-with-state (form index targets prior)
     (arm64-boxed-linked-entry-with-policy form index targets prior true))

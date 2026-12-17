@@ -1,0 +1,73 @@
+; Mutable-root test uses the real native cell storage operations and collector.
+; Adapt only the raw word intrinsics and the isolated owner coordinates.
+(defn cr_load ((p :i64) (offset :i64)) :i64
+    (word_buffer_get (+ p offset) 0 1))
+(defn cr_store ((p :i64) (offset :i64) (value :i64)) :i64
+    (word_buffer_set (+ p offset) 0 1 value))
+(defn cr_arena ((env :i64)) :i64 (word_buffer_get env 0 2311))
+(defn cr_kind ((arena :i64) (value :i64)) :i64 (cc_kind arena 384 value))
+(defn cr_binding_control ((env :i64) (index :i64)) :i64 0)
+(defn fixture_mutable_trace () :i64 (static_word_buffer 2))
+(defn fixture_mutable_args () :i64 (static_word_buffer 4))
+
+(defn fixture_mutable_dispatch ((env :i64) (operator :i64) (selector :i64)
+                                (args :i64) (argc :i64)) :i64
+    (let ((trace (fixture_mutable_trace)) (arena (real_arena)))
+        (if (if (= env (real_env)) (= selector -1) 0)
+            (if (if (= argc 0) (= args 0) 0)
+                (if (if (= operator 20) (= (word_buffer_get trace 0 2) 0) 0)
+                    (let ((phase (word_buffer_set trace 0 2 1))) 74)
+                    (if (if (= operator 2) (= (word_buffer_get trace 0 2) 1) 0)
+                        (let ((count (real_collect 19)) (phase (word_buffer_set trace 0 2 2)))
+                            ; 41 was the original parameter value. No operand
+                            ; carries it. In raw slot mode the outer receipt
+                            ; still roots it even after the inner call re-publishes.
+                            (if (if (= count 1) (= (cc_kind arena 384 74) 17) 0)
+                                (if (word_buffer_get trace 1 2) -1048597 25)
+                                (if (= count 0) -63 -64)))
+                        -65))
+                (if (if (= operator 73)
+                        (if (= argc 2)
+                            (if (= (word_buffer_get args 0 2) 25)
+                                (if (= (word_buffer_get args 1 2) 74)
+                                    (= (word_buffer_get trace 0 2) 2) 0) 0) 0) 0)
+                    (let ((phase (word_buffer_set trace 0 2 3))) 74)
+                    -66))
+            -67)))
+
+(defn fixture_mutable_case ((env :i64) (ledger :i64) (mode :i64)) :i64
+    (let ((arena (real_arena)) (trace (fixture_mutable_trace)) (args (fixture_mutable_args)))
+        (let ((session (real_init_session env arena))
+              (tables (real_init_tables env))
+              (services (real_init_services env))
+              (slots (word_buffer_set (worker_program_console_ranges env) 0 16385 0))
+              (records (word_buffer_set (worker_program_record_reuse_table env) 0 16385 0))
+              (phase (word_buffer_set trace 0 2 0))
+              (fail (word_buffer_set trace 1 2 (= mode 2)))
+              (consumer (word_buffer_set args 0 4 73))
+              (maker (word_buffer_set args 1 4 20))
+              (collector (word_buffer_set args 2 4 2))
+              (old (word_buffer_set args 3 4 41)))
+            (let ((parent (heap_temp_ledger_push ledger env)))
+                (if (if (< 0 parent) (= (heap_temp_ledger_add ledger env parent 25) 0) 0)
+                    (let ((value (if (= mode 0) (fixture_run_mutable_raw env args)
+                                    (fixture_run_mutable_cells env args))))
+                        (if (if (= value (if (= mode 0) -63 (if (= mode 2) -1048597 74)))
+                                (if (= (word_buffer_get trace 0 2) (if (= mode 1) 3 2))
+                                    (if (= (heap_temp_ledger_state ledger env) 1)
+                                        (= (word_buffer_get ledger 1 324) 1) 0) 0) 0)
+                            (if (= mode 0)
+                                (if (= (heap_temp_ledger_pop ledger env parent) 0) 0 11)
+                                (real_drop ledger env parent arena))
+                            (if (< value 0) (if (< value -255) 19 (- 0 value)) 18)))
+                    12)))))
+
+(defn fixture_compiled_mutable_gc () :i64
+    (let ((env (real_env)) (ledger (real_ledger)))
+        (if (= (heap_temp_ledger_init ledger env) 0)
+            (let ((raw (fixture_mutable_case env ledger 0)))
+                (if (= raw 0)
+                    (let ((normal (fixture_mutable_case env ledger 1)))
+                        (if (= normal 0) (fixture_mutable_case env ledger 2) normal))
+                    raw))
+            10)))

@@ -68,6 +68,7 @@ case ${1:-} in
     --heap-compiled-safepoint-callee-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=callee; shift ;;
     --heap-compiled-safepoint-condition-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=condition; shift ;;
     --heap-compiled-safepoint-cleanup-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=cleanup; shift ;;
+    --heap-compiled-safepoint-source-mutable-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-mutable; shift ;;
     --heap-compiled-safepoint-source-values-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-values; shift ;;
     --heap-compiled-safepoint-source-values-call-only-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-values-call-only; shift ;;
     --heap-compiled-safepoint-source-let-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-let; shift ;;
@@ -83,7 +84,7 @@ case ${1:-} in
     --heap-roots-test) profile=heap-test; shift ;;
     --heap-sparse-test) profile=heap-sparse-test; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-counted-collect-unit | --heap-compiled-safepoint-{operand,callee,condition,unwind,call,cleanup,source,source-unrooted,source-binary,source-binary-indirect-only,source-let,source-let-call-only,source-values,source-values-call-only}-unit | --heap-worker-layout-test | --heap-console-scope-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-counted-collect-unit | --heap-compiled-safepoint-{operand,callee,condition,unwind,call,cleanup,source,source-unrooted,source-binary,source-binary-indirect-only,source-let,source-let-call-only,source-values,source-values-call-only,source-mutable}-unit | --heap-worker-layout-test | --heap-console-scope-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -1375,7 +1376,14 @@ elif [[ $profile == heap-compiled-safepoint-unit ]]; then
     elif [[ $safepoint_variant == cleanup ]]; then
         unit_sources+=("$root/tests/native-heap-compiled-cleanup-unit.lxs")
     elif [[ $safepoint_variant == source* ]]; then
-        unit_sources+=("$root/tests/native-heap-compiled-source-unit.lxs")
+        if [[ $safepoint_variant == source-mutable ]]; then
+            awk '/^\(defn / { keep = ($2 ~ /^fixture_source_trace_(enter|leave)$/) } keep' \
+                "$root/tests/native-heap-compiled-source-unit.lxs" > "$work/source-trace.lxs"
+            unit_sources+=("$work/source-trace.lxs" "$root/android-runtime/native-cell-record-storage.lxs"
+                          "$root/tests/native-heap-compiled-mutable-unit.lxs")
+        else
+            unit_sources+=("$root/tests/native-heap-compiled-source-unit.lxs")
+        fi
         if [[ $safepoint_variant == source-values* ]]; then
             awk '/^\(defn / { keep = ($2 ~ /^(native_require_values|native_read_car|native_read_cdr|native_map_list_size)$/) } keep' \
                 "$root/android-runtime/native_callable.lxs" > "$work/values-readers.lxs"
@@ -1386,6 +1394,8 @@ elif [[ $profile == heap-compiled-safepoint-unit ]]; then
         emit_task=emit-compiled-safepoint-call-unit
     elif [[ $safepoint_variant == cleanup ]]; then
         emit_task=emit-compiled-safepoint-cleanup-unit
+    elif [[ $safepoint_variant == source-mutable ]]; then
+        emit_task=emit-compiled-safepoint-source-mutable-unit
     elif [[ $safepoint_variant == source* ]]; then
         emit_task=emit-compiled-safepoint-source-unit
     else
