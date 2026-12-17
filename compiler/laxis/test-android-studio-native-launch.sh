@@ -1264,6 +1264,39 @@ if [[ ${1:-} == --native-decimal-reader-bits ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --retained-console-roots ]]; then
+    (( $# == 6 )) || { echo "Usage: $0 --retained-console-roots BOOTSTRAP LLVM_OBJDUMP QEMU STOCK_CLI ROOTED_CLI" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); objdump=$(realpath -- "$3"); qemu=$(realpath -- "$4")
+    stock=$(realpath -- "$5"); rooted=$(realpath -- "$6")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    window=laxis_reader_console_window_eval_original
+    "$objdump" -d --disassemble-symbols="$window" "$stock" > "$work/stock-route.lxd"
+    "$objdump" -d --disassemble-symbols="$window" "$rooted" > "$work/rooted-route.lxd"
+    "$objdump" -d --disassemble-symbols=laxis_worker_console_eval_rooted "$rooted" > "$work/rooted-entry.lxd"
+    grep -Eq 'bl[[:space:]].*<laxis_worker_console_eval>' "$work/stock-route.lxd"
+    grep -Eq 'bl[[:space:]].*<laxis_worker_console_eval_rooted>' "$work/rooted-route.lxd"
+    grep -Eq 'bl[[:space:]].*<laxis_aot_studio_retained_console_eval>' "$work/rooted-entry.lxd"
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" \
+        "$root/tests/native-named-project-workspace-unit.lxs" \
+        "$root/tests/native-condition-editor-run.lxs" \
+        "$root/tests/native-retained-console-roots.lxs" > "$work/verify.lxs"
+    for variant in stock rooted; do
+        cli=${!variant}
+        mkdir "$work/$variant"
+        timeout 120 "$qemu" "$cli" studio-request "$work/$variant" panel Console '' \
+            eval '(do (def rooted-base 40) rooted-base)' '' \
+            eval '(+ rooted-base (* 1 2))' '' \
+            eval '(map - 10 _ (list 1 2))' '' \
+            eval '(list (do (set rooted-base (+ rooted-base 1)) 11) missing-root-operand)' '' \
+            eval '(+ rooted-base 3)' '' \
+            eval '(collect)' '' \
+            eval '(+ rooted-base 4)' '' > "$work/$variant/reply.lxd"
+        "$bootstrap" call-task "$work/verify.lxs" verify-retained-console-roots "$work/$variant/reply.lxd"
+    done
+    exit 0
+fi
 if [[ ${1:-} == --stock-console-heap-diagnostics ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --stock-console-heap-diagnostics BOOTSTRAP QEMU CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
