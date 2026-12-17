@@ -57,11 +57,6 @@
     (+ (+ arena (* 8 (+ 4 (* 4 (worker_program_slots)))))
         (cc_field arena (circular_session_words arena) ref 1)))
 
-(defn fixture_boot_trace_enter ((env :i64) (frame :i64) (name :i64) (length :i64)) :i64
-    (word_buffer_set frame 0 1 761))
-(defn fixture_boot_trace_leave ((env :i64) (frame :i64) (value :i64)) :i64
-    (if (= (word_buffer_get frame 0 1) 761) value -61))
-
 (defn fixture_boot_check ((env :i64) (value :i64)) :i64
     (let ((arena (circular_session_arena env)))
         (let ((aw (circular_session_words arena)))
@@ -70,7 +65,8 @@
                         (if (= (cc_field arena aw 4 1) 42)
                             (= (cc_field arena aw value 2) 7) 0) 0)
                     (if (if (= (cc_kind arena aw 7) 3) (= (cc_field arena aw 7 1) 0) 0)
-                        (if (= (word_buffer_get (worker_program_heap_collect_context env) 0 3) 0) 0 76)
+                        (if (if (= (word_buffer_get (worker_program_heap_collect_context env) 0 3) 0)
+                               (= (stack_trace_frame env) 0) 0) 0 76)
                         75)
                     74)
                 (if (< value 0) (- 0 value) 73)))))
@@ -92,10 +88,23 @@
                 77)
             88)))
 
+(defn fixture_boot_handler_refuses ((ui :i64) (env :i64)
+                                    (session :i64) (args :i64)) :i64
+    (if (= (word_buffer_set env 2308 2311 1) 0)
+        (let ((result (worker_console_collect_request ui env session args)))
+            (if (= (word_buffer_set env 2308 2311 0) 0)
+                (if (= result -50)
+                    (if (= (word_buffer_get (worker_program_heap_collect_context env) 0 3) 0)
+                        (= (stack_trace_frame env) 0) 0)
+                    0)
+                0))
+        0))
+
 (defn fixture_boot_requests ((ui :i64) (env :i64)) :i64
     (let ((args (static_word_buffer 1)))
         (let ((written (word_buffer_set args 0 1 4)) (session 3))
-            (if (= (worker_console_collect_request ui env 4 args) -50)
+            (if (if (= (worker_console_collect_request ui env 4 args) -50)
+                    (fixture_boot_handler_refuses ui env session args) 0)
                 (let ((value (worker_console_collect_request ui env session args)))
                     (let ((check (fixture_boot_check env value)))
                         (if (= check 0)

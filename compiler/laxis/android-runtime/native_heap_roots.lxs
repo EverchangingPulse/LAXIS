@@ -376,13 +376,14 @@
 ; never from a guest argument. The interpreter timer/event state is reached
 ; through this session and its frame; role-4 native callbacks are separate.
 ; Successful capture is inventory only, not permission to reuse a slot.
-(defn native_heap_capture_console_roots ((env :i64) (aw :i64) (session :i64)
-                                        (out :i64) (ow :i64)) :i64
+(defn heap_console_capture_at_boundary ((env :i64) (aw :i64) (session :i64)
+                                        (out :i64) (ow :i64)
+                                     (published_safepoint :i64)) :i64
     (if (if (word_buffer_valid out ow) (heap_roots_span env 2311 out ow) 0)
         (let ((arena (word_buffer_get env 0 2311)) (service (word_buffer_get env 14 2311)))
             (if (if (cc_arena_ok arena aw) (heap_mark_disjoint arena aw out ow) 0)
                 (if (if (= (word_buffer_get env 9 2311) 0)
-                        (if (= (word_buffer_get env 2307 2311) 0)
+                        (if (if (= (word_buffer_get env 2307 2311) 0) 1 published_safepoint)
                             (= (word_buffer_get env 2308 2311) 0) 0) 0)
                     (if (if (heap_roots_span service 25 out ow)
                             (if (= (word_buffer_get service 15 25) 4)
@@ -396,6 +397,10 @@
                     -50)
                 -53))
         -53))
+
+(defn native_heap_capture_console_roots ((env :i64) (aw :i64) (session :i64)
+                                        (out :i64) (ow :i64)) :i64
+    (heap_console_capture_at_boundary env aw session out ow 0))
 
 ; The native interner scans every occupied slot, including unbound symbols.
 ; Include them before marking so their scope links are also retained.
@@ -432,13 +437,14 @@
                     (heap_console_add_temporary_roots arena aw roots rw temporary count (+ at 1))
                     -52)))))
 
-(defn native_heap_console_mark_with_temporaries ((env :i64) (aw :i64) (session :i64)
+(defn heap_console_mark_at_boundary ((env :i64) (aw :i64) (session :i64)
                                                  (scratch :i64) (sw :i64)
-                                                 (temporary :i64) (count :i64)) :i64
+                                                 (temporary :i64) (count :i64)
+                                        (published_safepoint :i64)) :i64
     (if (if (= count 0) (= temporary 0)
             (if (if (< 0 count) (< count 257) 0)
                 (heap_roots_span temporary count scratch sw) 0))
-        (let ((roots (native_heap_capture_console_roots env aw session scratch sw)))
+        (let ((roots (heap_console_capture_at_boundary env aw session scratch sw published_safepoint)))
             (if (< roots 0) roots
                 (let ((arena (word_buffer_get env 0 2311)) (used (- roots 1))
                       (marks (+ scratch (* roots 8))) (mw (- sw roots)))
@@ -450,6 +456,11 @@
                                         (let ((live (native_heap_mark_root_bitmap arena aw scratch roots marks mw)))
                                             (if (< live 0) live roots))))))))))
         -52))
+
+(defn native_heap_console_mark_with_temporaries ((env :i64) (aw :i64) (session :i64)
+                                                 (scratch :i64) (sw :i64)
+                                                 (temporary :i64) (count :i64)) :i64
+    (heap_console_mark_at_boundary env aw session scratch sw temporary count 0))
 
 (defn native_heap_console_marked_words ((env :i64) (aw :i64) (session :i64)
                                        (scratch :i64) (sw :i64)) :i64

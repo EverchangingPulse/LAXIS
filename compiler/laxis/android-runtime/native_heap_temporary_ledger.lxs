@@ -80,12 +80,23 @@
 
 ; This is still only a mark snapshot. The caller must establish that
 ; all live boxed temporaries, not just the registered ones, are represented.
-(defn heap_temp_ledger_mark_console ((ledger :i64) (owner :i64) (aw :i64)
-                                    (session :i64) (scratch :i64) (sw :i64)) :i64
+(defn heap_temp_ledger_mark_boundary ((ledger :i64) (owner :i64) (aw :i64)
+                                      (session :i64) (scratch :i64) (sw :i64)
+                                      (token :i64)) :i64
     (let ((state (heap_temp_ledger_state ledger owner)) (words (heap_temp_ledger_words)))
         (if (< state 0) state
             (if (heap_roots_span ledger words scratch sw)
-                (let ((count (word_buffer_get ledger 1 words)))
-                    (native_heap_console_mark_with_temporaries owner aw session scratch sw
-                        (if (= count 0) 0 (heap_temp_ledger_handles ledger)) count))
+                (if (if (= token 0) 1 (< 0 (heap_temp_ledger_top ledger owner token)))
+                    (let ((count (word_buffer_get ledger 1 words)))
+                        ; The typed caller published boxed roots. Trace records
+                        ; contain only metadata, not interpreter values. Never
+                        ; traverse their pointers or waive the handler guard.
+                        (heap_console_mark_at_boundary owner aw session scratch sw
+                            (if (= count 0) 0 (heap_temp_ledger_handles ledger)) count
+                            (< 0 token)))
+                    -50)
                 -52))))
+
+(defn heap_temp_ledger_mark_console ((ledger :i64) (owner :i64) (aw :i64)
+                                    (session :i64) (scratch :i64) (sw :i64)) :i64
+    (heap_temp_ledger_mark_boundary ledger owner aw session scratch sw 0))

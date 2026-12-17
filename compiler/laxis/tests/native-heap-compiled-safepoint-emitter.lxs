@@ -366,9 +366,7 @@
                 (arm64-worker-reservation-lock-abi)
                 ".global laxis_fixture_binding_load\nlaxis_fixture_binding_load:\n    ldr x0,[x0]\n    ret\n"
                 ".global laxis_fixture_binding_store\nlaxis_fixture_binding_store:\n    str x1,[x0]\n    mov x0,#0\n    ret\n"
-                ".global laxis_native_trace_enter\n.set laxis_native_trace_enter,laxis_reader_fixture_boot_trace_enter\n"
-                ".global laxis_native_trace_leave\n.set laxis_native_trace_leave,laxis_reader_fixture_boot_trace_leave\n"
-                ".global laxis_reader_stack_trace_enter\n.set laxis_reader_stack_trace_enter,laxis_reader_fixture_boot_trace_enter\n"
-                ".global laxis_reader_stack_trace_leave\n.set laxis_reader_stack_trace_leave,laxis_reader_fixture_boot_trace_leave\n"
+                ".global laxis_native_trace_enter\n.set laxis_native_trace_enter,laxis_reader_stack_trace_enter\n"
+                ".global laxis_native_trace_leave\n.set laxis_native_trace_leave,laxis_reader_stack_trace_leave\n"
                 ".global laxis_native_collect_safepoint\n.set laxis_native_collect_safepoint,laxis_reader_worker_console_collect_from_context\n"
                 ".global main\n.set main,laxis_reader_fixture_retained_boot_main\n")))))
