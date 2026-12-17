@@ -471,7 +471,16 @@ if [[ ${1:-} == --with-native-random ]]; then
     native_random=true
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only | --with-project-named-native-run | --with-condition-selected-run] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-stock-project-module-set] [--with-window-preview-owner] [--with-native-random] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+retained_console_roots=false
+if [[ ${1:-} == --with-retained-console-roots ]]; then
+    if [[ $joint_call_task != true || $assets == true || $project_compile_only == true || $project_named_native_run == true ]]; then
+        echo "Retained Console roots require the plain retained joint/tasks profile" >&2
+        exit 2
+    fi
+    retained_console_roots=true
+    shift
+fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only | --with-project-named-native-run | --with-condition-selected-run] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-stock-project-module-set] [--with-window-preview-owner] [--with-native-random] [--with-retained-console-roots] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 # The stock retained Console owns Window resources. Borrowed and
 # asset-enabled session families keep their existing interpreter layout.
 window_console=false
@@ -789,6 +798,7 @@ fi
     else
         printf '%s\n' '(defn launch-native-random? () false)'
     fi
+    printf '(defn launch-retained-console-roots? () %s)\n' "$retained_console_roots"
     if [[ $joint_run == true ]]; then
         printf '%s\n' '(defn launch-joint-run-bindings () (quote (("%studio-joint-run-owner-capability" 12))))'
     else
@@ -3810,6 +3820,8 @@ fi
               ("%studio-interpreter-owned-clock-capability" 12))
         (launch-owned-service-bindings)
         (if (launch-native-random?) '(("%studio-random-capability" 12)) nil)
+        (if (launch-retained-console-roots?)
+            '(("%studio-retained-heap-root-scope-capability" 12)) nil)
         (launch-bindings (launch-macro-root-seeds macro-forms))
         (map (fn (name) (list (text+ name) 11)) (launch-promise-root-names))))
 
@@ -3882,10 +3894,17 @@ fi
     (let ((catalogue (append
                 (apply append
                     (map (fn (name)
-                        (if (if (launch-stock-project-module-set?)
+                        (cond
+                            ((if (launch-stock-project-module-set?)
                                 (eq? name '%li-compiled-load-call) false)
-                            (list 'laxis-interpreter-install-compiled-load name)
-                            (list name)))
+                                (list 'laxis-interpreter-install-compiled-load name))
+                            ((if (launch-retained-console-roots?)
+                                (eq? name 'laxis-interpreter-eval) false)
+                                (list name 'laxis-interpreter-with-root-scopes))
+                            ((if (launch-retained-console-roots?)
+                                (eq? name 'studio-runtime-eval-session) false)
+                                (list name 'studio-runtime-eval-rooted-session))
+                            (else (list name))))
                         (read (read-text-file "studio-runtime-worker.lxd"))))
                 (if (launch-native-random?) '(studio-runtime-random-binding) nil)
                 '(studio-runtime-open-checkpoint-session)
@@ -3930,6 +3949,9 @@ fi
                             "")
                         (launch-runtime-export 'studio-runtime-eval-session
                             "laxis_aot_studio_console_eval" (car emitted))
+                        (if (launch-retained-console-roots?)
+                            (launch-runtime-export 'studio-runtime-eval-rooted-session
+                                "laxis_aot_studio_retained_console_eval" (car emitted)) "")
                         (launch-runtime-export 'studio-runtime-watch-session
                             "laxis_aot_studio_debug_watch_frame" (car emitted))
                         (launch-runtime-export 'studio-runtime-expand-session
@@ -4491,7 +4513,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                    ".type laxis_window_preview_worker_v1,%object\nlaxis_window_preview_worker_v1:\n"
                    "    .byte 1\n.size laxis_window_preview_worker_v1, .-laxis_window_preview_worker_v1\n.popsection\n"
                    (arm64-studio-window-preview-ingress-shims 'plain-joint-tasks)) "")
-        (arm64-worker-platform-assembly)
+        (arm64-worker-platform-assembly (launch-retained-console-roots?))
         (launch-mixed-worker-platform)
         (launch-worker-typed-block
             (let ((stock (launch-worker-console-asset-layout

@@ -9,13 +9,29 @@ w=$(mktemp -d)
 trap 'rm -rf -- "$w"' EXIT
 cd "$w"
 cp "$root/android-runtime/studio_boxed_selection_catalogue.lxd" boxed-selection.lxd
+cp "$root/android-runtime/studio_runtime_worker.lxs" studio-runtime-worker.lxs
 {
     for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
         standalone-reader-backend closed-source-units closed-callbacks closed-startup closed-boxed-startup; do
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
+    cat "$root/android-runtime/arm64_worker_platform.lxs"
     cat <<'LXS'
+(defn check-retained-console-gateway (mode)
+    (let ((forms (read (text+ "(" (read-text-file "studio-runtime-worker.lxs") "\n)")))
+          (capability '("%studio-retained-heap-root-scope-capability" 12)))
+        (if (eq? mode "ordinary")
+            (list true (arm64-worker-platform-assembly false))
+            (list true
+                (text+ (arm64-worker-platform-assembly true)
+                    (arm64-boxed-linked-entry-with-state
+                        (arm64-boxed-entry-definition forms "studio-runtime-eval-rooted-session" nil)
+                        71 '((laxis-interpreter-with-root-scopes 3 72 nil)
+                             (studio-runtime-eval-session 2 73 nil))
+                        (if (eq? mode "enabled")
+                            (list '("%studio-workspace-capability" 12) capability)
+                            '(("%studio-workspace-capability" 12)))))))))
 (defn check-retained-root-emitter-catalogue (ignored)
     (let ((names (read (read-text-file "boxed-selection.lxd"))))
         (arm64-require (arm64-control-name-member? 'arm64-boxed-retained-root-operation names)
@@ -77,3 +93,17 @@ if "$bootstrap" call-task "$w/compiler.lxs" check-retained-root-emitter-catalogu
     echo 'Unexpected acceptance of an incomplete embedded compiler catalogue' >&2; exit 1
 fi
 grep -Fq "Studio's embedded compiler is missing retained-root operation selection" rejected
+
+"$bootstrap" call-task "$w/compiler.lxs" check-retained-console-gateway ordinary > ordinary.S
+"$bootstrap" call-task "$w/compiler.lxs" check-retained-console-gateway enabled > enabled.S
+grep -Fq 'bl laxis_aot_studio_console_eval' ordinary.S
+! grep -Fq 'laxis_aot_studio_retained_console_eval' ordinary.S
+grep -Fq 'bl laxis_aot_studio_retained_console_eval' enabled.S
+for op in admit boxed_begin boxed_add boxed_end; do
+    grep -Fq "bl laxis_reader_worker_console_heap_roots_$op" enabled.S
+done
+if "$bootstrap" call-task "$w/compiler.lxs" check-retained-console-gateway denied > rejected 2>&1; then
+    echo 'Unexpected native Console gateway acceptance without build capability' >&2; exit 1
+fi
+grep -Fq 'Root scope requires the private retained Console profile' rejected
+echo 'PASS: only the explicit retained Console profile enters the native root gateway'
