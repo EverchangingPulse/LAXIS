@@ -1,0 +1,56 @@
+; [phase, fail?]. Strict phase checks detect missing, repeated or reordered
+; operator/operand evaluation and an invocation after a failed operand.
+(defn fixture_call_trace () :i64 (static_word_buffer 2))
+(defn fixture_call_step ((before :i64) (after :i64) (value :i64)) :i64
+    (let ((trace (fixture_call_trace)))
+        (if (= (word_buffer_get trace 0 2) before)
+            (if (= (word_buffer_set trace 0 2 after) 0) value -61)
+            -62)))
+
+(defn fixture_call_operator () :i64 (fixture_call_step 0 1 73))
+(defn fixture_call_first () :i64 (fixture_call_step 1 2 74))
+(defn fixture_call_collect () :i64
+    (if (= (fixture_call_step 2 3 0) 0)
+        (let ((count (real_collect 19)) (arena (real_arena)))
+            (if (if (= count 1) (= (word_buffer_get arena 0 384) 89) 0)
+                (if (= (word_buffer_get (fixture_call_trace) 1 2) 1) -1048597 25)
+                -63))
+        -62))
+
+(defn fixture_call_invoke ((owner :i64) (operator :i64) (selector :i64)
+                          (argv :i64) (argc :i64)) :i64
+    (if (if (= owner (real_env))
+            (if (= operator 73) (if (= selector -1) (= argc 2) 0) 0) 0)
+        (if (if (= (word_buffer_get argv 0 2) 74)
+                (= (word_buffer_get argv 1 2) 25) 0)
+            (fixture_call_step 3 4 74) -64)
+        -65))
+
+(defn fixture_compiled_call_case ((env :i64) (ledger :i64) (fail :i64)) :i64
+    (let ((arena (real_arena)) (trace (fixture_call_trace)))
+        (let ((session (real_init_session env arena))
+              (tables (real_init_tables env))
+              (services (real_init_services env))
+              (slots (word_buffer_set (worker_program_console_ranges env) 0 16385 0))
+              (records (word_buffer_set (worker_program_record_reuse_table env) 0 16385 0))
+              (phase (word_buffer_set trace 0 2 0))
+              (mode (word_buffer_set trace 1 2 fail)))
+            (if (= (heap_temp_ledger_state ledger env) 0)
+                (let ((parent (heap_temp_ledger_push ledger env)))
+                    (if (if (< 0 parent) (= (heap_temp_ledger_add ledger env parent 25) 0) 0)
+                        (let ((outcome (fixture_run_rooted_call ledger env)))
+                            (if (= outcome (if fail -1048597 74))
+                                (if (if (= (word_buffer_get trace 0 2) (if fail 3 4))
+                                        (if (= (heap_temp_ledger_state ledger env) 1)
+                                            (= (word_buffer_get ledger 1 324) 1) 0) 0)
+                                    (real_drop ledger env parent arena) 12)
+                                (if (< outcome 0) (- 0 outcome) 13)))
+                        11))
+                10))))
+
+(defn fixture_compiled_call () :i64
+    (let ((env (real_env)) (ledger (real_ledger)))
+        (if (= (heap_temp_ledger_init ledger env) 0)
+            (let ((normal (fixture_compiled_call_case env ledger 0)))
+                (if (= normal 0) (fixture_compiled_call_case env ledger 1) normal))
+            9)))

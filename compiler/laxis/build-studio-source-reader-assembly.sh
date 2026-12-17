@@ -67,13 +67,14 @@ case ${1:-} in
     --heap-compiled-safepoint-operand-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=operand; shift ;;
     --heap-compiled-safepoint-callee-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=callee; shift ;;
     --heap-compiled-safepoint-condition-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=condition; shift ;;
+    --heap-compiled-safepoint-call-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=call; shift ;;
     --heap-compiled-safepoint-unwind-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=unwind; shift ;;
     --heap-worker-layout-test) profile=heap-worker-layout-test; shift ;;
     --heap-console-scope-test) profile=heap-console-scope-test; shift ;;
     --heap-roots-test) profile=heap-test; shift ;;
     --heap-sparse-test) profile=heap-sparse-test; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-counted-collect-unit | --heap-compiled-safepoint-{operand,callee,condition,unwind}-unit | --heap-worker-layout-test | --heap-console-scope-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-counted-collect-unit | --heap-compiled-safepoint-{operand,callee,condition,unwind,call}-unit | --heap-worker-layout-test | --heap-console-scope-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -1334,8 +1335,15 @@ elif [[ $profile == heap-compiled-safepoint-unit ]]; then
     unit_sources=("$root/android-runtime/native_heap_collect_rooted.lxs" "$root/tests/native-heap-counted-collect-unit.lxs")
     if [[ $safepoint_variant == unwind ]]; then
         unit_sources+=("$root/tests/native-heap-compiled-unwind-unit.lxs")
+    elif [[ $safepoint_variant == call ]]; then
+        unit_sources+=("$root/tests/native-heap-compiled-call-unit.lxs")
     fi
-    "$bootstrap" call-task "$work/compiler.lxs" emit-compiled-safepoint-unit \
+    if [[ $safepoint_variant == call ]]; then
+        emit_task=emit-compiled-safepoint-call-unit
+    else
+        emit_task=emit-compiled-safepoint-unit
+    fi
+    "$bootstrap" call-task "$work/compiler.lxs" "$emit_task" \
         "($(cat "$root/native_circular_cons.lxs")
 )" \
         "($(cat "$root"/android-runtime/native_timer_event_layout.lxs "$root"/android-runtime/native_heap_{mark,roots,temporary_ledger}.lxs)
