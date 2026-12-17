@@ -4469,7 +4469,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                 '(%studio-compiled-console-eval %studio-native-managed-console-load
                   %studio-native-managed-console-build))) "")
         (apply text+ (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
-            '(%studio-worker-owner %studio-worker-limit %studio-worker-configure
+            '(%studio-heap-objects %studio-worker-owner %studio-worker-limit %studio-worker-configure
               %studio-worker-stats %studio-worker-run-batch %studio-worker-run-checkpoint-batch
               %studio-program-run %studio-owned-console-eval
               %studio-owned-console-retire

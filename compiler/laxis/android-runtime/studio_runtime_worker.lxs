@@ -3,6 +3,10 @@
 ; same admission counters as the native worker transport.
 (defn studio-runtime-worker-bindings (owner)
     (list
+        (list 'heap-objects
+            (fn (arguments branch)
+                (%li-arity arguments 0)
+                (%studio-heap-objects)))
         (list 'parallel-limit
             (fn (arguments branch)
                 (if (null? arguments)

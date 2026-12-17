@@ -150,12 +150,14 @@
     (let ((used (word_buffer_get arena 0 aw))
           (ranges (worker_program_console_ranges env))
           (records (worker_program_record_reuse_table env)))
-        (let ((clear (word_buffer_set ranges 0 (worker_program_console_range_words) 0))
-              (clear_records (word_buffer_set records 0 (worker_program_record_reuse_words) 0)))
-            (if (if (if (= clear 0) (= clear_records 0) 0)
-                    (= (< used (word_div (worker_program_slots) 2)) 0) 0)
-                (let ((sw (worker_console_scratch_words)))
-                    (let ((roots (native_heap_console_marked_words env aw session scratch sw)))
+        (let ((clear (word_buffer_set ranges 0 (worker_program_console_range_words) 0)))
+            ; When no new collection runs, existing record runs are still
+            ; retired. They are either carried over or consumed by new.
+            (if (if (= clear 0) (= (< used (word_div (worker_program_slots) 2)) 0) 0)
+                (let ((clear_records (word_buffer_set records 0 (worker_program_record_reuse_words) 0))
+                      (sw (worker_console_scratch_words)))
+                    (let ((roots (if (= clear_records 0)
+                                     (native_heap_console_marked_words env aw session scratch sw) -53)))
                         ; Resource-backed or unknown graphs skip collection.
                         (if (< roots 0) 0
                             (let ((marks (+ scratch (* roots 8))) (mw (- sw roots)))
@@ -176,6 +178,31 @@
                     0)
                 0))
         0))
+
+(defn worker_console_count_records ((arena :i64) (aw :i64) (end :i64)
+                                     (at :i64) (n :i64)) :i64
+    (if (< end at) n
+        (worker_console_count_records arena aw end (+ at 1)
+            (+ n (if (= (cc_kind arena aw at) 17) 1 0)))))
+
+; Do not invoke collection or walk guest graphs during evaluation. This
+; is an allocation census; garbage not yet collected remains allocated.
+(defn worker_console_heap_objects ((env :i64) (args :i64) (argc :i64)) :i64
+    (if (= argc 0)
+        (if (word_buffer_valid env 15)
+            (let ((arena (word_buffer_get env 0 15)))
+                (let ((aw (circular_session_words arena)))
+                    (if (cc_arena_ok arena aw)
+                        (let ((active (worker_console_count_records arena aw
+                                      (word_buffer_get arena 0 aw) 1 0))
+                              (retired (if (= (worker_console_allocation_ranges env arena) 0) 0
+                                         (word_buffer_get (worker_program_record_reuse_table env)
+                                             0 (worker_program_record_reuse_words)))))
+                            (if (if (< retired 0) 0 (= (< active retired) 0))
+                                (cc_box_scalar arena aw 3 (- active retired)) -52))
+                        -52)))
+            -52)
+        -51))
 
 (defn worker_console_match_record_run ((arena :i64) (aw :i64) (rows :i64)
                                        (rw :i64) (i :i64) (type :i64) (fields :i64)) :i64

@@ -56,3 +56,14 @@
         (assert-equal true (condition-editor-ends-with? (condition-editor-console (at rows 1)) "\n5\n"))
         (assert-equal true (condition-editor-ends-with? (condition-editor-console (at rows 2)) "\n42\n"))
         (list true "Stock Console: retained object and closure cycle survives the next request")))
+
+(defn verify-stock-console-heap-diagnostics (reply)
+    (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
+        (assert-equal 4 (length rows))
+        (let ((index 1))
+            (loop (< index (length rows))
+                (do
+                    (assert-equal true (condition-editor-ends-with?
+                        (condition-editor-console (at rows index)) "\ntrue\n"))
+                    (set index (+ index 1)))))
+        (list true "Stock Console: heap-objects reports allocations and rejects extra arguments")))
