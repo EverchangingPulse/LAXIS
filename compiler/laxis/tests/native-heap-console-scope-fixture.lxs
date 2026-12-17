@@ -1,0 +1,52 @@
+; Assemble the actual retained-owner ABI and arena validity checks. The
+; synthetic session is deliberately not a guest or Android entry point.
+(defn checkpoint_batch_retry ((slot :i64) (env :i64)) :i64 0)
+
+(defn fixture_scope_prepare ((child :i64)) :i64
+    (let ((prefix (worker_program_session child)) (arena (worker_child_arena child)))
+        (let ((owner (word_buffer_set child 14 2311 prefix))
+              (back (word_buffer_set prefix 2 25 child))
+              (role (word_buffer_set prefix 15 25 4))
+              (home (word_buffer_set child 0 1 arena))
+              (used (word_buffer_set arena 0 12 2))
+              (limit (word_buffer_set arena 1 12 2))
+              (session_kind (word_buffer_set arena 4 12 2))
+              (value_kind (word_buffer_set arena 8 12 3)))
+            (heap_temp_ledger_init (worker_program_heap_temporary_ledger child) child))))
+
+(defn fixture_scope_ready ((child :i64) (other :i64)) :i64
+    (let ((session (word_buffer_set (worker_console_session_slot child) 0 1 1)))
+        (let ((outer (worker_console_heap_roots_begin child)))
+            (if (< 0 outer)
+                (if (= (worker_console_heap_roots_add child outer 0) 0)
+                    (if (= (worker_console_heap_roots_add child outer 2) 0)
+                        (let ((inner (worker_console_heap_roots_begin child)))
+                            (if (< outer inner)
+                                (if (= (worker_console_heap_roots_end child outer) -50)
+                                    (if (= (worker_console_heap_roots_add child inner 3) -52)
+                                        (if (= (worker_console_heap_roots_add child inner -3) -52)
+                                            (if (= (worker_console_heap_roots_end other inner) -50)
+                                                (if (= (worker_console_heap_roots_end child inner) 0)
+                                                    (if (= (worker_console_heap_roots_end child outer) 0)
+                                                        (if (= (worker_console_heap_roots_add child outer 2) -50) 0 95)
+                                                        94) 93) 92) 91) 90) 89) 88))
+                        87) 86) 85))))
+
+(defn fixture_scope_compare_workers ((child :i64) (other :i64)) :i64
+    (if (= (fixture_scope_prepare child) 0)
+        (if (= (fixture_scope_prepare other) 0)
+            (if (= (worker_console_heap_roots_begin child) -50)
+                (let ((wrong (word_buffer_set (worker_console_session_slot child) 0 1 2)))
+                    (if (= (worker_console_heap_roots_begin child) -52)
+                        (fixture_scope_ready child other) 84))
+                83) 82) 81))
+
+(defn fixture_console_heap_scope () :i64
+    (let ((child (worker_program_allocate)))
+        (if (< 0 child)
+            (let ((other (worker_program_allocate)))
+                (let ((status (if (< 0 other) (fixture_scope_compare_workers child other) 80)))
+                    (let ((one (worker_program_close child))
+                          (two (if (< 0 other) (worker_program_close other) 0)))
+                        (if (if (= one 0) (= two 0) 0) status 96))))
+            79)))

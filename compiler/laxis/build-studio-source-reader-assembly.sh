@@ -64,10 +64,11 @@ case ${1:-} in
     --workspace-enumeration) profile=workspace-enumeration; shift ;;
     --heap-live-owner-test) profile=heap-live-test; shift ;;
     --heap-worker-layout-test) profile=heap-worker-layout-test; shift ;;
+    --heap-console-scope-test) profile=heap-console-scope-test; shift ;;
     --heap-roots-test) profile=heap-test; shift ;;
     --heap-sparse-test) profile=heap-sparse-test; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-worker-layout-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-worker-layout-test | --heap-console-scope-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -1003,6 +1004,28 @@ cd "$work"
               (worker_platform_map 6 "mmap") (worker_platform_unmap 2 "munmap")))
             "\n.text\n.global main\n.set main,laxis_reader_fixture_worker_heap_suite\n")))
 
+(defn heap-console-scope-support (forms)
+    (append
+        (filter (fn (form) (not (arm64-control-name-member? (at form 1)
+            '(worker_console_start_reserved worker_console_init_heap_ledger))))
+            (heap-worker-layout-support forms))
+        (filter (fn (form) (arm64-control-name-member? (at form 1)
+            '(worker_console_heap_roots_ledger worker_console_heap_roots_begin
+              worker_console_heap_roots_add worker_console_heap_roots_end
+              circular_session_arena circular_session_words cc_arena_ok cc_handle_ok
+              cc_kind heap_temp_ledger_state heap_temp_ledger_handles
+              heap_temp_ledger_frame heap_temp_ledger_push heap_temp_ledger_top
+              heap_temp_ledger_add heap_temp_ledger_pop)))
+            forms)))
+
+(defn emit-heap-console-scope-test (worker ledger src)
+    (list true (text+ (arm64-standalone-reader-unit
+            (append (heap-console-scope-support (read worker))
+                    (heap-console-scope-support (read ledger)) (read src))
+            '((native_buffer_capability 0 "")
+              (worker_platform_map 6 "mmap") (worker_platform_unmap 2 "munmap")))
+            "\n.text\n.global main\n.set main,laxis_reader_fixture_console_heap_scope\n")))
+
 (defn emit-heap-sparse-test (support src)
     (list true (arm64-standalone-reader-unit
         (append (heap-test-support (read support)) (read src))
@@ -1298,6 +1321,11 @@ elif [[ $profile == heap-worker-layout-test ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-heap-worker-layout-test "($(cat "$root"/android-runtime/native_worker_{environment,program,mixed_retention}.lxs "$root/android-runtime/native_studio_console_owner.lxs")
 )" "($(cat "$root/android-runtime/native_heap_temporary_ledger.lxs")
 )" "($(cat "$root/tests/native-heap-worker-layout-fixture.lxs")
+)" > generated.S
+elif [[ $profile == heap-console-scope-test ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-heap-console-scope-test "($(cat "$root"/android-runtime/native_worker_{environment,program,mixed_retention}.lxs "$root/android-runtime/native_studio_console_owner.lxs" "$root/android-runtime/native_circular_cons_calls.lxs" "$root/native_circular_cons.lxs")
+)" "($(cat "$root/android-runtime/native_heap_temporary_ledger.lxs")
+)" "($(cat "$root/tests/native-heap-console-scope-fixture.lxs")
 )" > generated.S
 elif [[ $profile == heap-test ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-heap-roots-test "($(cat "$root/native_circular_cons.lxs")

@@ -45,6 +45,43 @@
                                             (worker_console_abort_start ui -53))
                                         (worker_console_abort_start ui -53)))))))))))
 
+; Private native-call ABI. Callers hold the retained Console owner lock,
+; supply that exact mapped child, and pass boxed values from its arena.
+; The session and ledger checks do not authorize a pointer from guest code.
+(defn worker_console_heap_roots_ledger ((child :i64)) :i64
+    (if (if (< 0 child) (worker_mixed_role child) 0)
+        (let ((session (word_buffer_get (worker_console_session_slot child) 0 1))
+              (arena (circular_session_arena child))
+              (ledger (worker_program_heap_temporary_ledger child)))
+            (if (< 0 session)
+                (if (= arena (worker_child_arena child))
+                    (let ((words (circular_session_words arena)))
+                        (if (if (cc_arena_ok arena words) (= (cc_kind arena words session) 2) 0)
+                            ledger -52))
+                    -52)
+                -50))
+        -50))
+
+(defn worker_console_heap_roots_begin ((child :i64)) :i64
+    (let ((ledger (worker_console_heap_roots_ledger child)))
+        (if (< ledger 0) ledger (heap_temp_ledger_push ledger child))))
+
+(defn worker_console_heap_roots_add ((child :i64) (token :i64) (value :i64)) :i64
+    (let ((ledger (worker_console_heap_roots_ledger child)))
+        (if (< ledger 0) ledger
+            (let ((top (heap_temp_ledger_top ledger child token)))
+                (if (< top 0) top
+                    (let ((arena (circular_session_arena child)))
+                        (let ((kind (cc_kind arena (circular_session_words arena) value)))
+                            (if (if (= value 0) 1
+                                    (if (< 0 kind) (if (= kind 18) 0 (if (= kind 27) 0 1)) 0))
+                                (heap_temp_ledger_add ledger child token value)
+                                -52))))))))
+
+(defn worker_console_heap_roots_end ((child :i64) (token :i64)) :i64
+    (let ((ledger (worker_console_heap_roots_ledger child)))
+        (if (< ledger 0) ledger (heap_temp_ledger_pop ledger child token))))
+
 (defn worker_console_start ((ui :i64) (slot :i64) (provider :i64)
                             (memo :i64) (mw :i64)) :i64
     (let ((roots (worker_console_get_roots ui provider)))
