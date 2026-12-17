@@ -41,3 +41,7 @@
 (defn verify-stock-editor-dictionary-suite (reply)
     (verify-stock-editor-results reply '("(true 1 23)" "(23 42 17)" "(true true false)" "99")
         "Stock Editor Run: native dictionary inspection, immutable updates and pair construction"))
+
+(defn verify-stock-editor-line-index (reply)
+    (verify-stock-editor-results reply '("(true 2 \"α\" \"β\")" "0")
+        "Stock Editor Run: compiled line indexes preserve Unicode and CRLF boundaries"))

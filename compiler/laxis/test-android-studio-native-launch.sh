@@ -1264,7 +1264,7 @@ if [[ ${1:-} == --native-decimal-reader-bits ]]; then
     exit 0
 fi
 
-if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionary-lookup || ${1:-} == --stock-editor-single-map || ${1:-} == --stock-editor-zip-map || ${1:-} == --stock-editor-partial-list-map || ${1:-} == --stock-editor-partial-array-map || ${1:-} == --stock-editor-standard-lists || ${1:-} == --stock-editor-dictionary-suite ]]; then
+if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionary-lookup || ${1:-} == --stock-editor-single-map || ${1:-} == --stock-editor-zip-map || ${1:-} == --stock-editor-partial-list-map || ${1:-} == --stock-editor-partial-array-map || ${1:-} == --stock-editor-standard-lists || ${1:-} == --stock-editor-dictionary-suite || ${1:-} == --stock-editor-line-index ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --stock-editor-list-access LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
@@ -1312,6 +1312,10 @@ if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionar
             '(let ((old (dictionary 2 23))) (let ((new (dictionary-set old 2 42))) (list (dictionary-get old 2) (dictionary-get new 2) (dictionary-get (dictionary-remove new 2) 2 17))))'
             '(let ((d (dictionary 2 nil))) (list (dictionary-contains? d 2) (null? (dictionary-get d 2 17)) (dictionary-contains? d 3)))'
             '(dictionary-get (dictionary-from-pairs (list (cons 4 99))) 4)')
+    elif [[ $1 == --stock-editor-line-index ]]; then
+        verifier=verify-stock-editor-line-index
+        expressions=('(let ((i (text-line-index "α\r\nβ\n"))) (list (text-line-index? i) (text-line-count i) (text-line-at i 1) (text-line-at i 2)))'
+            '(text-line-count (text-line-index ""))')
     else
         verifier=verify-stock-editor-list-access
         expressions=('(at (list 8 9) 1)' '(car (list 8 9))' '(cdr (list 8 9))'

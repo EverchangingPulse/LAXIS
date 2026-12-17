@@ -86,7 +86,11 @@
       ("laxis_reader_dictionary_session_predicate" 3 79)
       ("laxis_reader_dictionary_session_size" 3 80)
       ("laxis_reader_dictionary_session_items" 3 81)
-      ("laxis_reader_dictionary_session_remove" 3 82)))
+      ("laxis_reader_dictionary_session_remove" 3 82)
+      ("laxis_reader_native_text_line_index" 2 83)
+      ("laxis_reader_native_text_line_index_p" 2 84)
+      ("laxis_reader_native_text_line_count" 2 85)
+      ("laxis_reader_native_text_line_at" 3 86)))
 
 (defn arm64-restart-find-import (name remaining)
     (if (null? remaining) nil

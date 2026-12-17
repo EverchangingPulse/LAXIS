@@ -527,14 +527,19 @@
             after ":\n")))
 
 (defn arm64-boxed-bytes-call (bytes label callee end)
-    (text+ "    ldr x0, [x29, #16]\n"
-        (if (null? bytes) "    mov x1, #0\n"
-            (text+ "    adrp x1, " label "\n    add x1, x1, :lo12:" label "\n"))
-        "    mov x2, #" (length bytes) "\n    bl " callee "\n"
-        (arm64-boxed-branch-error end)
-        (if (null? bytes) ""
-            (text+ ".pushsection .rodata,\"a\",%progbits\n" label ":\n"
-                (arm64-startup-emit-bytes bytes) ".popsection\n"))))
+    ; A zero-length text still needs an address inside the sealed RO span.
+    ; The anchor does not become part of the text.
+    (let ((data (if (null? bytes)
+                    (if (eq? callee "laxis_native_startup_literal_text") '(0) nil)
+                    bytes)))
+        (text+ "    ldr x0, [x29, #16]\n"
+            (if (null? data) "    mov x1, #0\n"
+                (text+ "    adrp x1, " label "\n    add x1, x1, :lo12:" label "\n"))
+            "    mov x2, #" (length bytes) "\n    bl " callee "\n"
+            (arm64-boxed-branch-error end)
+            (if (null? data) ""
+                (text+ ".pushsection .rodata,\"a\",%progbits\n" label ":\n"
+                    (arm64-startup-emit-bytes data) ".popsection\n")))))
 
 ; Preserve either the protected value or its encoded failure. Restoring
 ; sp drops spills from a failed call. A cleanup failure supersedes it.

@@ -1663,6 +1663,39 @@ if [[ ${1:-} == --verify-native-float-literal ]]; then
     printf '%s\n' 'PASS: saved ARM64 uses the exact binary64 literal and rejects stale source'
     exit 0
 fi
+if [[ ${1:-} == --verify-native-line-index-cli ]]; then
+    (( $# == 3 )) || { echo 'Usage: --verify-native-line-index-cli CLI QEMU' >&2; exit 2; }
+    runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/temporary"
+    export TMPDIR="$work/temporary"
+    cd "$work"
+    check_line_index() {
+        local name="$1" source="$2" expected="$3" actual
+        printf '%s\n' "$source" > "$name.lxs"
+        timeout 35 "${runner[@]}" compile-native "$name.lxs" "$name.lxc"
+        actual=$(timeout 35 "${runner[@]}" run-compiled "$name.lxs" "$name.lxc")
+        [[ $actual == "$expected" ]] || {
+            printf 'Line index %s: expected %s, got %s\n' "$name" "$expected" "$actual" >&2
+            exit 1
+        }
+    }
+    check_line_index count '(let ((i (text-line-index "α\r\nβ\n"))) (list (text-line-index? i) (text-line-count i)))' '[true,2]'
+    check_line_index first '(text-line-at (text-line-index "α\r\nβ\n") 1)' '"α"'
+    check_line_index second '(text-line-at (text-line-index "α\r\nβ\n") 2)' '"β"'
+    check_line_index empty '(text-line-count (text-line-index ""))' 0
+    check_line_index other '(text-line-index? 42)' false
+    for line in 0 3; do
+        printf '(text-line-at (text-line-index "a\\nb") %s)\n' "$line" > "outside-$line.lxs"
+        timeout 35 "${runner[@]}" compile-native "outside-$line.lxs" "outside-$line.lxc"
+        status=0
+        timeout 35 "${runner[@]}" run-compiled "outside-$line.lxs" "outside-$line.lxc" > refused.out 2> refused.err || status=$?
+        [[ $status == 1 && ! -s refused.out && -s refused.err ]]
+    done
+    printf '%s\n' 'PASS: compiled line indexes preserve one-based Unicode lookup, CRLF and bounds'
+    exit 0
+fi
 if [[ ${1:-} == --verify-native-dictionary-suite-cli ]]; then
     (( $# == 3 )) || { echo 'Usage: --verify-native-dictionary-suite-cli CLI QEMU' >&2; exit 2; }
     runner=("$(realpath -- "$3")" "$(realpath -- "$2")")
