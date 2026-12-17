@@ -68,6 +68,7 @@ case ${1:-} in
     --heap-compiled-safepoint-callee-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=callee; shift ;;
     --heap-compiled-safepoint-condition-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=condition; shift ;;
     --heap-compiled-safepoint-cleanup-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=cleanup; shift ;;
+    --heap-compiled-safepoint-source-guarded-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-guarded; shift ;;
     --heap-compiled-safepoint-source-mutable-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-mutable; shift ;;
     --heap-compiled-safepoint-source-values-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-values; shift ;;
     --heap-compiled-safepoint-source-values-call-only-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-values-call-only; shift ;;
@@ -84,7 +85,7 @@ case ${1:-} in
     --heap-roots-test) profile=heap-test; shift ;;
     --heap-sparse-test) profile=heap-sparse-test; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-counted-collect-unit | --heap-compiled-safepoint-{operand,callee,condition,unwind,call,cleanup,source,source-unrooted,source-binary,source-binary-indirect-only,source-let,source-let-call-only,source-values,source-values-call-only,source-mutable}-unit | --heap-worker-layout-test | --heap-console-scope-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-counted-collect-unit | --heap-compiled-safepoint-{operand,callee,condition,unwind,call,cleanup,source,source-unrooted,source-binary,source-binary-indirect-only,source-let,source-let-call-only,source-values,source-values-call-only,source-mutable,source-guarded}-unit | --heap-worker-layout-test | --heap-console-scope-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -1143,27 +1144,31 @@ LXS
     if [[ $profile == heap-compiled-safepoint-unit ]]; then
         if [[ $safepoint_variant == source* ]]; then
             cat -- "$root/integrated/managed"/arm64-closed-{source-units,library-set,callbacks,startup}.lxs
-            if [[ $safepoint_variant == source-unrooted ]]; then
+            if [[ $safepoint_variant == source-guarded ]]; then
+                cat -- "$root/integrated/managed/arm64-closed-boxed-startup.lxs" \
+                    "$root/integrated/managed/arm64-boxed-gc-lowering.lxs" \
+                    "$root/integrated/managed/arm64-boxed-gc-profile.lxs"
+            elif [[ $safepoint_variant == source-unrooted ]]; then
                 cat -- "$root/integrated/managed/arm64-closed-boxed-startup.lxs"
             else
                 compiler_substitutions=(-e 's/^(defn arm64-boxed-indirect-call /(defn fixture-stock-boxed-indirect-call /')
-                fixture_substitutions=()
+                fixture_substitutions=(-e 's/^(defn boxed-gc-indirect-call /(defn arm64-boxed-indirect-call /')
                 if [[ $safepoint_variant == source-binary ]]; then
                     compiler_substitutions+=(-e 's/^(defn arm64-boxed-binary /(defn fixture-stock-boxed-binary /')
-                    fixture_substitutions+=(-e 's/^(defn fixture-rooted-boxed-binary /(defn arm64-boxed-binary /')
+                    fixture_substitutions+=(-e 's/^(defn boxed-gc-binary /(defn arm64-boxed-binary /')
                 elif [[ $safepoint_variant == source-let || $safepoint_variant == source-mutable ]]; then
                     compiler_substitutions+=(-e 's/^(defn arm64-boxed-let-bindings /(defn fixture-stock-boxed-let-bindings /')
-                    fixture_substitutions+=(-e 's/^(defn fixture-rooted-boxed-let-bindings /(defn arm64-boxed-let-bindings /')
+                    fixture_substitutions+=(-e 's/^(defn boxed-gc-let-bindings /(defn arm64-boxed-let-bindings /')
                 fi
                 if [[ $safepoint_variant == source-values || $safepoint_variant == source-mutable ]]; then
                     compiler_substitutions+=(-e 's/^(defn arm64-boxed-let-values /(defn fixture-stock-boxed-let-values /')
-                    fixture_substitutions+=(-e 's/^(defn fixture-rooted-boxed-let-values /(defn arm64-boxed-let-values /')
+                    fixture_substitutions+=(-e 's/^(defn boxed-gc-let-values /(defn arm64-boxed-let-values /')
                 fi
                 sed "${compiler_substitutions[@]}" "$root/integrated/managed/arm64-closed-boxed-startup.lxs"
                 if (( ${#fixture_substitutions[@]} )); then
-                    sed "${fixture_substitutions[@]}" "$root/tests/native-heap-compiled-source-emitter.lxs"
+                    sed "${fixture_substitutions[@]}" "$root/integrated/managed/arm64-boxed-gc-lowering.lxs"
                 else
-                    cat -- "$root/tests/native-heap-compiled-source-emitter.lxs"
+                    cat -- "$root/integrated/managed/arm64-boxed-gc-lowering.lxs"
                 fi
             fi
         else
@@ -1377,7 +1382,7 @@ elif [[ $profile == heap-compiled-safepoint-unit ]]; then
     elif [[ $safepoint_variant == cleanup ]]; then
         unit_sources+=("$root/tests/native-heap-compiled-cleanup-unit.lxs")
     elif [[ $safepoint_variant == source* ]]; then
-        if [[ $safepoint_variant == source-mutable ]]; then
+        if [[ $safepoint_variant == source-mutable || $safepoint_variant == source-guarded ]]; then
             awk '/^\(defn / { keep = ($2 ~ /^fixture_source_trace_(enter|leave)$/) } keep' \
                 "$root/tests/native-heap-compiled-source-unit.lxs" > "$work/source-trace.lxs"
             unit_sources+=("$work/source-trace.lxs" "$root/android-runtime/native-cell-record-storage.lxs"
@@ -1385,7 +1390,7 @@ elif [[ $profile == heap-compiled-safepoint-unit ]]; then
         else
             unit_sources+=("$root/tests/native-heap-compiled-source-unit.lxs")
         fi
-        if [[ $safepoint_variant == source-values* || $safepoint_variant == source-mutable ]]; then
+        if [[ $safepoint_variant == source-values* || $safepoint_variant == source-mutable || $safepoint_variant == source-guarded ]]; then
             awk '/^\(defn / { keep = ($2 ~ /^(native_require_values|native_read_car|native_read_cdr|native_map_list_size)$/) } keep' \
                 "$root/android-runtime/native_callable.lxs" > "$work/values-readers.lxs"
             unit_sources+=("$work/values-readers.lxs")
@@ -1395,7 +1400,7 @@ elif [[ $profile == heap-compiled-safepoint-unit ]]; then
         emit_task=emit-compiled-safepoint-call-unit
     elif [[ $safepoint_variant == cleanup ]]; then
         emit_task=emit-compiled-safepoint-cleanup-unit
-    elif [[ $safepoint_variant == source-mutable ]]; then
+    elif [[ $safepoint_variant == source-mutable || $safepoint_variant == source-guarded ]]; then
         emit_task=emit-compiled-safepoint-source-mutable-unit
     elif [[ $safepoint_variant == source* ]]; then
         emit_task=emit-compiled-safepoint-source-unit

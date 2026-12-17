@@ -209,6 +209,11 @@
             "")))
 
 (defn arm64-boxed-let-bindings (bindings visible prior label end depth params targets locals slot pending)
+    (if (= (arm64-startup-binding-op "%boxed-safepoint-proof" prior) 12)
+        (boxed-gc-let-bindings bindings visible prior label end depth params targets locals slot pending)
+        (arm64-boxed-ordinary-let-bindings bindings visible prior label end depth params targets locals slot pending)))
+
+(defn arm64-boxed-ordinary-let-bindings (bindings visible prior label end depth params targets locals slot pending)
     (if (null? bindings) (list "" pending)
         (let ((binding (car bindings)))
             (arm64-require (if (list? binding) (= (length binding) 2) false) "Invalid boxed let binding")
@@ -305,6 +310,11 @@
             (arm64-boxed-branch-error end) "    str x0, [sp]\n"))))
 
 (defn arm64-boxed-let-values (expr visible prior label end depth params targets locals self)
+    (if (= (arm64-startup-binding-op "%boxed-safepoint-proof" prior) 12)
+        (boxed-gc-let-values expr visible prior label end depth params targets locals self)
+        (arm64-boxed-ordinary-let-values expr visible prior label end depth params targets locals self)))
+
+(defn arm64-boxed-ordinary-let-values (expr visible prior label end depth params targets locals self)
     (arm64-require (if (list? expr) (if (< 2 (length expr)) (< (length expr) 35) false) false)
         "Native let-values needs bindings and 1..32 body expressions")
     (arm64-require (if (arm64-boxed-unshadowed? 'let-values visible prior params locals)
@@ -417,6 +427,11 @@
 ; Save the callable before evaluating its operands, which can mutate its
 ; binding. The native runtime checks callability and arity after evaluation.
 (defn arm64-boxed-indirect-call (callee args visible prior label end depth params targets locals)
+    (if (= (arm64-startup-binding-op "%boxed-safepoint-proof" prior) 12)
+        (boxed-gc-indirect-call callee args visible prior label end depth params targets locals)
+        (arm64-boxed-ordinary-indirect-call callee args visible prior label end depth params targets locals)))
+
+(defn arm64-boxed-ordinary-indirect-call (callee args visible prior label end depth params targets locals)
     (arm64-require (list? args) "Improper boxed indirect call")
     (let ((n (length args)))
         (arm64-require (< n 33) "Boxed indirect call argument limit")
@@ -1776,6 +1791,9 @@
         "Boxed startup expression nesting limit")
     (cond
         ((null? value) "    mov x0, #0\n")
+        ((if (= (arm64-startup-binding-op "%boxed-safepoint-proof" prior) 12)
+                (arm64-boxed-lexical-call? value params locals) false)
+            (arm64-boxed-indirect-call (car value) (cdr value) visible prior label end depth params targets locals))
         ((unit? value)
             (text+ "    ldr x0, [x29, #16]\n    bl laxis_native_box_unit\n"
                 (arm64-boxed-branch-error end)))

@@ -1,0 +1,101 @@
+; Closed, opt-in native profile. The native caller is responsible for
+; supplying the declared callbacks under the exact locked heap owner and
+; for ensuring that any collection inside each callback is itself rooted.
+; No implicit collecting allocator, guest/global/direct call or fallback.
+(defn boxed-gc-policy-reserved? (name entry)
+    (if (eq? name entry) true
+        (arm64-control-name-member? name '(do let let-values set))))
+
+(defn boxed-gc-policy-check-names (names entry seen)
+    (if (null? names) seen
+        (let ((name (car names)))
+            (arm64-require
+                (if (arm64-startup-name? name)
+                    (if (boxed-gc-policy-reserved? name entry) false
+                        (not (arm64-control-name-member? name seen))) false)
+                "Safepoint profile: invalid, reserved or duplicate binding")
+            (boxed-gc-policy-check-names (cdr names) entry (cons name seen)))))
+
+(defn boxed-gc-policy-callbacks (callbacks params seen)
+    (if (null? callbacks) seen
+        (let ((row (car callbacks)))
+            (arm64-require (if (list? row) (= (length row) 2) false)
+                "Safepoint profile: invalid callback declaration")
+            (let ((name (car row)) (arity (at row 1)))
+                (arm64-require
+                    (if (arm64-control-name-member? name params)
+                        (if (arm64-reader-lookup name seen) false
+                            (if (integer? arity) (if (< -1 arity) (< arity 33) false) false))
+                        false)
+                    "Safepoint profile: invalid callback declaration")
+                (boxed-gc-policy-callbacks (cdr callbacks) params (cons row seen))))))
+
+(defn boxed-gc-policy-check-seq (forms names callbacks entry depth)
+    (if (null? forms) true
+        (do (boxed-gc-policy-check (car forms) names callbacks entry depth)
+            (boxed-gc-policy-check-seq (cdr forms) names callbacks entry depth))))
+
+; Binding groups see only the outer names during their initializers.
+; For this first profile, shadowing is excluded to keep callbacks affine.
+(defn boxed-gc-policy-check-bindings (rows multiple names next callbacks entry depth)
+    (if (null? rows) next
+        (let ((row (car rows)))
+            (arm64-require (if (list? row) (= (length row) 2) false)
+                "Safepoint profile: invalid initializer")
+            (let ((dst (if multiple (car row) (list (car row)))))
+                (arm64-require (list? dst) "Safepoint profile: invalid destinations")
+                (boxed-gc-policy-check (at row 1) names callbacks entry depth)
+                (boxed-gc-policy-check-bindings (cdr rows) multiple names
+                    (boxed-gc-policy-check-names dst entry next) callbacks entry depth)))))
+
+(defn boxed-gc-policy-value? (name names callbacks)
+    (if (symbol? name)
+        (if (syntax-contextual? name) false
+            (if (arm64-control-name-member? name names)
+                (null? (arm64-reader-lookup name callbacks)) false))
+        false))
+
+(defn boxed-gc-policy-check (form names callbacks entry depth)
+    (arm64-require (< depth 13) "Safepoint profile: nesting limit")
+    (cond
+        ((null? form) true)
+        ((boxed-gc-policy-value? form names callbacks) true)
+        (else
+            (arm64-require (if (list? form) (if (cons? form) (symbol? (car form)) false) false)
+                "Safepoint profile: unsupported expression")
+            (let ((op (car form)) (n (length form)) (inner (+ depth 1)))
+                (arm64-require (not (syntax-contextual? op)) "Safepoint profile: contextual call")
+                (cond
+                    ((eq? op 'do)
+                        (arm64-require (if (< 1 n) (< n 34) false) "Safepoint profile: do arity")
+                        (boxed-gc-policy-check-seq (cdr form) names callbacks entry inner))
+                    ((if (eq? op 'let) true (eq? op 'let-values))
+                        (arm64-require (if (< 2 n) (if (< n 35) (list? (at form 1)) false) false)
+                            "Safepoint profile: invalid binding form")
+                        (let ((next (boxed-gc-policy-check-bindings (at form 1) (eq? op 'let-values)
+                                        names names callbacks entry inner)))
+                            (boxed-gc-policy-check-seq (cdr (cdr form)) next callbacks entry inner)))
+                    ((eq? op 'set)
+                        (arm64-require (if (= n 3) (boxed-gc-policy-value? (at form 1) names callbacks) false)
+                            "Safepoint profile: invalid assignment target")
+                        (boxed-gc-policy-check (at form 2) names callbacks entry inner))
+                    (else
+                        (let ((row (arm64-reader-lookup op callbacks)))
+                            (arm64-require (if (null? row) false (= (- n 1) (at row 1)))
+                                "Safepoint profile: call not declared at this arity")
+                            (boxed-gc-policy-check-seq (cdr form) names callbacks entry inner))))))))
+
+(defn arm64-boxed-gc-prior ()
+    '(("%boxed-safepoint-proof" 12)))
+
+(defn arm64-boxed-gc-linked-entry (form index callbacks)
+    (arm64-require (if (list? form) (if (< 3 (length form)) (arm64-source-head? form 'defn) false) false)
+        "Safepoint profile: expected defn")
+    (let ((name (at form 1)) (params (at form 2)) (body (cdr (cdr (cdr form)))))
+        (arm64-require (if (arm64-startup-name? name) (if (list? params) (< (length params) 9) false) false)
+            "Safepoint profile: expected plain parameters")
+        (boxed-gc-policy-check-names params name nil)
+        (arm64-require (list? callbacks) "Safepoint profile: expected callback declarations")
+        (let ((calls (boxed-gc-policy-callbacks callbacks params nil)))
+            (boxed-gc-policy-check-seq body params calls name 0)
+            (arm64-boxed-linked-entry-with-root-policy form index nil (arm64-boxed-gc-prior) false true))))

@@ -178,7 +178,41 @@
                     '((fixture_run_source_gc 2 "fixture_run_source_gc"))) 1) "\n"
                 (emit-boxed-gc-source-fixture kind)))))
 
+(defn safepoint-test-rejection (form expected)
+    (let ((result (try (do (arm64-boxed-gc-linked-entry form 0 '((invoke 1))) "")
+                      (catch condition failure (ex-message failure)))))
+        (arm64-require (eq? result expected) (text+ "Unexpected safepoint result: " result))))
+
+(defn safepoint-test-guard ()
+    (safepoint-test-rejection '(defn probe (invoke value) (loop value (invoke value)))
+        "Safepoint profile: call not declared at this arity")
+    (safepoint-test-rejection '(defn probe (invoke value) (probe invoke value))
+        "Safepoint profile: call not declared at this arity")
+    (safepoint-test-rejection '(defn probe (invoke value) (invoke value value))
+        "Safepoint profile: call not declared at this arity")
+    (safepoint-test-rejection '(defn probe (invoke value) (unknown value))
+        "Safepoint profile: call not declared at this arity")
+    (safepoint-test-rejection '(defn probe (invoke value) (do (set invoke value) (invoke value)))
+        "Safepoint profile: invalid assignment target")
+    (safepoint-test-rejection '(defn probe (invoke value) (let ((invoke value)) (invoke value)))
+        "Safepoint profile: invalid, reserved or duplicate binding")
+    (safepoint-test-rejection '(defn probe (invoke value) (let ((local value) (other (invoke local))) other))
+        "Safepoint profile: unsupported expression")
+    (safepoint-test-rejection '(defn probe (invoke value) (invoke invoke))
+        "Safepoint profile: unsupported expression")
+    (safepoint-test-rejection '(defn probe (invoke value) (let-values (((value) (invoke value))) value))
+        "Safepoint profile: invalid, reserved or duplicate binding"))
+
+(defn safepoint-test-mutable-entry (form index guarded mutable)
+    (if (if guarded mutable false)
+        (arm64-boxed-gc-linked-entry form index '((consume 2) (make_operand 0) (collect_now 0)))
+        ; Raw slots are deliberately retained for the isolated negative control.
+        (arm64-boxed-linked-entry-with-root-policy form index nil
+            (if guarded (arm64-boxed-gc-prior) nil) false mutable)))
+
 (defn emit-compiled-safepoint-source-mutable-unit (support marker owner test kind)
+    (let ((guarded (eq? kind "source-guarded")))
+        (if guarded (safepoint-test-guard) unit)
     (let ((forms (map (fn (form)
                         (if (eq? (at form 1) 'fixture_heap_counted_collect)
                             '(defn fixture_heap_counted_collect () :i64 (fixture_compiled_mutable_gc))
@@ -187,11 +221,11 @@
           (entry '(defn source_gc_probe (consume make_operand collect_now target)
                        (consume (do (set target (make_operand)) (collect_now)) target)))
           (local-entry '(defn source_gc_probe (consume make_operand collect_now target)
-                              (let ((target (make_operand)))
-                                  (consume (do (set target (make_operand)) (collect_now)) target))))
+                              (let ((item (make_operand)))
+                                  (consume (do (set item (make_operand)) (collect_now)) item))))
           (values-entry '(defn source_gc_probe (consume make_operand collect_now target)
-                              (let-values (((target extra) (make_operand)))
-                                  (consume (do (set target (make_operand)) (collect_now)) target)))))
+                              (let-values (((item extra) (make_operand)))
+                                  (consume (do (set item (make_operand)) (collect_now)) item)))))
         (list true
             (text+ (at (emit_core support marker) 1) "\n"
                 (at (emit_fixture_with_extra support marker owner forms
@@ -201,12 +235,12 @@
                       (fixture_run_mutable_local_cells 2 "fixture_run_mutable_local_cells")
                       (fixture_run_mutable_values_raw 2 "fixture_run_mutable_values_raw")
                       (fixture_run_mutable_values_cells 2 "fixture_run_mutable_values_cells"))) 1) "\n"
-                (arm64-boxed-linked-entry-with-root-policy entry 0 nil nil false false)
-                (arm64-boxed-linked-entry-with-root-policy entry 1 nil nil false true)
-                (arm64-boxed-linked-entry-with-root-policy local-entry 2 nil nil false false)
-                (arm64-boxed-linked-entry-with-root-policy local-entry 3 nil nil false true)
-                (arm64-boxed-linked-entry-with-root-policy values-entry 4 nil nil false false)
-                (arm64-boxed-linked-entry-with-root-policy values-entry 5 nil nil false true)
+                (safepoint-test-mutable-entry entry 0 guarded false)
+                (safepoint-test-mutable-entry entry 1 guarded true)
+                (safepoint-test-mutable-entry local-entry 2 guarded false)
+                (safepoint-test-mutable-entry local-entry 3 guarded true)
+                (safepoint-test-mutable-entry values-entry 4 guarded false)
+                (safepoint-test-mutable-entry values-entry 5 guarded true)
                 ".global fixture_run_mutable_values_raw\n.set fixture_run_mutable_values_raw,.Llinked_boxed_4\n"
                 ".global fixture_run_mutable_values_cells\n.set fixture_run_mutable_values_cells,.Llinked_boxed_5\n"
                 ".global fixture_run_mutable_local_raw\n.set fixture_run_mutable_local_raw,.Llinked_boxed_2\n"
@@ -218,4 +252,4 @@
                 ".global laxis_native_cell_get\n.set laxis_native_cell_get,laxis_reader_cr_cell_get\n"
                 ".global laxis_native_cell_set\n.set laxis_native_cell_set,laxis_reader_cr_cell_set\n"
                 ".global laxis_native_trace_enter\n.set laxis_native_trace_enter,laxis_reader_fixture_source_trace_enter\n"
-                ".global laxis_native_trace_leave\n.set laxis_native_trace_leave,laxis_reader_fixture_source_trace_leave\n"))))
+                ".global laxis_native_trace_leave\n.set laxis_native_trace_leave,laxis_reader_fixture_source_trace_leave\n")))))
