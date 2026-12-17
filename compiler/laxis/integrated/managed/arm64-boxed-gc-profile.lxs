@@ -119,3 +119,16 @@
         ".text\n.global laxis_worker_console_gc_frame_class\n"
         ".hidden laxis_worker_console_gc_frame_class\n"
         ".set laxis_worker_console_gc_frame_class,.Llinked_boxed_" index "\n"))
+
+; Fixed native target for an explicit collection request from the retained
+; Console. The owner has already admitted the exact session and opened the
+; scratch context. The first boxed lane is a caller-owned continuation root,
+; not a language argument. The entry must not evaluate the retained input.
+(defn arm64-boxed-gc-console-collect-entry (index)
+    (text+
+        (arm64-boxed-gc-linked-entry
+            '(defn retained-console-collect (input-root) (collect)) index nil)
+        ".text\n.global laxis_worker_console_gc_explicit_entry\n"
+        ".hidden laxis_worker_console_gc_explicit_entry\n"
+        ".type laxis_worker_console_gc_explicit_entry,%function\n"
+        ".set laxis_worker_console_gc_explicit_entry,.Llinked_boxed_" index "\n"))

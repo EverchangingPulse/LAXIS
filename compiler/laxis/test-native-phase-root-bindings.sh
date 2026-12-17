@@ -4,9 +4,10 @@ set -euo pipefail
 # Optional ARM64 fixture. The input assembly must be a rooted Console seed;
 # link the output in place of that seed with its matching stock companions.
 # Nothing emitted here is a supported runtime entry point.
-if [[ ${1:-} == --emit-retained-heap-probe || ${1:-} == --run-retained-heap-probe ]]; then
+if [[ ${1:-} == --emit-retained-heap-probe || ${1:-} == --emit-retained-heap-explicit-probe ||
+      ${1:-} == --run-retained-heap-probe ]]; then
     { (( $# == 3 )) || { (( $# == 4 )) && [[ $1 == --run-retained-heap-probe ]]; }; } || {
-        echo "Usage: $0 --emit-retained-heap-probe BOOTSTRAP SEED_ASSEMBLY_OR_DASH" >&2
+        echo "Usage: $0 --emit-retained-heap-{probe,explicit-probe} BOOTSTRAP SEED_ASSEMBLY_OR_DASH" >&2
         echo "       $0 --run-retained-heap-probe BOOTSTRAP STUDIO_PROBE_CLI [QEMU]" >&2
         exit 2
     }
@@ -14,7 +15,9 @@ if [[ ${1:-} == --emit-retained-heap-probe || ${1:-} == --run-retained-heap-prob
     probe_bootstrap=$(realpath -- "$2")
     probe_work=$(mktemp -d)
     trap 'rm -rf -- "$probe_work"' EXIT
-    if [[ $1 == --emit-retained-heap-probe ]]; then
+    if [[ $1 != --run-retained-heap-probe ]]; then
+        mode=pair
+        if [[ $1 == --emit-retained-heap-explicit-probe ]]; then mode=explicit; fi
         managed="$probe_root/integrated/managed"
         {
             for name in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
@@ -28,7 +31,7 @@ if [[ ${1:-} == --emit-retained-heap-probe || ${1:-} == --run-retained-heap-prob
         "$probe_bootstrap" call-task "$probe_work/compiler.lxs" emit-linked-heap-collect \
             "($(cat -- "$probe_root/android-runtime/native_heap_collect_rooted.lxs" \
                       "$probe_root/android-runtime/native_heap_collect_request.lxs" \
-                      "$probe_root/tests/native-heap-retained-console-probe.lxs"))" > "$probe_work/probe.lxd"
+                      "$probe_root/tests/native-heap-retained-console-probe.lxs"))" "$mode" > "$probe_work/probe.lxd"
         "$probe_bootstrap" call-task "$probe_work/compiler.lxs" emit-retained-heap-probe-adapter '' > "$probe_work/adapter.lxd"
         awk '
             $0 == "laxis_worker_console_eval_rooted:" {

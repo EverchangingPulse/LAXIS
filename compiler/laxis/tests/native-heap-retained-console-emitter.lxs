@@ -1,13 +1,18 @@
-(defn emit-linked-heap-collect (src)
+(defn emit-linked-heap-collect (src mode)
     (list true
         (text+ (arm64-standalone-reader-unit (read src)
-            '((native_buffer_capability 0 "")
+            (append (list
+                (list 'fixture_linked_heap_result 4
+                    (if (eq? mode "explicit") "laxis_reader_fixture_linked_heap_explicit_result"
+                        "laxis_reader_fixture_linked_heap_pair_result"))
+                (list 'worker_console_collect_request_invoke 2
+                    (if (eq? mode "explicit") "laxis_worker_console_gc_explicit_entry" ".Llinked_boxed_31990")))
+                '((native_buffer_capability 0 "")
               (checkpoint_serial_scope_owner 1 "laxis_reader_checkpoint_serial_scope_owner")
               (checkpoint_serial_console_current 3 "laxis_reader_checkpoint_serial_console_current")
               (worker_console_heap_roots_ledger 1 "laxis_reader_worker_console_heap_roots_ledger")
               (worker_console_heap_roots_admit 2 "laxis_reader_worker_console_heap_roots_admit")
               (worker_console_collect_frame_class 1 "laxis_worker_console_gc_frame_class")
-              (worker_console_collect_request_invoke 2 ".Llinked_boxed_31990")
               (worker_program_checkpoint_scope_slot 1 "laxis_reader_worker_program_checkpoint_scope_slot")
               (worker_program_checkpoint_batch_slot 1 "laxis_reader_worker_program_checkpoint_batch_slot")
               (worker_program_heap_collect_context 1 "laxis_reader_worker_program_heap_collect_context")
@@ -32,8 +37,9 @@
               (cc_field 4 "laxis_reader_cc_field")
               (cc_handle_ok 3 "laxis_reader_cc_handle_ok")
               (cc_cons 4 "laxis_reader_cc_cons")
-              (cc_box_scalar 4 "laxis_reader_cc_box_scalar")))
-          (arm64-boxed-gc-linked-entry '(defn source_gc_probe (value) (cons value (collect))) 31990 nil)
+              (cc_box_scalar 4 "laxis_reader_cc_box_scalar"))))
+          (if (eq? mode "explicit") (arm64-boxed-gc-console-collect-entry 31990)
+              (arm64-boxed-gc-linked-entry '(defn source_gc_probe (value) (cons value (collect))) 31990 nil))
           (arm64-boxed-gc-frame-class-entry 31991)
           ".global laxis_native_collect_safepoint\n.set laxis_native_collect_safepoint,laxis_reader_worker_console_collect_from_context\n")))
 

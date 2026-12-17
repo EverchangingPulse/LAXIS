@@ -9,12 +9,22 @@
                 (if (= (worker_console_collect_request owner child original args) -50)
                     (let ((pair (worker_console_collect_request owner child published args)))
                         (if (< pair 0) pair
-                            (if (if (= (cc_kind arena words pair) 2)
-                                    (= (cc_field arena words pair 1) source) 0)
-                                (if (= (cc_kind arena words (cc_field arena words pair 2)) 3)
-                                    (if (= (word_buffer_get (worker_program_heap_collect_context child) 0 3) 0)
-                                        0 -823)
-                                    -822)
+                            (if (fixture_linked_heap_result arena words pair source)
+                                (if (= (word_buffer_get (worker_program_heap_collect_context child) 0 3) 0)
+                                    0 -823)
                                 -821)))
                     -820)
                 -819))))
+
+(defn fixture_linked_heap_pair_result ((arena :i64) (words :i64)
+                                 (pair :i64) (source :i64)) :i64
+    (if (= (cc_kind arena words pair) 2)
+        (if (= (cc_field arena words pair 1) source)
+            (= (cc_kind arena words (cc_field arena words pair 2)) 3) 0)
+        0))
+
+; A zero-argument explicit request must return a boxed count, not the
+; input or a raw machine status.
+(defn fixture_linked_heap_explicit_result ((arena :i64) (words :i64)
+                                 (result :i64) (source :i64)) :i64
+    (if (= result source) 0 (= (cc_kind arena words result) 3)))
