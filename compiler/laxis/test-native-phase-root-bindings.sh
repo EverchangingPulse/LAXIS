@@ -10,6 +10,7 @@ trap 'rm -rf -- "$w"' EXIT
 cd "$w"
 cp "$root/android-runtime/studio_boxed_selection_catalogue.lxd" boxed-selection.lxd
 cp "$root/android-runtime/studio_runtime_worker.lxs" studio-runtime-worker.lxs
+cp "$root/android-runtime/native_console_window_calls.lxs" native-console-window-calls.lxs
 {
     for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
@@ -17,7 +18,24 @@ cp "$root/android-runtime/studio_runtime_worker.lxs" studio-runtime-worker.lxs
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
     cat "$root/android-runtime/arm64_worker_platform.lxs"
+    builder="$root/build-native-workspace-seed-assembly.sh"
+    sed -n '/^(defn launch-rewrite-exact/,/^(defn launch-joint-run-route/{ /^(defn launch-joint-run-route/!p; }' "$builder"
+    sed -n '/^(defn launch-worker-console-rooted-window/,/^(defn launch-worker-runtime/{ /^(defn launch-worker-runtime/!p; }' "$builder"
     cat <<'LXS'
+(defn check-retained-window-wrapper (ignored)
+    (let ((forms (read (text+ "(" (read-text-file "native-console-window-calls.lxs") "\n)"))))
+        (let ((selected (arm64-boxed-entry-definition (launch-worker-console-rooted-window forms)
+                            "console_window_eval_original" nil)))
+            (assert-equal
+                '(let ((guard (console_window_root_cell child published)))
+                    (if (< guard 0) guard
+                        (let ((arena (circular_session_arena child)))
+                            (worker_console_eval_rooted_session child published
+                                (cc_field arena (circular_session_words arena) published 2)
+                                source))))
+                (at selected 4))
+            (list true "PASS: Window passes the validated root wrapper separately from its evaluator list"))))
+
 (defn check-retained-console-gateway (mode)
     (let ((forms (read (text+ "(" (read-text-file "studio-runtime-worker.lxs") "\n)")))
           (capability '("%studio-retained-heap-root-scope-capability" 12)))
@@ -99,6 +117,9 @@ grep -Fq "Studio's embedded compiler is missing retained-root operation selectio
 grep -Fq 'bl laxis_aot_studio_console_eval' ordinary.S
 ! grep -Fq 'laxis_aot_studio_retained_console_eval' ordinary.S
 grep -Fq 'bl laxis_aot_studio_retained_console_eval' enabled.S
+grep -Fq 'laxis_worker_console_eval_rooted:' enabled.S
+grep -Fq 'mov x2, #3' enabled.S
+"$bootstrap" call-task "$w/compiler.lxs" check-retained-window-wrapper ''
 for op in admit boxed_begin boxed_add boxed_end; do
     grep -Fq "bl laxis_reader_worker_console_heap_roots_$op" enabled.S
 done

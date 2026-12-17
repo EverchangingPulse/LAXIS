@@ -4484,6 +4484,21 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
         (arm64-require (not (= scoped forms)) "Stock Console checkpoint scope needs the retained worker")
         scoped))
 
+; Window publishes the wrapped GC root but evaluates its validated cdr.
+; In the opt-in profile, keep the exact checked wrapper and the original
+; session as separate arguments. The ordinary trampoline is unchanged.
+(defn launch-worker-console-rooted-window (forms)
+    (let ((updated (map (fn (form)
+                (if (eq? (at form 1) 'console_window_eval_original)
+                    (launch-rewrite-exact form
+                        '(worker_console_eval_session child
+                            (cc_field arena (circular_session_words arena) published 2) source)
+                        '(worker_console_eval_rooted_session child published
+                            (cc_field arena (circular_session_words arena) published 2) source))
+                    form)) forms)))
+        (arm64-require (not (= forms updated)) "Rooted Console needs the validated Window session")
+        updated))
+
 (defn launch-worker-runtime (sparse? audit?)
     (text+
         (if (launch-stock-project-module-set?)
@@ -4523,9 +4538,11 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                         (arm64-checkpoint-mark-profile
                             (if (launch-window-console?)
                                 (let ((active (read (text+ "(" (read-text-file "console-window-worker.lxs") "\n)"))))
-                                    (if (launch-window-preview-owner?)
-                                        (window-preview-selected-worker-forms stock active 'plain-joint-tasks)
-                                        (window-console-worker-forms stock active)))
+                                    (let ((selected (if (launch-retained-console-roots?)
+                                                        (launch-worker-console-rooted-window active) active)))
+                                        (if (launch-window-preview-owner?)
+                                            (window-preview-selected-worker-forms stock selected 'plain-joint-tasks)
+                                            (window-console-worker-forms stock selected))))
                                 stock)
                             'retained-console-checkpoints)))) nil
             (append (launch-mixed-worker-imports) (if audit? (launch-worker-audit-imports) nil)
@@ -4540,6 +4557,8 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                           (managed_console_project_publish 5 "laxis_reader_managed_console_project_publish"))
                         nil)
                     (if (launch-window-console?) (window-console-worker-imports) nil)
+                    (if (launch-retained-console-roots?)
+                        '((worker_console_eval_rooted_session 4 "laxis_worker_console_eval_rooted")) nil)
                     (if (launch-window-preview-owner?) (window-preview-selected-worker-imports) nil)
                     (launch-worker-timer-layout-imports)
                     (if sparse? nil (launch-wiki-catalogue-imports))

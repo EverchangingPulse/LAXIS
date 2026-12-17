@@ -136,8 +136,8 @@
 
 ; Linked only by the experimental retained Console profile. The native
 ; gateway supplies a locked child and checks the published session first.
-(defn studio-runtime-eval-rooted-session (session source)
-    (%studio-retained-root-admit session)
+(defn studio-runtime-eval-rooted-session (published session source)
+    (%studio-retained-root-admit published)
     (laxis-interpreter-with-root-scopes (car session)
         (list (fn () (%studio-retained-root-begin))
               (fn (token value) (%studio-retained-root-add token value))
