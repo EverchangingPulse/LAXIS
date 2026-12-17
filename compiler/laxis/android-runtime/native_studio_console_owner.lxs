@@ -66,7 +66,10 @@
 ; A run is [next slot, exclusive end]. Keep the count zero while collecting,
 ; so a failed scan cannot publish any partially discovered range.
 (defn worker_console_slot_kind ((kind :i64)) :i64
-    (if (= kind 2) 1 (if (= kind 3) 1 (= kind 12))))
+    ; A closure owns one slot, not its capture cells or descriptor.
+    ; The completed mark bitmap protects reachable closures and captures.
+    ; Records, field lanes and opaque resource slots remain excluded.
+    (if (= kind 2) 1 (if (= kind 3) 1 (if (= kind 11) 1 (= kind 12)))))
 
 (defn worker_console_dead_slot ((arena :i64) (aw :i64) (marks :i64)
                                  (mw :i64) (at :i64)) :i64

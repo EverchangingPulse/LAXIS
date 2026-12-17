@@ -49,3 +49,10 @@
 (defn verify-stock-editor-stepped-range (reply)
     (verify-stock-editor-results reply '("(2 3 4)" "(7 5 3 1)" "true" "(9223372036854775806)")
         "Stock Editor Run: compiled range handles start, step, direction and signed wrap"))
+
+(defn verify-stock-console-heap-cycle (reply)
+    (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
+        (assert-equal 3 (length rows))
+        (assert-equal true (condition-editor-ends-with? (condition-editor-console (at rows 1)) "\n5\n"))
+        (assert-equal true (condition-editor-ends-with? (condition-editor-console (at rows 2)) "\n42\n"))
+        (list true "Stock Console: retained object and closure cycle survives the next request")))

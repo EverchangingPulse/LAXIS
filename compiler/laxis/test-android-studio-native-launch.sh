@@ -1264,6 +1264,26 @@ if [[ ${1:-} == --native-decimal-reader-bits ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --stock-console-heap-cycle ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-console-heap-cycle BOOTSTRAP QEMU CLI" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" \
+        "$root/tests/native-named-project-workspace-unit.lxs" \
+        "$root/tests/native-condition-editor-run.lxs" \
+        "$root/tests/native-stock-editor-list-access.lxs" > "$work/verify.lxs"
+    proof="(do (def Cycle (class 'Cycle nil '(keep value)))
+        (def live-cycle (let ((obj (new Cycle nil 42)))
+            (let ((cl (fn () (raw-slot obj 'value)))) (raw-set-slot obj 'keep cl) cl)))
+        (let ((obj (new Cycle nil 5)))
+            (let ((cl (fn () (raw-slot obj 'value)))) (raw-set-slot obj 'keep cl) (cl))))"
+    timeout 90 "$qemu" "$cli" studio-request "$work" panel Console '' \
+        eval "$proof" '' eval '(live-cycle)' '' > "$work/reply.lxd"
+    "$bootstrap" call-task "$work/verify.lxs" verify-stock-console-heap-cycle "$work/reply.lxd"
+    exit 0
+fi
 if [[ ${1:-} == --stock-editor-list-access || ${1:-} == --stock-editor-dictionary-lookup || ${1:-} == --stock-editor-single-map || ${1:-} == --stock-editor-zip-map || ${1:-} == --stock-editor-partial-list-map || ${1:-} == --stock-editor-partial-array-map || ${1:-} == --stock-editor-standard-lists || ${1:-} == --stock-editor-dictionary-suite || ${1:-} == --stock-editor-line-index || ${1:-} == --stock-editor-stepped-range ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --stock-editor-list-access LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
