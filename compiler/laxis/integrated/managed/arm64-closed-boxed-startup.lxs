@@ -1135,6 +1135,7 @@
 
 (defn arm64-boxed-circular-primitive (name)
     (cond
+        ((eq? name '%studio-heap-scopes) '("heap_scopes" 1 "laxis_reader_worker_console_heap_scopes"))
         ((eq? name '%studio-heap-objects) '("heap_objects" 0 "laxis_reader_worker_console_heap_objects"))
         ((eq? name '%studio-worker-owner) '("worker_owner" 0 "laxis_reader_worker_binding_guest_owner"))
         ((eq? name '%studio-worker-limit) '("worker_limit" 1 "laxis_reader_worker_binding_guest_limit"))

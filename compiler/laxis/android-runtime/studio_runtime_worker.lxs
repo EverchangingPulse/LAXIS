@@ -3,6 +3,10 @@
 ; same admission counters as the native worker transport.
 (defn studio-runtime-worker-bindings (owner)
     (list
+        (list 'heap-scopes
+            (fn (arguments branch)
+                (%li-arity arguments 0)
+                (%studio-heap-scopes %li-frame-class)))
         (list 'heap-objects
             (fn (arguments branch)
                 (%li-arity arguments 0)

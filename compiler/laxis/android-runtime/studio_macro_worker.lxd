@@ -1,7 +1,7 @@
 ; Build-owned reachability inventory from laxis-compiler-expand-source-forms.
 (
   %li-object-of? %li-name %li-list %li-arity %li-minimum
-  %li-find-cell %li-frame %li-expansion-charge %li-frame-access %li-private-class?
+  %li-find-cell %li-frame %li-enter-frame %li-leave-frame %li-capture-frame %li-new-procedure %li-expansion-charge %li-frame-access %li-private-class?
   %li-guest-object? %li-guest-class? %li-require-guest-object %li-require-guest-class %li-session-frame
   %li-guest-class %li-guest-instance? %li-guest-slot-read %li-guest-slot-write %li-require-policy
   %li-register-slot-policy %li-slot-policy-at %li-inherited-slot-policy %li-guest-slot %li-guest-set-slot
@@ -20,7 +20,7 @@
   %li-hot-arguments-safe? %li-hot-plan %li-procedure-body %li-call %li-map-placeholder-plan
   %li-map-placeholder %li-map %li-map-lists %li-filter %li-reduce
   %li-let %li-let-values %li-cond-else? %li-cond-expand %li-cond
-  %li-loop %li-comprehension %li-iterations %li-make-transformer %li-bind-transformer
+  %li-loop %li-comprehension %li-iterations %li-new-transformer %li-make-transformer %li-bind-transformer
   %li-expand %li-run-transformer %li-identifier-frame %li-identifier-key %li-lookup-identifier
   %li-operative-at %li-define-operative %li-resolve-syntax-override %li-with-syntax-override %li-expansion-context
   %li-transformer-at %li-expansion-name? %li-inert-expansion-head? %li-call-transformer %li-symbol-macro-at

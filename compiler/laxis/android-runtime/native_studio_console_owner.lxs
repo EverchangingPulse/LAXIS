@@ -154,10 +154,11 @@
             ; When no new collection runs, existing record runs are still
             ; retired. They are either carried over or consumed by new.
             (if (if (= clear 0) (= (< used (word_div (worker_program_slots) 2)) 0) 0)
-                (let ((clear_records (word_buffer_set records 0 (worker_program_record_reuse_words) 0))
-                      (sw (worker_console_scratch_words)))
-                    (let ((roots (if (= clear_records 0)
-                                     (native_heap_console_marked_words env aw session scratch sw) -53)))
+                (let ((sw (worker_console_scratch_words)))
+                    ; Keep the previously published record rows until a
+                    ; complete mark is available to replace them. A skipped
+                    ; collection must not resurrect retired frame counts.
+                    (let ((roots (native_heap_console_marked_words env aw session scratch sw)))
                         ; Resource-backed or unknown graphs skip collection.
                         (if (< roots 0) 0
                             (let ((marks (+ scratch (* roots 8))) (mw (- sw roots)))
@@ -200,6 +201,52 @@
                                              0 (worker_program_record_reuse_words)))))
                             (if (if (< retired 0) 0 (= (< active retired) 0))
                                 (cc_box_scalar arena aw 3 (- active retired)) -52))
+                        -52)))
+            -52)
+        -51))
+
+; Private %li-frame-class owns a 15th field, heap-scope. Its value
+; is nil when an uncaptured frame exited, and non-nil otherwise.
+(defn worker_console_scope_record ((arena :i64) (aw :i64) (type :i64) (record :i64)) :i64
+    (if (if (= (cc_kind arena aw record) 17)
+            (= (cc_field arena aw record 1) type) 0)
+        (if (if (= (cc_field arena aw record 2) 15)
+                (= (cc_kind arena aw (+ record 15)) 18) 0)
+            (if (< 0 (cc_field arena aw (+ record 15) 1)) 1 0) 0)
+        0))
+
+(defn worker_console_count_scopes ((arena :i64) (aw :i64) (type :i64) (end :i64)
+                                    (at :i64) (n :i64)) :i64
+    (if (< end at) n
+        (worker_console_count_scopes arena aw type end (+ at 1)
+            (+ n (worker_console_scope_record arena aw type at)))))
+
+(defn worker_console_retired_scopes ((arena :i64) (aw :i64) (type :i64)
+                                      (rows :i64) (rw :i64) (i :i64) (n :i64)) :i64
+    (if (< i 1) n
+        (let ((start (word_buffer_get rows (- (* i 2) 1) rw)))
+            (worker_console_retired_scopes arena aw type rows rw (- i 1)
+                (+ n (worker_console_scope_record arena aw type start))))))
+
+; The class handle comes from trusted interpreter code, in this arena.
+; The census neither traces nor adds roots; dropped closures can be swept.
+(defn worker_console_heap_scopes ((env :i64) (args :i64) (argc :i64)) :i64
+    (if (= argc 1)
+        (if (if (word_buffer_valid env 15) (word_buffer_valid args 1) 0)
+            (let ((arena (word_buffer_get env 0 15)) (type (word_buffer_get args 0 1)))
+                (let ((aw (circular_session_words arena)))
+                    (if (if (cc_arena_ok arena aw) (heap_mark_class_ok arena aw type) 0)
+                        (let ((total (worker_console_count_scopes arena aw type
+                                       (word_buffer_get arena 0 aw) 1 0))
+                              (rows (worker_program_record_reuse_table env))
+                              (rw (worker_program_record_reuse_words)))
+                            (let ((n (if (= (worker_console_allocation_ranges env arena) 0) 0
+                                         (word_buffer_get rows 0 rw))))
+                                (if (if (< n 0) 0 (< (* n 2) rw))
+                                    (let ((retired (worker_console_retired_scopes arena aw type rows rw n 0)))
+                                        (if (< total retired) -52
+                                            (cc_box_scalar arena aw 3 (- total retired))))
+                                    -52)))
                         -52)))
             -52)
         -51))

@@ -1283,6 +1283,29 @@ if [[ ${1:-} == --stock-console-heap-diagnostics ]]; then
     "$bootstrap" call-task "$work/verify.lxs" verify-stock-console-heap-diagnostics "$work/reply.lxd"
     exit 0
 fi
+if [[ ${1:-} == --stock-console-heap-scopes ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-console-heap-scopes BOOTSTRAP QEMU CLI" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" \
+        "$root/tests/native-named-project-workspace-unit.lxs" \
+        "$root/tests/native-condition-editor-run.lxs" \
+        "$root/tests/native-stock-editor-list-access.lxs" > "$work/verify.lxs"
+    timeout 90 "$qemu" "$cli" studio-request "$work" panel Console '' \
+        eval '(integer? (heap-scopes))' '' \
+        eval '(do (def before (heap-scopes)) (let ((local 42)) (> (heap-scopes) before)))' '' \
+        eval '(= (heap-scopes) before)' '' \
+        eval '(do (def keeper (let ((captured 42)) (fn () captured))) (> (heap-scopes) before))' '' \
+        eval '(= (funcall keeper) 42)' '' \
+        eval '(do (def before-drop (heap-scopes)) (set keeper nil) (= (heap-scopes) before-drop))' '' \
+        eval '(try (let ((local 42)) (error "unwind lexical scope")) (catch condition failure true))' '' \
+        eval '(= (heap-scopes) before-drop)' '' \
+        eval '(try (do (heap-scopes 1) false) (catch condition failure true))' '' > "$work/reply.lxd"
+    "$bootstrap" call-task "$work/verify.lxs" verify-stock-console-heap-scopes "$work/reply.lxd"
+    exit 0
+fi
 if [[ ${1:-} == --stock-console-heap-cycle ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --stock-console-heap-cycle BOOTSTRAP QEMU CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")

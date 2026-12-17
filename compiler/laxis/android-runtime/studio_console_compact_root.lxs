@@ -3,7 +3,8 @@
 ; parent of a guest frame. A nil row marks the shared binding-list tail;
 ; actual binding names are interned symbols, never nil.
 (defn %li-console-copy-common-root (prototype)
-    (let ((frame (%li-frame nil)))
+    (let ((frame (%li-enter-frame nil)))
+        (%li-leave-frame prototype)
         (raw-set-slot frame 'bindings
             (cons (cons nil nil) (raw-slot prototype 'bindings)))
         frame))

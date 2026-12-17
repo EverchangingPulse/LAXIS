@@ -67,3 +67,14 @@
                         (condition-editor-console (at rows index)) "\ntrue\n"))
                     (set index (+ index 1)))))
         (list true "Stock Console: heap-objects reports allocations and rejects extra arguments")))
+
+(defn verify-stock-console-heap-scopes (reply)
+    (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
+        (assert-equal 10 (length rows))
+        (let ((index 1))
+            (loop (< index (length rows))
+                (do
+                    (assert-equal true (condition-editor-ends-with?
+                        (condition-editor-console (at rows index)) "\ntrue\n"))
+                    (set index (+ index 1))))))
+        (list true "Stock Console: heap-scopes retains dropped captures until GC and releases unwound scopes"))

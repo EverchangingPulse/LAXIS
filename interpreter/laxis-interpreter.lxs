@@ -63,7 +63,7 @@
 (def %li-file-entry (class '%li-file-entry nil '(kind)))
 (def %li-host-service (class '%li-host-service nil '(entry)))
 (def %li-debug-session (class '%li-debug-session nil '(frame running)))
-(def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers readers phases compiler-macros compiler-expansion hot-bytecode expansion-budget)))
+(def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers readers phases compiler-macros compiler-expansion hot-bytecode expansion-budget heap-scope)))
 
 ; Closures retain the frame and share its mutable cells. The dictionary
 ; primitive accepts only immutable data, so it cannot store these values.
@@ -72,7 +72,30 @@
     nil nil nil
     (if (null? parent) (new %li-phase-state nil false nil nil false nil nil nil nil nil) nil) nil
     (if parent (raw-slot parent 'compiler-expansion) false) false
-    (if parent (raw-slot parent 'expansion-budget) nil)))
+    (if parent (raw-slot parent 'expansion-budget) nil) nil))
+
+; Metadata lives on the frame itself. A census never owns a frame or
+; influences tracing. Active-only frames leave the census on unwind;
+; a captured frame is counted until the collector reclaims its record.
+(defn %li-enter-frame (parent)
+  (let ((frame (%li-frame parent)))
+    (raw-set-slot frame 'heap-scope true)
+    frame))
+
+(defn %li-leave-frame (frame)
+  (if (eq? (raw-slot frame 'heap-scope) true)
+      (raw-set-slot frame 'heap-scope nil) unit))
+
+(defn %li-capture-frame (frame)
+  (if (null? frame) unit
+      (if (eq? (raw-slot frame 'heap-scope) 'captured) unit
+          (do (raw-set-slot frame 'heap-scope 'captured)
+              (%li-capture-frame (raw-slot frame 'parent))))))
+
+(defn %li-new-procedure (frame required result body)
+  (let ((procedure (new %li-procedure frame required result body nil 0 nil)))
+    (%li-capture-frame frame)
+    procedure))
 
 (defn %li-expansion-charge (frame)
   (let ((budget (raw-slot frame 'expansion-budget)))
@@ -586,7 +609,7 @@
 (defn %li-native-emit-ir (ir) (%guest-native-ir true ir))
 
 (defn %li-common-environment ()
-  (let ((root (%li-frame nil)))
+  (let ((root (%li-enter-frame nil)))
     (for/list ((entry (list
         (list '+ +) (list '- -) (list '* *) (list '/ /) (list '% %)
         (list '< <) (list '<= <=) (list '> >) (list '>= >=) (list '= =) (list 'eq? eq?) (list 'not not)
@@ -865,10 +888,10 @@
       (let ((spelling (text+ first-form)))
         (if (text-prefix? spelling ":")
             (if (%li-type? first-form)
-                (new %li-procedure frame required first-form (%li-nonempty-body (cdr body)) nil 0 nil)
+                (%li-new-procedure frame required first-form (%li-nonempty-body (cdr body)))
                 (error "unsupported return type"))
-            (new %li-procedure frame required nil body nil 0 nil)))
-      (new %li-procedure frame required nil body nil 0 nil))))
+            (%li-new-procedure frame required nil body)))
+      (%li-new-procedure frame required nil body))))
 
 (defn %li-resolve-procedure (procedure)
   (let ((current procedure) (depth 0))
@@ -1347,13 +1370,15 @@
     ((%li-object-of? function %li-procedure)
       (let ((effective (%li-resolve-procedure function)))
         (let ((parameters (raw-slot effective 'parameters))
-              (frame (%li-frame (raw-slot effective 'frame)))
+              (frame (%li-enter-frame (raw-slot effective 'frame)))
               (tag (raw-slot effective 'result))
               (body (raw-slot effective 'body)))
-          (%li-arity arguments (length parameters))
-          (%li-bind-parameters parameters arguments frame)
-          (let ((value (%li-procedure-body effective parameters arguments caller frame body)))
-            (if (null? tag) value (%li-check tag value))))))
+          (unwind-protect
+            (do (%li-arity arguments (length parameters))
+                (%li-bind-parameters parameters arguments frame)
+                (let ((value (%li-procedure-body effective parameters arguments caller frame body)))
+                  (if (null? tag) value (%li-check tag value))))
+            (%li-leave-frame frame)))))
     ((%li-object-of? function %li-restart-entry)
       (%li-restart-query (raw-slot function 'kind) arguments caller))
     ((%li-object-of? function %li-file-entry)
@@ -1508,27 +1533,33 @@
         result)))
 
 (defn %li-let (bindings body frame)
-  (let ((child (%li-frame frame)))
-    (for/list ((binding (%li-list bindings)))
-      (%li-arity (%li-list binding) 2)
-      (let ((name (%li-name (car binding))))
-        (%li-frame-access child 'define name (laxis-interpreter-eval (at binding 1) frame))))
-    (%li-sequence body child)))
+  (let ((child (%li-enter-frame frame)))
+    (unwind-protect
+      (do
+        (for/list ((binding (%li-list bindings)))
+          (%li-arity (%li-list binding) 2)
+          (let ((name (%li-name (car binding))))
+            (%li-frame-access child 'define name (laxis-interpreter-eval (at binding 1) frame))))
+        (%li-sequence body child))
+      (%li-leave-frame child))))
 
 (defn %li-let-values (bindings body frame)
-  (let ((child (%li-frame frame)) (seen (dictionary)))
-    (for/list ((binding (%li-list bindings)))
-      (%li-arity (%li-list binding) 2)
-      (let ((results (%li-list (laxis-interpreter-eval (at binding 1) frame)))
-            (names (%li-list (car binding))))
-        (if (= (length names) (length results)) unit (error "multiple value count mismatch"))
-        (for/list ((name names))
-          (%li-name name)
-          (if (dictionary-contains? seen name) (error "duplicate multiple-value binding") unit)
-          (set seen (dictionary-set seen name true))
-          (%li-frame-access child 'define name (car results))
-          (set results (cdr results)))))
-    (%li-sequence body child)))
+  (let ((child (%li-enter-frame frame)) (seen (dictionary)))
+    (unwind-protect
+      (do
+        (for/list ((binding (%li-list bindings)))
+          (%li-arity (%li-list binding) 2)
+          (let ((results (%li-list (laxis-interpreter-eval (at binding 1) frame)))
+                (names (%li-list (car binding))))
+            (if (= (length names) (length results)) unit (error "multiple value count mismatch"))
+            (for/list ((name names))
+              (%li-name name)
+              (if (dictionary-contains? seen name) (error "duplicate multiple-value binding") unit)
+              (set seen (dictionary-set seen name true))
+              (%li-frame-access child 'define name (car results))
+              (set results (cdr results)))))
+        (%li-sequence body child))
+      (%li-leave-frame child))))
 
 ; Build the expansion as data. Never evaluate a test or a body here.
 (defn %li-cond-else? (head)
@@ -1571,20 +1602,27 @@
 
 (defn %li-iterations (values name clauses body frame results)
   (if (null? values) results
-      (let ((child (%li-frame frame)))
-        (%li-frame-access child 'define name (car values))
-        (%li-iterations (cdr values) name clauses body frame
-                        (%li-comprehension clauses body child results)))))
+      (let ((child (%li-enter-frame frame)))
+        (let ((updated (unwind-protect
+                         (do (%li-frame-access child 'define name (car values))
+                             (%li-comprehension clauses body child results))
+                         (%li-leave-frame child))))
+          (%li-iterations (cdr values) name clauses body frame updated)))))
+
+(defn %li-new-transformer (frame fixed rest body)
+  (let ((transformer (new %li-transformer frame fixed rest body nil)))
+    (%li-capture-frame frame)
+    transformer))
 
 (defn %li-make-transformer (parameters body frame fixed seen)
-  (if (null? parameters) (new %li-transformer frame (reverse fixed) nil body nil)
+  (if (null? parameters) (%li-new-transformer frame (reverse fixed) nil body)
     (let ((name (%li-name (car parameters))))
       (if (if (eq? name '&rest) true (eq? name '&body))
           (do
             (%li-arity parameters 2)
             (let ((rest (%li-name (at parameters 1))))
               (if (dictionary-contains? seen rest) (error "duplicate macro parameter")
-                  (new %li-transformer frame (reverse fixed) rest body nil))))
+                  (%li-new-transformer frame (reverse fixed) rest body))))
           (if (dictionary-contains? seen name) (error (text+ "duplicate parameter: " name))
               (%li-make-transformer (cdr parameters) body frame (cons name fixed)
                 (dictionary-set seen name true)))))))
@@ -1601,19 +1639,23 @@
   (%li-run-transformer transformer operands caller nil))
 
 (defn %li-run-transformer (transformer operands caller evaluator-name)
-  (let ((child (%li-frame (raw-slot transformer 'frame)))
+  (let ((child (%li-enter-frame (raw-slot transformer 'frame)))
         (session (%li-session-frame caller)))
-    (%li-bind-transformer (raw-slot transformer 'fixed) operands (raw-slot transformer 'rest) child)
-    (if evaluator-name
-        (%li-frame-access child 'define evaluator-name (new %li-caller-evaluator caller)) unit)
-    (let ((contexts (raw-slot session 'expansion-contexts)) (state (%li-phase-space caller)))
-      (let ((hygiene (raw-slot state 'hygiene)))
-        (raw-set-slot session 'expansion-contexts
-          (cons (%li-resolve-syntax-override caller (if (null? contexts) nil (car contexts))) contexts))
-        (raw-set-slot state 'hygiene (cons transformer hygiene))
-        (unwind-protect (%li-sequence (raw-slot transformer 'body) child)
-          (raw-set-slot state 'hygiene hygiene)
-          (raw-set-slot session 'expansion-contexts contexts))))))
+    (unwind-protect
+      (do
+        (%li-bind-transformer (raw-slot transformer 'fixed) operands (raw-slot transformer 'rest) child)
+        (if evaluator-name
+            (do (%li-capture-frame caller)
+                (%li-frame-access child 'define evaluator-name (new %li-caller-evaluator caller))) unit)
+        (let ((contexts (raw-slot session 'expansion-contexts)) (state (%li-phase-space caller)))
+          (let ((hygiene (raw-slot state 'hygiene)))
+            (raw-set-slot session 'expansion-contexts
+              (cons (%li-resolve-syntax-override caller (if (null? contexts) nil (car contexts))) contexts))
+            (raw-set-slot state 'hygiene (cons transformer hygiene))
+            (unwind-protect (%li-sequence (raw-slot transformer 'body) child)
+              (raw-set-slot state 'hygiene hygiene)
+              (raw-set-slot session 'expansion-contexts contexts)))))
+      (%li-leave-frame child))))
 
 (defn %li-identifier-frame (name frame)
   (if (syntax-contextual? name)
@@ -2057,9 +2099,11 @@
   (if (null? catches) (throw failure)
       (let ((clause (car catches)))
         (if (%li-condition-matches? (car clause) failure)
-            (let ((child (%li-frame frame)) (binding (at clause 1)))
-              (if binding (%li-frame-access child 'define binding failure) unit)
-              (%li-sequence (at clause 2) child))
+            (let ((child (%li-enter-frame frame)) (binding (at clause 1)))
+              (unwind-protect
+                (do (if binding (%li-frame-access child 'define binding failure) unit)
+                    (%li-sequence (at clause 2) child))
+                (%li-leave-frame child)))
             (%li-handle-condition (cdr catches) failure frame)))))
 
 (defn %li-protected-guest-body (forms catches frame)
@@ -2132,8 +2176,11 @@
           (raw-set-slot state 'restarts previous))
         (%li-restart-transport (target clause supplied)
           (if (eq? target identity)
-              (%li-sequence (cdr (cdr clause))
-                (%li-restart-bind-parameters (at clause 1) supplied (%li-frame frame)))
+              (let ((child (%li-enter-frame frame)))
+                (unwind-protect
+                  (%li-sequence (cdr (cdr clause))
+                    (%li-restart-bind-parameters (at clause 1) supplied child))
+                  (%li-leave-frame child)))
               (%li-restart-transfer target clause supplied)))))))
 
 (defn %li-restart-select (groups name)
@@ -2171,9 +2218,11 @@
 
 (defn %li-phase-run (forms frame state syntax?)
   (let ((previous (raw-slot state 'syntax-phase)))
+    (raw-set-slot frame 'heap-scope true)
     (raw-set-slot state 'syntax-phase syntax?)
     (unwind-protect (%li-sequence forms frame)
-      (raw-set-slot state 'syntax-phase previous))))
+      (raw-set-slot state 'syntax-phase previous)
+      (%li-leave-frame frame))))
 
 (defn %li-phase-exports (names frame)
   (let ((seen nil))
@@ -2191,6 +2240,7 @@
     (let ((base (factory)))
       (raw-set-slot base 'phases state)
       (raw-set-slot base 'expansion-budget budget)
+      (%li-leave-frame base)
       (%li-frame base))))
 
 (defn %li-define-phase-module (args frame)
@@ -2296,7 +2346,10 @@
       ((eq? operator 'with-syntax-context)
         (%li-minimum args 2)
         (let ((context (laxis-interpreter-eval (car args) frame)))
-          (%li-sequence (cdr args) (%li-with-syntax-override frame context))))
+          (let ((child (%li-with-syntax-override frame context)))
+            (raw-set-slot child 'heap-scope true)
+            (unwind-protect (%li-sequence (cdr args) child)
+              (%li-leave-frame child)))))
       ((if (eq? operator 'unquote) true (eq? operator 'unquote-splicing))
         (error "unquote outside quasiquote"))
       ((eq? operator 'defreader) (%li-define-reader args frame))
