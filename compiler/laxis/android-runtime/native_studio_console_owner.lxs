@@ -100,24 +100,67 @@
             (worker_console_fill_ranges arena aw marks mw end (+ at 1) ranges n))
         n))
 
+(defn worker_console_record_unmarked ((marks :i64) (mw :i64)
+                                      (at :i64) (end :i64)) :i64
+    (if (< end at) 1
+        (if (= (word_buffer_get marks at mw) 0)
+            (worker_console_record_unmarked marks mw (+ at 1) end) 0)))
+
+(defn worker_console_dead_record_width ((arena :i64) (aw :i64) (marks :i64)
+                                       (mw :i64) (cut :i64) (start :i64)) :i64
+    (if (if (= (cc_kind arena aw start) 17)
+            (= (word_buffer_get marks start mw) 0) 0)
+        (let ((type (cc_field arena aw start 1)) (fields (cc_field arena aw start 2)))
+            (if (if (< -1 fields) (if (< fields 129) (= (< cut (+ start fields)) 0) 0) 0)
+                (if (if (heap_mark_instance_ok arena aw start type)
+                        (worker_console_record_unmarked marks mw start (+ start fields)) 0)
+                    (+ fields 1) 0)
+                0))
+        0))
+
+(defn worker_console_fill_record_runs ((arena :i64) (aw :i64) (marks :i64) (mw :i64)
+                                        (cut :i64) (at :i64) (rows :i64) (n :i64)) :i64
+    (if (< cut at) n
+        (let ((rw (worker_program_record_reuse_words)) (i (+ (* n 2) 1)))
+            (if (< (+ i 1) rw)
+                (let ((width (worker_console_dead_record_width arena aw marks mw cut at)))
+                    (if (< 0 width)
+                        (let ((base (word_buffer_set rows i rw at))
+                              (field (word_buffer_set rows (+ i 1) rw (- width 1))))
+                            (if (if (= base 0) (= field 0) 0)
+                                (worker_console_fill_record_runs arena aw marks mw cut
+                                    (+ at width) rows (+ n 1)) -53))
+                        (worker_console_fill_record_runs arena aw marks mw cut (+ at 1) rows n)))
+                n))))
+
+(defn worker_console_publish_runs ((arena :i64) (aw :i64) (marks :i64) (mw :i64)
+                                   (cut :i64) (slots :i64) (records :i64)) :i64
+    (let ((ns (worker_console_fill_ranges arena aw marks mw (+ cut 1) 1 slots 0)))
+        (if (< ns 0) 0
+            (let ((nr (worker_console_fill_record_runs arena aw marks mw cut 1 records 0)))
+                (if (< nr 0) 0
+                    (if (= (word_buffer_set arena 0 aw cut) 0)
+                        (let ((slot_commit (word_buffer_set slots 0 (worker_program_console_range_words) ns)))
+                            (if (= slot_commit 0)
+                                (word_buffer_set records 0 (worker_program_record_reuse_words) nr) 0))
+                        0))))))
+
 (defn worker_console_retire_slots ((env :i64) (arena :i64) (aw :i64)
                                   (session :i64) (scratch :i64)) :i64
     (let ((used (word_buffer_get arena 0 aw))
           (ranges (worker_program_console_ranges env))
-          (rw (worker_program_console_range_words)))
-        (let ((clear (word_buffer_set ranges 0 rw 0)))
-            (if (if (= clear 0) (= (< used (word_div (worker_program_slots) 2)) 0) 0)
+          (records (worker_program_record_reuse_table env)))
+        (let ((clear (word_buffer_set ranges 0 (worker_program_console_range_words) 0))
+              (clear_records (word_buffer_set records 0 (worker_program_record_reuse_words) 0)))
+            (if (if (if (= clear 0) (= clear_records 0) 0)
+                    (= (< used (word_div (worker_program_slots) 2)) 0) 0)
                 (let ((sw (worker_console_scratch_words)))
                     (let ((roots (native_heap_console_marked_words env aw session scratch sw)))
                         ; Resource-backed or unknown graphs skip collection.
                         (if (< roots 0) 0
                             (let ((marks (+ scratch (* roots 8))) (mw (- sw roots)))
                                 (let ((cut (heap_console_last_mark marks mw (- roots 1))))
-                                    (let ((n (worker_console_fill_ranges arena aw marks mw
-                                               (+ cut 1) 1 ranges 0)))
-                                        (if (< n 0) 0
-                                            (if (= (word_buffer_set arena 0 aw cut) 0)
-                                                (word_buffer_set ranges 0 rw n) 0))))))))
+                                    (worker_console_publish_runs arena aw marks mw cut ranges records))))))
                 0))))
 
 ; Only the admitted Console owner may consume reclaimed runs. Binding
@@ -132,6 +175,58 @@
                         (worker_program_console_ranges env) 0)
                     0)
                 0))
+        0))
+
+(defn worker_console_match_record_run ((arena :i64) (aw :i64) (rows :i64)
+                                       (rw :i64) (i :i64) (type :i64) (fields :i64)) :i64
+    (if (< i 1) 0
+        (let ((start (word_buffer_get rows (- (* i 2) 1) rw))
+              (old_fields (word_buffer_get rows (* i 2) rw)))
+            (if (if (= fields old_fields) (< type start) 0)
+                (if (heap_mark_instance_ok arena aw start (cc_field arena aw start 1))
+                    i -52)
+                (worker_console_match_record_run arena aw rows rw (- i 1) type fields)))))
+
+(defn worker_console_write_reused_fields ((arena :i64) (aw :i64) (start :i64)
+                                          (args :i64) (fields :i64) (i :i64)) :i64
+    (if (= i fields) 0
+        (let ((item (if (= args 0) 0 (word_buffer_get args i fields))))
+            (let ((put (word_buffer_set arena (+ (* (+ start (+ i 1)) 4) 1) aw item)))
+                (if (= put 0)
+                    (worker_console_write_reused_fields arena aw start args fields (+ i 1)) -53)))))
+
+(defn worker_console_claim_record ((arena :i64) (aw :i64) (rows :i64)
+                                    (type :i64) (fields :i64) (args :i64)) :i64
+    (let ((rw (worker_program_record_reuse_words)))
+        (let ((n (word_buffer_get rows 0 rw)))
+            (if (if (< n 0) 0 (< (* n 2) rw))
+                (let ((slot (worker_console_match_record_run arena aw rows rw n type fields)))
+                    (if (< 0 slot)
+                        (let ((at (- (* slot 2) 1)) (end (- (* n 2) 1)))
+                            (let ((start (word_buffer_get rows at rw)))
+                                (let ((written (worker_console_write_reused_fields arena aw start args fields 0)))
+                                    (if (< written 0) written
+                                        (if (= (word_buffer_set arena (+ (* start 4) 1) aw type) 0)
+                                            (let ((base (word_buffer_set rows at rw (word_buffer_get rows end rw)))
+                                                  (size (word_buffer_set rows (+ at 1) rw (word_buffer_get rows (+ end 1) rw))))
+                                                (if (if (= base 0) (= size 0) 0)
+                                                    (if (= (word_buffer_set rows 0 rw (- n 1)) 0) start -53) -53))
+                                            -53)))))
+                        slot))
+                -52))))
+
+; Called only after native_record_new validates its class and all arguments.
+; No reclaimed record memory is published to the single-slot allocators.
+(defn worker_console_record_reuse ((env :i64) (type :i64) (fields :i64) (args :i64)) :i64
+    (if (word_buffer_valid env 15)
+        (let ((arena (word_buffer_get env 0 15)))
+            (if (= (worker_console_allocation_ranges env arena) 0) 0
+                (let ((aw (circular_session_words arena)))
+                    (if (if (heap_mark_class_ok arena aw type)
+                            (if (= (heap_mark_class_keys_count arena aw (cc_field arena aw type 3) 0) fields)
+                                (if (= args 0) 1 (word_buffer_valid args fields)) 0) 0)
+                        (worker_console_claim_record arena aw (worker_program_record_reuse_table env) type fields args)
+                        -52))))
         0))
 
 (defn worker_console_take_slot ((env :i64) (tag :i64) (a :i64) (b :i64)) :i64

@@ -25,8 +25,13 @@
 ; retained owner may retry an unfinished selected parallel invocation.
 (defn worker_program_checkpoint_batch_slot ((env :i64)) :i64
     (+ (worker_program_checkpoint_scope_slot env) 8))
+; Existing checkpoint and optional asset words stay where they were.
+; Disjoint record reuse rows are [header, field count]; no row is split.
+(defn worker_program_record_reuse_table ((env :i64)) :i64
+    (+ (+ (worker_program_console_ranges env) (* 8 (worker_program_console_range_words))) 64))
+(defn worker_program_record_reuse_words () :i64 (worker_program_console_range_words))
 (defn worker_program_span () :i64
-    (+ (worker_program_checkpoint_batch_slot 0) 24))
+    (+ (worker_program_record_reuse_table 0) (* 8 (worker_program_record_reuse_words))))
 
 (defn worker_program_allocate () :i64
     (let ((env (worker_platform_map 0 (worker_program_span) 3 34 -1 0)))

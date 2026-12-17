@@ -4407,8 +4407,8 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
         (map (fn (form)
             (if (eq? (at form 1) 'worker_program_span)
                 '(defn worker_program_span () :i64
-                    (+ (+ (worker_program_console_ranges 0)
-                          (* 8 (worker_program_console_range_words))) 56))
+                    (+ (worker_program_record_reuse_table 0)
+                       (* 8 (worker_program_record_reuse_words))))
                 form))
             forms)
         forms))

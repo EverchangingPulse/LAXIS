@@ -1,5 +1,20 @@
 .text
 .p2align 2
+.weak laxis_reader_worker_console_record_reuse
+.global laxis_native_record_try_reuse
+.hidden laxis_native_record_try_reuse
+.type laxis_native_record_try_reuse,%function
+laxis_native_record_try_reuse:
+    adrp x9, :got:laxis_reader_worker_console_record_reuse
+    ldr x9, [x9, :got_lo12:laxis_reader_worker_console_record_reuse]
+    cbz x9, 1f
+    br x9
+1:
+    mov x0, #0
+    ret
+.size laxis_native_record_try_reuse, .-laxis_native_record_try_reuse
+.text
+.p2align 2
 .weak laxis_reader_studio_sparse_observe_queue
 .global laxis_native_sparse_queue_observe
 .hidden laxis_native_sparse_queue_observe
@@ -11016,6 +11031,52 @@ laxis_reader_native_record_new:
     bl laxis_reader_native_args_valid
     add sp, sp, #64
     cbz x0, .Llaxis_reader_native_record_new_tltltf
+    sub x9, x29, #48
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #1
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_record_new_tltlttvf
+    movz x0, #0
+    b .Llaxis_reader_native_record_new_tltlttvj
+.Llaxis_reader_native_record_new_tltlttvf:
+    sub x9, x29, #32
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #0]
+    bl laxis_native_record_args_tail
+    add sp, sp, #16
+.Llaxis_reader_native_record_new_tltlttvj:
+    str x0, [sp, #-16]!
+    sub x9, x29, #16
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #80
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #96
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    sub x9, x29, #112
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    ldr x0, [sp, #48]
+    ldr x1, [sp, #32]
+    ldr x2, [sp, #16]
+    ldr x3, [sp, #0]
+    bl laxis_native_record_try_reuse
+    add sp, sp, #64
+    str x0, [sp, #-16]!
+    sub x9, x29, #128
+    ldr x0, [x9]
+    str x0, [sp, #-16]!
+    movz x0, #0
+    ldr x9, [sp], #16
+    cmp x9, x0
+    cset x0, eq
+    cbz x0, .Llaxis_reader_native_record_new_tltlttllf
     sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11030,7 +11091,7 @@ laxis_reader_native_record_new:
     ldr x1, [sp, #0]
     bl laxis_native_record_room
     add sp, sp, #32
-    cbz x0, .Llaxis_reader_native_record_new_tltlttf
+    cbz x0, .Llaxis_reader_native_record_new_tltlttlltf
     sub x9, x29, #64
     ldr x0, [x9]
     str x0, [sp, #-16]!
@@ -11040,24 +11101,8 @@ laxis_reader_native_record_new:
     sub x9, x29, #96
     ldr x0, [x9]
     str x0, [sp, #-16]!
-    sub x9, x29, #48
+    sub x9, x29, #112
     ldr x0, [x9]
-    str x0, [sp, #-16]!
-    movz x0, #1
-    ldr x9, [sp], #16
-    cmp x9, x0
-    cset x0, eq
-    cbz x0, .Llaxis_reader_native_record_new_tltltttcbbbaf
-    movz x0, #0
-    b .Llaxis_reader_native_record_new_tltltttcbbbaj
-.Llaxis_reader_native_record_new_tltltttcbbbaf:
-    sub x9, x29, #32
-    ldr x0, [x9]
-    str x0, [sp, #-16]!
-    ldr x0, [sp, #0]
-    bl laxis_native_record_args_tail
-    add sp, sp, #16
-.Llaxis_reader_native_record_new_tltltttcbbbaj:
     str x0, [sp, #-16]!
     ldr x0, [sp, #48]
     ldr x1, [sp, #32]
@@ -11066,11 +11111,15 @@ laxis_reader_native_record_new:
     bl laxis_native_record_allocate
     add sp, sp, #64
     b .Llaxis_reader_native_record_new_body_return
-.Llaxis_reader_native_record_new_tltlttf:
+.Llaxis_reader_native_record_new_tltlttlltf:
     movz x0, #65483
     movk x0, #65535, lsl #16
     movk x0, #65535, lsl #32
     movk x0, #65535, lsl #48
+    b .Llaxis_reader_native_record_new_body_return
+.Llaxis_reader_native_record_new_tltlttllf:
+    sub x9, x29, #128
+    ldr x0, [x9]
     b .Llaxis_reader_native_record_new_body_return
 .Llaxis_reader_native_record_new_tltltf:
     movz x0, #65484
