@@ -41,6 +41,55 @@
                                         (cc_box_scalar arena (circular_session_words arena) 3 count)))))) -50)
                 -50))))
 
+; Only the synchronous, locked retained owner may bracket a compiled
+; request here. The owner lends a separate scratch mapping, not guest data.
+; Scratch is the publication word and is cleared before that mapping is freed.
+(defn worker_console_collect_context_open ((env :i64) (session :i64)
+                                           (scope_type :i64) (scratch :i64)) :i64
+    (let ((admit (worker_console_heap_roots_admit env session)))
+        (if (< admit 0) admit
+            (let ((context (worker_program_heap_collect_context env))
+                  (arena (circular_session_arena env)) (sw (worker_console_scratch_words)))
+                (if (= (word_buffer_get context 0 3) 0)
+                    (let ((aw (circular_session_words arena)))
+                        (if (if (heap_mark_class_ok arena aw scope_type)
+                                (if (heap_roots_span scratch sw context 3)
+                                    (heap_roots_span scratch sw arena aw) 0) 0)
+                            (let ((saved (word_buffer_set context 1 3 session))
+                                  (typed (word_buffer_set context 2 3 scope_type)))
+                                (if (if (= saved 0) (= typed 0) 0)
+                                    (word_buffer_set context 0 3 scratch) -52))
+                            -52))
+                    -50)))))
+
+(defn worker_console_collect_context_close ((env :i64) (session :i64) (scratch :i64)) :i64
+    (let ((ledger (worker_console_heap_roots_ledger env)))
+        (if (< ledger 0) ledger
+            (let ((context (worker_program_heap_collect_context env)))
+                (if (if (< 0 scratch)
+                        (if (= scratch (word_buffer_get context 0 3))
+                            (= session (word_buffer_get context 1 3)) 0) 0)
+                    ; Revoke even on leaked receipts: the scratch must never
+                    ; remain borrowed after an infrastructure failure.
+                    (let ((closed (word_buffer_set context 0 3 0)))
+                        (if (= closed 0)
+                            (if (= (heap_temp_ledger_state ledger env) 0) 0 -50)
+                            closed))
+                    -50)))))
+
+(defn worker_console_collect_from_context ((env :i64) (ledger :i64) (token :i64)) :i64
+    (let ((expected (worker_console_heap_roots_ledger env)))
+        (if (< expected 0) expected
+            (if (= ledger expected)
+                (let ((context (worker_program_heap_collect_context env)))
+                    (let ((scratch (word_buffer_get context 0 3)))
+                        (if (< 0 scratch)
+                            (worker_console_collect_at_safepoint env
+                                (word_buffer_get context 1 3) ledger token
+                                (word_buffer_get context 2 3) scratch)
+                            -50)))
+                -50))))
+
 ; Decode only the native condition ABI. Plain failure codes are not roots.
 ; This projection never allocates and never changes the saved outcome.
 (defn native_heap_condition_status_root ((arena :i64) (aw :i64) (status :i64)) :i64

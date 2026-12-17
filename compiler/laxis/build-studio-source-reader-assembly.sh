@@ -999,7 +999,7 @@ cd "$work"
                 worker_program_console_ranges worker_program_console_range_words
                 worker_program_checkpoint_scope_slot worker_program_checkpoint_batch_slot
                 worker_program_record_reuse_table worker_program_record_reuse_words
-                worker_program_heap_temporary_ledger worker_program_span worker_program_allocate
+                worker_program_heap_temporary_ledger worker_program_heap_collect_context worker_program_span worker_program_allocate
                 worker_program_timer_slot worker_program_event_slot worker_program_table_close
                 worker_program_close heap_temp_ledger_words heap_temp_ledger_init
                 worker_mixed_role worker_console_session_slot worker_console_start_reserved

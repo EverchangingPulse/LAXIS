@@ -1,17 +1,34 @@
 (defn fixture_direct_mode () :i64 (static_word_buffer 1))
 (defn fixture_direct_args () :i64 (static_word_buffer 2))
 
-; In production these three values must be supplied by the retained owner.
-; This fixture supplies its own isolated owner coordinates; the runtime
-; entry, compiler receipts and mutation of the heap are the actual code.
-(defn fixture_direct_provider ((env :i64) (ledger :i64) (token :i64)) :i64
-    (let ((mode (word_buffer_get (fixture_direct_mode) 0 1)))
-        (worker_console_collect_at_safepoint
-            (if (= mode 1) (+ env 8) env)
-            (if (= mode 2) 20 19)
-            (if (= mode 3) (+ ledger 8) ledger)
-            (if (= mode 4) (- token 1) (if (= mode 5) (+ token 1) token))
-            1 (real_scratch))))
+(defn fixture_context_refusals ((env :i64) (ledger :i64)) :i64
+    (if (= (worker_console_collect_from_context env ledger 0) -50)
+        (if (= (worker_console_collect_context_open env 20 1 (real_scratch)) -52)
+            (if (= (worker_console_collect_context_open env 19 2 (real_scratch)) -52)
+                (if (= (worker_console_collect_context_open env 19 1 (real_arena)) -52)
+                    (if (= (worker_console_collect_context_open env 19 1 (real_scratch)) 0)
+                        (if (= (worker_console_collect_context_open env 19 1 (real_scratch)) -50)
+                            (if (= (worker_console_collect_context_close env 20 (real_scratch)) -50)
+                                (if (= (worker_console_collect_context_close env 19 (real_scratch)) 0)
+                                    (if (= (worker_console_collect_from_context env ledger 0) -50) 0 108)
+                                    107)
+                                106)
+                            105)
+                        104)
+                    103)
+                102)
+            101)
+        100))
+
+(defn fixture_direct_rejected ((env :i64) (ledger :i64) (token :i64) (mode :i64)) :i64
+    (if (= mode 1) (worker_console_collect_from_context (+ env 8) ledger token)
+        (if (= mode 2)
+            (let ((context (worker_program_heap_collect_context env)))
+                (let ((stale (word_buffer_set context 1 3 20)))
+                    (let ((result (worker_console_collect_from_context env ledger token)))
+                        (let ((restore (word_buffer_set context 1 3 19))) result))))
+            (worker_console_collect_from_context env (if (= mode 3) (+ ledger 8) ledger)
+                (if (= mode 4) (- token 1) (if (= mode 5) (+ token 1) token))))))
 
 (defn fixture_direct_dispatch ((env :i64) (operator :i64) (selector :i64)
                                 (args :i64) (argc :i64)) :i64
@@ -35,21 +52,17 @@
                 -64))
         -65))
 
-(defn fixture_direct_case ((env :i64) (ledger :i64) (mode :i64)) :i64
+(defn fixture_direct_active_case ((env :i64) (ledger :i64) (mode :i64)) :i64
     (let ((arena (real_arena)) (args (fixture_direct_args)))
-        (let ((boot (real_init_session env arena))
-              (tables (real_init_tables env))
-              (services (real_init_services env))
-              (slots (word_buffer_set (worker_program_console_ranges env) 0 16385 0))
-              (records (word_buffer_set (worker_program_record_reuse_table env) 0 16385 0))
-              (setting (word_buffer_set (fixture_direct_mode) 0 1 mode))
-              (batch (word_buffer_set (worker_program_checkpoint_batch_slot env) 0 1 (= mode 6)))
-              (consume (word_buffer_set args 0 2 73))
-              (make (word_buffer_set args 1 2 20)))
+        (let ((initialized 0))
             (let ((outer (heap_temp_ledger_push ledger env)))
                 (if (if (< 0 outer) (= (heap_temp_ledger_add ledger env outer 25) 0) 0)
                     (let ((result (if (= mode 7) (fixture_run_double_collect env args)
-                                    (fixture_run_direct_collect env args))))
+                                    (if (if (< 0 mode) (< mode 6) 0)
+                                        (let ((inner (heap_temp_ledger_push ledger env)))
+                                            (let ((status (fixture_direct_rejected env ledger inner mode)))
+                                                (if (= (heap_temp_ledger_pop ledger env inner) 0) status -67)))
+                                        (fixture_run_direct_collect env args)))))
                         (if (if (= (heap_temp_ledger_top ledger env outer) 1)
                                 (= (word_buffer_get ledger 1 324) 1) 0)
                             (if (= mode 7)
@@ -70,12 +83,53 @@
                             12))
                     13)))))
 
+(defn fixture_direct_case ((env :i64) (ledger :i64) (mode :i64)) :i64
+    (let ((arena (real_arena)) (args (fixture_direct_args)))
+        (let ((boot (real_init_session env arena))
+              (tables (real_init_tables env))
+              (services (real_init_services env))
+              (slots (word_buffer_set (worker_program_console_ranges env) 0 16385 0))
+              (records (word_buffer_set (worker_program_record_reuse_table env) 0 16385 0))
+              (setting (word_buffer_set (fixture_direct_mode) 0 1 mode))
+              (batch (word_buffer_set (worker_program_checkpoint_batch_slot env) 0 1 (= mode 6)))
+              (consume (word_buffer_set args 0 2 73))
+              (make (word_buffer_set args 1 2 20)))
+            (let ((guards (fixture_context_refusals env ledger)))
+                (if (= guards 0)
+                    (let ((opened (worker_console_collect_context_open env 19 1 (real_scratch))))
+                        (if (= opened 0)
+                            (let ((result (fixture_direct_active_case env ledger mode)))
+                                (if (= (worker_console_collect_context_close env 19 (real_scratch)) 0)
+                                    (if (= (worker_console_collect_from_context env ledger 0) -50)
+                                        result 109)
+                                    110))
+                            111))
+                    guards)))))
+
 (defn fixture_direct_cases ((env :i64) (ledger :i64) (mode :i64)) :i64
     (if (< mode 0) 0
         (let ((actual (fixture_direct_case env ledger mode)))
             (if (= actual 0) (fixture_direct_cases env ledger (- mode 1)) actual))))
 
+(defn fixture_context_leak ((env :i64) (ledger :i64)) :i64
+    (if (= (worker_console_collect_context_open env 19 1 (real_scratch)) 0)
+        (let ((token (heap_temp_ledger_push ledger env)))
+            (if (< 0 token)
+                (if (= (worker_console_collect_context_close env 19 (real_scratch)) -50)
+                    (if (= (worker_console_collect_from_context env ledger token) -50)
+                        (if (= (heap_temp_ledger_pop ledger env token) 0)
+                            (if (= (worker_console_collect_context_open env 19 1 (real_scratch)) 0)
+                                (worker_console_collect_context_close env 19 (real_scratch))
+                                115)
+                            114)
+                        113)
+                    112)
+                116))
+        117))
+
 (defn fixture_compiled_direct_collect () :i64
     (let ((env (real_env)) (ledger (real_ledger)))
         (if (= (heap_temp_ledger_init ledger env) 0)
-            (fixture_direct_cases env ledger 7) 10)))
+            (let ((cases (fixture_direct_cases env ledger 7)))
+                (if (= cases 0) (fixture_context_leak env ledger) cases))
+            10)))

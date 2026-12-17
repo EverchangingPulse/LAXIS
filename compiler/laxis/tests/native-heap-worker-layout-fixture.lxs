@@ -4,7 +4,7 @@
           (ledger (worker_program_heap_temporary_ledger env)))
         (if (fixture_different (- records env) 1751424) 61
             (if (fixture_different (- ledger env) 1882504) 62
-                (if (fixture_different (worker_program_span) (+ (- ledger env) (* 8 (heap_temp_ledger_words)))) 63
+                (if (fixture_different (worker_program_span) (+ (+ (- ledger env) (* 8 (heap_temp_ledger_words))) 24)) 63
                     (let ((last (- (worker_program_record_reuse_words) 1)))
                         (if (fixture_different (word_buffer_get ledger 323 324) 0) 64
                             (if (fixture_different (word_buffer_set records last (worker_program_record_reuse_words) 42) 0) 65

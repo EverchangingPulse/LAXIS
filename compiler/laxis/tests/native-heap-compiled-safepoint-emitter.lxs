@@ -277,6 +277,6 @@
                 ".global fixture_run_double_collect\n.set fixture_run_double_collect,.Llinked_boxed_1\n"
                 ".text\n.global fixture_run_direct_collect\n.set fixture_run_direct_collect,.Llinked_boxed_0\n"
                 ".global laxis_native_call\n.set laxis_native_call,laxis_reader_fixture_direct_dispatch\n"
-                ".global laxis_native_collect_safepoint\n.set laxis_native_collect_safepoint,laxis_reader_fixture_direct_provider\n"
+                ".global laxis_native_collect_safepoint\n.set laxis_native_collect_safepoint,laxis_reader_worker_console_collect_from_context\n"
                 ".global laxis_native_trace_enter\n.set laxis_native_trace_enter,laxis_reader_fixture_source_trace_enter\n"
                 ".global laxis_native_trace_leave\n.set laxis_native_trace_leave,laxis_reader_fixture_source_trace_leave\n"))))

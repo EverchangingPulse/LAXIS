@@ -34,8 +34,10 @@
 ; Fresh mappings leave it zero until a retained owner opts in explicitly.
 (defn worker_program_heap_temporary_ledger ((env :i64)) :i64
     (+ (worker_program_record_reuse_table env) (* 8 (worker_program_record_reuse_words))))
+(defn worker_program_heap_collect_context ((env :i64)) :i64
+    (+ (worker_program_heap_temporary_ledger env) (* 8 (heap_temp_ledger_words))))
 (defn worker_program_span () :i64
-    (+ (worker_program_heap_temporary_ledger 0) (* 8 (heap_temp_ledger_words))))
+    (+ (worker_program_heap_collect_context 0) 24))
 
 (defn worker_program_allocate () :i64
     (let ((env (worker_platform_map 0 (worker_program_span) 3 34 -1 0)))

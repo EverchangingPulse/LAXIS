@@ -50,6 +50,13 @@
 (defn worker_console_scratch_words () :i64 300)
 (defn worker_console_heap_roots_ledger ((env :i64)) :i64
     (if (= env (real_env)) (real_ledger) -50))
+(defn worker_program_heap_collect_context ((env :i64)) :i64 (static_word_buffer 3))
+(defn worker_console_heap_roots_admit ((env :i64) (session :i64)) :i64
+    (let ((ledger (worker_console_heap_roots_ledger env)))
+        (if (< ledger 0) ledger
+            (if (= session (word_buffer_get (worker_console_session_slot env) 0 1))
+                (if (= (heap_temp_ledger_state ledger env) 0) 0 -50)
+                -52))))
 (defn worker_program_checkpoint_batch_slot ((env :i64)) :i64 (+ (real_control) 8))
 (defn worker_program_console_ranges ((env :i64)) :i64 (static_word_buffer 16385))
 (defn worker_program_record_reuse_table ((env :i64)) :i64 (static_word_buffer 16385))
