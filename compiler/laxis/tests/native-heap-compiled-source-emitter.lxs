@@ -47,3 +47,46 @@
                 (boxed-gc-source-operands (cdr value) visible prior (text+ label "_args")
                     finish depth params targets locals 0)
                 (length params) (car locals) "laxis_reader_native_value_add" (text+ label "_source_gc")))))
+
+; Each initializer sees the original lexical environment. The pending
+; list validates names and reports slots to the already-existing let
+; body lowering, but never changes name lookup while staging.
+(defn fixture-rooted-let-stages (bindings visible prior label finish depth params targets locals slot pending)
+    (if (null? bindings) (list "" pending)
+        (let ((binding (car bindings)))
+            (arm64-require (if (list? binding) (= (length binding) 2) false) "Invalid boxed let binding")
+            (let ((name (car binding)) (offset (arm64-boxed-slot slot)))
+                (arm64-require (arm64-startup-name? name) "Invalid boxed let name")
+                (arm64-require (null? (arm64-boxed-local name (list pending 0))) "Duplicate boxed let binding")
+                (let ((value (arm64-boxed-startup-value (at binding 1) visible prior
+                                    (text+ label "_bind" slot) finish depth params targets locals))
+                      (more (fixture-rooted-let-stages (cdr bindings) visible prior label finish depth
+                                    params targets locals (+ slot 1) (cons (list name slot) pending))))
+                    (list (text+ value (arm64-boxed-branch-error finish)
+                              "    str x0, [x23, #" offset "]\n"
+                              (boxed-gc-emit-root-spills (list (list 'fp offset))
+                                  (text+ label "_slot" slot) finish "" 0)
+                              (car more))
+                        (at more 1)))))))
+
+(defn fixture-rooted-boxed-let-bindings (bindings visible prior label end depth params targets locals slot pending)
+    (if (null? bindings) (list "" pending)
+        (let ((base (text+ label "_staged_let"))
+              (frame (cdr (boxed-gc-indirect-call-root-plan 0 0 (length params) (car locals)))))
+            (arm64-require (not (arm64-boxed-cell-mode? locals)) "Unproved source GC cell-mode let")
+            (let ((finish (text+ base "_finish")) (done (text+ base "_done"))
+                  (release (text+ base "_release")))
+                (let ((stage (fixture-rooted-let-stages bindings visible prior base finish depth
+                                  params targets locals slot pending)))
+                    (list
+                        (boxed-gc-source-frame 16 release end
+                            (text+ "    mov x0, x19\n    mov x1, x20\n"
+                                "    bl laxis_reader_heap_temp_ledger_push\n"
+                                (arm64-boxed-branch-error done)
+                                "    mov x21, x0\n"
+                                (boxed-gc-emit-root-spills frame (text+ base "_frame") finish "" 0)
+                                (car stage)
+                                "    mov x0, #0\n"
+                                (boxed-gc-emit-scope-exit finish)
+                                done ":\n"))
+                        (at stage 1)))))))

@@ -27,10 +27,13 @@
                     (if (= (word_buffer_get argv 0 2) 74)
                         (= (word_buffer_get argv 1 2) 25) 0) 0)
                 (fixture_source_transition 2 3 74) -64)
-            (if (if (= argc 0) (= argv 0) 0)
-                (if (= operator 20) (fixture_source_transition 0 1 74)
-                    (if (= operator 2) (fixture_source_collect) -65))
-                -66))
+            (if (= operator 20)
+                (if (if (= argc 0) (= argv 0) 0) (fixture_source_transition 0 1 74) -66)
+                (if (= operator 2)
+                    (if (if (= argc 0) (= argv 0)
+                            (if (= argc 1) (= (word_buffer_get argv 0 1) 20) 0))
+                        (fixture_source_collect) -66)
+                    -65)))
         -67))
 
 (defn fixture_source_binary ((owner :i64) (left :i64) (right :i64)) :i64

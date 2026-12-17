@@ -68,6 +68,8 @@ case ${1:-} in
     --heap-compiled-safepoint-callee-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=callee; shift ;;
     --heap-compiled-safepoint-condition-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=condition; shift ;;
     --heap-compiled-safepoint-cleanup-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=cleanup; shift ;;
+    --heap-compiled-safepoint-source-let-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-let; shift ;;
+    --heap-compiled-safepoint-source-let-call-only-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-let-call-only; shift ;;
     --heap-compiled-safepoint-source-binary-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-binary; shift ;;
     --heap-compiled-safepoint-source-binary-indirect-only-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source-binary-indirect-only; shift ;;
     --heap-compiled-safepoint-source-unit) profile=heap-compiled-safepoint-unit; safepoint_variant=source; shift ;;
@@ -79,7 +81,7 @@ case ${1:-} in
     --heap-roots-test) profile=heap-test; shift ;;
     --heap-sparse-test) profile=heap-sparse-test; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-counted-collect-unit | --heap-compiled-safepoint-{operand,callee,condition,unwind,call,cleanup,source,source-unrooted,source-binary,source-binary-indirect-only}-unit | --heap-worker-layout-test | --heap-console-scope-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--voice-lexer | --structure-spans | --active-probe | --launch-source-owner | --launch-source-owner-owned-services | --scalar-owner | --scalar-owner-test | --workspace-enumeration | --heap-roots-test | --heap-live-owner-test | --heap-counted-collect-unit | --heap-compiled-safepoint-{operand,callee,condition,unwind,call,cleanup,source,source-unrooted,source-binary,source-binary-indirect-only,source-let,source-let-call-only}-unit | --heap-worker-layout-test | --heap-console-scope-test | --heap-sparse-test] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -1142,13 +1144,17 @@ LXS
                 cat -- "$root/integrated/managed/arm64-closed-boxed-startup.lxs"
             else
                 compiler_substitutions=(-e 's/^(defn arm64-boxed-indirect-call /(defn fixture-stock-boxed-indirect-call /')
+                fixture_substitutions=()
                 if [[ $safepoint_variant == source-binary ]]; then
                     compiler_substitutions+=(-e 's/^(defn arm64-boxed-binary /(defn fixture-stock-boxed-binary /')
+                    fixture_substitutions+=(-e 's/^(defn fixture-rooted-boxed-binary /(defn arm64-boxed-binary /')
+                elif [[ $safepoint_variant == source-let ]]; then
+                    compiler_substitutions+=(-e 's/^(defn arm64-boxed-let-bindings /(defn fixture-stock-boxed-let-bindings /')
+                    fixture_substitutions+=(-e 's/^(defn fixture-rooted-boxed-let-bindings /(defn arm64-boxed-let-bindings /')
                 fi
                 sed "${compiler_substitutions[@]}" "$root/integrated/managed/arm64-closed-boxed-startup.lxs"
-                if [[ $safepoint_variant == source-binary ]]; then
-                    sed 's/^(defn fixture-rooted-boxed-binary /(defn arm64-boxed-binary /' \
-                        "$root/tests/native-heap-compiled-source-emitter.lxs"
+                if (( ${#fixture_substitutions[@]} )); then
+                    sed "${fixture_substitutions[@]}" "$root/tests/native-heap-compiled-source-emitter.lxs"
                 else
                     cat -- "$root/tests/native-heap-compiled-source-emitter.lxs"
                 fi

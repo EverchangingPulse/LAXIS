@@ -139,11 +139,18 @@
 (defn emit-boxed-gc-source-fixture (kind)
     (text+
         (arm64-boxed-linked-entry-with-policy
-            (if (arm64-control-name-member? kind '("source-binary" "source-binary-indirect-only"))
-                '(defn source_gc_probe (consume make_operand collect_now)
-                    (+ (make_operand) (collect_now)))
-                '(defn source_gc_probe (consume make_operand collect_now)
-                    (consume (make_operand) (collect_now))))
+            (cond
+                ((arm64-control-name-member? kind '("source-binary" "source-binary-indirect-only"))
+                    '(defn source_gc_probe (consume make_operand collect_now)
+                        (+ (make_operand) (collect_now))))
+                ((arm64-control-name-member? kind '("source-let" "source-let-call-only"))
+                    '(defn source_gc_probe (consume make_operand collect_now)
+                        (let ((make_operand (make_operand))
+                              (result (collect_now make_operand)))
+                            (consume make_operand result))))
+                (else
+                    '(defn source_gc_probe (consume make_operand collect_now)
+                        (consume (make_operand) (collect_now)))))
             0 nil nil false)
         ".text\n.global fixture_run_source_gc\n.set fixture_run_source_gc,.Llinked_boxed_0\n"
         ".global laxis_native_call\n.set laxis_native_call,laxis_reader_fixture_source_dispatch\n"
