@@ -16,14 +16,20 @@
                 (list false (text+ "Invalid macro source at byte " (at parsed 1)))))
         (catch error failure (list false (ex-message failure)))))
 
-; Report only the bounded source range of each expanded top-level form.
-; A range identifies the original reader input, not a nested transformer chain.
+; One reader range identifies the original enclosing form; expansion steps
+; have a structural depth, never an invented byte range.
+(defn studio-macro-origin-row (row)
+    (let ((datum (at row 3))
+          (span (list 'source-span (car row) (at row 1) (at row 2)))
+          (steps (at row 4)))
+        (if (null? steps) (list datum span)
+            (list datum span (list 'expansion-steps steps (at row 5))))))
+
 (defn studio-macro-origin-rows (rows result size)
     (if (null? rows) (list true (apply text+ (reverse result)))
         (let ((row (car rows)))
             (let ((line (text+
-                    (studio-data-repr (list (at row 3)
-                        (list 'source-span (car row) (at row 1) (at row 2)))) "\n")))
+                    (studio-data-repr (studio-macro-origin-row row)) "\n")))
                 (let ((next (+ size (text-length line))))
                     (if (> next 262144) (list false "Inspection output limit exceeded")
                         (studio-macro-origin-rows (cdr rows) (cons line result) next)))))))
@@ -37,7 +43,7 @@
                         ((null? rows) (list false "No source forms"))
                         ((> (length rows) 32) (list false "Origin inspection is limited to 32 forms"))
                         (else
-                            (let ((expanded (laxis-compiler-expand-source-forms (list (list path rows)) 100000)))
+                            (let ((expanded (laxis-compiler-expand-source-origins (list (list path rows)) 100000)))
                                 (if (car expanded)
                                     (if (null? (at expanded 1)) (list true "No runtime forms after expansion.\n")
                                         (studio-macro-origin-rows (at expanded 1) nil 0))

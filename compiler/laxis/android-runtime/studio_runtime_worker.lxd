@@ -41,9 +41,9 @@
  %li-identifier-key %li-lookup-identifier %li-operative-at %li-define-operative %li-resolve-syntax-override
  %li-with-syntax-override %li-expansion-context %li-transformer-at %li-expansion-name? %li-inert-expansion-head?
  %li-call-transformer %li-symbol-macro-at %li-setter-name %li-define-compiler-macro %li-compiler-macro-at
- %li-compiler-syntax=? %li-compiler-macro-expand %li-place-expander %li-expansion-task %li-expand-task
+ %li-compiler-syntax=? %li-record-compiler-origin %li-compiler-macro-expand %li-place-expander %li-expansion-task %li-expand-task
  %li-expand-head %li-expand-forms %li-expand-function-tree %li-expand-let-tree %li-expand-tree %li-macro-query
- %li-macro-value %li-macro-expand-query %li-headed? %li-prepend %li-quasiquote %li-quoted-symbol
+ %li-macro-value %li-expand-query-tree %li-macro-expand-query %li-headed? %li-prepend %li-quasiquote %li-quoted-symbol
  %li-hygiene-owner %li-hygienic-body %li-hygienic-binder %li-hygienic-let %li-hygienic-fn %li-hygienic-items
  %li-hygienic-template %li-hygienic-quote %li-condition-name %li-runtime-condition? %li-condition-matches?
  %li-catch-record %li-try-plan %li-handle-condition %li-protected-guest-body %li-try %li-notify %li-handler-bind

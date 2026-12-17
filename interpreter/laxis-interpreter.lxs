@@ -58,7 +58,7 @@
             (%li-find-cell (cdr bindings) name)))))
 
 (def %li-runtime-only (class '%li-runtime-only nil nil))
-(def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts files parallel-branch hygiene expansion-budget root-factory parallel-driver checkpoint-driver root-scopes)))
+(def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts files parallel-branch hygiene expansion-budget root-factory parallel-driver checkpoint-driver root-scopes compiler-origin-log)))
 (def %li-restart-entry (class '%li-restart-entry nil '(kind)))
 (def %li-file-entry (class '%li-file-entry nil '(kind)))
 (def %li-host-service (class '%li-host-service nil '(entry)))
@@ -70,7 +70,7 @@
 (defn %li-frame (parent)
   (new %li-frame-class parent nil nil nil nil nil
     nil nil nil
-    (if (null? parent) (new %li-phase-state nil false nil nil false nil nil nil nil nil nil) nil) nil
+    (if (null? parent) (new %li-phase-state nil false nil nil false nil nil nil nil nil nil nil) nil) nil
     (if parent (raw-slot parent 'compiler-expansion) false) false
     (if parent (raw-slot parent 'expansion-budget) nil) nil))
 
@@ -1789,7 +1789,21 @@
               false)
           (eq? left right))))
 
-(defn %li-compiler-macro-expand (form frame)
+(defn %li-record-compiler-origin (frame depth kind name)
+  (if (null? depth) unit
+      (let ((log (raw-slot (%li-phase-space frame) 'compiler-origin-log)))
+        (if (null? log) unit
+            (let ((entries (raw-slot log 'value)))
+              (cond
+                  ((< (car entries) 128)
+                    (raw-set-slot log 'value
+                        (cons (+ 1 (car entries))
+                              (cons (list kind depth (%li-identifier-key name)) (cdr entries)))))
+                  ((= (car entries) 128)
+                    (raw-set-slot log 'value (cons 129 (cdr entries))))
+                  (else unit)))))))
+
+(defn %li-compiler-macro-expand (form frame depth)
   (if (if (raw-slot frame 'compiler-expansion) (symbol? (car form)) false)
       (let ((transformer (%li-compiler-macro-at (%li-identifier-key (car form))
                              (%li-identifier-frame (car form) frame))))
@@ -1797,7 +1811,7 @@
             (let ((candidate (%li-expand transformer (cdr form) frame)))
               (if (if (eq? candidate ':keep-original) true
                       (%li-compiler-syntax=? candidate form 0))
-                  form candidate))
+                  form (do (%li-record-compiler-origin frame depth 'compiler-macro (car form)) candidate)))
             form))
       form))
 
@@ -1810,6 +1824,16 @@
       (raw-set-slot state 'syntax-phase true)
       (unwind-protect (%li-expand-tree form scope 0)
           (raw-set-slot state 'syntax-phase previous)))))
+
+(defn laxis-interpreter-compiler-expand-with-origins (form frame)
+  (let ((state (%li-phase-space frame)) (log (new %li-cell (cons 0 nil))))
+    (let ((previous (raw-slot state 'compiler-origin-log)))
+      (raw-set-slot state 'compiler-origin-log log)
+      (unwind-protect
+        (let ((expanded (laxis-interpreter-compiler-expand form frame)))
+          (let ((entries (raw-slot log 'value)))
+            (list expanded (reverse (cdr entries)) (> (car entries) 128))))
+        (raw-set-slot state 'compiler-origin-log previous)))))
 
 (defn %li-place-expander (target frame)
   (if (cons? target)
@@ -1827,7 +1851,7 @@
                 (let ((alias (%li-symbol-macro-at target frame))
                       (setter (%li-place-expander target frame)))
                   (cond (alias (list 'alias alias replacement))
-                        (setter (list 'call setter (append (%li-list (cdr target)) (list replacement))))
+                        (setter (list 'setter setter (append (%li-list (cdr target)) (list replacement))))
                         (else nil))))
               nil)
           (let ((transformer (%li-call-transformer form frame)))
@@ -1840,13 +1864,21 @@
       ((eq? kind 'alias) (list 'set (raw-slot transformer 'expansion) operands))
       (else (%li-expand transformer operands frame)))))
 
-(defn %li-expand-head (form frame limit once?)
+(defn %li-expand-head (form frame limit once? compiler-depth)
   (let ((task (%li-expansion-task form frame)))
     (if (null? task) form
         (do
           (if (= limit 0) (error "macro expansion limit exceeded") unit)
           (let ((expanded (%li-expand-task task frame)))
-            (if once? expanded (%li-expand-head expanded frame (- limit 1) false)))))))
+            (if (null? compiler-depth) unit
+                (let ((kind (car task)))
+                  (%li-record-compiler-origin frame compiler-depth kind
+                    (cond
+                      ((eq? kind 'symbol) form)
+                      ((eq? kind 'alias) (at form 1))
+                      ((eq? kind 'setter) (car (at form 1)))
+                      (else (car form))))))
+            (if once? expanded (%li-expand-head expanded frame (- limit 1) false compiler-depth)))))))
 
 (defn %li-expand-forms (forms frame depth)
   (for/list ((form forms)) (%li-expand-tree form frame depth)))
@@ -1880,7 +1912,7 @@
 (defn %li-expand-tree (form frame depth)
   (%li-expansion-charge frame)
   (if (> depth 128) (error "recursive macro expansion limit exceeded") unit)
-  (let ((expanded (%li-expand-head form frame 128 false)))
+  (let ((expanded (%li-expand-head form frame 128 false depth)))
     (if (cons? expanded)
         (let ((form (%li-list expanded)) (head (car expanded)) (next (+ depth 1)))
           (cond
@@ -1901,7 +1933,7 @@
             ((if (eq? head 'def) true (eq? head 'set))
               (cons head (cons (at form 1) (%li-expand-forms (cdr (cdr form)) frame next))))
             (else
-              (let ((optimized (%li-compiler-macro-expand form frame)))
+              (let ((optimized (%li-compiler-macro-expand form frame depth)))
                 (if (eq? optimized form) (%li-expand-forms form frame next)
                     (%li-expand-tree optimized frame next))))))
         expanded)))
@@ -1914,6 +1946,16 @@
 (defn %li-macro-value (name frame)
   (let ((symbol (%li-symbol-macro-at name frame)))
     (if symbol symbol (%li-transformer-at name frame))))
+
+; Querying macroexpand-all inside a transformer is not an output rewrite.
+(defn %li-expand-query-tree (value frame)
+  (let ((state (%li-phase-space frame)))
+    (let ((log (raw-slot state 'compiler-origin-log)))
+      (if (null? log) (%li-expand-tree value frame 0)
+          (do
+            (raw-set-slot state 'compiler-origin-log nil)
+            (unwind-protect (%li-expand-tree value frame 0)
+              (raw-set-slot state 'compiler-origin-log log)))))))
 
 (defn %li-macro-expand-query (kind args frame)
   (if (eq? kind 'macro-transform)
@@ -1932,8 +1974,8 @@
             ((eq? kind 'macro-function)
               (let ((macro-value (%li-macro-value (%li-name value) frame)))
                 (if (null? macro-value) (error "expected macro name") macro-value)))
-            ((eq? kind 'macroexpand-all) (%li-expand-tree value frame 0))
-            (else (%li-expand-head value frame 128 (eq? kind 'macroexpand-1))))))))
+            ((eq? kind 'macroexpand-all) (%li-expand-query-tree value frame))
+            (else (%li-expand-head value frame 128 (eq? kind 'macroexpand-1) nil)))))))
 
 (defn %li-headed? (form name)
   (if (cons? form) (eq? (car form) name) false))
