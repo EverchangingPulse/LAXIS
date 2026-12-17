@@ -4829,7 +4829,13 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                        (launch-stock-test-action forms)
                        (launch-chat-pin-action forms)
                        (launch-scalar-ir forms)
-                       (read (text+ "(" (read-text-file "scalar-inspect.lxs") "\n)"))
+                       (let ((inspectors (read (text+ "(" (read-text-file "scalar-inspect.lxs") "\n)"))))
+                           (if production?
+                               (map (fn (form)
+                                   (if (eq? (at form 1) 'host-meta-inspect)
+                                       (cons 'defn (cons 'studio-scalar-meta-inspect (cdr (cdr form))))
+                                       form)) inspectors)
+                               inspectors))
                        (read (text+ "(" (read-text-file "scalar-file-build.lxs") "\n)"))
                        (let ((scalar (read (text+ "(" (read-text-file "scalar-run.lxs") "\n)"))))
                            (if production?

@@ -16,6 +16,38 @@
                 (list false (text+ "Invalid macro source at byte " (at parsed 1)))))
         (catch error failure (list false (ex-message failure)))))
 
+; Report only the bounded source range of each expanded top-level form.
+; A range identifies the original reader input, not a nested transformer chain.
+(defn studio-macro-origin-rows (rows result size)
+    (if (null? rows) (list true (apply text+ (reverse result)))
+        (let ((row (car rows)))
+            (let ((line (text+
+                    (studio-data-repr (list (at row 3)
+                        (list 'source-span (car row) (at row 1) (at row 2)))) "\n")))
+                (let ((next (+ size (text-length line))))
+                    (if (> next 262144) (list false "Inspection output limit exceeded")
+                        (studio-macro-origin-rows (cdr rows) (cons line result) next)))))))
+
+(defn studio-macro-origin-inspect (path source)
+    (if (> (text-length source) 1048576) (list false "Inspection source limit exceeded")
+        (let ((scanned (studio-source-forms source)))
+            (if (car scanned)
+                (let ((rows (at scanned 1)))
+                    (cond
+                        ((null? rows) (list false "No source forms"))
+                        ((> (length rows) 32) (list false "Origin inspection is limited to 32 forms"))
+                        (else
+                            (let ((expanded (laxis-compiler-expand-source-forms (list (list path rows)) 100000)))
+                                (if (car expanded)
+                                    (if (null? (at expanded 1)) (list true "No runtime forms after expansion.\n")
+                                        (studio-macro-origin-rows (at expanded 1) nil 0))
+                                    (list false (at expanded 1)))))))
+                (list false (text+ "Invalid or unsupported source form at byte " (at scanned 1)))))))
+
+(defn host-meta-inspect (mode path source)
+    (if (eq? mode "origins") (studio-macro-origin-inspect path source)
+        (studio-scalar-meta-inspect mode path source)))
+
 ; The stock reader owns source spans and bracket normalization. Only the
 ; bounded class module lane takes multiple forms; the older scalar/restart
 ; path still accepts one expanded form with its own compiler owner.
