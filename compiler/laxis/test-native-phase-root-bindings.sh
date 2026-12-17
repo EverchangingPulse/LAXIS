@@ -8,6 +8,7 @@ managed="$root/integrated/managed"
 w=$(mktemp -d)
 trap 'rm -rf -- "$w"' EXIT
 cd "$w"
+cp "$root/android-runtime/studio_boxed_selection_catalogue.lxd" boxed-selection.lxd
 {
     for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
         closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
@@ -15,6 +16,13 @@ cd "$w"
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
     cat <<'LXS'
+(defn check-retained-root-emitter-catalogue (ignored)
+    (let ((names (read (read-text-file "boxed-selection.lxd"))))
+        (arm64-require (arm64-control-name-member? 'arm64-boxed-retained-root-operation names)
+            "Studio's embedded compiler is missing retained-root operation selection")
+        (arm64-require (arm64-control-name-member? 'arm64-boxed-retained-root-call names)
+            "Studio's embedded compiler is missing retained-root call emission")
+        (list true "PASS: Studio's embedded compiler catalogues both retained-root helpers")))
 (defn check (mode)
     (let ((capability '("%studio-workspace-capability" 12))
           (private '("%li-frame-class" 11)))
@@ -28,6 +36,7 @@ cd "$w"
 LXS
     cat "$root/test-native-heap-root-scope-lowering.lxs"
 } > compiler.lxs
+"$bootstrap" call-task "$w/compiler.lxs" check-retained-root-emitter-catalogue ''
 "$bootstrap" call-task "$w/compiler.lxs" check allowed > linked.S
 grep -Fq 'bl laxis_native_committed_read' linked.S
 for mode in absent uncommitted no-capability; do
@@ -60,3 +69,10 @@ echo 'PASS: native retained root calls require the private profile, exact arity 
 grep -Fq 'b .Llinked_boxed_3_body0_cleanup' guarded.S
 grep -Fq 'bl laxis_reader_worker_console_heap_roots_boxed_end' guarded.S
 echo 'PASS: guarded root publication emits an error edge and native scope cleanup'
+
+# Reproduce the old seed failure in this small plan check, not in a full build.
+sed -i '/^  arm64-boxed-retained-root-operation$/d' boxed-selection.lxd
+if "$bootstrap" call-task "$w/compiler.lxs" check-retained-root-emitter-catalogue '' > rejected 2>&1; then
+    echo 'Unexpected acceptance of an incomplete embedded compiler catalogue' >&2; exit 1
+fi
+grep -Fq "Studio's embedded compiler is missing retained-root operation selection" rejected

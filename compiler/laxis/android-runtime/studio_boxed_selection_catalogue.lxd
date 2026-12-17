@@ -39,6 +39,8 @@
   arm64-boxed-let-values
   arm64-boxed-target
   arm64-boxed-call-args
+  arm64-boxed-retained-root-operation
+  arm64-boxed-retained-root-call
   arm64-boxed-map-hole
   arm64-boxed-partial-map
   arm64-boxed-lexical-call?
