@@ -1,0 +1,25 @@
+; Private compiled entry, selected by the native linker only. The caller
+; owns the UI request lock; a worker role or a guest handle is not admission.
+(defn worker_console_collect_request_run ((child :i64) (session :i64) (args :i64)
+                                           (scope_type :i64) (scratch :i64)) :i64
+    (let ((opened (worker_console_collect_context_open child session scope_type scratch)))
+        (if (< opened 0) opened
+            (let ((result (worker_console_collect_request_invoke child args)))
+                (let ((closed (worker_console_collect_context_close child session scratch)))
+                    (if (< closed 0) closed result))))))
+
+(defn worker_console_collect_request ((ui :i64) (child :i64) (session :i64) (args :i64)) :i64
+    (if (checkpoint_serial_console_current ui child session)
+        (let ((scope_type (worker_console_collect_frame_class child)))
+            (if (< scope_type 1) -52
+                (let ((bytes (* 8 (worker_console_scratch_words))))
+                    (let ((scratch (worker_platform_map 0 bytes 3 34 -1 0)))
+                        (if (< 0 scratch)
+                            (let ((result (worker_console_collect_request_run child session args scope_type scratch)))
+                                ; Never free a mapping still published, even on an
+                                ; infrastructure error after native entry.
+                                (if (= (word_buffer_get (worker_program_heap_collect_context child) 0 3) scratch)
+                                    -50
+                                    (if (= (worker_platform_unmap scratch bytes) 0) result -53)))
+                            -53)))))
+        -50))

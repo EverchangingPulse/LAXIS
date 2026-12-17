@@ -105,3 +105,17 @@
         (let ((calls (boxed-gc-policy-callbacks callbacks params nil)))
             (boxed-gc-policy-check-seq body params calls name 0)
             (arm64-boxed-linked-entry-with-root-policy form index nil (arm64-boxed-gc-prior) false true))))
+
+; The retained worker reads its own committed interpreter root. This helper
+; is emitted by the build and is neither a guest binding nor a lookup by an
+; arbitrary symbol supplied with the request.
+(defn arm64-boxed-gc-frame-class-entry (index)
+    (text+
+        (arm64-boxed-linked-entry-with-state
+            '(defn heap-frame-type () %li-frame-class) index nil
+            '(("%studio-workspace-capability" 12)
+              ("%studio-runtime-reader-capability" 12)
+              ("%li-frame-class" 11)))
+        ".text\n.global laxis_worker_console_gc_frame_class\n"
+        ".hidden laxis_worker_console_gc_frame_class\n"
+        ".set laxis_worker_console_gc_frame_class,.Llinked_boxed_" index "\n"))

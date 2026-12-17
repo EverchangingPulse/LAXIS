@@ -1,0 +1,96 @@
+; Native bindings scan the real row topology; only arena symbol storage
+; and creation of the surrounding fixture owners are adapted to this unit.
+(defn binding_symbol_scope ((arena :i64) (ref :i64)) :i64
+    (if (= (cc_kind arena 384 ref) 7) (cc_field arena 384 ref 3) -1))
+
+(defn binding_symbol_length ((arena :i64) (ref :i64)) :i64
+    (if (= (cc_kind arena 384 ref) 7) (cc_field arena 384 ref 2) -1))
+
+(defn binding_symbol_address ((arena :i64) (ref :i64)) :i64
+    (if (= (cc_kind arena 384 ref) 7) (+ arena (+ 2944 (cc_field arena 384 ref 1))) 0))
+
+(defn fixture_collect_request_prepare ((env :i64) (arena :i64)) :i64
+    (let ((boot (real_init_session env arena)) (table (real_init_tables env))
+          (services (real_init_services env))
+          (clear_ranges (word_buffer_set (worker_program_console_ranges env) 0 16385 0))
+          (clear_records (word_buffer_set (worker_program_record_reuse_table env) 0 16385 0))
+          (clear_batch (word_buffer_set (worker_program_checkpoint_batch_slot env) 0 1 0))
+          (capacity (word_buffer_set arena 1 384 91))
+          (used_text (word_buffer_set arena 2 384 15))
+          (capacity_text (word_buffer_set arena 3 384 16))
+          (key (fixture_set_row arena 22 7 0 15 0))
+          (key_a (word_buffer_set arena 368 384 7881706606049192997))
+          (key_b (word_buffer_set arena 369 384 32496484589186405))
+          (rows (real_bindings)) (frames (real_frames)))
+        (let ((allocated (word_buffer_set env 6 2311 1))
+              (committed (word_buffer_set env 8 2311 1))
+              (head (word_buffer_set frames 1 2 0))
+              (owner (word_buffer_set rows 0 4 0))
+              (name (word_buffer_set rows 1 4 22))
+              (class (word_buffer_set rows 2 4 1)))
+            (word_buffer_set rows 3 4 -1))))
+
+(defn fixture_collect_request_value ((env :i64) (value :i64)) :i64
+    (let ((arena (real_arena)) (reclaimed (cc_field (real_arena) 384 value 2)))
+        (if (if (= (cc_kind arena 384 value) 2)
+                (if (= (cc_field arena 384 value 1) 74)
+                    (if (= (cc_kind arena 384 74) 17)
+                        (if (= (cc_kind arena 384 reclaimed) 3)
+                            (= (cc_field arena 384 reclaimed 1) 1) 0) 0) 0) 0)
+            (if (= (word_buffer_get (worker_program_heap_collect_context env) 0 3) 0) 0 154)
+            (if (< value 0) (- 0 value) 155))))
+
+(defn fixture_collect_request_valid ((ui :i64) (env :i64) (args :i64)) :i64
+    (let ((bad_operand (word_buffer_set args 0 2 28)))
+        (if (= (worker_console_collect_request ui env 19 args) -61)
+            (if (= (word_buffer_get (worker_program_heap_collect_context env) 0 3) 0)
+                (let ((good_operand (word_buffer_set args 0 2 20)))
+                    (fixture_collect_request_value env (worker_console_collect_request ui env 19 args)))
+                161)
+            162)))
+
+(defn fixture_collect_request_with_binding ((ui :i64) (env :i64) (args :i64)) :i64
+    (let ((rows (real_bindings)))
+        (let ((bad_name (word_buffer_set rows 1 4 2)))
+            (if (= (worker_console_collect_request ui env 19 args) -52)
+                (let ((good_name (word_buffer_set rows 1 4 22))
+                      (bad_class (word_buffer_set rows 2 4 25)))
+                    (if (= (worker_console_collect_request ui env 19 args) -52)
+                        (let ((good_class (word_buffer_set rows 2 4 1)))
+                            (fixture_collect_request_valid ui env args))
+                        163))
+                153))))
+
+(defn fixture_collect_request_locked ((ui :i64) (env :i64) (args :i64)) :i64
+    (let ((slot (session_owner_console_slot ui)))
+        (let ((stored (word_buffer_set slot 0 1 0)))
+            (if (= (worker_console_collect_request ui env 19 args) -50)
+                (let ((restored (word_buffer_set slot 0 1 env)))
+                    (if (= (worker_console_collect_request ui env 20 args) -50)
+                        (fixture_collect_request_with_binding ui env args)
+                        152))
+                151))))
+
+(defn fixture_collect_request_with_owner ((ui :i64) (env :i64)) :i64
+    (let ((prefix (+ ui (session_owner_environment_bytes))) (args (fixture_direct_args)))
+        (let ((profile (word_buffer_set prefix 15 25 3))
+              (header (word_buffer_set ui 14 2311 prefix))
+              (arena (word_buffer_set ui 0 2311 (session_owner_arena ui)))
+              (configured (word_buffer_set (session_owner_console_slot ui) 0 1 env))
+              (operand (word_buffer_set args 0 2 20)))
+            (if (= (worker_console_collect_request ui env 19 args) -50)
+                (let ((lock (session_owner_lock ui)))
+                    (if (= (fixture_claim lock) 1)
+                        (let ((result (fixture_collect_request_locked ui env args)))
+                            (if (= (fixture_unlock lock) 0) result 158))
+                        157))
+                156))))
+
+(defn fixture_collect_request_suite ((env :i64)) :i64
+    (let ((ready (fixture_collect_request_prepare env (real_arena)))
+          (bytes 2000000))
+        (let ((ui (worker_platform_map 0 bytes 3 34 -1 0)))
+            (if (< 0 ui)
+                (let ((result (fixture_collect_request_with_owner ui env)))
+                    (if (= (worker_platform_unmap ui bytes) 0) result 159))
+                160))))

@@ -279,7 +279,19 @@
                       (fixture_run_double_collect 2 "fixture_run_double_collect")
                       (fixture_run_pair 2 "fixture_run_pair")
                       (fixture_run_pair_collect 2 "fixture_run_pair_collect")
-                      (fixture_run_pair_failed_tail 2 "fixture_run_pair_failed_tail"))) 1) "\n"
+                      (fixture_run_pair_failed_tail 2 "fixture_run_pair_failed_tail")
+                      (worker_platform_map 6 "mmap") (worker_platform_unmap 2 "munmap")
+                      (fixture_claim 1 "laxis_worker_reservation_claim")
+                      (fixture_unlock 1 "laxis_worker_reservation_unlock")
+                      (worker_console_collect_frame_class 1 "laxis_worker_console_gc_frame_class")
+                      (worker_console_collect_request_invoke 2 "fixture_run_pair_collect")
+                      (binding_load 1 "laxis_fixture_binding_load")
+                      (binding_equal_bytes 3 "memcmp")
+                      (binding_control 2 "laxis_reader_storage_control")
+                      (binding_frame 3 "laxis_reader_storage_frame")
+                      (binding_row 3 "laxis_reader_storage_row")
+                      (binding_name_equal 4 "laxis_reader_storage_name_equal")
+                      (worker_bindings_lookup 5 "laxis_reader_bindings_lookup"))) 1) "\n"
                 (arm64-boxed-gc-linked-entry
                     '(defn source_gc_probe (consume make_operand)
                         (consume (make_operand) (collect)))
@@ -296,6 +308,11 @@
                 (arm64-boxed-gc-linked-entry
                     '(defn source_gc_probe (make_operand fail_operand) (cons (make_operand) (fail_operand)))
                     4 '((make_operand 0) (fail_operand 0)))
+                (arm64-boxed-gc-frame-class-entry 5)
+                (arm64-worker-reservation-lock-abi)
+                ".global laxis_reader_stack_trace_enter\n.set laxis_reader_stack_trace_enter,laxis_reader_fixture_source_trace_enter\n"
+                ".global laxis_reader_stack_trace_leave\n.set laxis_reader_stack_trace_leave,laxis_reader_fixture_source_trace_leave\n"
+                ".global laxis_fixture_binding_load\nlaxis_fixture_binding_load:\n    ldr x0,[x0]\n    ret\n"
                 ".global fixture_run_pair\n.set fixture_run_pair,.Llinked_boxed_2\n"
                 ".global fixture_run_pair_collect\n.set fixture_run_pair_collect,.Llinked_boxed_3\n"
                 ".global fixture_run_pair_failed_tail\n.set fixture_run_pair_failed_tail,.Llinked_boxed_4\n"

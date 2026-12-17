@@ -1146,6 +1146,9 @@ LXS
         if [[ $safepoint_variant == source* ]]; then
             cat -- "$root/integrated/managed"/arm64-closed-{source-units,library-set,callbacks,startup}.lxs
             if [[ $safepoint_variant == source-guarded || $safepoint_variant == source-direct-collect ]]; then
+                if [[ $safepoint_variant == source-direct-collect ]]; then
+                    cat "$root/integrated/managed/arm64-worker-reservation-abi.lxs"
+                fi
                 cat -- "$root/integrated/managed/arm64-closed-boxed-startup.lxs" \
                     "$root/integrated/managed/arm64-boxed-gc-lowering.lxs" \
                     "$root/integrated/managed/arm64-boxed-gc-profile.lxs"
@@ -1386,7 +1389,12 @@ elif [[ $profile == heap-compiled-safepoint-unit ]]; then
         if [[ $safepoint_variant == source-direct-collect ]]; then
             awk '/^\(defn / { keep = ($2 ~ /^fixture_source_trace_(enter|leave)$/) } keep' \
                 "$root/tests/native-heap-compiled-source-unit.lxs" > "$work/source-trace.lxs"
-            unit_sources+=("$work/source-trace.lxs" "$root/tests/native-heap-compiled-direct-collect-unit.lxs")
+            awk '/^\(defn / { keep = ($2 ~ /^(session_owner_(environment_bytes|timer_bytes|frames|rows|timer_slot|event_slot|arena|arena_bytes|lock|fd_slot|console_slot|console_gate)|checkpoint_serial_console_current|checkpoint_owner_role|worker_runtime_root_read|bindings_(in_range|find_row|scan_frame|scan_scope|lookup)|binding_(address|get|faddr|raddr)|storage_(control|frame|row|symbol_equal|name_equal))$/) } keep' \
+                "$root"/android-runtime/{studio_session_owner,native_checkpoint_serial_guard,native_checkpoint_console,native_worker_call,runtime-bindings,runtime-bindings-storage}.lxs > "$work/collect-owner.lxs"
+            unit_sources+=("$work/source-trace.lxs" "$work/collect-owner.lxs"
+                "$root/android-runtime/native_heap_collect_request.lxs"
+                "$root/tests/native-heap-compiled-direct-collect-unit.lxs"
+                "$root/tests/native-heap-collect-request-unit.lxs")
         elif [[ $safepoint_variant == source-mutable || $safepoint_variant == source-guarded ]]; then
             awk '/^\(defn / { keep = ($2 ~ /^fixture_source_trace_(enter|leave)$/) } keep' \
                 "$root/tests/native-heap-compiled-source-unit.lxs" > "$work/source-trace.lxs"
