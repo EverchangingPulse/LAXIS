@@ -1,0 +1,46 @@
+; The host observer must see each evaluated operand before the next effect.
+
+(defn check-rooted-operands (ignored)
+  (let ((log nil) (guest (%li-frame nil)))
+    (%li-frame-access guest 'define 'list list)
+    (%li-frame-access guest 'define 'map %li-map-entry)
+    (%li-frame-access guest 'define '- -)
+    (%li-frame-access guest 'define 'probe
+      (fn (value) (do (set log (cons value log)) value)))
+    (let ((scopes (list (fn () (set log (cons 'opened log)) 17)
+                        (fn (token value)
+                          (assert-equal 17 token)
+                          (if (integer? value) (set log (cons value log)) unit))
+                        (fn (token)
+                          (assert-equal 17 token)
+                          (set log (cons 'closed log))))))
+      (assert-equal '(11 22)
+        (laxis-interpreter-with-root-scopes guest scopes
+          (fn () (laxis-interpreter-eval '(list 11 (probe 22)) guest))))
+      (assert-equal '(opened 11 opened 22 22 closed 22 closed) (reverse log))
+      (set log nil)
+      (assert-equal '(9 8)
+        (laxis-interpreter-with-root-scopes guest scopes
+          (fn () (laxis-interpreter-eval '(map - 10 _ '(1 2)) guest))))
+      (assert-equal '(opened 10 closed) (reverse log))
+      (set log nil)
+      (let ((message
+            (try (laxis-interpreter-with-root-scopes guest scopes
+                    (fn () (laxis-interpreter-eval '(list 11 missing-root-operand) guest)))
+                (catch condition failure (ex-message failure)))))
+        (assert-equal true (text-contains? message "missing-root-operand")))
+      (assert-equal '(opened 11 closed) (reverse log))
+      (set log nil)
+      (let ((blocked (list (car scopes)
+                          (fn (token value)
+                            (if (integer? value) (error "root budget exhausted") unit))
+                          (at scopes 2))))
+        (assert-equal "root budget exhausted"
+          (try (laxis-interpreter-with-root-scopes guest blocked
+                  (fn () (laxis-interpreter-eval '(list 11 (probe 22)) guest)))
+              (catch condition failure (ex-message failure)))))
+      (assert-equal '(opened closed) (reverse log))
+      (set log nil)
+      (assert-equal '(33) (laxis-interpreter-eval '(list 33) guest))
+      (assert-equal nil log)
+      (list true "PASS: rooted operand order, map, unwind and restoration"))))

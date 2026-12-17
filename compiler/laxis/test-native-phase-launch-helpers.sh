@@ -33,6 +33,20 @@ LXS
 (defn reject-arbitrary (ignored)
   (list true (at (launch-helpers-with-private
     '((defn %li-arbitrary=? () true)) '(("%studio-workspace-capability" 12)) nil '(%li-arbitrary=?)) 1)))
+(defn check-operand-lowering (ignored)
+    (let ((forms (filter (fn (form) (arm64-source-head? form 'defn))
+                    (read (text+ "(" (read-text-file "interpreter.lxs") "\n)"))))
+          (bindings '(("%studio-workspace-capability" 12)))
+          (targets (append '((%li-rooted-values 5 64 nil) (%li-rooted-call 4 65 nil)
+                      (laxis-interpreter-eval 2 66 nil)
+                      (%li-call 3 68 nil) (%li-phase-space 1 69 nil)) (list (list '%li-map-entry 1 67 (fn () 770))))))
+        (list true
+            (text+ (arm64-boxed-linked-entry-with-state
+                       (arm64-boxed-entry-definition forms "%li-rooted-values" nil) 64 targets bindings)
+                   (arm64-boxed-linked-entry-with-state
+                       (arm64-boxed-entry-definition forms "%li-rooted-call" nil) 65 targets bindings)
+                   (arm64-boxed-linked-entry-with-state
+                       (arm64-boxed-entry-definition forms "laxis-interpreter-with-root-scopes" nil) 70 targets bindings)))))
 LXS
 } > "$w/compiler.lxs"
 cd "$w"
@@ -52,3 +66,9 @@ if "$bootstrap" call-task compiler.lxs reject-arbitrary '' > rejected 2>&1; then
 fi
 grep -Fq 'Invalid or reserved native launch function name' rejected
 echo 'PASS: production launch planner links an allowlisted real interpreter call chain only with Studio capability'
+
+"$bootstrap" call-task compiler.lxs check-operand-lowering '' > rooted.S
+grep -Fq 'bl .Llinked_boxed_64' rooted.S
+grep -Fq 'bl .Llinked_boxed_68' rooted.S
+grep -Fq 'b .Llinked_boxed_65_body0_cleanup' rooted.S
+echo 'PASS: actual interpreter root-scope helpers lower to ARM64 with cleanup'

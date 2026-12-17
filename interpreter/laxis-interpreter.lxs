@@ -58,7 +58,7 @@
             (%li-find-cell (cdr bindings) name)))))
 
 (def %li-runtime-only (class '%li-runtime-only nil nil))
-(def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts files parallel-branch hygiene expansion-budget root-factory parallel-driver checkpoint-driver)))
+(def %li-phase-state (class '%li-phase-state nil '(modules syntax-phase restarts files parallel-branch hygiene expansion-budget root-factory parallel-driver checkpoint-driver root-scopes)))
 (def %li-restart-entry (class '%li-restart-entry nil '(kind)))
 (def %li-file-entry (class '%li-file-entry nil '(kind)))
 (def %li-host-service (class '%li-host-service nil '(entry)))
@@ -70,7 +70,7 @@
 (defn %li-frame (parent)
   (new %li-frame-class parent nil nil nil nil nil
     nil nil nil
-    (if (null? parent) (new %li-phase-state nil false nil nil false nil nil nil nil nil) nil) nil
+    (if (null? parent) (new %li-phase-state nil false nil nil false nil nil nil nil nil nil) nil) nil
     (if parent (raw-slot parent 'compiler-expansion) false) false
     (if parent (raw-slot parent 'expansion-budget) nil) nil))
 
@@ -1009,6 +1009,34 @@
                     (list value second)))
                 (else (%li-operands rest frame (cons value evaluated) map-placeholders?)))
               (%li-operands rest frame (cons value evaluated) map-placeholders?))))))
+
+; This path is installed by the trusted host only. In particular, do
+; not publish the placeholder as if it were the result of an evaluation.
+(defn %li-rooted-values (forms frame map? token publish)
+  (let ((pending forms) (backwards nil) (first true))
+    (loop (cons? pending)
+      (let ((form (car pending)))
+        (if (if map? (if first false (eq? form '_)) false)
+            (set backwards (cons '_ backwards))
+            (let ((value (laxis-interpreter-eval form frame)))
+              (funcall publish token value)
+              (set backwards (cons value backwards)))))
+      (funcall publish token backwards)
+      (set pending (cdr pending))
+      (set first false))
+    (let ((ordered (reverse backwards)))
+      (funcall publish token ordered)
+      ordered)))
+
+(defn %li-rooted-call (function args frame scopes)
+  (let ((token (funcall (car scopes))) (publish (at scopes 1)))
+    (unwind-protect
+      (do (funcall publish token function)
+          (funcall publish token frame)
+          (funcall publish token args)
+          (%li-call function
+            (%li-rooted-values args frame (eq? function %li-map-entry) token publish) frame))
+      (funcall (at scopes 2) token))))
 
 (defn %li-bind-parameters (parameters arguments frame)
   (if (null? parameters) unit
@@ -2450,11 +2478,15 @@
                   (%li-eval (%li-expand binding args frame) frame (+ expansions 1))))
             (else
               (let ((function (laxis-interpreter-eval operator frame)))
-                (let ((values (if (if (eq? function %li-map-entry) (cons? args) false)
-                                  (cons (laxis-interpreter-eval (car args) frame)
-                                    (%li-operands (cdr args) frame nil true))
-                                  (%li-operands args frame nil false))))
-                  (%li-call function values frame))))))))))
+                (let ((scopes (if (cons? args)
+                                  (raw-slot (%li-phase-space frame) 'root-scopes) nil)))
+                  (if (null? scopes)
+                      (let ((values (if (if (eq? function %li-map-entry) (cons? args) false)
+                                        (cons (laxis-interpreter-eval (car args) frame)
+                                          (%li-operands (cdr args) frame nil true))
+                                        (%li-operands args frame nil false))))
+                        (%li-call function values frame))
+                      (%li-rooted-call function args frame scopes)))))))))))
 
 (defn %li-eval (form frame expansions)
   (%li-expansion-charge frame)
@@ -2472,6 +2504,15 @@
         (else form)))
 
 (defn laxis-interpreter-eval (form frame) (%li-eval form frame 0))
+
+; Dynamic scope belongs to the exact host-installed session. Guest code is
+; never given these adapters. Outside this extent the original path runs.
+(defn laxis-interpreter-with-root-scopes (frame scopes thunk)
+  (let ((state (%li-phase-space frame)))
+    (let ((previous (raw-slot state 'root-scopes)))
+      (raw-set-slot state 'root-scopes scopes)
+      (unwind-protect (funcall thunk)
+        (raw-set-slot state 'root-scopes previous)))))
 
 ; A text convenience entry for a single expression. For persistent sessions
 ; pass the same frame on each call.

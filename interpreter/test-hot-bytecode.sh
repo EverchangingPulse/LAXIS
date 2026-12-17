@@ -8,3 +8,5 @@ w=$(mktemp -d)
 trap 'rm -rf -- "$w"' EXIT
 cat "$root/laxis-interpreter.lxs" "$root/tests-hot-bytecode.lxs" > "$w/suite.lxs"
 "$bootstrap" call-task "$w/suite.lxs" hot-checks ""
+cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-rooted-operands.lxs" > "$w/rooted.lxs"
+"$bootstrap" call-task "$w/rooted.lxs" check-rooted-operands ""
