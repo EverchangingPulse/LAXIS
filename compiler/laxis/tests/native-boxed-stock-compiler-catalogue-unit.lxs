@@ -1,0 +1,29 @@
+; Run with the build-owned ARM64 compiler definitions loaded. Verify that
+; projecting away the guarded Heap path leaves a closed boxed core in
+; the explicit Preview catalogue. No guest program is rewritten here.
+(defn stock-catalogue-core-calls (form names out)
+    (if (cons? form)
+        (if (eq? (car form) 'quote) out
+            (let ((head (car form)))
+                (let ((next (if (if (symbol? head) (arm64-startup-symbol-in? head names) false)
+                                (if (arm64-startup-symbol-in? head out) out (cons head out))
+                                out)))
+                    (stock-catalogue-core-calls (cdr form) names
+                        (stock-catalogue-core-calls head names next)))))
+        out))
+
+(defn verify-stock-boxed-compiler-catalogue (file catalog)
+    (let ((forms (read (text+ "(" (read-text-file file) "\n)")))
+          (keep (read (read-text-file catalog))))
+        (let ((known (map (fn (row) (at row 1)) forms)) (used nil))
+            (for/list ((def forms))
+                (if (arm64-startup-symbol-in? (at def 1) keep)
+                    (let ((stock (arm64-boxed-stock-compiler-definition def)))
+                        (set used (stock-catalogue-core-calls
+                            (cdr (cdr (cdr stock))) known used)))
+                    unit))
+            (let ((missing (filter (fn (name) (not (arm64-startup-symbol-in? name keep))) used)))
+                (arm64-require (null? missing)
+                    (text+ "Unlinked stock compiler helpers: "
+                        (apply text+ (map (fn (name) (text+ name " ")) missing))))
+                (list true "PASS: stock Preview's selected boxed-core calls are closed")))))

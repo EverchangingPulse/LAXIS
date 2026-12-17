@@ -29,6 +29,7 @@
   arm64-boxed-cell-mode?
   arm64-boxed-cell-new
   arm64-boxed-slot-read
+  arm64-boxed-ordinary-let-bindings
   arm64-boxed-let-bindings
   arm64-boxed-body
   arm64-boxed-do
@@ -36,6 +37,7 @@
   arm64-boxed-let
   arm64-boxed-values-plan
   arm64-boxed-store-values
+  arm64-boxed-ordinary-let-values
   arm64-boxed-let-values
   arm64-boxed-target
   arm64-boxed-call-args
@@ -44,6 +46,7 @@
   arm64-boxed-map-hole
   arm64-boxed-partial-map
   arm64-boxed-lexical-call?
+  arm64-boxed-ordinary-indirect-call
   arm64-boxed-indirect-call
   arm64-boxed-direct-call
   arm64-boxed-param-slot
@@ -126,6 +129,7 @@
   arm64-boxed-check-params
   arm64-boxed-entry-body
   arm64-boxed-current-slot
+  arm64-boxed-linked-entry-with-root-policy
   arm64-boxed-linked-entry-with-policy
   arm64-boxed-linked-entry-with-state
 )
