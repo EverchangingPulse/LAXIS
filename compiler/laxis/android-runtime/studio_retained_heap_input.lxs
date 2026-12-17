@@ -1,0 +1,55 @@
+; A separate preflight may inspect input, but it may not run a user
+; reader transformer or change the lexical environment. The ordinary
+; evaluator receives the untouched source whenever the preflight declines.
+(defn studio-retained-heap-refuse-reader (tag syntax)
+    (error "Reader extension requires ordinary evaluation"))
+
+(defn studio-retained-heap-form? (form frame canonical)
+    (if (if (null? canonical) false (cons? form))
+        (let ((head (car form)))
+            (if (if (symbol? head)
+                    (if (syntax-contextual? head) false (eq? head 'collect)) false)
+                (if (null? (cdr form))
+                    (if (eq? (%li-lookup-identifier head frame 'probe nil) canonical)
+                        (null? (%li-compiler-macro-at head frame)) false)
+                    false)
+                false))
+        false))
+
+(defn studio-retained-heap-input? (source frame canonical scan)
+    (if (if (string? source)
+            (if (< 256 (text-length source)) false (text-valid-utf8? source)) false)
+        (try
+            (let ((first (funcall scan source 0 studio-retained-heap-refuse-reader)))
+                (if (if (cons? first) (integer? (car first)) false)
+                    (if (if (< 0 (car first))
+                            (not (< (text-length source) (car first))) false)
+                        (if (studio-retained-heap-form? (cdr first) frame canonical)
+                            (null? (funcall scan source (car first) studio-retained-heap-refuse-reader))
+                            false)
+                        false)
+                    false))
+            (catch condition failure false))
+        false))
+
+; The retained Window opener adds one private session field after all
+; existing fields. The guest sees an ordinary function binding, not this
+; canonical handle nor any machine address. The fallback binding does
+; not initiate collection while the evaluator has live scratch values.
+(defn studio-retained-heap-open-session (session)
+    (let ((canonical (new %li-host-service
+                        (fn (args branch)
+                            (do (%li-arity args 0)
+                                (error "collect requires its own retained Console request"))))))
+        (%li-frame-access (car session) 'define 'collect canonical)
+        (append session (list canonical))))
+
+(defn studio-retained-heap-select-with (session source scan)
+    (if (if (list? session) (= (length session) 5) false)
+        (studio-retained-heap-input? source (car session) (at session 4) scan) false))
+
+(defn studio-retained-heap-select (session source)
+    (studio-retained-heap-select-with session source %guest-read-next))
+
+(defn studio-retained-heap-reply (count)
+    (list true (%native-test-repr count) nil))

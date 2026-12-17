@@ -190,3 +190,8 @@ if "$bootstrap" call-task "$w/compiler.lxs" check-retained-console-gateway denie
 fi
 grep -Fq 'Root scope requires the private retained Console profile' rejected
 echo 'PASS: only the explicit retained Console profile enters the native root gateway'
+
+cat "$root/../../interpreter/laxis-interpreter.lxs" \
+    "$root/android-runtime/studio_retained_heap_input.lxs" \
+    "$root/tests/native-heap-retained-input-unit.lxs" > retained-input.lxs
+"$bootstrap" call-task "$w/retained-input.lxs" check-studio-retained-heap-input ''
