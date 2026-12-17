@@ -1,0 +1,33 @@
+; The Window worker calls this synchronously under its existing owner lock.
+; Selection finishes and releases its temporary evaluator state before any
+; collection. No path receives a target address from the guest.
+(defn worker_console_heap_eval_selected ((ui :i64) (child :i64)
+                                        (published :i64) (original :i64)
+                                        (source :i64)) :i64
+    (let ((selected (worker_console_heap_select child original source)))
+        (if (< selected 0) selected
+            (let ((arena (circular_session_arena child)))
+                (let ((words (circular_session_words arena)))
+                    (if (= (cc_kind arena words selected) 4)
+                        (let ((choice (cc_field arena words selected 1)))
+                            (if (= choice 0)
+                                (worker_console_eval_rooted_session child published original source)
+                                (if (= choice 1)
+                                    (let ((count (worker_console_heap_collect_explicit ui child published source)))
+                                        (if (< count 0) count
+                                            (if (= (cc_kind arena words count) 3)
+                                                (worker_console_heap_reply child count) -52)))
+                                    -52)))
+                        -52))))))
+
+(defn worker_console_eval_rooted_heap ((child :i64) (published :i64)
+                                       (original :i64) (source :i64)) :i64
+    (let ((ui (checkpoint_serial_scope_owner (worker_program_checkpoint_scope_slot child))))
+        (if (checkpoint_serial_console_current ui child published)
+            (let ((arena (circular_session_arena child)))
+                (let ((words (circular_session_words arena)))
+                    (if (if (= (cc_kind arena words published) 2)
+                            (= (cc_field arena words published 2) original) 0)
+                        (worker_console_heap_eval_selected ui child published original source)
+                        -50)))
+            -50)))

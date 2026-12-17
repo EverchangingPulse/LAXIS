@@ -1,6 +1,28 @@
 #!/usr/bin/env bash
 # Verify private names in the compile-only worker's build-owned root table.
 set -euo pipefail
+if [[ ${1:-} == --retained-heap-dispatch-unit ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --retained-heap-dispatch-unit BOOTSTRAP NDK_CLANG QEMU" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    {
+        for name in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
+            cat -- "$root/integrated/managed/arm64-$name.lxs"; printf '\n'
+        done
+        cat -- "$root/integrated/managed/arm64-studio-retained-heap-dispatch.lxs" \
+            "$root/tests/native-heap-retained-dispatch-emitter.lxs"
+    } > "$work/compiler.lxs"
+    "$2" call-task "$work/compiler.lxs" emit-dispatch-unit \
+        "($(cat -- "$root/android-runtime/native_retained_console_heap_dispatch.lxs"))" \
+        "($(cat -- "$root/tests/native-heap-retained-dispatch-unit.lxs"))" > "$work/unit.lxd"
+    "$3" -x assembler -static -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384 \
+        "$work/unit.lxd" "$root/standalone-proof/bionic-test-tls.S" -o "$work/unit.lxc"
+    "$4" "$work/unit.lxc"
+    echo 'PASS: 10 ARM64 Heap dispatch cases, including exact call ABI and refused sessions'
+    exit 0
+fi
 # Optional ARM64 fixture. The input assembly must be a rooted Console seed;
 # link the output in place of that seed with its matching stock companions.
 # Nothing emitted here is a supported runtime entry point.

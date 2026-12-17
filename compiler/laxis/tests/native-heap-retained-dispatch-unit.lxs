@@ -1,0 +1,40 @@
+(defn checkpoint_serial_console_current ((ui :i64) (child :i64) (published :i64)) :i64
+    (if (= ui 40) (if (= child 11) (= published 33) 0) 0))
+(defn checkpoint_serial_scope_owner ((scope :i64)) :i64
+    (if (= scope 8) 40 0))
+(defn worker_program_checkpoint_scope_slot ((child :i64)) :i64
+    (if (= child 11) 8 0))
+(defn circular_session_arena ((child :i64)) :i64 child)
+(defn circular_session_words ((arena :i64)) :i64 4)
+(defn cc_kind ((arena :i64) (words :i64) (handle :i64)) :i64
+    (if (= handle 33) 2 (if (= handle 42) 3 (if (= handle 701) 1 4))))
+(defn cc_field ((arena :i64) (words :i64) (handle :i64) (field :i64)) :i64
+    (if (= handle 33) (if (= field 2) 32 -1)
+        (if (= field 1) (if (= handle 702) 2 (if (= handle 700) 0 1)) -1)))
+
+(defn fixture_heap_dispatch_select ((child :i64) (original :i64) (source :i64)) :i64
+    (if (if (= child 11) (= original 32) 0) source -70))
+(defn fixture_heap_dispatch_eval ((child :i64) (published :i64)
+                                  (original :i64) (source :i64)) :i64
+    (if (if (= child 11) (if (= published 33) (= original 32) 0) 0)
+        (if (= source 700) 91 -71) -72))
+(defn fixture_heap_dispatch_collect ((ui :i64) (child :i64)
+                                     (published :i64) (source :i64)) :i64
+    (if (checkpoint_serial_console_current ui child published)
+        (if (= source 704) -74 (if (= source 703) 42 701))
+        -73))
+(defn fixture_heap_dispatch_reply ((child :i64) (count :i64)) :i64
+    (if (if (= child 11) (= count 42) 0) 92 -75))
+
+(defn fixture_heap_dispatch_main () :i64
+    (if (= (worker_console_eval_rooted_heap 12 33 32 700) -50)
+        (if (= (worker_console_eval_rooted_heap 11 34 32 700) -50)
+            (if (= (worker_console_eval_rooted_heap 11 33 31 700) -50)
+                (if (= (worker_console_eval_rooted_heap 11 33 32 -77) -77)
+                    (if (= (worker_console_eval_rooted_heap 11 33 32 700) 91)
+                        (if (= (worker_console_eval_rooted_heap 11 33 32 701) -52)
+                            (if (= (worker_console_eval_rooted_heap 11 33 32 702) -52)
+                                (if (= (worker_console_eval_rooted_heap 11 33 32 703) 92)
+                                    (if (= (worker_console_eval_rooted_heap 11 33 32 704) -74)
+                                        (if (= (worker_console_eval_rooted_heap 11 33 32 705) -52)
+                                            0 10) 9) 8) 7) 6) 5) 4) 3) 2) 1))

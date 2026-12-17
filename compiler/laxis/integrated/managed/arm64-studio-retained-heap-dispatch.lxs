@@ -1,0 +1,29 @@
+(defn arm64-studio-retained-heap-dispatch (forms)
+    (text+
+        (arm64-standalone-reader-unit forms
+            '((checkpoint_serial_scope_owner 1 "laxis_reader_checkpoint_serial_scope_owner")
+              (checkpoint_serial_console_current 3 "laxis_reader_checkpoint_serial_console_current")
+              (worker_program_checkpoint_scope_slot 1 "laxis_reader_worker_program_checkpoint_scope_slot")
+              (circular_session_arena 1 "laxis_reader_circular_session_arena")
+              (circular_session_words 1 "laxis_reader_circular_session_words")
+              (cc_kind 3 "laxis_reader_cc_kind")
+              (cc_field 4 "laxis_reader_cc_field")
+              (worker_console_heap_select 3 "laxis_worker_console_heap_select")
+              (worker_console_eval_rooted_session 4 "laxis_worker_console_eval_rooted")
+              (worker_console_heap_collect_explicit 4 "laxis_worker_console_heap_collect_explicit")
+              (worker_console_heap_reply 2 "laxis_worker_console_heap_reply")))
+        (apply text+ (map (fn (form) (text+ ".hidden laxis_reader_" (at form 1) "\n")) forms))
+        ".text\n"
+        ".p2align 2\n.hidden laxis_worker_console_heap_select\nlaxis_worker_console_heap_select:\n"
+        "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    stp x1, x2, [sp, #16]\n"
+        "    add x1, sp, #16\n    mov x2, #2\n    bl laxis_aot_studio_retained_heap_select\n"
+        "    ldp x29, x30, [sp], #32\n    ret\n"
+        ".p2align 2\n.hidden laxis_worker_console_heap_collect_explicit\nlaxis_worker_console_heap_collect_explicit:\n"
+        "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    str x3, [sp, #16]\n"
+        "    add x3, sp, #16\n    bl laxis_reader_worker_console_collect_request\n"
+        "    ldp x29, x30, [sp], #32\n    ret\n"
+        ".p2align 2\n.hidden laxis_worker_console_heap_reply\nlaxis_worker_console_heap_reply:\n"
+        "    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    str x1, [sp, #16]\n"
+        "    add x1, sp, #16\n    mov x2, #1\n    bl laxis_aot_studio_retained_heap_reply\n"
+        "    ldp x29, x30, [sp], #32\n    ret\n"
+        ".section .note.GNU-stack,\"\",%progbits\n"))

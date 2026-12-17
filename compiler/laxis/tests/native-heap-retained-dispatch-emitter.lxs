@@ -1,0 +1,16 @@
+(defn emit-dispatch-unit (runtime fixture)
+    (list true
+        (text+ (arm64-studio-retained-heap-dispatch (read runtime))
+            (arm64-standalone-reader-unit (read fixture)
+                '((worker_console_eval_rooted_heap 4 "laxis_reader_worker_console_eval_rooted_heap")))
+            ".text\n.global main\n.set main,laxis_reader_fixture_heap_dispatch_main\n"
+            ".global laxis_aot_studio_retained_heap_select\n"
+            "laxis_aot_studio_retained_heap_select:\n    cmp x2,#2\n    b.ne .Lheap_test_bad_arity\n"
+            "    ldp x1,x2,[x1]\n    b laxis_reader_fixture_heap_dispatch_select\n"
+            ".global laxis_worker_console_eval_rooted\n.set laxis_worker_console_eval_rooted,laxis_reader_fixture_heap_dispatch_eval\n"
+            ".global laxis_reader_worker_console_collect_request\n"
+            "laxis_reader_worker_console_collect_request:\n    ldr x3,[x3]\n    b laxis_reader_fixture_heap_dispatch_collect\n"
+            ".global laxis_aot_studio_retained_heap_reply\n"
+            "laxis_aot_studio_retained_heap_reply:\n    cmp x2,#1\n    b.ne .Lheap_test_bad_arity\n"
+            "    ldr x1,[x1]\n    b laxis_reader_fixture_heap_dispatch_reply\n"
+            ".Lheap_test_bad_arity:\n    mov x0,#-99\n    ret\n")))
