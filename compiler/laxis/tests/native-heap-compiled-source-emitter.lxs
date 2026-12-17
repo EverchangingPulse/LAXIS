@@ -94,19 +94,20 @@
                         (at stage 1)))))))
 
 ; The values cursor is used only by validated nonallocating car/cdr
-; operations. Each extracted handle gets a root before a later initializer
-; can collect. Cell-mode construction would require extra roots.
-(defn fixture-rooted-values-extract (destinations label finish)
+; operations and the non-collecting native cell allocator. Each extracted
+; binding gets a root (the cell if mutable) before a later initializer.
+(defn fixture-rooted-values-extract (destinations label finish cells)
     (if (null? destinations) ""
         (let ((slot (arm64-boxed-slot (at (car destinations) 1))))
             (text+ "    mov x0, x20\n    ldr x1, [x22]\n    bl laxis_reader_native_read_car\n"
                 (arm64-boxed-branch-error finish)
+                (if cells (arm64-boxed-cell-new finish) "")
                 "    str x0, [x23, #" slot "]\n"
                 (boxed-gc-emit-root-spills (list (list 'fp slot)) (text+ label "_slot" slot) finish "" 0)
                 "    mov x0, x20\n    ldr x1, [x22]\n    bl laxis_reader_native_read_cdr\n"
                 (arm64-boxed-branch-error finish)
                 "    str x0, [x22]\n"
-                (fixture-rooted-values-extract (cdr destinations) label finish)))))
+                (fixture-rooted-values-extract (cdr destinations) label finish cells)))))
 
 (defn fixture-rooted-values-stages (rows visible prior label finish depth params targets locals index)
     (if (null? rows) ""
@@ -118,7 +119,7 @@
                 "    bl laxis_reader_native_require_values\n"
                 (arm64-boxed-branch-error finish)
                 "    str x0, [x22]\n"
-                (fixture-rooted-values-extract (car row) here finish)
+                (fixture-rooted-values-extract (car row) here finish (arm64-boxed-cell-mode? locals))
                 (fixture-rooted-values-stages (cdr rows) visible prior label finish depth
                     params targets locals (+ index 1))))))
 
@@ -127,12 +128,12 @@
         "Native let-values needs bindings and 1..32 body expressions")
     (arm64-require (if (arm64-boxed-unshadowed? 'let-values visible prior params locals)
         (null? (arm64-boxed-target 'let-values targets)) false) "Native let-values is shadowed")
-    (arm64-require (not (arm64-boxed-cell-mode? locals)) "Unproved source GC cell-mode let-values")
     (let ((bindings (at expr 1)) (next (at locals 1)) (base (text+ label "_staged_values")))
         (arm64-require (if (list? bindings) (< (length bindings) 33) false)
             "Native let-values binding limit")
         (let ((plan (arm64-boxed-values-plan bindings next)))
-            (let ((reserved (at plan 2)) (finish (text+ base "_finish")) (done (text+ base "_done")))
+            (let ((reserved (at plan 2)) (cells (arm64-boxed-cell-mode? locals))
+                  (finish (text+ base "_finish")) (done (text+ base "_done")))
                 (arm64-require (< reserved 17) "Native let-values local slot limit")
                 (text+
                     (boxed-gc-source-frame 16 (text+ base "_release") end
@@ -144,9 +145,9 @@
                                 (cdr (boxed-gc-indirect-call-root-plan 0 0 (length params) (car locals)))
                                 (text+ base "_frame") finish "" 0)
                             (fixture-rooted-values-stages (car plan) visible prior base finish (+ depth 1)
-                                params targets (list (car locals) reserved false) 0)
+                                params targets (list (car locals) reserved cells) 0)
                             "    mov x0, #0\n"
                             (boxed-gc-emit-scope-exit finish)
                             done ":\n"))
                     (arm64-boxed-body (cdr (cdr expr)) visible prior label end (+ depth 1) 0 params
-                        targets (list (append (at plan 1) (car locals)) reserved false) self))))))
+                        targets (list (append (at plan 1) (car locals)) reserved cells) self))))))

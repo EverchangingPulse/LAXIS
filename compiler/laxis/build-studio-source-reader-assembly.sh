@@ -1154,7 +1154,8 @@ LXS
                 elif [[ $safepoint_variant == source-let || $safepoint_variant == source-mutable ]]; then
                     compiler_substitutions+=(-e 's/^(defn arm64-boxed-let-bindings /(defn fixture-stock-boxed-let-bindings /')
                     fixture_substitutions+=(-e 's/^(defn fixture-rooted-boxed-let-bindings /(defn arm64-boxed-let-bindings /')
-                elif [[ $safepoint_variant == source-values ]]; then
+                fi
+                if [[ $safepoint_variant == source-values || $safepoint_variant == source-mutable ]]; then
                     compiler_substitutions+=(-e 's/^(defn arm64-boxed-let-values /(defn fixture-stock-boxed-let-values /')
                     fixture_substitutions+=(-e 's/^(defn fixture-rooted-boxed-let-values /(defn arm64-boxed-let-values /')
                 fi
@@ -1384,7 +1385,7 @@ elif [[ $profile == heap-compiled-safepoint-unit ]]; then
         else
             unit_sources+=("$root/tests/native-heap-compiled-source-unit.lxs")
         fi
-        if [[ $safepoint_variant == source-values* ]]; then
+        if [[ $safepoint_variant == source-values* || $safepoint_variant == source-mutable ]]; then
             awk '/^\(defn / { keep = ($2 ~ /^(native_require_values|native_read_car|native_read_cdr|native_map_list_size)$/) } keep' \
                 "$root/android-runtime/native_callable.lxs" > "$work/values-readers.lxs"
             unit_sources+=("$work/values-readers.lxs")
