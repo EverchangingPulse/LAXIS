@@ -19,6 +19,7 @@
         ((eq? kind "inherit-read") (list (class-module-inherited-read-fixture) "\n160\n"))
         ((eq? kind "inherit-write") (list (class-module-inherited-write-fixture) "\n145\n"))
         ((eq? kind "clear-policy") (list (class-module-cleared-policy-fixture) "\n238\n"))
+        ((eq? kind "default-slot") (list (class-module-default-slot-fixture) "\n111\n"))
         ((eq? kind "dynamic") (list (class-editor-dynamic-policy-fixture) "Closed slot policy needs an inline function"))
         ((eq? kind "duplicate") (list (class-editor-duplicate-slot-fixture) "Duplicate or shadowing class slot"))
         (else (error "Unknown native class Editor Run fixture"))))

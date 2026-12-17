@@ -109,9 +109,14 @@
         (list (arm64-class-module-policy-hook (at registration 2) owner 3)
               (arm64-class-module-policy-hook (at registration 3) owner 4))))
 
+; Only the sealed executable emits a storage fallback: a slot cannot hold
+; a promise here. Nil in the saved-library planner still means raw-only.
 (defn arm64-class-module-policy-side (child parent side)
     (let ((hook (if (null? child) nil (at child side))))
-        (if (null? hook) (if (null? parent) nil (at parent side)) hook)))
+        (if (null? hook)
+            (let ((inherited (if (null? parent) nil (at parent side))))
+                (if (null? inherited) 'storage inherited))
+            hook)))
 
 ; Keep both owners' policies. The child resolves each side independently;
 ; the parent branch must not see the child's hooks. The last registration
@@ -124,11 +129,10 @@
                     (arm64-class-module-policy-prefix (cdr tail) owners policy parent)
                     (arm64-class-module-policy-prefix (cdr tail) owners child policy))))
         (list tail (list
-            (if (if (null? child) (null? parent) false)
-                nil
-                (list (arm64-class-module-policy-side child parent 0)
-                      (arm64-class-module-policy-side child parent 1)))
-            parent))))
+            (list (arm64-class-module-policy-side child parent 0)
+                  (arm64-class-module-policy-side child parent 1))
+            (list (arm64-class-module-policy-side nil parent 0)
+                  (arm64-class-module-policy-side nil parent 1))))))
 
 (defn arm64-class-module-slot-key (form receiver slots)
     (let ((key (at form 2)))
@@ -156,10 +160,11 @@
             (list 'raw-slot receiver (arm64-class-module-slot-key form receiver slots)))
         ((arm64-class-module-form? form 'set-slot 4)
             (arm64-require (not (null? writer)) "Closed slot write needs an inline write policy")
-            (arm64-class-module-write-slot receiver
-                (arm64-class-module-slot-key form receiver slots)
-                (arm64-class-module-method-result (at form 3) locals receiver slots writer (+ depth 1))
-                writer))
+            (let ((key (arm64-class-module-slot-key form receiver slots))
+                  (replacement (arm64-class-module-method-result (at form 3) locals receiver slots writer (+ depth 1))))
+                (if (eq? writer 'storage)
+                    (list 'raw-set-slot receiver key replacement)
+                    (arm64-class-module-write-slot receiver key replacement writer))))
         ((if (list? form) (if (= (length form) 3)
                 (arm64-control-name-member? (car form) '(+ - * = < >)) false) false)
             (list (car form)
@@ -178,11 +183,14 @@
                     (eq? (at (at read-slot 2) 1) slot) false) false) false)
             "Closed class method requires an authorized read of its named slot")
         (arm64-require (arm64-control-name-member? slot slots) "Closed method reads an undeclared slot")
-        (if (eq? (car read-slot) 'raw-slot) binding
-            (list slot
-                (list 'let
-                    (list (list (car (car policy)) (cons 'raw-slot (cdr read-slot))))
-                    (at policy 1))))))
+        (cond
+            ((eq? (car read-slot) 'raw-slot) binding)
+            ((eq? policy 'storage) (list slot (cons 'raw-slot (cdr read-slot))))
+            (else
+                (list slot
+                    (list 'let
+                        (list (list (car (car policy)) (cons 'raw-slot (cdr read-slot))))
+                        (at policy 1)))))))
 
 (defn arm64-class-module-method-body (form class generic slots reserved policy)
     (arm64-require (if (arm64-class-module-form? form 'defmethod 4)

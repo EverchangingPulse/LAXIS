@@ -35,7 +35,7 @@
         (cdr (cdr (cdr forms)))))
       (class-module-must-refuse (append (list (car forms) (at forms 1))
         '((defmethod sum-two ((receiver sum-input))
-           (let ((x (slot receiver 'x)) (y (raw-slot receiver 'y))) (+ x y))))
+           (let ((x (slot another-receiver 'x)) (y (raw-slot receiver 'y))) (+ x y))))
         (cdr (cdr (cdr forms)))))
       (class-module-must-refuse (append (list (car forms) (at forms 1) (at forms 2))
          '((defn answer (sum-two) (sum-two 1)) (answer 19))))
@@ -78,7 +78,7 @@
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
 (defn emit-class-module-runner (expected)
-  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7")))
+  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111")))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"
@@ -341,3 +341,28 @@
         (list '(register-slot-policy rank-child runtime-hook nil))
         (cdr (cdr (cdr (cdr (cdr forms))))))))
   (list true "PASS: paired policy order independent of method order; dynamic hooks refused"))
+
+(defn class-module-default-slot-fixture ()
+  '((defclass sum-input () (x y))
+    (defgeneric sum-two (receiver))
+    (defmethod sum-two ((receiver sum-input))
+      (let ((x (slot receiver 'x)) (y (slot receiver 'y)))
+        (+ x (+ (set-slot receiver 'x (+ (set-slot receiver 'x y)
+                                       (raw-slot receiver 'x)))
+                (raw-slot receiver 'x)))))
+    (defn answer (x y) (sum-two (new sum-input x y)))
+    (answer 19 23)))
+
+(defn class-module-default-slot-checks ()
+  (let ((forms (class-module-default-slot-fixture)))
+    (let ((listing (arm64-class-module-owned-listing forms)))
+      (class-module-must-emit listing "laxis_reader_native_raw_slot")
+      (class-module-must-emit listing "laxis_reader_native_raw_set_slot")
+      (arm64-restart-canonical-image listing))
+    (assert-equal true (try
+      (do (arm64-class-module-checked (reverse (cdr (reverse forms))) true) false)
+      (catch error failure true))))
+  (list true "PASS: default accessors use native storage; saved-library contract unchanged"))
+
+(defn emit-class-module-default-slot ()
+  (list true (arm64-class-module-assembly (class-module-default-slot-fixture))))
