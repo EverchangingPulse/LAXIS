@@ -11,8 +11,8 @@
                         (if (arm64-control-syntax-name? name) false
                             (if (arm64-boxed-primitive-name? name) false
                                 (not (arm64-control-name-member? name
-                                    '(class new generic add-method raw-slot slot register-slot-policy instance? values error
-                                      native-class-module-owner native-class-module-parent native-class-module-entry)))))
+                                    '(class new generic add-method raw-slot slot set-slot register-slot-policy instance? values error
+                                      native-class-module-owner native-class-module-parent native-class-module-entry native-class-write-value)))))
                         false)
                     false)
                 false))
@@ -76,21 +76,63 @@
 ; Only the sealed executable lane can own this policy: every instance and
 ; invocation stays inside the same source. The policy cannot mutate the
 ; instance, observe receiver/key, escape, or invoke an externally bound hook.
-(defn arm64-class-module-read-policy (registration class)
+(defn arm64-class-module-policy-hook (hook class arity)
+    (if (null? hook) nil
+        (do
+            (arm64-require (arm64-class-module-form? hook 'fn 3)
+                "Closed slot policy needs an inline function")
+            (let ((parameters (at hook 1)))
+                (arm64-require (if (list? parameters)
+                    (if (= (length parameters) arity)
+                        (arm64-class-module-names? parameters (list class)) false) false)
+                    "Closed slot policy needs distinct parameters of the correct arity")
+                (let ((values (cdr (cdr parameters))))
+                    (list values (arm64-class-module-expression (at hook 2)
+                        values nil nil nil nil 0)))))))
+
+(defn arm64-class-module-slot-policy (registration class)
     (arm64-require (if (arm64-class-module-form? registration 'register-slot-policy 4)
-        (if (eq? (at registration 1) class) (null? (at registration 3)) false) false)
-        "Closed class module supports one read policy on its own class")
-    (let ((hook (at registration 2)))
-        (arm64-require (arm64-class-module-form? hook 'fn 3)
-            "Closed slot read policy needs an inline function")
-        (let ((parameters (at hook 1)))
-            (arm64-require (if (list? parameters)
-                (if (= (length parameters) 3)
-                    (arm64-class-module-names? parameters (list class)) false) false)
-                "Closed slot read policy needs distinct object, key and raw arguments")
-            (let ((raw (at parameters 2)))
-                (list raw (arm64-class-module-expression (at hook 2)
-                    (list raw) nil nil nil nil 0))))))
+        (eq? (at registration 1) class) false)
+        "Closed class module supports one slot policy on its own class")
+    (list (arm64-class-module-policy-hook (at registration 2) class 3)
+          (arm64-class-module-policy-hook (at registration 3) class 4)))
+
+(defn arm64-class-module-slot-key (form receiver slots)
+    (let ((key (at form 2)))
+        (arm64-require (if (eq? (at form 1) receiver)
+            (if (arm64-class-module-form? key 'quote 2)
+                (arm64-control-name-member? (at key 1) slots) false) false)
+            "Closed slot access requires the receiver and a declared slot")
+        key))
+
+; User expressions have no access to the private binding. The replacement
+; is evaluated before the previous value is read and the policy runs.
+(defn arm64-class-module-write-slot (receiver key replacement writer)
+    (let ((parameters (car writer)))
+        (list 'let (list (list 'native-class-write-value replacement))
+            (list 'raw-set-slot receiver key
+                (list 'let (list
+                        (list (car parameters) (list 'raw-slot receiver key))
+                        (list (at parameters 1) 'native-class-write-value))
+                    (at writer 1))))))
+
+(defn arm64-class-module-method-result (form locals receiver slots writer depth)
+    (arm64-require (< depth 33) "Closed method result depth limit")
+    (cond
+        ((arm64-class-module-form? form 'raw-slot 3)
+            (list 'raw-slot receiver (arm64-class-module-slot-key form receiver slots)))
+        ((arm64-class-module-form? form 'set-slot 4)
+            (arm64-require (not (null? writer)) "Closed slot write needs an inline write policy")
+            (arm64-class-module-write-slot receiver
+                (arm64-class-module-slot-key form receiver slots)
+                (arm64-class-module-method-result (at form 3) locals receiver slots writer (+ depth 1))
+                writer))
+        ((if (list? form) (if (= (length form) 3)
+                (arm64-control-name-member? (car form) '(+ - * = < >)) false) false)
+            (list (car form)
+                (arm64-class-module-method-result (at form 1) locals receiver slots writer (+ depth 1))
+                (arm64-class-module-method-result (at form 2) locals receiver slots writer (+ depth 1))))
+        (else (arm64-class-module-expression form locals nil nil nil nil depth))))
 
 (defn arm64-class-module-method-slot (binding receiver slots policy)
     (arm64-require (if (list? binding) (= (length binding) 2) false)
@@ -106,7 +148,7 @@
         (if (eq? (car read-slot) 'raw-slot) binding
             (list slot
                 (list 'let
-                    (list (list (car policy) (cons 'raw-slot (cdr read-slot))))
+                    (list (list (car (car policy)) (cons 'raw-slot (cdr read-slot))))
                     (at policy 1))))))
 
 (defn arm64-class-module-method (form class generic slots reserved policy)
@@ -121,17 +163,17 @@
                 (arm64-class-module-names? (list receiver) reserved) false)
                 "Closed method specializer or receiver is invalid")
             (arm64-require (arm64-class-module-form? body 'let 3) "Closed class method requires one slot let")
-            (let ((bindings (at body 1)))
+            (let ((bindings (at body 1)) (reader (if (null? policy) nil (car policy))))
                 (arm64-require (if (list? bindings) (= (length bindings) (length slots)) false)
                     "Closed class method must bind each slot exactly once")
-                (let ((checked (map (fn (binding) (arm64-class-module-method-slot binding receiver slots policy)) bindings)))
+                (let ((checked (map (fn (binding) (arm64-class-module-method-slot binding receiver slots reader)) bindings)))
                     (arm64-require (arm64-class-module-names? (map car checked) (cons receiver reserved))
                         "Closed method slot bindings are duplicate or shadow a module name")
                     (list 'defn generic (list 'native-class-module-owner receiver)
                         (list 'if (list 'instance? receiver 'native-class-module-owner)
                             (list 'let checked
-                                (arm64-class-module-expression (at body 2) (map car checked)
-                                    nil nil nil nil 0))
+                                (arm64-class-module-method-result (at body 2) (map car checked) receiver slots
+                                    (if (null? policy) nil (at policy 1)) 0))
                             '(error "no applicable method"))))))))
 
 (defn arm64-class-module-budget (value remaining depth)
@@ -180,7 +222,7 @@
           (reserved (cons generic (at shape 2))) (policy nil))
         (if (if unit? false (if (cons? (car tail))
                 (eq? (car (car tail)) 'register-slot-policy) false))
-            (do (set policy (arm64-class-module-read-policy (car tail) class))
+            (do (set policy (arm64-class-module-slot-policy (car tail) class))
                 (set tail (cdr tail)))
             unit)
         (arm64-require (if unit? (cons? tail) (if (cons? tail) (cons? (cdr tail)) false))

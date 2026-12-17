@@ -3681,7 +3681,9 @@ fi
     (append (launch-boxed-selection-names)
         '(arm64-class-module-name? arm64-class-module-names? arm64-class-module-form?
           arm64-class-module-arguments arm64-class-module-peer arm64-class-module-expression
-          arm64-class-module-read-policy arm64-class-module-method-slot arm64-class-module-method arm64-class-module-budget
+          arm64-class-module-policy-hook arm64-class-module-slot-policy arm64-class-module-slot-key
+          arm64-class-module-write-slot arm64-class-module-method-result
+          arm64-class-module-method-slot arm64-class-module-method arm64-class-module-budget
           arm64-class-module-class-constructor arm64-class-module-class-shape arm64-class-module-program
           arm64-class-module-checked arm64-class-module-plan arm64-class-module-listing-body arm64-class-module-owned-listing
           studio-class-module-candidate? studio-class-module-preview studio-native-run-class
