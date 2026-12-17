@@ -1016,7 +1016,7 @@ cd "$work"
               cc_kind heap_temp_ledger_state heap_temp_ledger_handles
               heap_temp_ledger_frame heap_temp_ledger_push heap_temp_ledger_top
               heap_temp_ledger_add heap_temp_ledger_pop
-              worker_console_scratch_words worker_console_retire_slots cc_box_scalar cc_box_word cc_field
+              worker_console_scratch_words worker_console_retire_slots cc_box_scalar cc_field
               worker_console_heap_roots_boxed_begin worker_console_heap_roots_boxed_abort
               worker_console_heap_roots_boxed_token worker_console_heap_roots_boxed_add
               worker_console_heap_roots_boxed_end)))

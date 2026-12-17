@@ -103,7 +103,7 @@
     (let ((raw (worker_console_heap_roots_begin child)))
         (if (< raw 0) raw
             (let ((arena (circular_session_arena child)))
-                (let ((box (cc_box_word arena (circular_session_words arena) raw)))
+                (let ((box (cc_box_scalar arena (circular_session_words arena) 3 raw)))
                     (if (< box 1)
                         (worker_console_heap_roots_boxed_abort child raw (if (< box 0) box -53))
                         (let ((saved (worker_console_heap_roots_add child raw box)))

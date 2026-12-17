@@ -147,7 +147,7 @@
     (let ((box (worker_console_heap_roots_boxed_begin child)))
         (if (< 0 box)
             (let ((raw (cc_field arena 24 box 1)))
-                (let ((copy (cc_box_word arena 24 raw)))
+                (let ((copy (cc_box_scalar arena 24 3 raw)))
                     (if (< 0 copy)
                         (if (= (worker_console_heap_roots_boxed_end child copy) -50)
                             (worker_console_heap_roots_boxed_end child box) 108)
