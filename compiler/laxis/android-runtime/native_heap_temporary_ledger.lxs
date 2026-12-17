@@ -1,0 +1,91 @@
+; Private owner-affine temporary roots. The zeroed ledger and its arena
+; belong to the same locked native evaluation; never admit guest pointers.
+; [owner, active handles, depth, issued token, 32 [base,token], 256 handles].
+; Tokens are unique for the life of this ledger, including after a pop.
+; A failed push/add does not certify anything about active root coverage.
+(defn heap_temp_ledger_words () :i64 324)
+(defn heap_temp_ledger_handles ((ledger :i64)) :i64 (+ ledger 544))
+(defn heap_temp_ledger_frame ((depth :i64)) :i64 (+ 4 (* (- depth 1) 2)))
+
+(defn heap_temp_ledger_init ((ledger :i64) (owner :i64)) :i64
+    (let ((words (heap_temp_ledger_words)))
+        (if (if (< 0 owner) (word_buffer_valid ledger words) 0)
+            (if (if (= (word_buffer_get ledger 0 words) 0)
+                    (if (= (word_buffer_get ledger 1 words) 0)
+                        (if (= (word_buffer_get ledger 2 words) 0)
+                            (= (word_buffer_get ledger 3 words) 0) 0) 0) 0)
+                (word_buffer_set ledger 0 words owner) -50)
+            -52)))
+
+(defn heap_temp_ledger_state ((ledger :i64) (owner :i64)) :i64
+    (let ((words (heap_temp_ledger_words)))
+        (if (if (< 0 owner) (word_buffer_valid ledger words) 0)
+            (if (= (word_buffer_get ledger 0 words) owner)
+                (let ((count (word_buffer_get ledger 1 words))
+                      (depth (word_buffer_get ledger 2 words))
+                      (issued (word_buffer_get ledger 3 words)))
+                    (if (if (if (< -1 count) (< count 257) 0)
+                            (if (if (< -1 depth) (< depth 33) 0)
+                                (if (= depth 0) (= count 0) (< 0 issued)) 0) 0)
+                        depth -52))
+                -50)
+            -52)))
+
+(defn heap_temp_ledger_push ((ledger :i64) (owner :i64)) :i64
+    (let ((depth (heap_temp_ledger_state ledger owner)) (words (heap_temp_ledger_words)))
+        (if (< depth 0) depth
+            (if (< depth 32)
+                (let ((issued (word_buffer_get ledger 3 words))
+                      (base (word_buffer_get ledger 1 words))
+                      (row (heap_temp_ledger_frame (+ depth 1))))
+                    (if (if (< -1 issued) (< issued 9223372036854775807) 0)
+                        (let ((next (+ issued 1)))
+                            (if (= (word_buffer_set ledger row words base) 0)
+                                (if (= (word_buffer_set ledger (+ row 1) words next) 0)
+                                    (if (= (word_buffer_set ledger 3 words next) 0)
+                                        (if (= (word_buffer_set ledger 2 words (+ depth 1)) 0) next -53)
+                                        -53) -53) -53))
+                        -53))
+                -53))))
+
+(defn heap_temp_ledger_top ((ledger :i64) (owner :i64) (token :i64)) :i64
+    (let ((depth (heap_temp_ledger_state ledger owner)) (words (heap_temp_ledger_words)))
+        (if (< depth 0) depth
+            (if (if (< 0 depth) (< 0 token) 0)
+                (let ((row (heap_temp_ledger_frame depth)))
+                    (if (= (word_buffer_get ledger (+ row 1) words) token) depth -50))
+                -50))))
+
+(defn heap_temp_ledger_add ((ledger :i64) (owner :i64) (token :i64) (handle :i64)) :i64
+    (let ((depth (heap_temp_ledger_top ledger owner token)) (words (heap_temp_ledger_words)))
+        (if (< depth 0) depth
+            ; Raw statuses are never roots. Positive handles are checked
+            ; by the owner marker against its exact arena, not dereferenced here.
+            (if (< handle 0) -52
+                (let ((count (word_buffer_get ledger 1 words)))
+                    (if (< count 256)
+                        (if (= (word_buffer_set (heap_temp_ledger_handles ledger) count 256 handle) 0)
+                            (word_buffer_set ledger 1 words (+ count 1)) -53)
+                        -53))))))
+
+(defn heap_temp_ledger_pop ((ledger :i64) (owner :i64) (token :i64)) :i64
+    (let ((depth (heap_temp_ledger_top ledger owner token)) (words (heap_temp_ledger_words)))
+        (if (< depth 0) depth
+            (let ((base (word_buffer_get ledger (heap_temp_ledger_frame depth) words))
+                  (count (word_buffer_get ledger 1 words)))
+                (if (if (< -1 base) (= (< count base) 0) 0)
+                    (if (= (word_buffer_set ledger 1 words base) 0)
+                        (word_buffer_set ledger 2 words (- depth 1)) -53)
+                    -52)))))
+
+; This is still only a mark snapshot. The caller must establish that
+; all live boxed temporaries, not just the registered ones, are represented.
+(defn heap_temp_ledger_mark_console ((ledger :i64) (owner :i64) (aw :i64)
+                                    (session :i64) (scratch :i64) (sw :i64)) :i64
+    (let ((state (heap_temp_ledger_state ledger owner)) (words (heap_temp_ledger_words)))
+        (if (< state 0) state
+            (if (heap_roots_span ledger words scratch sw)
+                (let ((count (word_buffer_get ledger 1 words)))
+                    (native_heap_console_mark_with_temporaries owner aw session scratch sw
+                        (if (= count 0) 0 (heap_temp_ledger_handles ledger)) count))
+                -52))))

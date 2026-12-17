@@ -610,7 +610,7 @@ LXS
               native_checkpoint_console; do
               cat "$root/android-runtime/${unit}.lxs"; printf '\n'
           done
-          for unit in native_heap_mark native_heap_roots; do
+          for unit in native_heap_mark native_heap_roots native_heap_temporary_ledger; do
               cat "$root/android-runtime/${unit}.lxs"; printf '\n'
           done
           if [[ $sparse_queue == true ]]; then

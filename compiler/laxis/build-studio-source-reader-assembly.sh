@@ -1264,7 +1264,7 @@ elif [[ $profile == workspace-enumeration ]]; then
 )" >> generated.S
 elif [[ $profile == heap-live-test ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-heap-live-test "($(cat "$root/native_circular_cons.lxs")
-)" "($(cat "$root"/android-runtime/native_timer_event_layout.lxs "$root"/android-runtime/native_heap_{mark,roots}.lxs "$root/tests/native-heap-live-owner-fixture.lxs")
+)" "($(cat "$root"/android-runtime/native_timer_event_layout.lxs "$root"/android-runtime/native_heap_{mark,roots,temporary_ledger}.lxs "$root/tests/native-heap-live-owner-fixture.lxs")
 )" > generated.S
 elif [[ $profile == heap-test ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-heap-roots-test "($(cat "$root/native_circular_cons.lxs")

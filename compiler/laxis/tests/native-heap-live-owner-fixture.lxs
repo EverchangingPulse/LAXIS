@@ -126,6 +126,68 @@
                                 (= (native_heap_console_mark_with_temporaries env 36 5 out 26 temporary 1) -52) 0)
                             1 0) 0) 0) 0) 0)))
 
+(defn fixture_console_ledger_marks ((env :i64) (ledger :i64) (out :i64)
+                                        (outer :i64) (inner :i64)) :i64
+    (if (= (heap_temp_ledger_mark_console ledger env 36 5 out 26) 9)
+        (let ((marks (+ out 72)))
+            (if (= (word_buffer_get marks 6 17) outer)
+                (= (word_buffer_get marks 8 17) inner) 0))
+        0))
+
+(defn fixture_console_ledger_inner ((env :i64) (ledger :i64) (out :i64)
+                                        (outer :i64) (inner :i64)) :i64
+    (if (if (= inner 2) (= (heap_temp_ledger_add ledger env inner 8) 0) 0)
+        (if (if (= (heap_temp_ledger_pop ledger env outer) -50)
+                (if (= (heap_temp_ledger_add ledger (+ env 8) inner 6) -50)
+                    (= (heap_temp_ledger_add ledger env inner -1) -52) 0) 0)
+            (if (fixture_console_ledger_marks env ledger out 1 1)
+                (if (= (heap_temp_ledger_pop ledger env inner) 0)
+                    (if (fixture_console_ledger_marks env ledger out 1 0)
+                        (let ((next (heap_temp_ledger_push ledger env)))
+                            (if (if (= next 3) (= (heap_temp_ledger_pop ledger env inner) -50) 0)
+                                (if (= (heap_temp_ledger_pop ledger env next) 0)
+                                    (if (= (heap_temp_ledger_pop ledger env outer) 0)
+                                        (fixture_console_ledger_marks env ledger out 0 0)
+                                        0) 0) 0))
+                        0) 0) 0)
+            0) 0))
+
+(defn fixture_console_ledger_fill ((env :i64) (ledger :i64)
+                                        (token :i64) (left :i64)) :i64
+    (if (= left 0) 1
+        (if (= (heap_temp_ledger_add ledger env token 6) 0)
+            (fixture_console_ledger_fill env ledger token (- left 1)) 0)))
+
+(defn fixture_console_ledger_bounds ((env :i64) (ledger :i64) (out :i64)) :i64
+    (let ((token (heap_temp_ledger_push ledger env)))
+        (if (if (= token 4) (fixture_console_ledger_fill env ledger token 256) 0)
+            (if (= (heap_temp_ledger_add ledger env token 8) -53)
+                (if (fixture_console_ledger_marks env ledger out 1 0)
+                    (if (= (heap_temp_ledger_pop ledger env token) 0)
+                        (fixture_console_ledger_marks env ledger out 0 0) 0) 0) 0)
+            0)))
+
+(defn fixture_console_ledger_nesting ((env :i64) (ledger :i64) (left :i64)) :i64
+    (let ((token (heap_temp_ledger_push ledger env)))
+        (if (= left 0) (= token -53)
+            (if (< 0 token)
+                (if (fixture_console_ledger_nesting env ledger (- left 1))
+                    (= (heap_temp_ledger_pop ledger env token) 0) 0)
+                0))))
+
+(defn fixture_console_ledger ((env :i64) (out :i64)) :i64
+    (let ((ledger (+ out 2048)))
+        (if (= (heap_temp_ledger_init ledger env) 0)
+            (let ((outer (heap_temp_ledger_push ledger env)))
+                (if (if (= outer 1) (= (heap_temp_ledger_add ledger env outer 6) 0) 0)
+                    (if (fixture_console_ledger_inner env ledger out outer
+                            (heap_temp_ledger_push ledger env))
+                        (if (fixture_console_ledger_bounds env ledger out)
+                            (if (fixture_console_ledger_nesting env ledger 32)
+                                (fixture_console_ledger_marks env ledger out 0 0) 0) 0) 0)
+                    0))
+            0)))
+
 (defn fixture_console_cut ((env :i64) (arena :i64) (out :i64)) :i64
     (let ((used (word_buffer_set arena 0 36 8))
           (dead (word_buffer_set arena 24 36 3))
@@ -135,12 +197,13 @@
               (cut (native_heap_console_slot_cut env 36 5 out 26))
               (short (native_heap_console_slot_cut env 36 5 out 25))
               (alias (native_heap_console_slot_cut env 36 5 arena 36))
-              (temporary (fixture_console_temporary_roots env out)))
+              (temporary (fixture_console_temporary_roots env out))
+              (ledger (fixture_console_ledger env out)))
             (let ((unchanged (if (= (word_buffer_get arena 0 36) 8)
                                 (= (word_buffer_get arena 32 36) 3) 0))
                   (restore (word_buffer_set arena 0 36 5)))
                 (if (if split (if (= cut 7) (if (= short -53) (= alias -53) 0) 0) 0)
-                    (if temporary unchanged 0) 0)))))
+                    (if temporary (if ledger unchanged 0) 0) 0)))))
 
 (defn fixture_console_census ((env :i64) (prefix :i64) (arena :i64)
                               (out :i64) (timer :i64) (event :i64)) :i64
