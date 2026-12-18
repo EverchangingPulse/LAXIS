@@ -4625,7 +4625,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                         '((managed_console_workspace_fd 1 "laxis_reader_session_owner_fd")
                           (managed_console_text_view 2 "laxis_arena_text_view")
                           (managed_console_text_size 2 "laxis_native_text_size")
-                          (managed_console_project_load 6 "laxis_reader_managed_console_project_load")
+                          (managed_console_project_load_tagged 7 "laxis_reader_managed_console_project_load_tagged")
                           (managed_console_project_publish 5 "laxis_reader_managed_console_project_publish"))
                         nil)
                     (if (launch-window-console?) (window-console-worker-imports) nil)

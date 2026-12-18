@@ -66,8 +66,8 @@
         (if (< 0 compiler)
             (let ((ready (managed_verify_prepare_env compiler)))
                 (let ((length (if (< ready 0) ready
-                                (managed_publish_encode compiler capture
-                                    (managed_verify_compiler_result compiler capture name size)))))
+                                (managed_publish_encode_tagged compiler capture
+                                    (managed_verify_captured_call compiler capture name size 1)))))
                     (let ((closed (worker_program_close compiler)))
                         (if (= closed 0)
                             (if (< length 0) length (managed_publish_fresh root capture scratch name size length))

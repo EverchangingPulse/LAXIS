@@ -1,33 +1,48 @@
 ; Native, request-scoped project loader. The Studio dispatcher must verify
 ; the selected project manifest and retain its workspace lease before calling.
 ; Path bytes are never authority, and no descriptor crosses into a guest.
-(defn managed_console_project_replay ((owner :i64) (capture :i64) (name :i64)
-                                     (size :i64) (scratch :i64)) :i64
+(defn managed_console_project_replay_for ((owner :i64) (capture :i64) (name :i64)
+                                         (size :i64) (scratch :i64) (mask :i64)) :i64
     (let ((compiler (worker_program_bare_open)))
         (if (< 0 compiler)
             (let ((ready (managed_verify_prepare_env compiler)))
                 (let ((value (if (< ready 0) ready
-                                 (managed_console_replay_verified owner compiler capture name size scratch))))
+                                 (if (= mask 0)
+                                     (managed_console_replay_verified owner compiler capture name size scratch)
+                                     (managed_console_replay_verified_tagged owner compiler capture name size scratch mask)))))
                     (if (= (worker_program_close compiler) 0) value -53)))
             (if (< compiler 0) compiler -53))))
 
-(defn managed_console_project_fd ((owner :i64) (fd :i64) (name :i64) (size :i64)
-                                 (capture :i64) (scratch :i64)) :i64
+(defn managed_console_project_fd_for ((owner :i64) (fd :i64) (name :i64) (size :i64)
+                                     (capture :i64) (scratch :i64) (mask :i64)) :i64
     (let ((snapshot (managed_capture_pair fd name size capture)))
         (if (< snapshot 0) snapshot
-            (managed_console_project_replay owner capture name size scratch))))
+            (managed_console_project_replay_for owner capture name size scratch mask))))
 
-(defn managed_console_project_load ((owner :i64) (workspace :i64)
-                                   (project :i64) (project_size :i64)
-                                   (name :i64) (size :i64)) :i64
+(defn managed_console_project_load_for ((owner :i64) (workspace :i64)
+                                       (project :i64) (project_size :i64)
+                                       (name :i64) (size :i64) (mask :i64)) :i64
     (let ((span (managed_capture_bytes)))
-        (let ((bytes (+ span 88)))
+        (let ((bytes (+ span (if (= mask 0) 88 96))))
             (let ((capture (managed_console_map 0 bytes 3 34 -1 0)))
                 (if (< 0 capture)
                     (let ((fd (managed_capture_project_open workspace project project_size capture)))
                         (let ((reply (if (< fd 0) fd
-                                        (let ((value (managed_console_project_fd owner fd name size
-                                                        capture (+ capture span))))
+                                        (let ((value (managed_console_project_fd_for owner fd name size
+                                                            capture (+ capture span) mask)))
                                             (if (= (managed_console_close fd) 0) value -63)))))
                             (if (= (managed_console_unmap capture bytes) 0) reply -53)))
                     -53)))))
+
+
+(defn managed_console_project_load ((owner :i64) (workspace :i64)
+                                   (project :i64) (project_size :i64)
+                                   (name :i64) (size :i64)) :i64
+    (managed_console_project_load_for owner workspace project project_size name size 0))
+
+(defn managed_console_project_load_tagged ((owner :i64) (workspace :i64)
+                                          (project :i64) (project_size :i64)
+                                          (name :i64) (size :i64) (mask :i64)) :i64
+    (if (if (< 0 mask) (< mask 4) 0)
+        (managed_console_project_load_for owner workspace project project_size name size mask)
+        -67))

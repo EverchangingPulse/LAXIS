@@ -31,7 +31,8 @@
                     -52)))
         -51))
 
-(defn worker_console_managed_load_from_proof ((ui :i64) (child :i64) (proof :i64) (path :i64)) :i64
+(defn worker_console_managed_load_from_proof ((ui :i64) (child :i64) (proof :i64)
+                                               (path :i64) (mask :i64)) :i64
     (let ((project (worker_console_get_roots ui proof))
           (owner_arena (circular_session_arena ui))
           (guest_arena (circular_session_arena child))
@@ -43,7 +44,7 @@
                       (project_size (managed_console_text_size owner_arena project))
                       (path_size (managed_console_text_size guest_arena path)))
                     (if (if (< 0 project_text) (< 0 path_text) 0)
-                        (managed_console_project_load child workspace project_text project_size path_text path_size)
+                        (managed_console_project_load_tagged child workspace project_text project_size path_text path_size mask)
                         -61))
                 -61))))
 
@@ -53,17 +54,21 @@
             (cc_cons arena words status (if (< result 0) 0 result)))))
 
 (defn worker_console_managed_load ((child :i64) (args :i64) (count :i64)) :i64
-    (if (if (= count 1) (word_buffer_valid args 1) 0)
+    (if (if (= count 2) (word_buffer_valid args 2) 0)
         (let ((ui (checkpoint_serial_scope_owner (worker_program_checkpoint_scope_slot child)))
               (session (word_buffer_get (worker_console_session_slot child) 0 1)))
             (if (if (< 0 ui) (checkpoint_serial_console_current ui child session) 0)
                 (let ((proof (managed_selection_project (worker_console_managed_slot child) ui))
-                      (path (word_buffer_get args 0 1))
+                      (path (word_buffer_get args 0 2))
+                      (allowance (word_buffer_get args 1 2))
                       (arena (circular_session_arena child)))
                     (let ((words (circular_session_words arena)))
                         (worker_console_managed_load_reply arena words
                             (if (if (< 0 proof) (= (cc_kind arena words path) 1) 0)
-                                (worker_console_managed_load_from_proof ui child proof path)
+                                (if (= (cc_kind arena words allowance) 3)
+                                    (worker_console_managed_load_from_proof ui child proof path
+                                        (cc_field arena words allowance 1))
+                                    -67)
                                 -61))))
                 -50))
         -51))
