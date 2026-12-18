@@ -2753,6 +2753,32 @@
           (%li-debug-release-call session pending)
           (raw-set-slot session 'running false))))))
 
+; One body form, not a source-line or nested breakpoint. The retained
+; closure frame stays live only when there is another form to execute.
+(defn laxis-interpreter-debug-step-body (session)
+  (%li-debug-idle-frame session)
+  (let ((pending (raw-slot session 'pending-call)))
+    (if (null? pending) (error "No paused debug call") unit)
+    (let ((frame (car pending)) (forms (at pending 1)) (tag (at pending 2)))
+      (let ((root (%li-session-frame frame))
+            (remaining (if (null? forms) nil (cdr forms)))
+            (keep false))
+        (let ((hot (raw-slot root 'hot-bytecode))
+              (next (if (null? remaining) nil (list frame remaining tag))))
+          (raw-set-slot session 'running true)
+          (unwind-protect
+            (do (raw-set-slot root 'hot-bytecode false)
+                (let ((value (if (null? forms) unit
+                                  (laxis-interpreter-eval (car forms) frame))))
+                  (if (null? next)
+                      (list 'done (if (null? tag) value (%li-check tag value)))
+                      (do (raw-set-slot session 'pending-call next)
+                          (set keep true)
+                          '(paused)))))
+            (raw-set-slot root 'hot-bytecode hot)
+            (if keep unit (%li-debug-release-call session pending))
+            (raw-set-slot session 'running false)))))))
+
 (defn laxis-interpreter-debug-session-watch (session name)
   (%li-debug-checked-session session)
   (let ((pending (raw-slot session 'pending-call)))
