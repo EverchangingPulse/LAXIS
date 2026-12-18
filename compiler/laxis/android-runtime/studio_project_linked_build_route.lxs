@@ -12,16 +12,18 @@
                              (if (null? old) false
                                  (studio-project-input-datum=? capture (car old))))))
                     (let ((bytes (if hit (at old 1) (studio-linked-build-native root capture))))
-                        (if (null? bytes)
-                            (list false "Native compiler refused this project.")
-                            (if (if (eq? root (ps-root))
-                                    (studio-project-input-datum=? capture
-                                        (studio-linked-build-snapshot root))
-                                    false)
+                        ; A compiler refusal is only about this project if
+                        ; the inputs still match the request we just tried.
+                        (if (if (eq? root (ps-root))
+                                (studio-project-input-datum=? capture
+                                    (studio-linked-build-snapshot root))
+                                false)
+                            (if (null? bytes)
+                                (list false "Native compiler refused this project.")
                                 (do
                                     (if hit unit (set studio-linked-build-cache (list capture bytes)))
-                                    (list true (if hit "Reused unchanged result" "Compiled")))
-                                (list false "Saved project inputs changed during Linked Build."))))))
+                                    (list true (if hit "Reused unchanged result" "Compiled"))))
+                            (list false "Saved project inputs changed during Linked Build.")))))
             capture)))
 
 (defn studio-linked-build-report (result)
