@@ -41,3 +41,24 @@
                        "main.lxp" '(false "capture refused") 2 2 canonical))
     "rejected snapshot cannot reach compiler")
 (print "PASS: private owner fails closed on added, deleted, reordered and automatic scope")
+
+; Run the cached path with the same real compiler and verifier above.
+(set workspace-plan (list true (list (list "main.lxp" '(project (sources ("main.lxs")))))))
+(set scheduled (list ready ready))
+(def first-cached
+    (studio-project-aot-authenticate-cached
+        "main.lxp" "test/arm64/scalar" ready 2 2 false canonical nil))
+(owned-check (if (car first-cached) (not (at first-cached 2)) false)
+    "verified canonical compiler miss")
+(set scheduled (list ready ready))
+(def second-cached
+    (studio-project-aot-authenticate-cached
+        "main.lxp" "test/arm64/scalar" ready 3 3 false canonical (at first-cached 1)))
+(owned-check (if (car second-cached) (at second-cached 2) false)
+    "exact compiler cache hit still admits only the current request")
+(set scheduled (list ready))
+(owned-check (not (car (studio-project-aot-authenticate-cached
+        "main.lxp" "test/arm64/scalar" ready 3 3 false
+        (append canonical '(0)) (at first-cached 1))))
+    "trailing bytes are rejected on cache hit")
+(print "PASS: real AOT compiler artifact admitted with and without cache")

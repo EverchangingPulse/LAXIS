@@ -40,13 +40,40 @@
                 false))
         false))
 
+(defn studio-project-aot-request-generation? (owner candidate)
+    (if (integer? owner)
+        (if (< 0 owner) (eq? owner candidate) false)
+        false))
+
 (defn studio-project-aot-authenticate-request (root owner-generation candidate-generation candidate)
-    (if (if (integer? owner-generation)
-            (if (< 0 owner-generation) (eq? owner-generation candidate-generation) false)
-            false)
+    (if (studio-project-aot-request-generation? owner-generation candidate-generation)
         (try
             (studio-project-aot-authenticate-captured
                 root (studio-project-aot-snapshot root)
                 owner-generation candidate-generation candidate)
             (catch condition failure false))
         false))
+
+; Build-owner-only. Context is minted by the owner from workspace, target,
+; and compiler profile. The cache is never a substitute for a fresh read,
+; exact canonical-byte comparison, or the later activation lease.
+(defn studio-project-aot-authenticate-cached
+    (root context capture owner-generation candidate-generation force? candidate rows)
+    (try
+        (if (if (studio-project-aot-request-generation? owner-generation candidate-generation)
+                (if (studio-build-cache-context? context)
+                    (studio-project-aot-current? root capture) false) false)
+            (let ((cached (studio-build-cache-probe context capture force? rows)))
+                (let ((hit (car cached)))
+                    (let ((canonical (if hit (at cached 1)
+                                (arm64-aot-owned-canonical (at capture 1)
+                                    (at capture 2) owner-generation))))
+                        (if (if (arm64-aot-owned-same-octets? candidate canonical)
+                                (studio-project-aot-current? root capture) false)
+                            (list true
+                                (if hit (at cached 2)
+                                    (studio-build-cache-publish context capture canonical rows))
+                                hit)
+                            (list false rows false)))))
+            (list false rows false))
+        (catch condition failure (list false rows false))))

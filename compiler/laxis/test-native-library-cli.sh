@@ -1176,7 +1176,28 @@ if [[ ${1:-} == --verify-studio-project-build-cache ]]; then
     cat "$root/android-runtime/studio_project_run_inputs.lxs" \
         "$root/android-runtime/studio_project_build_cache.lxs" \
         "$root/tests/studio-project-build-cache-unit.lxs" > "$work/suite.lxs"
-    "$(realpath -- "$2")" call-task "$work/suite.lxs" verify-studio-project-build-cache ""
+    bootstrap=$(realpath -- "$2")
+    "$bootstrap" call-task "$work/suite.lxs" verify-studio-project-build-cache ""
+    cat "$root/android-runtime/studio_project_run_inputs.lxs" \
+        "$root/android-runtime/studio_project_build_cache.lxs" \
+        "$root/android-runtime/studio_project_aot_capture.lxs" \
+        "$root/integrated/managed/arm64-aot-owned-catalog.lxs" \
+        "$root/tests/studio-project-build-cache-owner-unit.lxs" > "$work/owner.lxs"
+    "$bootstrap" call-task "$work/owner.lxs" verify-studio-project-cache-owner ""
+    {
+        while IFS= read -r unit; do
+            cat -- "$root/integrated/${unit%.lxc}.lxs"
+            printf '\n'
+        done < <(sed -nE 's/^\(load "([^"]+)"\)$/\1/p' "$root/integrated/load-compiler.lxs")
+        cat "$root/integrated/artifact-writer.lxs" \
+            "$root/integrated/managed/arm64-studio-scalar-tree.lxs" \
+            "$root/integrated/managed/arm64-aot-owned-catalog.lxs" \
+            "$root/android-runtime/studio_project_run_inputs.lxs" \
+            "$root/android-runtime/studio_project_build_cache.lxs" \
+            "$root/android-runtime/studio_project_aot_capture.lxs" \
+            "$root/tests/aot-owned-catalog.lxs" "$root/tests/studio-project-aot-capture.lxs"
+    } > "$work/canonical.lxs"
+    "$bootstrap" run "$work/canonical.lxs"
     exit
 fi
 if [[ ${1:-} == --verify-native-activation-transaction-unit ]]; then
