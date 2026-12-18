@@ -67,7 +67,9 @@ cat >> compiler.lxs <<'LXS'
                      (studio-debug-failure-location 1 5 nil)
                      (studio-debug-current-direct 0 6 nil)
                      (studio-debug-source-current? 1 7 nil)
-                     (studio-debug-source-range-valid? 2 8 nil))))
+                     (studio-debug-source-range-valid? 2 8 nil)
+                     (studio-debug-current-source-range 0 9 nil)
+                     (studio-debug-source-range-line 2 10 nil))))
         (let ((range-check (car (filter (fn (f) (eq? (at f 1) 'studio-debug-body-ranges-valid?)) forms)))
               (in-span (car (filter (fn (f) (eq? (at f 1) 'studio-debug-definition-in-span)) forms)))
               (capture (car (filter (fn (f) (eq? (at f 1) 'studio-debug-definition-capture)) forms)))
@@ -84,7 +86,7 @@ cat >> compiler.lxs <<'LXS'
                         (arm64-boxed-linked-entry-with-state form (at row 1) targets roots)))
                     '((studio-debug-current-direct 6) (studio-debug-source-current? 7)
                       (studio-debug-source-range-valid? 8) (studio-debug-current-source-range 9)
-                      (studio-debug-source-range-line 10)))))))))
+                      (studio-debug-source-range-line 10) (studio-debug-current-source-line 11)))))))))
 LXS
 "$bootstrap" call-task "$w/compiler.lxs" check-debug-definition-capture \
     "$root/android-runtime/studio_runtime_debug.lxs" > debug-capture.S
@@ -94,5 +96,6 @@ grep -Fq 'laxis_circular_descriptor_debug_direct_control' debug-capture.S
 grep -Fq 'laxis_circular_descriptor_console_eval' debug-capture.S
 grep -Fq '.Llinked_boxed_9:' debug-capture.S
 grep -Fq '.Llinked_boxed_10:' debug-capture.S
+grep -Fq '.Llinked_boxed_11:' debug-capture.S
 grep -Eq 'bl laxis_reader_(native_text_line_count|lines_native_count)' debug-capture.S
 echo 'PASS: Debug capture, guarded range and stock fallback lower to native entry points'

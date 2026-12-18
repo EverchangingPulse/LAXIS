@@ -119,6 +119,14 @@
                 (catch condition failure nil))
             nil)))
 
+(defn studio-debug-current-source-line ()
+    (let ((snapshot studio-debug-origin))
+        (let ((range (studio-debug-current-source-range)))
+            (if (if (null? range) false (eq? snapshot studio-debug-origin))
+                (try (studio-debug-source-range-line (car snapshot) range)
+                    (catch condition failure nil))
+                nil))))
+
 (defn studio-debug-failure-location (index)
     (if (null? studio-debug-origin) ""
         (let ((spans (at studio-debug-origin 1)))
