@@ -1,0 +1,49 @@
+; The fixture refuses a null thread argument before entering Bionic.
+(defn worker_test_refused_stats ((state :i64) (job :i64)
+                                  (active :i64) (peak :i64) (started :i64)) :i64
+    (if (= (worker_transport_launch state job (fixture_entry_address) 0) -54)
+        (if (= (worker_state_counter state 1) active)
+            (if (= (worker_state_counter state 2) peak)
+                (if (= (worker_state_counter state 3) started)
+                    (if (= (word_buffer_get job 0 4) 0) 0 134) 133) 132) 131)
+        130))
+
+(defn worker_test_refused_start () :i64
+    (let ((state (static_word_buffer 40)) (job (static_word_buffer 4)))
+        (if (= (worker_state_init state) 0)
+            (if (= (worker_state_configure state 3 0) 3)
+                (let ((first (worker_test_refused_stats state job 1 1 0)))
+                    (if (= first 0)
+                        (let ((prior (worker_state_admit state)))
+                            (if (< 0 prior)
+                                (let ((second (worker_test_refused_stats state job 2 2 1)))
+                                    (if (= second 0)
+                                        (if (= (worker_state_finish state prior) 0)
+                                            (worker_test_refused_stats state job 1 2 1) 137)
+                                        second))
+                                136))
+                        first))
+                135)
+            139)))
+
+; Compile the production coordinator and transport, substituting only libc.
+(defn emit-worker-refused-start (production fixture)
+    (list true (text+
+        (arm64-standalone-reader-unit (append (read production) (read fixture))
+            '((native_buffer_capability 0 "")
+              (worker_platform_start 3 "fixture_thread_refused")
+              (worker_platform_join 2 "fixture_thread_refused")
+              (fixture_entry_address 0 "fixture_entry_address")))
+        ".text
+fixture_thread_refused:
+    mov x0, #11
+    ret
+fixture_entry_address:
+    adr x0, fixture_thread_refused
+    ret
+.global _start
+_start:
+    bl laxis_reader_worker_test_refused_start
+    mov x8, #93
+    svc #0
+")))

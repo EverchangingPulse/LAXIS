@@ -3,7 +3,8 @@
 ; writes, worker creation, or callback evaluation occur in this module.
 ;
 ; 40 words: limit, active (including owner), peak, spawned, generation,
-; followed by fixed lane lease slots at 8+lane (lanes 1..31).
+; borrowed flag, previous peak for the latest admission, and lane leases
+; at 8+lane (lanes 1..31).
 (defn worker_state_ok ((state :i64)) :i64
     (if (word_buffer_valid state 40)
         (let ((limit (word_buffer_get state 0 40)) (active (word_buffer_get state 1 40)))
@@ -76,10 +77,12 @@
                                 (let ((saved (word_buffer_set state (+ 8 lane) 40 lease))
                                       (serial_ok (word_buffer_set state 4 40 (+ serial 1)))
                                       (spawned_ok (word_buffer_set state 3 40 (+ spawned 1)))
+                                      (before_ok (word_buffer_set state 6 40 peak))
                                       (peak_ok (word_buffer_set state 2 40 (if (< peak next) next peak)))
                                       (active_ok (word_buffer_set state 1 40 next)))
                                     (if (if (< saved 0) 1 (if (< serial_ok 0) 1
-                                            (if (< spawned_ok 0) 1 (if (< peak_ok 0) 1 (< active_ok 0)))))
+                                            (if (< spawned_ok 0) 1 (if (< before_ok 0) 1
+                                                (if (< peak_ok 0) 1 (< active_ok 0))))))
                                         -53 lease))))))
                 0))
         -52))
@@ -104,12 +107,18 @@
             (if (< 0 lane) (= lease (word_buffer_get state (+ 8 lane) 40)) 0))
         0))
 
-; A refused platform launch never started a branch. Keep the generation
-; advanced so no discarded transaction can alias a subsequent lease.
+; The serialized owner rolls back a refusal immediately, before it
+; admits another lane. Keep the generation advanced to avoid lease reuse.
 (defn worker_state_abort_launch ((state :i64) (lease :i64)) :i64
-    (if (worker_state_ticket_active state lease)
-        (let ((old (word_buffer_get state 3 40))
-              (closed (worker_state_finish state lease)))
-            (if (< closed 0) closed
-                (if (< 0 old) (word_buffer_set state 3 40 (- old 1)) -50)))
+    (if (if (worker_state_ticket_active state lease)
+            (= (- lease (bit-and lease 31)) (* (word_buffer_get state 4 40) 32)) 0)
+        (let ((spawned (word_buffer_get state 3 40))
+              (peak (word_buffer_get state 6 40)))
+            (if (if (< 0 spawned) (< 0 peak) 0)
+                (let ((closed (worker_state_finish state lease)))
+                    (if (< closed 0) closed
+                        (let ((count (word_buffer_set state 3 40 (- spawned 1)))
+                              (restored (word_buffer_set state 2 40 peak)))
+                            (if (if (< count 0) 1 (< restored 0)) -53 0))))
+                -50))
         -50))
