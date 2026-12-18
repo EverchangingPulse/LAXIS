@@ -86,6 +86,26 @@
                             (if (= (activation_unit_span_valid 1 1048577) 1) 36
                                 (if (= (activation_unit_span_valid 1 -1) 1) 37 0)))))))))
 
+(defn activation_unit_diagnostic_cases () :i64
+    (let ((env (static_word_buffer 8))
+          (storage (static_word_buffer 9)))
+        (let ((op (word_buffer_set storage 0 9 1))
+              (dst (word_buffer_set storage 1 9 1)))
+            (let ((overlap (activation_unit_entry env storage 1 storage)))
+                (if (if (= overlap -31)
+                        (if (= (word_buffer_get storage 0 9) 1)
+                            (= (word_buffer_get storage 1 9) 1) 0) 0)
+                    (let ((tail (activation_unit_entry env storage 1 (+ storage 48))))
+                        (if (if (= tail -31)
+                                (if (= (word_buffer_get storage 6 9) 0)
+                                    (= (word_buffer_get env 3 8) 0) 0) 0)
+                            (let ((adjacent (activation_unit_entry env storage 1 (+ storage 56))))
+                                (if (if (= adjacent 0)
+                                        (if (= (word_buffer_get storage 7 9) -1)
+                                            (= (word_buffer_get storage 8 9) 0) 0) 0) 0 42))
+                            41))
+                    40)))))
+
 (defn activation_unit_main () :i64
     (if (< 0 (activation_unit_case 0 0 -1 1 1 0 0 10)) 10
         (if (< 0 (activation_unit_case 1 -30 1 1 0 1 0 7)) 11
@@ -93,4 +113,5 @@
                 (if (< 0 (activation_unit_case 3 -37 3 1 1 1 0 7)) 13
                     (if (< 0 (activation_unit_case 4 -39 -1 1 0 0 0 7)) 14
                         (if (< 0 (activation_unit_case 5 -31 -1 0 0 0 0 7)) 15
-                            (if (< 0 (activation_unit_case 6 -31 1 1 0 1 0 7)) 16 (activation_unit_span_cases)))))))))
+                            (if (< 0 (activation_unit_case 6 -31 1 1 0 1 0 7)) 16 (let ((spans (activation_unit_span_cases)))
+                                (if (= spans 0) (activation_unit_diagnostic_cases) spans))))))))))

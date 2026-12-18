@@ -105,10 +105,21 @@
             (if (< status 0) (activation_abort env failure at status)
                 (activation_apply_all env rows count failure (+ at 1))))))
 
+(defn activation_row_range_valid ((rows :i64) (count :i64)) :i64
+    (if (if (< 0 count) (= (< 65536 count) 0) 0)
+        (activation_range_valid rows (* count 56)) 0))
+
+(defn activation_diagnostic_valid ((failure :i64) (rows :i64) (count :i64)) :i64
+    (if (= failure 0) 1
+        (if (activation_range_valid failure 16)
+            (if (activation_row_range_valid rows count)
+                (if (< rows (+ failure 16))
+                    (= (< failure (+ rows (* count 56))) 0) 1)
+                1)
+            0)))
+
 (defn activate_verified_data ((env :i64) (rows :i64) (count :i64) (failure :i64)) :i64
-    (if (if (< 0 env)
-            (if (if (< 0 count) (= (< 65536 count) 0) 0)
-                (activation_range_valid rows (* count 56)) 0) 0)
+    (if (if (< 0 env) (activation_row_range_valid rows count) 0)
         (let ((status (activation_begin env)))
             (if (< status 0) (activation_report failure -1 status)
                 (activation_apply_all env rows count failure 0)))
@@ -116,5 +127,10 @@
 
 (defn activation_data_entry ((env :i64) (rows :i64) (count :i64)
                             (failure :i64)) :i64
-    (let ((cleared (activation_report failure -1 0)))
-        (activate_verified_data env rows count failure)))
+    ; The caller supplies writable diagnostic storage independent of the
+    ; environment and operands. Reject overlap with verified row storage
+    ; before either writing the diagnostic or beginning the transaction.
+    (if (activation_diagnostic_valid failure rows count)
+        (let ((cleared (activation_report failure -1 0)))
+            (activate_verified_data env rows count failure))
+        -31))
