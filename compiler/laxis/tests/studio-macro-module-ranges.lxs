@@ -1,14 +1,18 @@
 ; Stub only the native structural reader at its boundary. Offsets below
 ; are byte offsets, including the two-byte comment character.
 (def macro-range-source "; é\n(defphase-module math\n  (syntax (boost) ; skip\n    (def delta 2)\n    (defmacro boost (n) (list '+ n delta)))\n  (runtime ()))")
+(def macro-range-crlf-source "; é\r\n(defphase-module math\n  (syntax (boost) ; skip\n    (def delta 2)\n    (defmacro boost (n) (list '+ n delta)))\n  (runtime ()))")
 (def macro-range-reads nil)
 (def macro-range-mode 'normal)
 
 (defn studio-structural-spans (source first after)
-    (assert-equal macro-range-source source)
+    (assert-equal true (if (eq? source macro-range-source) true (eq? source macro-range-crlf-source)))
     (set macro-range-reads (cons (list first after) macro-range-reads))
     (cond
         ((eq? macro-range-mode 'unsupported) (error "structural reader source limit"))
+        ((eq? source macro-range-crlf-source)
+            (if (= first 6) '(1 false ((7 22) (23 27) (30 114) (117 129)))
+                '(1 false ((31 37) (38 45) (57 70) (75 113)))))
         ((= first 5) '(1 false ((6 21) (22 26) (29 113) (116 128))))
         ((eq? macro-range-mode 'dotted) '(1 true ((30 36) (37 44) (56 69) (74 112))))
         (else '(1 false ((30 36) (37 44) (56 69) (74 112))))))
@@ -28,5 +32,12 @@
         (set macro-range-reads nil)
         (assert-equal '(0 24 (defmacro plain () 1))
             (studio-macro-module-ranges macro-range-source '(0 24 (defmacro plain () 1))))
-        (assert-equal nil macro-range-reads))
+        (assert-equal nil macro-range-reads)
+        (set macro-range-mode 'normal)
+        ; Preserve original byte coordinates when the UTF-8 header is
+        ; followed by CRLF; do not normalize or rebase the input buffer.
+        (let ((crlf-row (cons 6 (cons 130 (cdr (cdr row))))))
+            (assert-equal (append crlf-row '(((57 70) (75 113))))
+                (studio-macro-module-ranges macro-range-crlf-source crlf-row))
+            (assert-equal '((30 114) (6 130)) macro-range-reads)))
     (list true "PASS: Studio projects nested syntax ranges from the original buffer and keeps unsupported rows unlocated"))
