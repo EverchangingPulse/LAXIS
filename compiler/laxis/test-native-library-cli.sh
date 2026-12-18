@@ -1214,6 +1214,17 @@ if [[ ${1:-} == --verify-studio-project-build-cache ]]; then
     "$bootstrap" run "$work/canonical.lxs"
     exit
 fi
+if [[ ${1:-} == --verify-studio-linked-build-menu ]]; then
+    (( $# == 2 )) || { echo 'Usage: --verify-studio-linked-build-menu LAXIS_BOOTSTRAP' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat -- "$root/../../ide/project-linked-build.lxs" \
+        "$root/tests/studio-linked-build-menu-unit.lxs" > "$work/fixture.lxs"
+    "$bootstrap" call-task "$work/fixture.lxs" studio-linked-build-menu-unit no
+    exit 0
+fi
 if [[ ${1:-} == --verify-project-linked-child-unit || ${1:-} == --verify-project-linked-stage-unit ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-project-linked-{child,stage}-unit LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)

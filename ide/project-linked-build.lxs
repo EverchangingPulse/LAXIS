@@ -1,0 +1,34 @@
+; Linked Build is opt-in. The production dispatcher must supply the
+; privately retained build session before enabling this command.
+(defn ps-linked-build-commands (stock available?)
+    (if (if (eq? available? true) (cons? stock) false)
+        (let ((command (car stock)))
+            (if (eq? (at command 1) "build-project")
+                (cons command (cons '("Linked Build…" "linked-build-menu") (cdr stock)))
+                (cons command (ps-linked-build-commands (cdr stock) true))))
+        stock))
+
+; The dialog is bound to the committed project, not the open file.
+; Only the exact toggle action can change the initially unchecked option.
+(defn ps-linked-build-options (available? root)
+    (if (if (eq? available? true) (if (text? root) (not (eq? root "")) false) false)
+        (list root false)
+        nil))
+
+(defn ps-linked-build-toggle (options root)
+    (if (if (cons? options) (eq? (car options) root) false)
+        (list root (not (at options 1)))
+        nil))
+
+; An absent session, stale dialog, cancellation and arbitrary selectors
+; never call the compiler or fall through to stock Build/Run. A stale
+; capture found by the session uses the normal refusal report.
+(defn ps-linked-build-submit (session options root action)
+    (if (if (eq? action "build-linked")
+            (if session (if (cons? options) (eq? root (car options)) false) false)
+            false)
+        (let ((result (funcall session 'build root (at options 1))))
+            (if (car result)
+                (list true (if (at result 2) "Reused unchanged result" "Compiled"))
+                (list false "Linked Build failed or the saved inputs changed.")))
+        nil))
