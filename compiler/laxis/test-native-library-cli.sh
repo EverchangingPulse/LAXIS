@@ -1093,13 +1093,14 @@ if [[ ${1:-} == --verify-managed-console-prelinked-unit ]]; then
     } > "$work/owner.lxs"
     "$bootstrap" call-task "$work/owner.lxs" emit-managed-console-owner-operation-unit \
         "$root/android-runtime/native_managed_console_verify.lxs" \
+        "$root/android-runtime/native_managed_console_replay.lxs" \
         "$root/tests/managed-console-owner-operation-unit.lxs" > "$work/owner.lxd"
     "$llvm/aarch64-linux-android26-clang" -nostdlib -static -Wl,--no-undefined,-e,_start,-z,max-page-size=16384 \
         -x assembler "$work/owner.lxd" -o "$work/owner.lxc"
     code=0
     timeout 12 "$qemu" "$work/owner.lxc" || code=$?
     if (( code != 0 )); then echo "FAIL: tagged owner result unit (exit $code)" >&2; exit "$code"; fi
-    echo 'PASS: tagged owner results validate exact image, types and output canaries'
+    echo 'PASS: tagged owner validates types and exact image, stages operands, and chooses the matching mirror'
     exit 0
 fi
 if [[ ${1:-} == --verify-managed-set-unit ]]; then

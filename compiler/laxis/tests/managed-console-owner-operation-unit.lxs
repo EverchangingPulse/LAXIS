@@ -13,11 +13,11 @@
             (if (= handle 5) 6 0))
         (if (= handle 1) 5
             (if (if (< 1 handle) (< handle 7) 0) (+ handle 5)
-                (if (= handle 7) (if (= arena 1) 2 (if (= arena 2) 3 1))
+                (if (= handle 7) (if (if (= arena 1) 1 (= arena 8)) 2 (if (= arena 2) 3 1))
                     (if (= handle 8) 20
                         (if (= handle 9) -22
                             (if (= handle 10) 41
-                                (if (= handle 11) (if (= arena 6) 99 42) 0)))))))))
+                                (if (= handle 11) (if (if (= arena 6) 1 (= arena 8)) 99 42) 0)))))))))
 
 (defn cc_count_list ((arena :i64) (words :i64) (handle :i64) (count :i64)) :i64
     (if (= arena 7) -1
@@ -29,15 +29,16 @@
 (defn circular_session_words ((arena :i64)) :i64 12)
 (defn managed_capture_image ((capture :i64)) :i64
     (let ((bytes (static_word_buffer 1)))
-        (if (= (word_buffer_set bytes 0 1 10793) 0) bytes 0)))
-(defn managed_capture_image_size ((capture :i64)) :i64 2)
+        (if (= (word_buffer_set bytes 0 1 (if (= capture 2) 25385 (if (= capture 4) 11049 10793))) 0) bytes 0)))
+(defn managed_capture_image_size ((capture :i64)) :i64
+    (if (= capture 3) 1 (if (= capture 5) 16385 2)))
 
 ; The uncalled old ABI is included unchanged by the unit compiler.
 (defn worker_program_session ((env :i64)) :i64 0)
 (defn managed_verify_private_services ((env :i64) (session :i64)
         (a :i64) (b :i64) (c :i64) (d :i64)) :i64 -1)
 (defn managed_capture_path ((capture :i64) (name :i64) (size :i64) (offset :i64)) :i64
-    (if (if (= capture 1) (if (= name 99) (if (= size 1) (= offset 0) 0) 0) 0)
+    (if (if (if (= capture 1) 1 (= capture 2)) (if (= name 99) (if (= size 1) (= offset 0) 0) 0) 0)
         (let ((scratch (static_word_buffer 2)))
             (if (= (word_buffer_set scratch 0 2 97) 0) scratch 0))
         0))
@@ -46,11 +47,12 @@
     (if (if (= size 1) (= (literal_byte source 0) 97) 0)
         101
         (if (if (= size 2)
-                (if (= (literal_byte source 0) 41) (= (literal_byte source 1) 42) 0) 0)
+                (if (= (literal_byte source 0) 41)
+                    (if (= (literal_byte source 1) 42) 1 (= (literal_byte source 1) 99)) 0) 0)
             102 -1)))
 
 (defn managed_capture_source ((capture :i64)) :i64 (managed_capture_image capture))
-(defn managed_capture_source_size ((capture :i64)) :i64 (if (= capture 1) 2 0))
+(defn managed_capture_source_size ((capture :i64)) :i64 (if (if (= capture 1) 1 (= capture 2)) 2 0))
 (defn managed_console_compiler ((env :i64) (source :i64) (size :i64)) :i64 -1)
 
 (defn managed_console_operation_compiler ((env :i64) (args :i64) (argc :i64)) :i64
@@ -104,7 +106,7 @@
                         1))
                 3))))
 
-(defn managed_verify_unit_main () :i64
+(defn managed_verify_unit_compile_cases () :i64
     (let ((output (managed_verify_unit_output_cases)))
         (if (< 0 output) output
             (if (< 0 (managed_verify_unit_compile_case 0 99 1 0 1)) 20
@@ -112,3 +114,69 @@
                     (if (< 0 (managed_verify_unit_compile_case 6 99 1 -65 11)) 22
                         (if (< 0 (managed_verify_unit_compile_case 0 98 1 -53 11)) 23
                             (if (< 0 (managed_verify_unit_compile_case 0 99 257 -52 11)) 24 0))))))))
+
+
+; Separate fixed mirrors. The image comparison uses the real little-endian
+; literal-byte lowering against these bounded native test buffers.
+(defn managed_console_code_size () :i64 1)
+(defn managed_console_sub_code_size () :i64 1)
+
+(defn managed_console_code_begin () :i64
+    (let ((mirror (static_word_buffer 1)))
+        (if (= (word_buffer_set mirror 0 1 42) 0) mirror 0)))
+
+(defn managed_console_sub_code_begin () :i64
+    (let ((mirror (static_word_buffer 1)))
+        (if (= (word_buffer_set mirror 0 1 99) 0) mirror 0)))
+
+; Entry doubles return distinct values only after the actual LAXIS guard
+; and frame setup pass. A rejected candidate must leave the phase at zero.
+(defn managed_console_box ((owner :i64) (operand :i64)) :i64
+    (if (= owner 1) (+ operand 100) -77))
+
+(defn managed_verify_unit_enter ((frame :i64) (expected :i64)) :i64
+    (if (= (managed_console_replay_guard frame 0) 0)
+        (if (if (= (word_buffer_get frame 6 9) 120) (= (word_buffer_get frame 7 9) 78) 0)
+            (let ((value (word_buffer_set frame 8 9 expected))
+                  (phase (word_buffer_set frame 3 9 2)))
+                (if (= (+ value phase) 0) 0 -1))
+            -1)
+        -1))
+
+(defn managed_console_enter_code ((frame :i64)) :i64 (managed_verify_unit_enter frame 111))
+(defn managed_console_sub_enter_code ((frame :i64)) :i64 (managed_verify_unit_enter frame 222))
+
+(defn managed_verify_unit_select_cases () :i64
+    (if (= (managed_console_exact_tagged_code 1 1) 0) 30
+        (if (= (managed_console_exact_tagged_code 2 2) 0) 31
+            (if (= (managed_console_exact_tagged_code 1 2) 1) 32
+                (if (= (managed_console_exact_tagged_code 2 1) 1) 33
+                    (if (= (managed_console_exact_tagged_code 1 0) 1) 34
+                        (if (= (managed_console_exact_tagged_code 1 3) 1) 35
+                            (if (= (managed_console_exact_tagged_code 3 1) 1) 36
+                                (if (= (managed_console_exact_tagged_code 4 1) 1) 37
+                                    (if (= (managed_console_exact_tagged_code 5 1) 1) 38 0))))))))))
+
+(defn managed_verify_unit_replay_case ((compiler :i64) (capture :i64)
+                                      (owner :i64) (expected :i64) (phase :i64)) :i64
+    (let ((scratch (static_word_buffer 12)))
+        (let ((prior (word_buffer_set scratch 6 12 9)))
+            (if (= prior 0)
+                (let ((actual (managed_console_replay_verified_tagged owner compiler capture 99 1 scratch)))
+                    (if (if (= actual expected) (= (word_buffer_get scratch 6 12) phase) 0) 0 1))
+                1))))
+
+(defn managed_verify_unit_replay_cases () :i64
+    (if (= (managed_verify_unit_replay_case 0 1 1 111 2) 1) 40
+        (if (= (managed_verify_unit_replay_case 8 2 1 222 2) 1) 41
+            (if (= (managed_verify_unit_replay_case 1 1 1 -66 0) 1) 42
+                (if (= (managed_verify_unit_replay_case 6 2 1 -66 0) 1) 43
+                    (if (= (managed_verify_unit_replay_case 0 2 1 -65 0) 1) 44
+                        (if (= (managed_verify_unit_replay_case 0 1 0 -77 0) 1) 45 0)))))))
+
+(defn managed_verify_unit_main () :i64
+    (let ((compiled (managed_verify_unit_compile_cases)))
+        (if (= compiled 0)
+            (let ((selected (managed_verify_unit_select_cases)))
+                (if (= selected 0) (managed_verify_unit_replay_cases) selected))
+            compiled)))
