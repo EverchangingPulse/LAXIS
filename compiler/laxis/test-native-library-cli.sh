@@ -1243,7 +1243,8 @@ if [[ ${1:-} == --verify-studio-linked-build-menu ]]; then
     "$bootstrap" call-task "$work/lower.lxs" check-linked-route "$work/menu.lxs" > "$work/menu.lxd"
     echo 'PASS: Linked Build route lowers to a fixed native compiler call'
     for name in launch-rewrite-exact launch-scalar-definition launch-project-branch \
-            launch-project-profile-roots launch-project-data-actions launch-project-command launch-renderer-declarations; do
+            launch-project-profile-roots launch-project-data-actions launch-project-command launch-renderer-declarations \
+            launch-project-plan-rewrite launch-project-plan; do
         awk -v name="$name" '
             /^[(]defn / { taking = ($2 == name); if (taking) found++ }
             taking && /^;/ { taking = 0 }
@@ -1255,6 +1256,12 @@ if [[ ${1:-} == --verify-studio-linked-build-menu ]]; then
     cp "$root/android-runtime/studio_project_linked_build_route.lxs" "$work/linked-build-route.lxs"
     (cd "$work"; "$bootstrap" call-task lower.lxs check-linked-selection \
         "$root/../../android/app/src/main/assets/studio.lxs")
+    "$bootstrap" call-task "$work/lower.lxs" real-plan-projection \
+        "$root/../../android/app/src/main/assets/studio.lxs" > "$work/planner.lxs"
+    cat "$work/planner.lxs" "$root/android-runtime/studio_project_run_inputs.lxs" \
+        "$root/android-runtime/studio_scalar_run.lxs" "$root/android-runtime/studio_project_linked_build_route.lxs" \
+        "$root/../../tests/studio_project_run_receipt_real_plan.lxs" > "$work/receipt.lxs"
+    "$bootstrap" run "$work/receipt.lxs"
     exit 0
 fi
 if [[ ${1:-} == --verify-project-linked-child-unit || ${1:-} == --verify-project-linked-stage-unit ||

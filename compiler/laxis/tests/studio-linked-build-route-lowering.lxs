@@ -36,3 +36,14 @@
                     (filter (fn (row) (eq? (at row 1) 'studio-linked-build-result))
                             (launch-project-command forms))))
                 (list true "PASS: real seed selection keeps the stock menu and dispatcher unchanged unless opted in")))))
+
+; Generate the same planner declarations emitted by the Studio seed.
+(defn real-plan-projection (filename)
+  (let ((forms (read (text+ "(" (read-text-file filename) "\n)"))))
+    (let ((common (filter (fn (form)
+      (if (list? form) (if (> (length form) 1) (arm64-startup-symbol-in? (at form 1)
+          '(lxd-read ps-field ps-manifest ps-module-name ps-project-paths-in ps-owner-prefix
+            ps-keys ps-valid-version? ps-valid-dep? ps-all? ps-profile? ps-key ps-source-name?
+            ps-valid-fields? ps-valid-doc? ps-read-in ps-unique)) false) false)) forms)))
+      (list true (apply text+ (map (fn (form) (text+ form "\n"))
+        (append common (launch-project-plan forms))))))))
