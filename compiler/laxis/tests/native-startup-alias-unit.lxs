@@ -1,0 +1,22 @@
+(defn check-startup-alias (expected actual)
+    (if (= expected actual)
+        true
+        (error (text+ "Expected " expected ", got " actual))))
+
+(defn verify-native-startup-alias-unit ()
+    (let ((rows (arm64-startup-source-rows
+                  '((def first 41) (def second first) (def third second)
+                    (def greeting "hello") (def copy greeting))
+                  nil 0 nil)))
+        (check-startup-alias '(3 6 6 5 6) (map (fn (row) (at row 1)) rows))
+        (check-startup-alias 0 (arm64-startup-count-initializers rows))
+        (check-startup-alias '(("third" "second") ("second" "first") ("copy" "greeting"))
+            (map (fn (row) (list (car row) (codepoints->text (at row 3))))
+                (list (at rows 2) (at rows 1) (at rows 4))))
+        (check-startup-alias '((third :i64) (second :i64))
+            (arm64-startup-capture-params '(third second) (reverse rows)))
+        (check-startup-alias true
+            (try (do (arm64-startup-capture-params '(copy) (reverse rows)) false)
+                 (catch error failure
+                     (eq? (ex-message failure) "Startup initializer needs an earlier i64 binding: copy"))))
+        (list true "PASS: native startup aliases reuse existing values and preserve capture type")))

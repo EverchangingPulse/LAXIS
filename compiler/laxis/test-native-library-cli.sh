@@ -1220,11 +1220,14 @@ if [[ ${1:-} == --verify-native-activation-transaction-unit ]]; then
     trap 'rm -rf -- "$work"' EXIT
     {
         for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
-            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend \
+            closed-source-units closed-callbacks closed-startup closed-boxed-startup; do
             cat -- "$managed/arm64-$unit.lxs"; printf '\n'
         done
-        cat -- "$root/tests/native-activation-transaction-emitter.lxs"
+        cat -- "$root/tests/native-activation-transaction-emitter.lxs" \
+            "$root/tests/native-startup-alias-unit.lxs"
     } > "$work/fixture-compiler.lxs"
+    "$bootstrap" call-task "$work/fixture-compiler.lxs" verify-native-startup-alias-unit
     bash "$root/build-standalone-activation-data-assembly.sh" "$bootstrap" "$work/activation.lxd"
     "$bootstrap" call-task "$work/fixture-compiler.lxs" emit-native-activation-transaction-unit \
         "$root/tests/native-activation-transaction-unit.lxs" > "$work/fixture.lxd"

@@ -39,6 +39,7 @@
               (activation_storage_view_length 3 "laxis_arena_view_length")
               (activation_storage_text_bytes 2 "fixture_activation_text_bytes")
               (activation_storage_sample 0 "fixture_activation_sample")
+              (activation_storage_saved_aliases 2 "fixture_activate_saved_aliases")
               (activation_storage_a 0 "fixture_activation_a")
               (activation_storage_b 0 "fixture_activation_b")))
             (apply text+ (map activation-fixture-alias
@@ -54,4 +55,13 @@
             ".hidden fixture_activation_text_bytes\nfixture_activation_text_bytes:\n    stp x29,x30,[sp,#-16]!\n    bl laxis_arena_text_view\n    cbz x0,1f\n    cmp x1,#3\n    b.ne 1f\n    ldrb w9,[x0]\n    ldrb w10,[x0,#1]\n    ldrb w11,[x0,#2]\n    orr w9,w9,w10,lsl #8\n    orr w0,w9,w11,lsl #16\n    b 2f\n1:  mov x0,#-1\n2:  ldp x29,x30,[sp],#16\n    ret\n"
             ".pushsection .rodata\n.Lfixture_activation_a:\n    .ascii \"a\"\n"
             ".Lfixture_activation_b:\n    .ascii \"b\"\n.Lfixture_activation_sample:\n    .byte 97,0,67\n.popsection\n"
+            ".pushsection .data.rel.ro.local,\"aw\",%progbits\n"
+            ".p2align 3\n.Lfixture_saved_aliases:\n.popsection\n.text\n"
+            ".hidden fixture_activate_saved_aliases\nfixture_activate_saved_aliases:\n"
+            "    mov x3,x1\n    adrp x1,.Lfixture_saved_aliases\n"
+            "    add x1,x1,:lo12:.Lfixture_saved_aliases\n"
+            "    mov x2,#2\n    b laxis_activate_verified_data\n"
+            (arm64-startup-rows
+                (arm64-startup-source-rows '((def a 41) (def b a)) nil 0 nil)
+                0 nil ".Lfixture_alias_row_")
             ".section .note.GNU-stack,\"\",%progbits\n")))

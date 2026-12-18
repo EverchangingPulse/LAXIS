@@ -96,11 +96,22 @@
             (if (= (length (car prior)) 6) 10 (at (car prior) 1))
             (arm64-startup-binding-op name (cdr prior)))))
 
+; Copy rows retain the earlier handle. Resolve only through the bindings
+; that were visible when each copy was declared, not later declarations.
+(defn arm64-startup-capture-op (name prior)
+    (if (null? prior) -1
+        (let ((row (car prior)))
+            (if (eq? name (car row))
+                (if (= (at row 1) 6)
+                    (arm64-startup-capture-op (codepoints->text (at row 3)) (cdr prior))
+                    (if (= (length row) 6) 10 (at row 1)))
+                (arm64-startup-capture-op name (cdr prior))))))
+
 (defn arm64-startup-capture-params (names prior)
     (if (null? names) nil
         (let ((name (car names)))
             (arm64-require (arm64-reader-name? name) "Invalid captured startup name")
-            (let ((op (arm64-startup-binding-op (text+ name) prior)))
+            (let ((op (arm64-startup-capture-op (text+ name) prior)))
                 (arm64-require (if (= op 3) true (= op 9))
                     (text+ "Startup initializer needs an earlier i64 binding: " name))
                 (cons (list name ':i64) (arm64-startup-capture-params (cdr names) prior))))))
@@ -121,7 +132,7 @@
                     (list text_name 5 0 (arm64-startup-text-bytes (text->codepoints value)) ""))
                 ((if (symbol? value)
                     (let ((kind (arm64-startup-binding-op (text+ value) prior)))
-                        (if (< kind 0) false (if (= kind 3) false (not (= kind 9)))))
+                        (if (< kind 0) false (not (= kind 9))))
                     false)
                     (arm64-require (arm64-startup-name? value) "Invalid boxed startup reference")
                     (list text_name 6 0 (text->codepoints (text+ value)) ""))

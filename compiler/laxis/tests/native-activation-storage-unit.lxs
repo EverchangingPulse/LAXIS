@@ -105,6 +105,24 @@
                     84))
             83)))
 
+; Use the same emitted rows as closed startup, not hand-written copy rows.
+(defn activation_storage_compiled_alias () :i64
+    (let ((arena (static_word_buffer 324))
+          (env (static_word_buffer 2311))
+          (frames (static_word_buffer 8))
+          (table (static_word_buffer 32))
+          (status (static_word_buffer 2)))
+        (if (if (= (activation_storage_arena_init arena 2592 64 512) 0)
+                (= (activation_storage_env_init env arena frames 4 table 8) 0) 0)
+            (if (= (activation_storage_saved_aliases env status) 0)
+                (let ((first (activation_storage_lookup env 0 (activation_storage_a) 1 0))
+                      (alias (activation_storage_lookup env 0 (activation_storage_b) 1 0)))
+                    (if (if (< 0 first) (= first alias) 0)
+                        (if (= (activation_storage_payload arena alias) 41) 0 106)
+                        105))
+                104)
+            103)))
+
 (defn activation_storage_unit_main () :i64
     (let ((arena (static_word_buffer 324))
           (env (static_word_buffer 2311))
@@ -119,7 +137,10 @@
                         (let ((old (activation_storage_lookup env 0 (activation_storage_a) 1 0)))
                             (if (if (< 0 old) (= (activation_storage_payload arena old) 7) 0)
                                 (let ((rollback (activation_storage_rollback env arena rows status old)))
-                                    (if (= rollback 0) (activation_storage_text_copy) rollback)) 78))
+                                    (if (= rollback 0)
+                                        (let ((text_copy (activation_storage_text_copy)))
+                                            (if (= text_copy 0) (activation_storage_compiled_alias) text_copy))
+                                        rollback)) 78))
                         79)
                     80)
                 81)
