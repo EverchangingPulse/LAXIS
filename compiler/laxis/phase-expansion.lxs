@@ -1,7 +1,8 @@
 ; Compiler-only front end. The caller supplies parsed forms with source
 ; ranges from the reader. A phase frame never becomes an app or REPL frame.
-; Each source is (path ((start-byte end-byte datum) ...)); return source
-; ranges attached to expanded forms, not invented nested macro origins.
+; Each source is (path ((start-byte end-byte datum) ...)). Origin inspection
+; may also supply a fourth field of exact syntax-body ranges for a literal
+; phase module. Without reader evidence nested definitions stay unlocated.
 
 (defn lx-phase-directive? (head)
     (if (symbol? head)
@@ -15,14 +16,34 @@
         (laxis-interpreter-reserve-runtime! frame (at form 1))
         unit))
 
-(defn lx-phase-install-syntax-module (form frame)
+(defn lx-phase-definition-spans (rows path previous end)
+    (if (null? rows) nil
+        (let ((span (car rows)))
+            (if (if (list? span) (= (length span) 2) false)
+                (let ((first (car span)) (past (at span 1)))
+                    (if (if (integer? first)
+                            (if (integer? past)
+                                (if (>= first previous) (if (> past first) (< past end) false) false)
+                                false) false)
+                        (cons (list 'definition-span path first past)
+                              (lx-phase-definition-spans (cdr rows) path past end))
+                        (error "Invalid syntax-module definition range")))
+                (error "Invalid syntax-module definition range")))))
+
+(defn lx-phase-install-syntax-module (form frame spans)
     ; A pre-parsed compiler phase can run syntax definitions, but it does
     ; not evaluate runtime module bodies or resolve runtime module imports.
     (%li-arity (%li-list form) 4)
     (let ((runtime (%li-list (at form 3))))
         (if (if (= (length runtime) 2)
                 (if (eq? (car runtime) 'runtime) (null? (at runtime 1)) false) false)
-            (do (laxis-interpreter-eval form frame) (list true nil))
+            (do (if (null? spans) (laxis-interpreter-eval form frame)
+                    (let ((syntax (%li-list (at form 2))))
+                        (%li-minimum syntax 2)
+                        (if (= (length spans) (- (length syntax) 2))
+                            (%li-define-phase-module-located (cdr form) frame spans)
+                            (error "Mismatched syntax-module definition ranges"))))
+                (list true nil))
             (error "Compiler phase modules require an empty runtime section"))))
 
 (defn lx-phase-import-syntax-module (form frame)
@@ -31,7 +52,7 @@
         (do (laxis-interpreter-eval form frame) (list true nil))
         (error "Runtime imports are not supported by the compiler phase")))
 
-(defn lx-phase-finish-row (path start end source-form expansion frame)
+(defn lx-phase-finish-row (path start end source-form expansion frame ranges)
     (let ((form (car expansion)))
         (let ((head (if (cons? form) (car form) nil)))
             (cond
@@ -47,7 +68,11 @@
                                 (list 'definition-span path start end))
                             unit)
                         (list true nil)))
-                ((eq? head 'defphase-module) (lx-phase-install-syntax-module form frame))
+                ((eq? head 'defphase-module)
+                    (lx-phase-install-syntax-module form frame
+                        (if (eq? source-form form)
+                            (lx-phase-definition-spans ranges path (+ start 1) end)
+                            nil)))
                 ((eq? head 'import-phase) (lx-phase-import-syntax-module form frame))
                 ((eq? head 'defreader)
                     (list false
@@ -57,7 +82,7 @@
                         (list true (append (list path start end form) (cdr expansion)))))))))
 
 (defn lx-phase-row (path row frame origins? previous-end)
-    (if (if (list? row) (= (length row) 3) false)
+    (if (if (list? row) (if (= (length row) 3) true (= (length row) 4)) false)
         (let ((start (car row)) (end (at row 1)))
             (if (if (integer? start) (if (>= start 0) (if (integer? end) (> end start) false) false) false)
                 (if (< start previous-end)
@@ -66,7 +91,8 @@
                         (let ((expansion (if origins?
                                            (laxis-interpreter-compiler-expand-with-origins (at row 2) frame)
                                            (list (laxis-interpreter-compiler-expand (at row 2) frame)))))
-                            (lx-phase-finish-row path start end (at row 2) expansion frame))
+                            (lx-phase-finish-row path start end (at row 2) expansion frame
+                                (if (if origins? (= (length row) 4) false) (%li-list (at row 3)) nil)))
                         (catch error c (list false (text+ path ":" start ": " (ex-message c))))))
                 (list false (text+ path ": Invalid source-form byte range"))))
         (list false (text+ path ": Invalid source-form record"))))

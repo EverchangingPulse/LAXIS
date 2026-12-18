@@ -1,0 +1,32 @@
+; Stub only the native structural reader at its boundary. Offsets below
+; are byte offsets, including the two-byte comment character.
+(def macro-range-source "; é\n(defphase-module math\n  (syntax (boost) ; skip\n    (def delta 2)\n    (defmacro boost (n) (list '+ n delta)))\n  (runtime ()))")
+(def macro-range-reads nil)
+(def macro-range-mode 'normal)
+
+(defn studio-structural-spans (source first after)
+    (assert-equal macro-range-source source)
+    (set macro-range-reads (cons (list first after) macro-range-reads))
+    (cond
+        ((eq? macro-range-mode 'unsupported) (error "structural reader source limit"))
+        ((= first 5) '(1 false ((6 21) (22 26) (29 113) (116 128))))
+        ((eq? macro-range-mode 'dotted) '(1 true ((30 36) (37 44) (56 69) (74 112))))
+        (else '(1 false ((30 36) (37 44) (56 69) (74 112))))))
+
+(defn verify-studio-macro-module-ranges (unused)
+    (let ((row '(5 129 (defphase-module math
+                         (syntax (boost) (def delta 2)
+                            (defmacro boost (n) (list '+ n delta)))
+                         (runtime ())))))
+        (assert-equal (append row '(((56 69) (74 112))))
+            (studio-macro-module-ranges macro-range-source row))
+        (assert-equal '((29 113) (5 129)) macro-range-reads)
+        (set macro-range-mode 'dotted)
+        (assert-equal row (studio-macro-module-ranges macro-range-source row))
+        (set macro-range-mode 'unsupported)
+        (assert-equal row (studio-macro-module-ranges macro-range-source row))
+        (set macro-range-reads nil)
+        (assert-equal '(0 24 (defmacro plain () 1))
+            (studio-macro-module-ranges macro-range-source '(0 24 (defmacro plain () 1))))
+        (assert-equal nil macro-range-reads))
+    (list true "PASS: Studio projects nested syntax ranges from the original buffer and keeps unsupported rows unlocated"))

@@ -28,3 +28,16 @@ if "$bootstrap" call-task "$w/compiler.lxs" check denied > rejected 2>&1; then
 fi
 grep -Fq 'Workspace I/O requires the Studio launch profile' rejected
 echo 'PASS: native source materializer lowers under the Studio capability only'
+cat >> compiler.lxs <<'LXS'
+(defn check-module-ranges (path)
+    (let ((forms (read (text+ "(" (read-text-file path) ")"))))
+        (let ((selected (filter (fn (form) (eq? (at form 1) 'studio-macro-module-ranges)) forms)))
+            (list true (arm64-boxed-linked-entry-with-state
+                (car selected) 0 nil '(("%studio-workspace-capability" 12)))))))
+LXS
+"$bootstrap" call-task "$w/compiler.lxs" check-module-ranges \
+    "$root/android-runtime/studio_macro_inspect.lxs" > nested.S
+test "$(grep -Fc 'bl laxis_reader_native_structural_spans' nested.S)" -eq 2
+cat "$root/android-runtime/studio_macro_inspect.lxs" \
+    "$root/tests/studio-macro-module-ranges.lxs" > "$w/nested.lxs"
+"$bootstrap" call-task "$w/nested.lxs" verify-studio-macro-module-ranges no

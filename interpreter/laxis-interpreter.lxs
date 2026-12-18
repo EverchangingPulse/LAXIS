@@ -2370,11 +2370,26 @@
 (defn %li-phase-space (frame)
   (raw-slot (%li-session-frame frame) 'phases))
 
-(defn %li-phase-run (forms frame state syntax?)
+(defn %li-phase-located-sequence (forms spans frame)
+  (if (null? forms) unit
+      (let ((form (car forms)) (span (car spans)))
+        (let ((value (laxis-interpreter-eval form frame)))
+          ; Only a literal declaration returns the transformer it installs.
+          ; A generated or later replacement never inherits this range.
+          (if (if span
+                  (if (cons? form) (%li-expansion-name? (car form)
+                      '(defmacro defcompiler-macro defsymbol defsetter)) false)
+                  false)
+              (raw-set-slot value 'definition-span span) unit)
+          (if (null? (cdr forms)) value
+              (%li-phase-located-sequence (cdr forms) (cdr spans) frame))))))
+
+(defn %li-phase-run (forms frame state syntax? spans)
   (let ((previous (raw-slot state 'syntax-phase)))
     (raw-set-slot frame 'heap-scope true)
     (raw-set-slot state 'syntax-phase syntax?)
-    (unwind-protect (%li-sequence forms frame)
+    (unwind-protect (if spans (%li-phase-located-sequence forms spans frame)
+                        (%li-sequence forms frame))
       (raw-set-slot state 'syntax-phase previous)
       (%li-leave-frame frame))))
 
@@ -2397,7 +2412,7 @@
       (%li-leave-frame base)
       (%li-frame base))))
 
-(defn %li-define-phase-module (args frame)
+(defn %li-define-phase-module-located (args frame spans)
   (%li-arity args 3)
   (let ((name (%li-name (car args)))
         (syntax (%li-list (at args 1)))
@@ -2408,18 +2423,21 @@
     (if (not (if (eq? (car syntax) 'syntax) (eq? (car runtime) 'runtime) false))
         (error "expected syntax then runtime sections") unit)
     (let ((syntax-frame (%li-phase-scope state)))
-      (%li-phase-run (cdr (cdr syntax)) syntax-frame state true)
+      (%li-phase-run (cdr (cdr syntax)) syntax-frame state true spans)
       (let ((syntax-values (%li-phase-exports (at syntax 1) syntax-frame))
             (runtime-frame (%li-phase-scope state)))
         (for/list ((entry syntax-values))
           (%li-frame-access runtime-frame 'define (car entry) (cdr entry)))
-        (%li-phase-run (cdr (cdr runtime)) runtime-frame state false)
+        (%li-phase-run (cdr (cdr runtime)) runtime-frame state false nil)
         (let ((descriptor (list syntax-values (%li-phase-exports (at runtime 1) runtime-frame)))
               (modules (raw-slot state 'modules)))
           (let ((previous (%li-find-cell modules name)))
             (if previous (raw-set-slot previous 'value descriptor)
                 (raw-set-slot state 'modules (cons (cons name (new %li-cell descriptor)) modules))))))
       true)))
+
+(defn %li-define-phase-module (args frame)
+  (%li-define-phase-module-located args frame nil))
 
 (defn %li-find-export (entries name)
   (if (null? entries) (error (text+ "not exported by module: " name))
