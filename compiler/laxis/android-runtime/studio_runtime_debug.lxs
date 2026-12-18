@@ -5,11 +5,13 @@
 
 (defn studio-debug-stop-frame ()
     (let ((direct (studio-debug-current-direct)))
-        (if (null? direct) unit (funcall %studio-debug-direct-control direct "close" nil)))
-    (set debug-active false)
-    (set debug-paused false)
-    (set studio-debug-origin nil)
-    (set studio-debug-session nil))
+        ; Retire the public pause even if closing the worker reports failure.
+        (set debug-active false)
+        (set debug-paused false)
+        (set studio-debug-origin nil)
+        (set studio-debug-session nil)
+        (if (null? direct) unit (funcall %studio-debug-direct-control direct "close" nil))
+        nil))
 
 (defn studio-debug-source-forms (source)
     ; Invalidate the previous session before reading or opening a new one.
@@ -108,11 +110,11 @@
     (let ((owner (studio-debug-current-direct)))
         (if (null? owner)
             (studio-debug-direct-note "No paused direct debug call")
-            (let ((root (car studio-debug-session)))
+            (let ((idle (list (car studio-debug-session) nil)))
                 (let ((reply (unwind-protect
                                 (funcall %studio-debug-direct-control owner "resume" nil)
-                                (funcall %studio-debug-direct-control owner "close" nil)
-                                (set studio-debug-session (list root nil)))))
+                                (set studio-debug-session idle)
+                                (funcall %studio-debug-direct-control owner "close" nil))))
                     (studio-debug-direct-note (text+ "Direct call => " (at reply 1))))))))
 
 (defn studio-debug-direct-event (event argument)
