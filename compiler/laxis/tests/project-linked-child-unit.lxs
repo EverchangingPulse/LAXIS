@@ -1,0 +1,72 @@
+; Native connector unit. Scope and compiler are doubles; all argv writes
+; and close ordering run as emitted ARM64. The mock arena assigns distinct
+; handles to entry, ordered sources, freshness, and compiled data.
+(defn project_compiler_scope ((context :i64)) :i64 (+ context 32))
+(defn project_stage_child ((context :i64)) :i64 context)
+(defn project_compiler_pair_lease ((context :i64) (scope :i64) (generation :i64)) :i64
+    (if (= scope (project_compiler_scope context)) (= generation 9) 0))
+(defn pco_slot ((scope :i64) (index :i64)) :i64 (word_buffer_get scope index 6))
+(defn pco_bytes () :i64 800)
+(defn cc_arena_ok ((arena :i64) (words :i64)) :i64
+    (if (= arena 101) (= words 100) 0))
+(defn pco_kind ((arena :i64) (value :i64)) :i64
+    (if (= value 40) 4 (if (= value 41) 1 2)))
+(defn pco_payload ((arena :i64) (flag :i64)) :i64 1)
+(defn pco_car ((arena :i64) (pair :i64)) :i64 (+ pair 20))
+(defn pco_cdr ((arena :i64) (pair :i64)) :i64
+    (if (= pair 23) 0 (+ pair 1)))
+(defn pco_octet_count ((arena :i64) (value :i64) (budget :i64) (count :i64)) :i64
+    (if (= value 29) (if (= budget 16384) 17 -52) -52))
+
+(defn project_child_args ((env :i64)) :i64 (+ env 16))
+(defn project_child_live ((ledger :i64) (owner :i64) (generation :i64)) :i64
+    (word_buffer_get ledger 0 4))
+(defn project_child_open ((ledger :i64) (owner :i64) (generation :i64)
+                          (arena :i64) (capture :i64)) :i64
+    (let ((env (+ ledger 80)))
+        (if (if (= owner ledger) (if (= arena 101) (= capture 20) 0) 0)
+            (let ((saved (word_buffer_set env 0 4 ledger))
+                  (arg (word_buffer_set (project_child_args env) 0 2
+                           (if (= (word_buffer_get ledger 2 4) 4) 999 capture))))
+                (let ((opened (word_buffer_set ledger 0 4 env))) env))
+            -52)))
+(defn project_child_close ((ledger :i64) (owner :i64) (generation :i64)) :i64
+    (let ((calls (word_buffer_get ledger 1 4)) (closed (word_buffer_get ledger 3 4)))
+        (if (< 0 (word_buffer_get ledger 0 4))
+            (let ((gone (word_buffer_set ledger 0 4 0))
+                  (changed (word_buffer_set ledger 3 4 (+ closed 1))))
+                (if (= (word_buffer_get ledger 2 4) 3) -53 0))
+            -52)))
+(defn project_linked_compile_catalogue ((env :i64) (argv :i64) (argc :i64)) :i64
+    (let ((ledger (word_buffer_get env 0 4)))
+        (if (if (= argc 2)
+                (if (= argv (project_child_args env))
+                    (if (= (word_buffer_get argv 0 2) 41)
+                        (= (word_buffer_get argv 1 2) 42) 0) 0) 0)
+            (let ((called (word_buffer_set ledger 1 4 (+ (word_buffer_get ledger 1 4) 1))))
+                (let ((mode (word_buffer_get ledger 2 4)))
+                    (if (= mode 1) -77 (if (= mode 2) 999 29))))
+            -94)))
+(defn linked_child_unit_case ((context :i64) (mode :i64) (generation :i64)
+                             (status :i64) (calls :i64) (closes :i64)) :i64
+    (let ((saved (word_buffer_set context 2 4 mode))
+          (calls_start (word_buffer_get context 1 4))
+          (closes_start (word_buffer_get context 3 4)))
+        (let ((result (project_linked_catalogue_compile_copied context generation)))
+            (if (if (= result status)
+                    (if (= (word_buffer_get context 1 4) (+ calls_start calls))
+                        (= (word_buffer_get context 3 4) (+ closes_start closes)) 0) 0)
+                0 (+ 20 mode)))))
+(defn linked_child_unit_main () :i64
+    (let ((context (static_word_buffer 14)))
+        (let ((scope (project_compiler_scope context)))
+            (let ((phase (word_buffer_set scope 0 6 2))
+                  (generation (word_buffer_set scope 1 6 9))
+                  (arena (word_buffer_set scope 4 6 101))
+                  (capture (word_buffer_set scope 5 6 20)))
+                (+ (+ (linked_child_unit_case context 0 8 -52 0 0)
+                      (linked_child_unit_case context 0 9 29 1 1))
+                   (+ (+ (linked_child_unit_case context 1 9 -77 1 1)
+                         (linked_child_unit_case context 2 9 -52 1 1))
+                      (+ (linked_child_unit_case context 3 9 -53 1 1)
+                         (linked_child_unit_case context 4 9 -52 0 1))))))))

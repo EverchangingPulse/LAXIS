@@ -1214,6 +1214,41 @@ if [[ ${1:-} == --verify-studio-project-build-cache ]]; then
     "$bootstrap" run "$work/canonical.lxs"
     exit
 fi
+if [[ ${1:-} == --verify-project-linked-child-unit ]]; then
+    (( $# == 4 )) || { echo 'Usage: --verify-project-linked-child-unit LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4")
+    managed="$root/integrated/managed"
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat <<'LXS'
+(defn emit-linked-child-unit (path)
+    (list true (text+
+        (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file path) "\n)"))
+            '((native_buffer_capability 0 "")))
+        ".text\n.global _start\n_start:\n"
+        "    bl laxis_reader_linked_child_unit_main\n    mov x8,#93\n    svc #0\n")))
+LXS
+    } > "$work/emitter.lxs"
+    cat "$root/android-runtime/native_project_linked_catalogue_child.lxs" \
+        "$root/tests/project-linked-child-unit.lxs" > "$work/fixture.lxs"
+    "$bootstrap" call-task "$work/emitter.lxs" emit-linked-child-unit "$work/fixture.lxs" > "$work/fixture.lxd"
+    "$llvm/aarch64-linux-android26-clang" -nostdlib -static -Wl,--no-undefined \
+        -x assembler "$work/fixture.lxd" -o "$work/fixture.lxc"
+    code=0
+    timeout 12 "$qemu" "$work/fixture.lxc" || code=$?
+    if (( code != 0 )); then echo "FAIL: Linked Build child (exit $code)" >&2; exit "$code"; fi
+    echo 'PASS: Linked Build child forwards only copied inputs and closes on success or failure'
+    exit 0
+fi
 if [[ ${1:-} == --verify-native-activation-transaction-unit ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-native-activation-transaction-unit LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)

@@ -1,0 +1,78 @@
+; Typed child connector for the separate Linked Build compiler. The caller
+; must first accept the request capture with pco_open. This code then uses
+; only the entry and ordered source-list copied into that receipt's arena.
+; The result is a data-only octet list in that same arena; the caller retains
+; the PCO receipt until it has consumed the result. No code is installed,
+; mapped executable, or passed to Named Run here.
+
+(defn project_linked_capture_shape ((arena :i64) (capture :i64)) :i64
+    (if (if (cc_arena_ok arena (word_div (pco_bytes) 8))
+            (= (pco_kind arena capture) 2) 0)
+        (let ((flag (pco_car arena capture))
+              (entry_pair (pco_cdr arena capture)))
+            (if (if (= (pco_kind arena flag) 4)
+                    (if (= (pco_payload arena flag) 1)
+                        (= (pco_kind arena entry_pair) 2) 0) 0)
+                (let ((entry (pco_car arena entry_pair))
+                      (sources_pair (pco_cdr arena entry_pair)))
+                    (if (if (= (pco_kind arena entry) 1)
+                            (= (pco_kind arena sources_pair) 2) 0)
+                        (let ((sources (pco_car arena sources_pair))
+                              (freshness_pair (pco_cdr arena sources_pair)))
+                            (if (if (= (pco_kind arena sources) 2)
+                                    (= (pco_kind arena freshness_pair) 2) 0)
+                                (let ((freshness (pco_car arena freshness_pair)))
+                                    (if (if (= (pco_kind arena freshness) 2)
+                                            (= (pco_cdr arena freshness_pair) 0) 0)
+                                        1 0))
+                                0))
+                        0))
+                0))
+        0))
+
+; The environment and capture must still belong to the live compiler child.
+; argv is the child-owned two-word argument buffer, not a workspace pointer.
+(defn project_linked_catalogue_child_call ((context :i64) (generation :i64)
+                                            (scope :i64) (env :i64)) :i64
+    (if (if (< 0 env) (project_compiler_pair_lease context scope generation) 0)
+        (let ((ledger (project_stage_child context))
+              (arena (pco_slot scope 4))
+              (capture (pco_slot scope 5))
+              (argv (project_child_args env)))
+            (if (if (= (pco_slot scope 0) 2)
+                    (if (= (pco_slot scope 1) generation)
+                        (if (= (project_child_live ledger context generation) env)
+                            (if (word_buffer_valid argv 2)
+                                (if (= (word_buffer_get argv 0 1) capture)
+                                    (project_linked_capture_shape arena capture) 0) 0) 0) 0) 0)
+                (let ((entry_pair (pco_cdr arena capture)))
+                    (let ((entry (pco_car arena entry_pair))
+                          (sources_pair (pco_cdr arena entry_pair)))
+                        (let ((sources (pco_car arena sources_pair)))
+                            (let ((saved_entry (word_buffer_set argv 0 2 entry)))
+                                (if (< saved_entry 0) saved_entry
+                                    (let ((saved_sources (word_buffer_set argv 1 2 sources)))
+                                        (if (< saved_sources 0) saved_sources
+                                            (let ((result (project_linked_compile_catalogue env argv 2)))
+                                                (if (< result 0) result
+                                                    (if (< 0 (pco_octet_count arena result 16384 0))
+                                                        result -52))))))))))
+                -52))
+        -52))
+
+; Entry called only after pco_open accepted the copied capture. Close the
+; transient interpreter child on both success and callback failure. The
+; positive result remains a boxed list in the still-live copied PCO arena.
+(defn project_linked_catalogue_compile_copied ((context :i64) (generation :i64)) :i64
+    (let ((scope (project_compiler_scope context))
+          (ledger (project_stage_child context)))
+        (if (if (project_compiler_pair_lease context scope generation)
+                (if (= (pco_slot scope 0) 2) (= (pco_slot scope 1) generation) 0) 0)
+            (let ((env (project_child_open ledger context generation
+                           (pco_slot scope 4) (pco_slot scope 5))))
+                (if (< env 0) env
+                    (let ((value (project_linked_catalogue_child_call
+                                    context generation scope env)))
+                        (let ((closed (project_child_close ledger context generation)))
+                            (if (< closed 0) closed value)))))
+            -52)))
