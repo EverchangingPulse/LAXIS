@@ -15,21 +15,49 @@
 
 ; Read only the next form after the preceding form has run. The same
 ; guest frame controls lexical reader lookup and evaluation.
-(defn studio-runtime-evaluate-buffer (source frame observe)
+(defn studio-runtime-evaluate-buffer-select (source frame observe selected)
     (if (text-valid-utf8? source) unit (error "Editor source is not valid UTF-8"))
-    (let ((offset 0) (result nil) (more true)
-          (dispatch (fn (tag operand)
-                        (%li-expand (%li-reader-transformer tag frame) (list operand) frame))))
-        (loop more
-            (if observe (funcall observe nil) unit)
-            (let ((next (funcall %guest-read-next source offset dispatch)))
-                (if (null? next) (set more false)
-                    (if (eq? (car next) false)
-                        (error (text+ "Invalid source form at byte " (cdr next)))
-                        (do (set offset (car next))
-                            (if observe (funcall observe (cdr next)) unit)
-                            (set result (laxis-interpreter-eval (cdr next) frame)))))))
+    (let ((offset 0) (result nil) (more true) (reader-expanded false))
+        (let ((dispatch (fn (tag operand)
+                          (if selected (set reader-expanded true) unit)
+                          (%li-expand (%li-reader-transformer tag frame) (list operand) frame))))
+            (loop more
+                (if observe (funcall observe nil) unit)
+                (let ((next (funcall %guest-read-next source offset dispatch)))
+                    (if (null? next) (set more false)
+                        (if (eq? (car next) false)
+                            (error (text+ "Invalid source form at byte " (cdr next)))
+                            (let ((form (cdr next)))
+                                (if observe (funcall observe form) unit)
+                                (set result
+                                    (if (if selected
+                                            (if (= offset 0)
+                                                (if reader-expanded false (= (car next) (text-length source)))
+                                                false)
+                                            false)
+                                        (funcall selected form)
+                                        (laxis-interpreter-eval form frame)))
+                                (set offset (car next))))))))
         result))
+
+(defn studio-runtime-evaluate-buffer (source frame observe)
+    (studio-runtime-evaluate-buffer-select source frame observe nil))
+
+; Only the host may supply (exact source slice, captured literal, ranges).
+; The actual guest reader must consume the entire slice without dispatch.
+; A mismatch evaluates the reader result once without adding provenance.
+(defn studio-runtime-debug-evaluate-capture (session source capture)
+    (let ((frame (%li-debug-idle-frame session)))
+        (%li-debug-unpaused session)
+        (let ((selected (if (if (list? capture) (= (length capture) 3) false)
+                           (if (eq? source (car capture))
+                               (fn (actual)
+                                   (if (%li-compiler-syntax=? actual (at capture 1) 0)
+                                       (laxis-interpreter-debug-step-definition session actual (at capture 2))
+                                       (laxis-interpreter-eval actual frame)))
+                               nil)
+                           nil)))
+            (studio-runtime-evaluate-buffer-select source frame nil selected))))
 
 ; Test plans pass a list of source buffers instead of concatenating them.
 ; A prelude and test share bindings, but each file must parse on its own.

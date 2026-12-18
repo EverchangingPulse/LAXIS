@@ -17,6 +17,7 @@ cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-rooted-cleanup.lxs
 cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-rooted-map.lxs" > "$w/map.lxs"
 "$bootstrap" call-task "$w/map.lxs" check-rooted-callback-map ""
 cat "$root/laxis-interpreter.lxs" \
+    "$root/../compiler/laxis/android-runtime/studio_runtime_output.lxs" \
     "$root/../compiler/laxis/android-runtime/studio_runtime_worker.lxs" \
     "$root/../tests/studio-debug-direct-worker.lxs" > "$w/debug-worker.lxs"
 "$bootstrap" call-task "$w/debug-worker.lxs" verify-studio-debug-direct-worker ""
