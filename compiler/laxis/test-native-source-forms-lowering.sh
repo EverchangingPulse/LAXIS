@@ -41,3 +41,17 @@ test "$(grep -Fc 'bl laxis_reader_native_structural_spans' nested.S)" -eq 2
 cat "$root/android-runtime/studio_macro_inspect.lxs" \
     "$root/tests/studio-macro-module-ranges.lxs" > "$w/nested.lxs"
 "$bootstrap" call-task "$w/nested.lxs" verify-studio-macro-module-ranges no
+# The same interpreter body is reachable from both private workers. Earlier
+# entries are native lowering targets for the definitions that follow.
+for worker in studio_macro_worker studio_runtime_worker; do
+    awk '
+        { for (i = 1; i <= NF; i++) {
+            if ($i == "%li-phase-located-sequence") located = ++n
+            if ($i == "%li-phase-run") run = ++n
+            if ($i == "%li-define-phase-module-located") module = ++n
+            if ($i == "%li-define-phase-module") wrapper = ++n
+        }}
+        END { exit !(located && run && module && wrapper && located < run && module < wrapper) }
+    ' "$root/android-runtime/$worker.lxd"
+done
+echo 'PASS: both native phase worker catalogues include the located helpers'
