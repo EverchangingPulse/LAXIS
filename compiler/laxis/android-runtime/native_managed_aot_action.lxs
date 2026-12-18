@@ -24,8 +24,9 @@
             (managed_aot_source_same image start source size (+ at 1)) 0)))
 
 ; Native call shape is exactly ldr x16,[x20,#slot*8]; blr x16.
-; Slots 30 (Add) and 36 (lexical guard) describe the first scalar-only
-; profile, not valid defaults for other expressions or managed frames.
+; Slots 30 (Add), 31 (Subtract), and 36 (lexical guard) belong to
+; this scalar-only profile. The exact compiler-owned word comparison
+; is still required before a thunk can be admitted.
 (defn managed_aot_thunk_prefix ((word :i64)) :i64
     (= (bit-and word #xffc003ff) #xf9400290))
 
@@ -37,7 +38,8 @@
             (if (= word (word_buffer_get trusted at count))
                 (if (managed_aot_thunk_prefix prior)
                     (if (if (= word #xd63f0200)
-                            (if (= prior #xf9407a90) 1 (= prior #xf9409290)) 0)
+                            (if (= prior #xf9407a90) 1
+                                (if (= prior #xf9407e90) 1 (= prior #xf9409290))) 0)
                         (managed_aot_words_match image start trusted count (+ at 1) word)
                         -52)
                     (if (if (= (bit-and word #xfffffc1f) #xd63f0000)

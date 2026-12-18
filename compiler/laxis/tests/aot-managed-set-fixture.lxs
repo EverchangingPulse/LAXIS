@@ -1,6 +1,16 @@
 ; Non-executing ARM64 unit proof. The expected rows come from compiler-owned
 ; actions for the real Studio source-span fixture used by prelinked replay,
 ; not by decoding the candidate envelope. No native payload is executed.
+; The fixture is ASCII and has one closed form per line. Supply bounds
+; for this unit without depending on the Studio reader or launching Studio.
+(defn managed-set-test-source-rows (source start)
+    (if (= start (text-length source)) nil
+        (let ((newline (text-find (text-slice source start (text-length source)) "\n")))
+            (let ((end (if (< newline 0) (text-length source) (+ start newline))))
+                (cons (list start end (read (text-slice source start end)))
+                    (if (< end (text-length source))
+                        (managed-set-test-source-rows source (+ end 1)) nil))))))
+
 (defn managed-set-test-text (label text)
     (text+ ".balign 8\n" label ":\n" (apply text+ (map (fn (byte) (text+ ".byte " byte "\n")) (text->codepoints text)))))
 
@@ -79,6 +89,11 @@
                     (managed-set-test-image 12 "unsupported action tag" (arm64-aot-encode-module-set
                         (list dep (managed-set-test-variant root (append (managed-set-test-take 2 actions)
                             (list '(binding-reference "x")) (managed-set-test-drop 3 actions))))) 7 -52 0)
+                    (managed-set-test-image 14 "altered subtraction word"
+                        (arm64-aot-encode-module-set
+                            (list (managed-set-test-variant dep
+                                        (list (managed-set-test-flip (car (at dep 1))))) root))
+                        7 -52 0)
                     (managed-set-test-image 13 "canonical after all refusals" canonical 7 0 1))))))
 
 (defn managed-set-test-flip (action)

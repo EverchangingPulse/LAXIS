@@ -1055,6 +1055,43 @@ if [[ ${1:-} == --verify-scalar-parity ]]; then
     echo 'PASS: compiled and interpreted signed i64 multiplication preserve the same overflow semantics'
     exit
 fi
+if [[ ${1:-} == --verify-managed-set-unit ]]; then
+    (( $# == 4 )) || { echo 'Usage: --verify-managed-set-unit LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    managed="$root/integrated/managed"
+    fixture="$root/tests/aot-managed-set-fixture.lxs"
+    {
+        while IFS= read -r unit; do
+            cat -- "$root/integrated/${unit%.lxc}.lxs"; printf '\n'
+        done < <(sed -nE 's/^\(load "([^"]+)"\)$/\1/p' "$root/integrated/load-compiler.lxs")
+        cat -- "$root/integrated/artifact-writer.lxs" "$managed/arm64-studio-scalar-tree.lxs" \
+            "$managed/arm64-aot-owned-catalog.lxs" "$root/tests/aot-managed-replay-prelinked.lxs" "$fixture"
+        printf '%s\n' '(defn studio-source-forms (source) (list true (managed-set-test-source-rows source 0)))'
+    } > "$work/data-compiler.lxs"
+    "$bootstrap" call-task "$work/data-compiler.lxs" managed-set-test-data no > "$work/data.lxd"
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$fixture"
+    } > "$work/reader-compiler.lxs"
+    "$bootstrap" call-task "$work/reader-compiler.lxs" managed-set-test-emit \
+        "$root/android-runtime/native_managed_aot_set.lxs" "$root/android-runtime/native_managed_aot_action.lxs" \
+        "$root/standalone-runtime/studio-aot-envelope.lxs" > "$work/reader.lxd"
+    "$llvm/aarch64-linux-android26-clang" -static -Wl,--no-undefined,-z,max-page-size=16384 -x assembler \
+        "$work/data.lxd" "$work/reader.lxd" "$root/standalone-proof/bionic-test-tls.S" -o "$work/proof.lxc"
+    code=0
+    timeout 12 "$qemu" "$work/proof.lxc" || code=$?
+    if (( code != 0 )); then echo "FAIL: managed authenticated artifact unit (exit $code)" >&2; exit "$code"; fi
+    echo 'PASS: authentic mixed add/subtract managed artifacts, refusal paths, and recovery'
+    exit 0
+fi
 if [[ ${1:-} == --verify-studio-preview-jni-units ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-studio-preview-jni-units LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)
