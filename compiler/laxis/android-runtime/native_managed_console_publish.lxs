@@ -28,6 +28,16 @@
                     -66)))
         (if (< result 0) result -66)))
 
+(defn managed_publish_encode_tagged ((env :i64) (capture :i64) (result :i64)) :i64
+    (if (< 0 result)
+        (let ((arena (circular_session_arena env)))
+            (let ((words (circular_session_words arena)))
+                (if (< 0 (managed_verify_tagged_operation arena words result))
+                    (managed_publish_octets arena words (cc_field arena words result 1)
+                        (managed_capture_image capture) 16384 0)
+                    -66)))
+        (if (< result 0) result -66)))
+
 (defn managed_publish_into_parent ((root :i64) (scratch :i64)
                                    (bytes :i64) (size :i64)) :i64
     (let ((clone (managed_publish_open root (managed_publish_dot) 573440 0)))

@@ -21,11 +21,15 @@
                       (cc_field 4 "laxis_reader_cc_field")))
             ".text\n.global main\nmain:\n    b laxis_reader_managed_verify_fixture_main\n")))
 
-(defn emit-managed-console-owner-operation-unit (source replay fixture)
+(defn emit-managed-console-owner-operation-unit (source replay publish fixture)
     (list true
         (text+ (arm64-standalone-reader-unit
-            (read (text+ "(" (read-text-file source) "\n" (read-text-file replay) "\n"
+            (append (read (text+ "(" (read-text-file source) "\n" (read-text-file replay) "\n"
                 (read-text-file fixture) "\n)"))
+                (filter (fn (form)
+                    (arm64-control-name-member? (at form 1)
+                        '(managed_publish_octets managed_publish_encode_tagged)))
+                    (read (text+ "(" (read-text-file publish) "\n)"))))
             '((native_buffer_capability 0 "")))
             ".text\n.global _start\n_start:\n"
             "    bl laxis_reader_managed_verify_unit_main\n    mov x8, #93\n    svc #0\n"

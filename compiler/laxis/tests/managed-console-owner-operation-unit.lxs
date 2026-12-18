@@ -17,7 +17,8 @@
                     (if (= handle 8) 20
                         (if (= handle 9) -22
                             (if (= handle 10) 41
-                                (if (= handle 11) (if (if (= arena 6) 1 (= arena 8)) 99 42) 0)))))))))
+                                (if (= handle 11) (if (= arena 9) 256
+                                    (if (if (= arena 6) 1 (= arena 8)) 99 42)) 0)))))))))
 
 (defn cc_count_list ((arena :i64) (words :i64) (handle :i64) (count :i64)) :i64
     (if (= arena 7) -1
@@ -27,9 +28,12 @@
 
 (defn circular_session_arena ((env :i64)) :i64 env)
 (defn circular_session_words ((arena :i64)) :i64 12)
+(defn managed_capture_unit_storage () :i64 (static_word_buffer 2))
+
 (defn managed_capture_image ((capture :i64)) :i64
-    (let ((bytes (static_word_buffer 1)))
-        (if (= (word_buffer_set bytes 0 1 (if (= capture 2) 25385 (if (= capture 4) 11049 10793))) 0) bytes 0)))
+    (let ((bytes (managed_capture_unit_storage)))
+        (if (= (word_buffer_set bytes 0 2 (if (= capture 2) 25385 (if (= capture 4) 11049 10793))) 0)
+            bytes 0)))
 (defn managed_capture_image_size ((capture :i64)) :i64
     (if (= capture 3) 1 (if (= capture 5) 16385 2)))
 
@@ -180,9 +184,36 @@
                                             (if (= (managed_verify_unit_replay_case 0 1 1 3 111 2) 1) 50
                                                 (if (= (managed_verify_unit_replay_case 8 2 1 3 222 2) 1) 51 0)))))))))))))
 
+(defn managed_publish_put ((out :i64) (index :i64) (value :i64)) :i64
+    (word_buffer_set out index 2 value))
+
+(defn managed_publish_unit_case ((mode :i64) (result :i64) (status :i64)
+                                (first :i64) (second :i64)) :i64
+    (let ((storage (managed_capture_unit_storage)))
+        (let ((a (word_buffer_set storage 0 2 11))
+              (b (word_buffer_set storage 1 2 22)))
+            (if (= (+ a b) 0)
+                (let ((actual (managed_publish_encode_tagged mode 1 result)))
+                    (if (if (= actual status)
+                            (if (= (word_buffer_get storage 0 2) first)
+                                (= (word_buffer_get storage 1 2) second) 0) 0) 0 1))
+                1))))
+
+(defn managed_publish_unit_cases () :i64
+    (if (= (managed_publish_unit_case 0 1 2 41 42) 1) 60
+        (if (= (managed_publish_unit_case 1 1 2 41 42) 1) 61
+            (if (= (managed_publish_unit_case 2 1 -66 11 22) 1) 62
+                (if (= (managed_publish_unit_case 4 1 -66 11 22) 1) 63
+                    (if (= (managed_publish_unit_case 7 1 -66 11 22) 1) 64
+                        (if (= (managed_publish_unit_case 9 1 -66 41 22) 1) 65
+                            (if (= (managed_publish_unit_case 0 -53 -53 11 22) 1) 66 0))))))))
+
 (defn managed_verify_unit_main () :i64
     (let ((compiled (managed_verify_unit_compile_cases)))
         (if (= compiled 0)
             (let ((selected (managed_verify_unit_select_cases)))
-                (if (= selected 0) (managed_verify_unit_replay_cases) selected))
+                (if (= selected 0)
+                    (let ((replayed (managed_verify_unit_replay_cases)))
+                        (if (= replayed 0) (managed_publish_unit_cases) replayed))
+                    selected))
             compiled)))
