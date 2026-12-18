@@ -3540,7 +3540,7 @@ fi
                 '(if (eq? event "debug-step") (debug-step) unit)
                 '(if (eq? event "debug-step")
                      (if (null? (studio-debug-current-direct)) (debug-step)
-                         (studio-debug-direct-note "Resume or stop the paused direct call first.")) unit))))
+                         (studio-debug-direct-step)) unit))))
             (arm64-require (not (= step with-event)) "Stock Debug step changed")
             (let ((continued (launch-rewrite-exact step
                     '(if (eq? event "debug-continue") (debug-continue debug-paused) unit)

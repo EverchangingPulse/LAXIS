@@ -23,3 +23,13 @@ cat "$root/laxis-interpreter.lxs" \
 cat "$root/../compiler/laxis/android-runtime/studio_runtime_debug.lxs" \
     "$root/../tests/studio-debug-direct-lifecycle.lxs" > "$w/debug-lifecycle.lxs"
 "$bootstrap" call-task "$w/debug-lifecycle.lxs" verify-studio-debug-direct-lifecycle ""
+
+runtime="$root/../compiler/laxis"
+{
+    cat "$runtime/integrated/managed/arm64-require.lxs" "$w/debug-lifecycle.lxs"
+    awk '/^[(]defn arm64-source-head[?] /,/^$/' \
+        "$runtime/integrated/managed/arm64-closed-source-units.lxs"
+    awk '/^[(]defn launch-rewrite-exact /,/^$/; /^[(]defn launch-debug-direct-routing /,/^$/' \
+        "$runtime/build-native-workspace-seed-assembly.sh"
+} > "$w/debug-dispatch.lxs"
+"$bootstrap" call-task "$w/debug-dispatch.lxs" verify-studio-debug-step-dispatch ""

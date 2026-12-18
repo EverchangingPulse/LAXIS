@@ -12,6 +12,7 @@
 (def lifecycle-resume "ok")
 (def lifecycle-open? false)
 (def lifecycle-close "ok")
+(def lifecycle-step "paused")
 
 (defn studio-source-forms (text)
     (if (eq? text "(f ())") '(true ((0 6 (f ())))) '(false 0)))
@@ -37,6 +38,12 @@
                 ((eq? action "resume")
                     (if (eq? lifecycle-resume "throw") (error "resume transport failed")
                         (list (eq? lifecycle-resume "ok") "resume reply")))
+                ((eq? action "step-body")
+                    (cond
+                        ((eq? lifecycle-step "throw") (error "step transport failed"))
+                        ((eq? lifecycle-step "paused") '(true "still paused" true))
+                        ((eq? lifecycle-step "done") '(true "42" false))
+                        (else '(false "body failed"))))
                 (else (error "unexpected test action"))))))
 
 (defn lifecycle-reset ()
@@ -45,6 +52,7 @@
     (set lifecycle-enter "ok")
     (set lifecycle-resume "ok")
     (set lifecycle-close "ok")
+    (set lifecycle-step "paused")
     (set studio-debug-session '(root nil)))
 
 (defn lifecycle-check-closed (actions session)
@@ -101,4 +109,38 @@
     (assert-equal nil studio-debug-origin)
     (studio-debug-stop-frame)
     (lifecycle-check-closed '("open" "enter" "close") nil)
-    (list true "PASS: direct debugger detaches on entry failure, resume, or Stop"))
+    (for/list ((mode '("done" "fail" "throw")))
+        (lifecycle-reset)
+        (studio-debug-direct-enter "(f ())")
+        (studio-debug-direct-step)
+        (assert-equal '(root direct) studio-debug-session)
+        (assert-equal true lifecycle-open?)
+        (assert-equal '("open" "enter" "step-body") (reverse lifecycle-events))
+        (set lifecycle-step mode)
+        (if (eq? mode "throw")
+            (assert-equal "step transport failed"
+                (try (do (studio-debug-direct-step) "no error")
+                    (catch error failure (ex-message failure))))
+            (studio-debug-direct-step))
+        (lifecycle-check-closed '("open" "enter" "step-body" "step-body" "close") '(root nil))
+        (studio-debug-direct-step)
+        (lifecycle-check-closed '("open" "enter" "step-body" "step-body" "close") '(root nil)))
+    (list true "PASS: direct debugger retains only live pauses and closes once on completion or failure"))
+
+(defn verify-studio-debug-step-dispatch (unused)
+    (let ((stock '(do
+                   (if (eq? event "debug-start") (debug-start) unit)
+                   (if (eq? event "debug-step") (debug-step) unit)
+                   (if (eq? event "debug-continue") (debug-continue debug-paused) unit))))
+        (let ((linked (launch-debug-direct-routing stock)))
+            (assert-equal
+                '(if (eq? event "debug-step")
+                     (if (null? (studio-debug-current-direct)) (debug-step)
+                         (studio-debug-direct-step)) unit)
+                (at linked 2))
+            (assert-equal
+                '(if (eq? event "debug-continue")
+                     (if (null? (studio-debug-current-direct)) (debug-continue debug-paused)
+                         (studio-debug-direct-note "Resume or stop the paused direct call first.")) unit)
+                (at linked 3))))
+    (list true "PASS: native dispatcher routes only paused direct Step to the one-form worker"))
