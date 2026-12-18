@@ -1,0 +1,55 @@
+; AArch64 frame unit: the frame and integer operation are production code.
+; The integer arena and binding lookup are deterministic local test doubles.
+(defn managed_frame_arena ((env :i64)) :i64 (if (= env 7) 8 0))
+(defn managed_frame_kind ((arena :i64) (value :i64)) :i64
+    (if (= arena 8) (if (if (< 0 value) (< value 5) 0) 3 2) 0))
+(defn managed_frame_payload ((arena :i64) (value :i64)) :i64
+    (if (= value 1) -9223372036854775808
+        (if (= value 2) 2 (if (= value 3) -7 6))))
+(defn managed_frame_box ((env :i64) (value :i64)) :i64
+    (if (= env 7) (if (= value 0) 91 (if (= value -42) 92 -53)) -53))
+(defn managed_frame_add ((env :i64) (left :i64) (right :i64)) :i64 -54)
+(defn managed_frame_sub ((env :i64) (left :i64) (right :i64)) :i64 -55)
+(defn managed_frame_add_name () :i64 71)
+(defn managed_frame_sub_name () :i64 72)
+(defn managed_frame_mul_name () :i64 73)
+(defn managed_frame_lookup ((env :i64) (scope :i64) (name :i64)
+                            (size :i64) (flags :i64)) :i64
+    (if (if (= env 7) (= size 1) 0) name 0))
+
+(defn multiply_frame_prepare ((frame :i64) (binding :i64) (left :i64) (right :i64)) :i64
+    (let ((a (word_buffer_set frame 0 9 7))
+          (b (word_buffer_set frame 2 9 binding))
+          (c (word_buffer_set frame 3 9 0))
+          (d (word_buffer_set frame 4 9 0))
+          (e (word_buffer_set frame 6 9 left))
+          (f (word_buffer_set frame 7 9 right))
+          (g (word_buffer_set frame 8 9 99)))
+        (+ (+ (+ a b) (+ c d)) (+ (+ e f) g))))
+
+(defn multiply_frame_result ((frame :i64) (left :i64) (right :i64) (expected :i64)) :i64
+    (let ((ready (multiply_frame_prepare frame 73 left right)))
+        (if (= ready 0)
+            (if (= (managed_frame_guard_mul frame 0) 0)
+                (if (= (managed_frame_mul_i64 frame 3 1 2) 0)
+                    (if (= (word_buffer_get frame 3 9) 2)
+                        (= (word_buffer_get frame 8 9) expected) 0) 0) 0)
+            0)))
+
+(defn multiply_frame_refusal ((frame :i64) (binding :i64) (left :i64)
+                              (target :i64) (reason :i64)) :i64
+    (let ((ready (multiply_frame_prepare frame binding left 2)))
+        (if (= ready 0)
+            (let ((guard (managed_frame_guard_mul frame 0)))
+                (if (= (managed_frame_mul_i64 frame target 1 2) 1)
+                    (if (= (word_buffer_get frame 3 9) -1)
+                        (if (= (word_buffer_get frame 4 9) reason)
+                            (= (word_buffer_get frame 8 9) 99) 0) 0) 0))
+            0)))
+
+(defn multiply_frame_unit ((frame :i64)) :i64
+    (if (= (multiply_frame_result frame 1 2 91) 1)
+        (if (= (multiply_frame_result frame 3 4 92) 1)
+            (if (= (multiply_frame_refusal frame 71 1 3 -40) 1)
+                (if (= (multiply_frame_refusal frame 73 5 3 -42) 1)
+                    (if (= (multiply_frame_refusal frame 73 1 0 -50) 1) 0 5) 4) 3) 2) 1))

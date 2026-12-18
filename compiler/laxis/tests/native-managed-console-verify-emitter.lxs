@@ -35,3 +35,13 @@
             "    bl laxis_reader_managed_verify_unit_main\n    mov x8, #93\n    svc #0\n"
             ; Keep the writable ELF segment file-backed for older QEMU.
             ".data\n.p2align 3\n.quad 1\n")))
+
+(defn emit-managed-console-multiply-frame-unit (source fixture)
+    (list true
+        (text+ (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file source) "\n" (read-text-file fixture) "\n)"))
+            '((native_buffer_capability 0 "")))
+            ".text\n.global _start\n_start:\n"
+            "    sub sp,sp,#80\n    str xzr,[sp,#8]\n    mov x0,sp\n"
+            "    bl laxis_reader_multiply_frame_unit\n    mov x8,#93\n    svc #0\n"
+            ".data\n.p2align 3\n.quad 1\n")))

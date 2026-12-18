@@ -33,11 +33,24 @@
 (defn managed_frame_guard_sub ((frame :i64) (site :i64)) :i64
     (managed_frame_guard_binary frame site (managed_frame_sub_name)))
 
+(defn managed_frame_guard_mul ((frame :i64) (site :i64)) :i64
+    (managed_frame_guard_binary frame site (managed_frame_mul_name)))
+
+; This helper receives only operands already checked as boxed signed words.
+(defn managed_frame_binary_value ((env :i64) (arena :i64) (left :i64)
+                                  (right :i64) (operation :i64)) :i64
+    (if (= operation 1) (managed_frame_add env left right)
+        (if (= operation 2) (managed_frame_sub env left right)
+            (if (= operation 3)
+                (managed_frame_box env (* (managed_frame_payload arena left)
+                                          (managed_frame_payload arena right)))
+                -50))))
+
 ; A binary PairThunk takes (frame, output slot, left slot, right slot).
 ; The real LAXIS integer primitive wraps signed i64 exactly like the old
 ; managed arithmetic; do not use the checked startup arithmetic adapter.
 (defn managed_frame_binary_i64 ((frame :i64) (target :i64) (left_slot :i64)
-                               (right_slot :i64) (subtract :i64)) :i64
+                               (right_slot :i64) (operation :i64)) :i64
     (if (word_buffer_valid frame 9)
         (let ((phase (word_buffer_get frame 3 9)))
             (if (= phase -1) 1
@@ -47,8 +60,7 @@
                         (let ((arena (managed_frame_arena env)))
                             (if (if (< 0 arena) (if (= (managed_frame_kind arena left) 3)
                                     (= (managed_frame_kind arena right) 3) 0) 0)
-                                (let ((value (if subtract (managed_frame_sub env left right)
-                                                         (managed_frame_add env left right))))
+                                (let ((value (managed_frame_binary_value env arena left right operation)))
                                     (if (< value 0) (managed_frame_fail frame value)
                                         (let ((saved (word_buffer_set frame 8 9 value)))
                                             (let ((done (word_buffer_set frame 3 9 2))) 0))))
@@ -57,7 +69,11 @@
         1))
 
 (defn managed_frame_add_i64 ((frame :i64) (target :i64) (left_slot :i64) (right_slot :i64)) :i64
-    (managed_frame_binary_i64 frame target left_slot right_slot 0))
+    (managed_frame_binary_i64 frame target left_slot right_slot 1))
 
 (defn managed_frame_sub_i64 ((frame :i64) (target :i64) (left_slot :i64) (right_slot :i64)) :i64
-    (managed_frame_binary_i64 frame target left_slot right_slot 1))
+    (managed_frame_binary_i64 frame target left_slot right_slot 2))
+
+
+(defn managed_frame_mul_i64 ((frame :i64) (target :i64) (left_slot :i64) (right_slot :i64)) :i64
+    (managed_frame_binary_i64 frame target left_slot right_slot 3))

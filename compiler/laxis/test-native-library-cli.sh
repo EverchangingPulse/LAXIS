@@ -1102,6 +1102,15 @@ if [[ ${1:-} == --verify-managed-console-prelinked-unit ]]; then
     timeout 12 "$qemu" "$work/owner.lxc" || code=$?
     if (( code != 0 )); then echo "FAIL: tagged owner result unit (exit $code)" >&2; exit "$code"; fi
     echo 'PASS: tagged owner verifies results, selects matching code, and encodes build artifacts'
+    "$bootstrap" call-task "$work/owner.lxs" emit-managed-console-multiply-frame-unit \
+        "$root/android-runtime/native_managed_aot_frame.lxs" \
+        "$root/tests/managed-console-multiply-frame-unit.lxs" > "$work/frame.lxd"
+    "$llvm/aarch64-linux-android26-clang" -nostdlib -static -Wl,--no-undefined,-e,_start,-z,max-page-size=16384 \
+        -x assembler "$work/frame.lxd" -o "$work/frame.lxc"
+    code=0
+    timeout 12 "$qemu" "$work/frame.lxc" || code=$?
+    if (( code != 0 )); then echo "FAIL: boxed multiplication frame unit (exit $code)" >&2; exit "$code"; fi
+    echo 'PASS: guarded boxed signed multiplication frame and refusal paths'
     exit 0
 fi
 if [[ ${1:-} == --verify-managed-set-unit ]]; then
