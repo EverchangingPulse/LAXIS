@@ -72,7 +72,45 @@
     (if (null? (at snapshot 1)) unit
         (let ((session (funcall %studio-console-open (studio-runtime-root-bundle) false)))
             (set studio-debug-session (list session nil))
-            (set studio-debug-origin snapshot))))
+            (set studio-debug-origin (list (car snapshot) (at snapshot 1) project active)))))
+
+(defn studio-debug-source-current? (snapshot)
+    (if (if (list? snapshot) (= (length snapshot) 4) false)
+        (if (eq? project (at snapshot 2))
+            (if (eq? active (at snapshot 3)) (eq? buffer (car snapshot)) false)
+            false)
+        false))
+
+(defn studio-debug-source-range-valid? (source range)
+    (if (if (list? range) (= (length range) 2) false)
+        (let ((first (car range)) (after (at range 1)))
+            (if (if (integer? first) (integer? after) false)
+                (if (if (< first 0) false
+                        (if (< first after) (not (< (text-length source) after)) false))
+                    (text-valid-utf8? (text-slice source first after)) false)
+                false))
+        false))
+
+; A worker range belongs to its paused closure and the exact source
+; snapshot, never to the editor merely because a file name matches.
+(defn studio-debug-current-source-range ()
+    (let ((owner (studio-debug-current-direct)) (snapshot studio-debug-origin))
+        (if (if (null? owner) false (studio-debug-source-current? snapshot))
+            (try
+                (let ((reply (funcall %studio-debug-direct-control owner "range" nil)))
+                    (if (if (eq? owner (studio-debug-current-direct))
+                            (if (eq? snapshot studio-debug-origin)
+                                (studio-debug-source-current? snapshot) false)
+                            false)
+                        (if (if (list? reply) (= (length reply) 2) false)
+                            (let ((range (at reply 1)))
+                                (if (if (eq? (car reply) true)
+                                        (studio-debug-source-range-valid? (car snapshot) range) false)
+                                    range nil))
+                            nil)
+                        nil))
+                (catch condition failure nil))
+            nil)))
 
 (defn studio-debug-failure-location (index)
     (if (null? studio-debug-origin) ""

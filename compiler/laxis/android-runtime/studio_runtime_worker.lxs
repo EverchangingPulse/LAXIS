@@ -190,6 +190,11 @@
         (let ((debugger (car session)) (runtime (at session 1)))
             (cond
                 ((eq? action "close") (laxis-interpreter-debug-close debugger))
+                ((eq? action "range")
+                    (if (null? data)
+                        (try (list true (laxis-interpreter-debug-body-range debugger))
+                            (catch condition failure (list false (ex-message failure))))
+                        (list false "Debug range takes no arguments")))
                 ((eq? action "watch")
                     (studio-runtime-watch-key data
                         (fn (key) (laxis-interpreter-debug-session-watch debugger key))))
