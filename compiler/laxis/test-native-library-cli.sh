@@ -1463,6 +1463,7 @@ main:
     check independent,trusted,keep,0,0,0x8000000000000000,1
     check independent,trusted,change,1,0,10,2
     check independent,trusted,sum,8,0,44,3
+    check independent,trusted,sum,9,-55,123,10
     check independent,trusted,change,0,-55,123,4
     check independent,trusted,bump,1,-54,123,5
     check independent,trusted,short,1,-54,123,6
