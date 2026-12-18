@@ -29,6 +29,13 @@
                     "    .zero " (* 8 (- 35 slots)) "\n"
                     "    .quad laxis_reader_managed_console_replay_guard\n.popsection\n")))))
 
+; PairThunk::Multiply follows Add (30) and Subtract (31). Keep this
+; entry private until the runtime frame thunk and owner admission are ready.
+(defn managed-console-prelinked-multiply ()
+    (managed-console-prelinked-entry '(* 0 0)
+        "laxis_managed_console_mul" ".Lconsole_managed_mul" 32
+        "laxis_reader_managed_frame_mul_i64"))
+
 (defn emit-managed-console-prelinked-code (unused)
     (list true
         (text+ (managed-console-prelinked-entry '(+ 0 0)

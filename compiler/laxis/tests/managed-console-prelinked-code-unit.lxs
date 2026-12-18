@@ -4,8 +4,23 @@
         (car (arm64-compile-scoped-entry form)))))
 
 (defn verify-managed-console-prelinked-code (unused)
-    (let ((assembly (at (emit-managed-console-prelinked-code nil) 1))
-          (add (managed-console-test-body '(+ 0 0)))
+    (let ((stock (at (emit-managed-console-prelinked-code nil) 1))
+          (mul (managed-console-test-body '(* 0 0))))
+        (arm64-require (not (text-contains? stock "laxis_managed_console_mul_enter_code"))
+            "Stock replay must not link multiplication before its owner is ready")
+        (let ((entry (managed-console-prelinked-multiply)))
+            (arm64-require (text-contains? entry (text+ ".Lconsole_managed_mul_text:\n" mul))
+                "Multiplication must have its own compiled entry")
+            (arm64-require (text-contains? entry (text+ ".Lconsole_managed_mul_mirror:\n" mul))
+                "Multiplication mirror must contain the exact compiler output")
+            (arm64-require (text-contains? entry
+                (text+ "laxis_managed_console_mul_code_size:\n    mov x0, #"
+                    (* 4 (length (car (arm64-compile-scoped-entry '(* 0 0))))) "\n"))
+                "Multiplication mirror size must match its own code")
+            (verify-managed-console-add-sub (text+ stock entry)))))
+
+(defn verify-managed-console-add-sub (assembly)
+    (let ((add (managed-console-test-body '(+ 0 0)))
           (sub (managed-console-test-body '(- 0 0))))
         (arm64-require (not (eq? add sub)) "Managed arithmetic must produce different code")
         (arm64-require (text-contains? assembly (text+ ".Lconsole_managed_text:\n" add))
@@ -35,11 +50,20 @@
         "    str xzr, [x19, #24]\n    mov x0, x19\n"
         "    bl laxis_managed_console_sub_enter_code\n    cbnz x0, fail\n"
         "    ldr x9, [x19, #64]\n    cmn x9, #42\n    b.ne fail\n"
+        "    str xzr, [x19, #24]\n    mov x0, x19\n"
+        "    bl laxis_managed_console_mul_enter_code\n    cbnz x0, fail\n"
+        "    ldr x9, [x19, #64]\n    cmp x9, #288\n    b.ne fail\n"
+        "    mov x9, #1\n    lsl x9, x9, #63\n    mov x10, #2\n"
+        "    stp x9, x10, [x19, #48]\n    str xzr, [x19, #24]\n    mov x0, x19\n"
+        "    bl laxis_managed_console_mul_enter_code\n    cbnz x0, fail\n"
+        "    ldr x9, [x19, #64]\n    cbnz x9, fail\n"
         "    mov x0, #0\n    b finish\nfail:\n    mov x0, #1\nfinish:\n    mov x8, #93\n    svc #0\n"
         ".global laxis_reader_managed_frame_add_i64\nlaxis_reader_managed_frame_add_i64:\n"
         "    ldp x9, x10, [x0, #48]\n    add x9, x9, x10\n    b save\n"
         ".global laxis_reader_managed_frame_sub_i64\nlaxis_reader_managed_frame_sub_i64:\n"
-        "    ldp x9, x10, [x0, #48]\n    sub x9, x9, x10\nsave:\n"
+        "    ldp x9, x10, [x0, #48]\n    sub x9, x9, x10\n    b save\n"
+        ".global laxis_reader_managed_frame_mul_i64\nlaxis_reader_managed_frame_mul_i64:\n"
+        "    ldp x9, x10, [x0, #48]\n    mul x9, x9, x10\nsave:\n"
         "    ldr x10, [x0, #24]\n    cmp x10, #1\n    b.ne refuse\n"
         "    cmp x1, #3\n    b.ne refuse\n    cmp x2, #1\n    b.ne refuse\n    cmp x3, #2\n    b.ne refuse\n"
         "    str x9, [x0, #64]\n    mov x0, #0\n    ret\n"
