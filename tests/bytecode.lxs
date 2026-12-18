@@ -197,3 +197,16 @@
 (assert-equal true (sequence-any? (fn (frame)
   (if (eq? (at frame 1) (at loop-div-origin 0))
       (if (= (at frame 2) (at loop-div-origin 1)) (= (at frame 3) (at loop-div-origin 2)) false) false)) (condition-trace loop-div-condition)))
+
+; The linker must reject malformed envelopes before calling a VM service.
+(defn bc-link-error (program)
+    (handler-case (do (bytecode-vm-link program) "linked")
+        (error (c) (ex-message c))))
+(assert-equal "Malformed compact VM program" (bc-link-error nil))
+(assert-equal "Malformed compact VM program" (bc-link-error '(true () :i64 . 7)))
+(assert-equal "Malformed compact VM program" (bc-link-error '(false)))
+(assert-equal "Malformed compact VM program" (bc-link-error '(true () :i64)))
+(assert-equal "Malformed compact VM program" (bc-link-error '(yes () :i64 ((push 42)))))
+(assert-equal "Malformed compact VM program" (bc-link-error '(true () :i64 ((push 42)) extra)))
+(assert-equal "Unsupported example" (bc-link-error '(false "Unsupported example")))
+(print "Bytecode linker envelope checks passed")

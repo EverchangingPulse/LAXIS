@@ -44,8 +44,20 @@
                     (list true (at ir 2) (at ir 3) (bc-ir-code (at ir 4)))
                     (bc-fail "invalid parameters"))))
         (catch error condition (bc-fail (text+ "Compact VM unsupported: " (ex-message condition))))))
+; Inspect only the bounded envelope, not the VM's program payload.
+; The VM still owns typed instruction validation and closure execution.
+(defn bc-envelope-size? (program fields)
+    (if (= fields 0) (null? program)
+        (if (cons? program) (bc-envelope-size? (cdr program) (- fields 1)) false)))
+
 (defn bytecode-vm-link (program)
-    (if (not (car program)) (error (at program 1))
-        (let ((compiled (bytecode-vm-compile program)))
-            (eval (list 'fn (at program 1) (at program 2)
-                (list bytecode-vm-run (list 'quote compiled) (cons list (map car (at program 1)))))))))
+    (let ((status (if (cons? program) (car program) nil)))
+        (cond
+            ((if (eq? status false) (bc-envelope-size? program 2) false)
+                (error (at program 1)))
+            ((if (eq? status true) (bc-envelope-size? program 4) false)
+                (let ((compiled (bytecode-vm-compile program)))
+                    (eval (list 'fn (at program 1) (at program 2)
+                        (list bytecode-vm-run (list 'quote compiled)
+                            (cons list (map car (at program 1))))))))
+            (else (error "Malformed compact VM program")))))
