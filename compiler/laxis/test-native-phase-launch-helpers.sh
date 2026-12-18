@@ -16,6 +16,7 @@ cp "$root/../../interpreter/laxis-interpreter.lxs" "$w/interpreter.lxs"
     # This fixture uses the ordinary launch profile, not a feature-specific seed.
     cat <<'LXS'
 (defn launch-project-compile-only? () false)
+(defn launch-project-linked-build? () false)
 (defn launch-project-named-native-run? () false)
 (defn launch-condition-selected-run? () false)
 (defn launch-stock-project-module-set? () false)

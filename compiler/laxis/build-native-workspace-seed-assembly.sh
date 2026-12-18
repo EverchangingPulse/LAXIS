@@ -363,6 +363,7 @@ fi
 profile=0
 project_compile_only=false
 project_named_native_run=false
+project_linked_build=false
 condition_selected_run=false
 assets=false
 owned_console_assets=false
@@ -426,8 +427,13 @@ elif [[ ${1:-} == --production-joint-run || ${1:-} == --production-joint-run-and
             { echo "Named Project native Run requires the regular joint profile alone" >&2; exit 2; }
         project_named_native_run=true
         shift
+    elif [[ ${1:-} == --with-project-linked-build ]]; then
+        [[ $joint_call_task == false && $assets == false ]] ||
+            { echo "Linked Build requires the regular joint profile alone" >&2; exit 2; }
+        project_linked_build=true
+        shift
     fi
-    if [[ ${1:-} == --with-project-compile-only || ${1:-} == --with-project-named-native-run ]]; then
+    if [[ ${1:-} == --with-project-compile-only || ${1:-} == --with-project-named-native-run || ${1:-} == --with-project-linked-build ]]; then
         echo "Choose one experimental Project profile" >&2
         exit 2
     fi
@@ -500,7 +506,7 @@ if [[ ${1:-} == --with-retained-console-collect ]]; then
     retained_console_collect=true
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only | --with-project-named-native-run | --with-condition-selected-run] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-stock-project-module-set] [--with-window-preview-owner] [--with-native-random] [--with-retained-console-roots [--with-retained-console-collect]] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only | --with-project-named-native-run | --with-project-linked-build | --with-condition-selected-run] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-stock-project-module-set] [--with-window-preview-owner] [--with-native-random] [--with-retained-console-roots [--with-retained-console-collect]] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 # The stock retained Console owns Window resources. Borrowed and
 # asset-enabled session families keep their existing interpreter layout.
 window_console=false
@@ -590,6 +596,10 @@ if (( profile>=2 )); then
         (if (car parsed) (studio-scalar-run-form (at parsed 1))
             (list false "Native Run expects one plain scalar expression."))))
 LXS
+    fi
+    if [[ $project_linked_build == true ]]; then
+        cp "$root/../../ide/project-linked-build.lxs" linked-build-menu.lxs
+        cp "$root/android-runtime/studio_project_linked_build_route.lxs" linked-build-route.lxs
     fi
     cp "$root/android-runtime/studio_native_task.lxs" native-task.lxs
     cp "$root/android-runtime/studio_project_test.lxs" project-test.lxs
@@ -743,6 +753,11 @@ fi
         printf '%s\n' '(defn launch-project-named-native-run? () true)'
     else
         printf '%s\n' '(defn launch-project-named-native-run? () false)'
+    fi
+    if [[ $project_linked_build == true ]]; then
+        printf '%s\n' '(defn launch-project-linked-build? () true)'
+    else
+        printf '%s\n' '(defn launch-project-linked-build? () false)'
     fi
     if [[ $stock_project_module_set == true ]]; then
         printf '%s\n' '(defn launch-stock-project-module-set? () true)'
@@ -1572,6 +1587,9 @@ fi
                                                     ((if (launch-stock-project-module-set?)
                                                          (eq? name 'studio-project-stock-linked-run) false)
                                                         '((studio-project-compile-stock-linked 2 2163)))
+                                                    ((if (launch-project-linked-build?)
+                                                         (eq? name 'studio-linked-build-result) false)
+                                                        '((studio-linked-build-native 2 2166)))
                                                     ((eq? name 'arm64-boxed-big-bytes)
                                                         '((studio-compiler-bigint-octets 1 2164)))
                                                     ((eq? name 'arm64-boxed-float)
@@ -2215,9 +2233,22 @@ fi
                     '(error "Select a named project")
                     '(throw (condition ':error "Select a named project"))))
         (launch-renderer-declarations forms '(ps-modules-in ps-modules ps-owner-prefix) "project module paths")
-        (launch-renderer-declarations forms
-            '(ps-toggle-folder ps-menu ps-all-manifests ps-module-menu ps-choose-dependency)
-            "project menus")
+        (let ((menus (launch-renderer-declarations forms
+                       '(ps-toggle-folder ps-menu ps-all-manifests ps-module-menu ps-choose-dependency)
+                       "project menus")))
+            (if (launch-project-linked-build?)
+                (cons (launch-scalar-definition
+                          (read (text+ "(" (read-text-file "linked-build-menu.lxs") "\n)"))
+                          'ps-linked-build-commands)
+                    (map (fn (form)
+                        (if (eq? (at form 1) 'ps-menu)
+                            (let ((command (at form 3)))
+                                (arm64-require (eq? (car command) 'choose-action) "Linked Build expects Project menu")
+                                (list 'defn 'ps-menu nil
+                                    (list 'choose-action (at command 1) (at command 2)
+                                        (list 'ps-linked-build-commands (at command 3) true))))
+                            form)) menus))
+                menus))
         (launch-project-profile-roots forms)))
 
 (defn launch-project-profile-assembly (forms bindings targets)
@@ -2722,12 +2753,18 @@ fi
 
 (defn launch-project-command (forms)
     (let ((command (launch-scalar-definition forms 'ps-command)))
-        (list
-            (launch-rewrite-exact
+        (let ((stock (launch-rewrite-exact
                 (launch-rewrite-exact command (launch-project-branch command "choose-profile")
                     '(if (eq? event "choose-profile") (studio-profile-choose) unit))
                 (launch-project-branch command "set-profile")
-                '(if (eq? event "set-profile") (studio-profile-set arg) unit)))))
+                '(if (eq? event "set-profile") (studio-profile-set arg) unit))))
+            (if (launch-project-linked-build?)
+                (let ((menu (read (text+ "(" (read-text-file "linked-build-menu.lxs") "\n)"))))
+                    (append (launch-renderer-declarations menu '(ps-linked-build-options ps-linked-build-toggle)
+                                "Linked Build submenu")
+                        (read (text+ "(" (read-text-file "linked-build-route.lxs") "\n)"))
+                        (list (append stock '((studio-linked-build-command event))))))
+                (list stock)))))
 (defn launch-stock-test-action (forms)
     (append
         '((defn host-test (sources)
@@ -3968,8 +4005,8 @@ fi
                     (map (fn (name)
                         (cond
                             ((if (launch-stock-project-module-set?)
-                                (eq? name '%li-compiled-load-call) false)
-                                (list 'laxis-interpreter-install-compiled-load name))
+                                (eq? name '%li-tagged-compiled-load-call) false)
+                                (list 'laxis-interpreter-install-compiled-load 'laxis-interpreter-install-tagged-compiled-load name))
                             ((if (launch-retained-console-roots?)
                                 (eq? name 'laxis-interpreter-eval) false)
                                 (list name 'laxis-interpreter-with-root-scopes))
@@ -4978,6 +5015,9 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                                       (def studio-project-switch-cache nil)) nil)
                         (if production? '((def studio-console-session nil) (def studio-debug-session nil) (def studio-debug-origin nil)
                                           (def studio-test-explorer-generation 0) (def studio-test-explorer-snapshot nil)) nil)
+                        (if (launch-project-linked-build?)
+                            '((def studio-linked-build-options nil) (def studio-linked-build-cache-root nil)
+                              (def studio-linked-build-cache nil)) nil)
                         '((def studio-asm-cache nil) (def studio-workspace-plan-cache nil) (def git-history-page-edges nil) (def layout-style-edit-key nil) (def layout-validation-cache nil)))))
       (let ((bindings (append '(("%studio-workspace-capability" 12)
                                ("%studio-interpreter-clock-capability" 12)
@@ -5064,6 +5104,20 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
               (launch-project-profile-assembly forms bindings targets)
               (launch-condition-selected-run-alias targets)
               (launch-stock-project-module-set-alias targets)
+              (if (launch-project-linked-build?)
+                  (let ((root (arm64-boxed-target 'ps-root targets)))
+                      (arm64-require (not (null? root)) "Linked Build requires the committed ps-root")
+                      (arm64-require (null? (filter (fn (row) (= (at row 2) 2166)) targets))
+                          "Linked Build label overlaps a Studio helper")
+                      (text+ ".text\n.global laxis_project_profile_current_root\n"
+                          ".hidden laxis_project_profile_current_root\n"
+                          ".set laxis_project_profile_current_root,.Llinked_boxed_" (at root 2) "\n"
+                          ".Llinked_boxed_2166:\n"
+                          "    stp x29,x30,[sp,#-16]!\n"
+                          "    bl laxis_project_linked_build_boxed\n"
+                          "    ldp x29,x30,[sp],#16\n"
+                          "    cmp x0,#0\n    csel x0,xzr,x0,lt\n    ret\n"))
+                  "")
               (if production?
                   (do
                       (arm64-require (null? (filter (fn (row) (= (at row 2) 2164)) targets))

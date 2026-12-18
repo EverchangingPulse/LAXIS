@@ -11,7 +11,7 @@
 ; The dialog is bound to the committed project, not the open file.
 ; Only the exact toggle action can change the initially unchecked option.
 (defn ps-linked-build-options (available? root)
-    (if (if (eq? available? true) (if (text? root) (not (eq? root "")) false) false)
+    (if (if (eq? available? true) (if (string? root) (not (eq? root "")) false) false)
         (list root false)
         nil))
 

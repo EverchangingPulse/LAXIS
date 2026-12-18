@@ -210,7 +210,7 @@ endfunction()
 # Separate build-owned seed routine. Call only during authoritative startup
 # with the Android-owned workspace descriptor, never during source preview.
 function(laxis_generate_workspace_seed target)
-    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;OWNED_SERVICES;MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;SPARSE_QUEUE;SPARSE_QUEUE_AUDIT;SPARSE_QUEUE_RETIRE;SPARSE_QUEUE_SILENT;PROJECT_COMPILE_ONLY;PROJECT_NAMED_COMPILE_ONLY;PROJECT_NAMED_NATIVE_RUN;CONDITION_SELECTED_RUN;WINDOW_PREVIEW_OWNER" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
+    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;OWNED_SERVICES;MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;SPARSE_QUEUE;SPARSE_QUEUE_AUDIT;SPARSE_QUEUE_RETIRE;SPARSE_QUEUE_SILENT;PROJECT_COMPILE_ONLY;PROJECT_NAMED_COMPILE_ONLY;PROJECT_NAMED_NATIVE_RUN;PROJECT_LINKED_BUILD;CONDITION_SELECTED_RUN;WINDOW_PREVIEW_OWNER" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
     if(seed_UNPARSED_ARGUMENTS OR seed_KEYWORDS_MISSING_VALUES OR
             NOT IS_ABSOLUTE "${seed_BOOTSTRAP}" OR NOT IS_ABSOLUTE "${seed_STUDIO_SOURCE}")
         message(FATAL_ERROR "Workspace seed requires absolute build-owned BOOTSTRAP and STUDIO_SOURCE paths")
@@ -220,10 +220,12 @@ function(laxis_generate_workspace_seed target)
         message(FATAL_ERROR "MIXED_RETENTION requires FIRST_STAGE PRODUCTION OWNED_SERVICES; Console assets require JOINT_RUN")
     endif()
     if((seed_PROJECT_COMPILE_ONLY AND seed_PROJECT_NAMED_COMPILE_ONLY)
-            OR (seed_PROJECT_NAMED_NATIVE_RUN AND (seed_PROJECT_COMPILE_ONLY OR seed_PROJECT_NAMED_COMPILE_ONLY)))
+            OR (seed_PROJECT_NAMED_NATIVE_RUN AND (seed_PROJECT_COMPILE_ONLY OR seed_PROJECT_NAMED_COMPILE_ONLY))
+            OR (seed_PROJECT_LINKED_BUILD AND (seed_PROJECT_COMPILE_ONLY OR seed_PROJECT_NAMED_COMPILE_ONLY
+                OR seed_PROJECT_NAMED_NATIVE_RUN)))
         message(FATAL_ERROR "Choose one Project profile")
     endif()
-    if((seed_PROJECT_COMPILE_ONLY OR seed_PROJECT_NAMED_COMPILE_ONLY OR seed_PROJECT_NAMED_NATIVE_RUN)
+    if((seed_PROJECT_COMPILE_ONLY OR seed_PROJECT_NAMED_COMPILE_ONLY OR seed_PROJECT_NAMED_NATIVE_RUN OR seed_PROJECT_LINKED_BUILD)
             AND (NOT seed_JOINT_RUN OR seed_JOINT_CALL_TASK
             OR seed_CONSOLE_ASSETS OR seed_SPARSE_QUEUE))
         message(FATAL_ERROR "Project profiles require the regular joint owner alone")
@@ -232,13 +234,13 @@ function(laxis_generate_workspace_seed target)
             OR NOT seed_OWNED_SERVICES OR NOT seed_JOINT_RUN
             OR seed_CONSOLE_ASSETS OR seed_SPARSE_QUEUE OR seed_NATIVE_ENTRY
             OR seed_PROJECT_COMPILE_ONLY OR seed_PROJECT_NAMED_COMPILE_ONLY
-            OR seed_PROJECT_NAMED_NATIVE_RUN))
+            OR seed_PROJECT_NAMED_NATIVE_RUN OR seed_PROJECT_LINKED_BUILD))
         message(FATAL_ERROR "Selected Conditions requires the normal retained joint Run profile")
     endif()
     if(seed_WINDOW_PREVIEW_OWNER AND (NOT seed_JOINT_CALL_TASK OR NOT seed_JOINT_RUN
             OR NOT seed_FIRST_STAGE OR NOT seed_PRODUCTION OR NOT seed_OWNED_SERVICES OR NOT seed_MIXED_RETENTION
             OR seed_CONSOLE_ASSETS OR seed_PROJECT_COMPILE_ONLY OR seed_PROJECT_NAMED_COMPILE_ONLY
-            OR seed_PROJECT_NAMED_NATIVE_RUN OR seed_SPARSE_QUEUE OR seed_NATIVE_ENTRY))
+            OR seed_PROJECT_NAMED_NATIVE_RUN OR seed_PROJECT_LINKED_BUILD OR seed_SPARSE_QUEUE OR seed_NATIVE_ENTRY))
         message(FATAL_ERROR "WINDOW_PREVIEW_OWNER requires the separate plain retained joint/tasks profile")
     endif()
     if(seed_JOINT_CALL_TASK AND NOT seed_JOINT_RUN)
@@ -497,6 +499,8 @@ function(laxis_generate_workspace_seed target)
             set(project_seed_profile named-compile-only)
         elseif(seed_PROJECT_NAMED_NATIVE_RUN)
             set(project_seed_profile named-native-run)
+        elseif(seed_PROJECT_LINKED_BUILD)
+            set(project_seed_profile linked-build)
         endif()
         get_property(project_profile_previous DIRECTORY PROPERTY LAXIS_STUDIO_PROJECT_PROFILE)
         if(project_profile_previous AND NOT project_profile_previous STREQUAL project_seed_profile)
@@ -508,7 +512,7 @@ function(laxis_generate_workspace_seed target)
             set(joint_session_owner_input "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_session_joint_run.lxs")
             list(APPEND stage_policy "${joint_session_owner_input}")
         endif()
-        if(seed_PROJECT_COMPILE_ONLY OR seed_PROJECT_NAMED_COMPILE_ONLY OR seed_PROJECT_NAMED_NATIVE_RUN)
+        if(seed_PROJECT_COMPILE_ONLY OR seed_PROJECT_NAMED_COMPILE_ONLY OR seed_PROJECT_NAMED_NATIVE_RUN OR seed_PROJECT_LINKED_BUILD)
             set(studio_owner_mode --joint-project-compile-only-session-owner)
             set(project_runtime "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
             set(project_compiler_root "${project_runtime}/..")
@@ -516,6 +520,11 @@ function(laxis_generate_workspace_seed target)
             if(seed_PROJECT_NAMED_NATIVE_RUN)
                 set(project_tool_profile named-compile-only)
                 list(APPEND profile --with-project-named-native-run)
+            elseif(seed_PROJECT_LINKED_BUILD)
+                list(APPEND profile --with-project-linked-build)
+                list(APPEND stage_policy
+                    "${project_runtime}/studio_project_linked_build_route.lxs"
+                    "${project_runtime}/../../../ide/project-linked-build.lxs")
             else()
                 list(APPEND profile --with-project-compile-only)
             endif()
@@ -527,6 +536,11 @@ function(laxis_generate_workspace_seed target)
                 foreach(unit child_argument stage lease packet forward_frame run)
                     list(APPEND project_runtime_inputs "${project_runtime}/native_project_named_${unit}.lxs")
                 endforeach()
+            elseif(seed_PROJECT_LINKED_BUILD)
+                list(APPEND project_runtime_inputs
+                    "${project_runtime}/native_project_linked_catalogue_child.lxs"
+                    "${project_runtime}/native_project_linked_build_stage.lxs"
+                    "${project_runtime}/native_project_linked_build_boxed.lxs")
             else()
                 list(APPEND project_runtime_inputs
                     "${project_runtime}/native_project_compiler_events.lxs"
@@ -1395,7 +1409,7 @@ endfunction()
 # The build driver must choose real, ordered .lxs launcher sources explicitly;
 # no fixture or legacy implementation is selected as a default.
 function(laxis_add_android_release_targets)
-    cmake_parse_arguments(PARSE_ARGV 0 release "MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;WINDOW_PREVIEW_OWNER;PROJECT_NAMED_COMPILE_ONLY;PROJECT_NAMED_NATIVE_RUN;CONDITION_SELECTED_RUN" "BOOTSTRAP;STUDIO_SOURCE" "APP_SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 0 release "MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;WINDOW_PREVIEW_OWNER;PROJECT_NAMED_COMPILE_ONLY;PROJECT_NAMED_NATIVE_RUN;PROJECT_LINKED_BUILD;CONDITION_SELECTED_RUN" "BOOTSTRAP;STUDIO_SOURCE" "APP_SOURCES")
     if(release_UNPARSED_ARGUMENTS OR
             NOT IS_ABSOLUTE "${release_BOOTSTRAP}" OR NOT EXISTS "${release_BOOTSTRAP}" OR
             IS_DIRECTORY "${release_BOOTSTRAP}" OR IS_SYMLINK "${release_BOOTSTRAP}")
@@ -1413,7 +1427,8 @@ function(laxis_add_android_release_targets)
         endif()
         list(APPEND seen "${path}")
     endforeach()
-    if(release_PROJECT_NAMED_COMPILE_ONLY AND release_PROJECT_NAMED_NATIVE_RUN)
+    if((release_PROJECT_NAMED_COMPILE_ONLY AND release_PROJECT_NAMED_NATIVE_RUN) OR
+            (release_PROJECT_LINKED_BUILD AND (release_PROJECT_NAMED_COMPILE_ONLY OR release_PROJECT_NAMED_NATIVE_RUN)))
         message(FATAL_ERROR "Choose one Named Project release profile")
     endif()
     set(seed_profile FIRST_STAGE PRODUCTION OWNED_SERVICES)
@@ -1439,6 +1454,8 @@ function(laxis_add_android_release_targets)
         list(APPEND seed_profile PROJECT_NAMED_COMPILE_ONLY)
     elseif(release_PROJECT_NAMED_NATIVE_RUN)
         list(APPEND seed_profile PROJECT_NAMED_NATIVE_RUN)
+    elseif(release_PROJECT_LINKED_BUILD)
+        list(APPEND seed_profile PROJECT_LINKED_BUILD)
     endif()
     if(release_CONDITION_SELECTED_RUN)
         list(APPEND seed_profile CONDITION_SELECTED_RUN)

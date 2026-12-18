@@ -1,0 +1,65 @@
+; The retained Studio seed owns these state slots per workspace. The
+; compiler is a fixed native alias, never a request-supplied callback.
+(defn studio-linked-build-snapshot (root)
+    (let ((files (host-files)))
+        (studio-project-run-receipt-inputs root (ps-plan-in root files) files)))
+
+(defn studio-linked-build-result (root force?)
+    (let ((capture (studio-linked-build-snapshot root)))
+        (if (car capture)
+            (let ((old studio-linked-build-cache))
+                (let ((hit (if force? false
+                             (if (null? old) false
+                                 (studio-project-input-datum=? capture (car old))))))
+                    (let ((bytes (if hit (at old 1) (studio-linked-build-native root capture))))
+                        (if (null? bytes)
+                            (list false "Native compiler refused this project.")
+                            (if (if (eq? root (ps-root))
+                                    (studio-project-input-datum=? capture
+                                        (studio-linked-build-snapshot root))
+                                    false)
+                                (do
+                                    (if hit unit (set studio-linked-build-cache (list capture bytes)))
+                                    (list true (if hit "Reused unchanged result" "Compiled")))
+                                (list false "Saved project inputs changed during Linked Build."))))))
+            capture)))
+
+(defn studio-linked-build-report (result)
+    (set status (at result 1))
+    (set build-report (text+ "Linked Build\n" (at result 1)))
+    (set panel "Build")
+    (set bottom-visible true))
+
+(defn studio-linked-build-start (root force?)
+    ; Select the new project's cache before any build work. Never retain the
+    ; prior project's result when the new project's compile fails.
+    (if (eq? root studio-linked-build-cache-root) unit
+        (do (set studio-linked-build-cache-root root)
+            (set studio-linked-build-cache nil)))
+    (studio-linked-build-report
+        (try (studio-linked-build-result root force?)
+            (catch condition failure (list false (ex-message failure))))))
+
+(defn studio-linked-build-dialog (options)
+    (choose-action "Linked Build" "file-command"
+        (list (list (if (at options 1) "☑ Rebuild all" "☐ Rebuild all") "linked-build-toggle")
+              '("Build" "linked-build-submit"))))
+
+(defn studio-linked-build-command (event)
+    (cond
+        ((eq? event "linked-build-menu")
+            (do (set studio-linked-build-options (ps-linked-build-options true (ps-root)))
+                (if (null? studio-linked-build-options) unit
+                    (studio-linked-build-dialog studio-linked-build-options))))
+        ((eq? event "linked-build-toggle")
+            (do (set studio-linked-build-options
+                    (ps-linked-build-toggle studio-linked-build-options (ps-root)))
+                (if (null? studio-linked-build-options) unit
+                    (studio-linked-build-dialog studio-linked-build-options))))
+        ((eq? event "linked-build-submit")
+            (let ((options studio-linked-build-options) (root (ps-root)))
+                (set studio-linked-build-options nil)
+                (if (if (cons? options) (eq? (car options) root) false)
+                    (studio-linked-build-start root (at options 1))
+                    (studio-linked-build-report (list false "Reopen Linked Build for the current project.")))))
+        (else unit)))

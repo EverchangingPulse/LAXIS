@@ -27,7 +27,7 @@
  %li-applicable-methods %li-choose-ranked-method %li-selection-applicable? %li-select-method %li-defgeneric
  %li-defmethod %li-function? %li-data-primitives %li-keep-original %li-native-ir %li-native-emit-ir
  %li-common-environment %li-runtime-environment %li-bind-host-service
- laxis-interpreter-environment-with-runtime-services %li-compiled-load-call %li-file-call %li-type? %li-check %li-parameters
+ laxis-interpreter-environment-with-runtime-services %li-tagged-compiled-load-call %li-compiled-load-call %li-file-call %li-type? %li-check %li-parameters
  %li-nonempty-body %li-make-procedure %li-resolve-procedure %li-same-procedure-signature? %li-reload-functions
  %li-rollback-functions %li-function-info %li-sequence %li-operands %li-rooted-values %li-rooted-call %li-bind-parameters %li-spread
  %li-event-name %li-event-register %li-event-remove %li-event-emit %li-event-dispatch %li-timer-number

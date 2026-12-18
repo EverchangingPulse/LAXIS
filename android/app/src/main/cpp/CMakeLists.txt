@@ -49,6 +49,7 @@ endif()
 # and the default Studio package continues to use the normal joint owner.
 option(LAXIS_ENABLE_STUDIO_NAMED_PROJECT_COMPILE_ONLY "Verify a bounded named Project using its native compiler" OFF)
 option(LAXIS_ENABLE_STUDIO_NAMED_PROJECT_NATIVE_RUN "Run a bounded named Project using its native compiler" OFF)
+option(LAXIS_ENABLE_STUDIO_PROJECT_LINKED_BUILD "Offer separate native Linked Build for saved projects" OFF)
 if(LAXIS_ENABLE_STUDIO_NAMED_PROJECT_COMPILE_ONLY AND LAXIS_ENABLE_STUDIO_NAMED_PROJECT_NATIVE_RUN)
     message(FATAL_ERROR "Choose one Named Project profile")
 endif()
@@ -58,9 +59,17 @@ if((LAXIS_ENABLE_STUDIO_NAMED_PROJECT_COMPILE_ONLY OR LAXIS_ENABLE_STUDIO_NAMED_
     message(FATAL_ERROR "Named Project profiles require joint Run without joint call-task or Console assets")
 endif()
 
+if(LAXIS_ENABLE_STUDIO_PROJECT_LINKED_BUILD AND (LAXIS_VERIFY_STUDIO_JNI
+        OR NOT LAXIS_ENABLE_STUDIO_JOINT_RUN OR LAXIS_ENABLE_STUDIO_JOINT_CALL_TASK
+        OR LAXIS_ENABLE_STUDIO_CONSOLE_ASSETS OR LAXIS_ENABLE_STUDIO_NAMED_PROJECT_COMPILE_ONLY
+        OR LAXIS_ENABLE_STUDIO_NAMED_PROJECT_NATIVE_RUN))
+    message(FATAL_ERROR "Linked Build requires a separate regular joint Run profile without other Project profiles")
+endif()
+
 set(laxis_conditions_default OFF)
 if(LAXIS_ENABLE_STUDIO_JOINT_RUN AND NOT (LAXIS_ENABLE_STUDIO_CONSOLE_ASSETS
-        OR LAXIS_ENABLE_STUDIO_NAMED_PROJECT_COMPILE_ONLY OR LAXIS_ENABLE_STUDIO_NAMED_PROJECT_NATIVE_RUN))
+        OR LAXIS_ENABLE_STUDIO_NAMED_PROJECT_COMPILE_ONLY OR LAXIS_ENABLE_STUDIO_NAMED_PROJECT_NATIVE_RUN
+        OR LAXIS_ENABLE_STUDIO_PROJECT_LINKED_BUILD))
     set(laxis_conditions_default ON)
 endif()
 option(LAXIS_ENABLE_STUDIO_CONDITION_SELECTED_RUN "Run bounded native Conditions in the retained Editor" ${laxis_conditions_default})
@@ -103,6 +112,8 @@ else()
         list(APPEND laxis_release_profile PROJECT_NAMED_COMPILE_ONLY)
     elseif(LAXIS_ENABLE_STUDIO_NAMED_PROJECT_NATIVE_RUN)
         list(APPEND laxis_release_profile PROJECT_NAMED_NATIVE_RUN)
+    elseif(LAXIS_ENABLE_STUDIO_PROJECT_LINKED_BUILD)
+        list(APPEND laxis_release_profile PROJECT_LINKED_BUILD)
     endif()
     if(LAXIS_ENABLE_STUDIO_CONDITION_SELECTED_RUN)
         list(APPEND laxis_release_profile CONDITION_SELECTED_RUN)

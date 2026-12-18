@@ -1224,6 +1224,37 @@ if [[ ${1:-} == --verify-studio-linked-build-menu ]]; then
     cat -- "$root/../../ide/project-linked-build.lxs" \
         "$root/tests/studio-linked-build-menu-unit.lxs" > "$work/fixture.lxs"
     "$bootstrap" call-task "$work/fixture.lxs" studio-linked-build-menu-unit no
+    cat -- "$root/../../ide/project-linked-build.lxs" \
+        "$root/android-runtime/studio_project_linked_build_route.lxs" \
+        "$root/tests/studio-linked-build-route-unit.lxs" > "$work/route.lxs"
+    "$bootstrap" call-task "$work/route.lxs" verify-studio-linked-build-route no
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
+            standalone-reader-backend closed-source-units closed-callbacks closed-startup closed-boxed-startup; do
+            cat -- "$root/integrated/managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$root/tests/studio-linked-build-route-lowering.lxs"
+    } > "$work/lower.lxs"
+    "$bootstrap" call-task "$work/lower.lxs" check-linked-route \
+        "$root/android-runtime/studio_project_linked_build_route.lxs" > "$work/route.lxd"
+    grep -Fq 'bl .Llinked_boxed_105' "$work/route.lxd"
+    sed '/^(defn ps-linked-build-submit /,$d' "$root/../../ide/project-linked-build.lxs" > "$work/menu.lxs"
+    "$bootstrap" call-task "$work/lower.lxs" check-linked-route "$work/menu.lxs" > "$work/menu.lxd"
+    echo 'PASS: Linked Build route lowers to a fixed native compiler call'
+    for name in launch-rewrite-exact launch-scalar-definition launch-project-branch \
+            launch-project-profile-roots launch-project-data-actions launch-project-command launch-renderer-declarations; do
+        awk -v name="$name" '
+            /^[(]defn / { taking = ($2 == name); if (taking) found++ }
+            taking && /^;/ { taking = 0 }
+            taking { print }
+            END { if (found != 1) exit 2 }
+        ' "$root/build-native-workspace-seed-assembly.sh" >> "$work/lower.lxs"
+    done
+    cp "$root/../../ide/project-linked-build.lxs" "$work/linked-build-menu.lxs"
+    cp "$root/android-runtime/studio_project_linked_build_route.lxs" "$work/linked-build-route.lxs"
+    (cd "$work"; "$bootstrap" call-task lower.lxs check-linked-selection \
+        "$root/../../android/app/src/main/assets/studio.lxs")
     exit 0
 fi
 if [[ ${1:-} == --verify-project-linked-child-unit || ${1:-} == --verify-project-linked-stage-unit ||

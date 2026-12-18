@@ -1026,3 +1026,17 @@ timer calling a captured emit alias to reach an active restart, bad restart
 arity, and binary alias registration followed by deferred callback arity.
 Neither these flags nor the direct-only restart probe selects the default
 Studio path.
+
+### Separate Linked Build profile
+
+Configure the ARM64 Studio build with `LAXIS_ENABLE_STUDIO_PROJECT_LINKED_BUILD=ON`
+and `LAXIS_ENABLE_STUDIO_JOINT_CALL_TASK=OFF` to opt in on the regular joint
+Studio owner. Do not combine this profile with the named Project profiles,
+Console assets, or the selected Conditions owner. Default builds are unchanged.
+
+In the enabled profile, **Project commands → Linked Build…** builds explicitly
+declared, saved sources for the bounded native compiler catalogue. **Rebuild
+all** starts unchecked. The Build report distinguishes new compilation from
+reuse of the same saved inputs. Linked Build keeps its result as data in the
+current Studio session; it does not run code, publish an executable, or
+replace ordinary Build or Project Run.
