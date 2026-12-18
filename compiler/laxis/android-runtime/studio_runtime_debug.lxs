@@ -36,9 +36,24 @@
                         false))
                 false))))
 
-; Return the exact literal definition and its post-parameter operand ranges
-; as candidates, including a return annotation if written. This is not a
-; procedure identity or a permission to report a location after expansion.
+; Preserve original byte ranges, including the optional type annotation.
+; A capture does not confer procedure identity.
+(defn studio-debug-definition-in-span (source first after datum)
+    (if (if (list? datum)
+            (if (< 3 (length datum))
+                (if (eq? (car datum) 'defn)
+                    (if (symbol? (at datum 1)) (list? (at datum 2)) false)
+                    false) false) false)
+        (let ((structure (studio-structural-spans source first after)))
+            (if (if (= (car structure) 1) (not (at structure 1)) false)
+                (let ((ranges (at structure 2)))
+                    (if (if (= (length ranges) (length datum))
+                            (studio-debug-body-ranges-valid? ranges (+ first 1) after)
+                            false)
+                        (list datum (cdr (cdr (cdr ranges))) (list first after)) nil))
+                nil))
+        nil))
+
 (defn studio-debug-definition-capture (source index)
     (if (if (integer? index) (not (< index 0)) false)
         (try
@@ -47,22 +62,7 @@
                     (let ((rows (at parsed 1)))
                         (if (< index (length rows))
                             (let ((row (at rows index)))
-                                (let ((first (car row)) (after (at row 1)) (datum (at row 2)))
-                                    (if (if (list? datum)
-                                            (if (< 3 (length datum))
-                                                (if (eq? (car datum) 'defn)
-                                                    (if (symbol? (at datum 1)) (list? (at datum 2)) false)
-                                                    false) false) false)
-                                        (let ((structure (studio-structural-spans source first after)))
-                                            (if (if (= (car structure) 1) (not (at structure 1)) false)
-                                                (let ((ranges (at structure 2)))
-                                                    (if (if (= (length ranges) (length datum))
-                                                            (studio-debug-body-ranges-valid? ranges (+ first 1) after)
-                                                            false)
-                                                        (list datum (cdr (cdr (cdr ranges))))
-                                                        nil))
-                                                nil))
-                                        nil)))
+                                (studio-debug-definition-in-span source (car row) (at row 1) (at row 2)))
                             nil))
                     nil))
             (catch condition failure nil))
@@ -88,13 +88,46 @@
                                          (at origin 1)) ", byte column " (at origin 2) "."))))
                 ""))))
 
+(defn studio-debug-step-capture (source index)
+    (if (if (null? studio-debug-origin) false
+            (if (integer? index) (not (< index 0)) false))
+        (let ((snapshot (car studio-debug-origin)) (spans (at studio-debug-origin 1)))
+            (if (< index (length spans))
+                (let ((span (at spans index)))
+                    (if (eq? source (text-slice snapshot (car span) (at span 1)))
+                        ; Parse this exact slice once, not the entire
+                        ; snapshot on every step. Scan spans on the original.
+                        (try
+                            (let ((parsed (studio-source-forms source)))
+                                (if (car parsed)
+                                    (let ((rows (at parsed 1)))
+                                        (if (= (length rows) 1)
+                                            (let ((row (car rows)))
+                                                (if (if (= (car row) 0)
+                                                        (= (at row 1) (text-length source)) false)
+                                                    (let ((capture (studio-debug-definition-in-span
+                                                        snapshot (car span) (at span 1) (at row 2))))
+                                                        (if capture
+                                                            (list source (list source (car capture) (at capture 1)))
+                                                            nil))
+                                                    nil))
+                                            nil))
+                                    nil))
+                            (catch condition failure nil))
+                        nil))
+                nil))
+        nil))
+
 (defn studio-debug-step-form (source index)
-    (let ((start (%timer-monotonic-ms)))
-        (let ((reply (funcall %studio-console-eval (car studio-debug-session) source)))
-            (let ((ok (car reply)) (elapsed (* 1000 (- (%timer-monotonic-ms) start))))
-                (let ((message (at reply 1)))
-                    (list ok (if ok message (text+ message (studio-debug-failure-location index)))
-                        elapsed))))))
+    (let ((start (%timer-monotonic-ms)) (root (car studio-debug-session)))
+        (let ((capture (studio-debug-step-capture source index)))
+            (let ((reply (if capture
+                             (funcall %studio-debug-direct-control root "definition" capture)
+                             (funcall %studio-console-eval root source))))
+                (let ((ok (car reply)) (elapsed (* 1000 (- (%timer-monotonic-ms) start))))
+                    (let ((message (at reply 1)))
+                        (list ok (if ok message (text+ message (studio-debug-failure-location index)))
+                            elapsed)))))))
 
 (defn studio-debug-expand-form (source)
     (cond

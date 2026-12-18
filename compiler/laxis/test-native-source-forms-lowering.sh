@@ -58,16 +58,27 @@ echo 'PASS: both native phase worker catalogues include the located helpers'
 cat >> compiler.lxs <<'LXS'
 (defn check-debug-definition-capture (path)
     (let ((forms (read (text+ "(" (read-text-file path) ")")))
-          (roots '(("%studio-workspace-capability" 12)))
-          (targets '((studio-debug-body-ranges-valid? 3 0 nil))))
+          (roots '(("%studio-workspace-capability" 12) ("studio-debug-origin" 11) ("studio-debug-session" 11) ("%studio-interpreter-clock-capability" 12)))
+          (targets '((studio-debug-body-ranges-valid? 3 0 nil)
+                     (studio-debug-definition-in-span 4 1 nil)
+                     (studio-debug-step-capture 2 3 nil)
+                     (studio-debug-failure-location 1 5 nil))))
         (let ((range-check (car (filter (fn (f) (eq? (at f 1) 'studio-debug-body-ranges-valid?)) forms)))
-              (capture (car (filter (fn (f) (eq? (at f 1) 'studio-debug-definition-capture)) forms))))
+              (in-span (car (filter (fn (f) (eq? (at f 1) 'studio-debug-definition-in-span)) forms)))
+              (capture (car (filter (fn (f) (eq? (at f 1) 'studio-debug-definition-capture)) forms)))
+              (step-capture (car (filter (fn (f) (eq? (at f 1) 'studio-debug-step-capture)) forms)))
+              (step (car (filter (fn (f) (eq? (at f 1) 'studio-debug-step-form)) forms))))
             (list true (text+
                 (arm64-boxed-linked-entry-with-state range-check 0 nil roots)
-                (arm64-boxed-linked-entry-with-state capture 1 targets roots))))))
+                (arm64-boxed-linked-entry-with-state in-span 1 targets roots)
+                (arm64-boxed-linked-entry-with-state capture 2 targets roots)
+                (arm64-boxed-linked-entry-with-state step-capture 3 targets roots)
+                (arm64-boxed-linked-entry-with-state step 4 targets roots))))))
 LXS
 "$bootstrap" call-task "$w/compiler.lxs" check-debug-definition-capture \
     "$root/android-runtime/studio_runtime_debug.lxs" > debug-capture.S
 grep -Fq 'bl laxis_reader_native_source_forms' debug-capture.S
 grep -Fq 'bl laxis_reader_native_structural_spans' debug-capture.S
-echo 'PASS: Debug definition capture lowers to both native original-buffer readers'
+grep -Fq 'laxis_circular_descriptor_debug_direct_control' debug-capture.S
+grep -Fq 'laxis_circular_descriptor_console_eval' debug-capture.S
+echo 'PASS: Debug definition capture and the stock fallback lower to their native entry points'

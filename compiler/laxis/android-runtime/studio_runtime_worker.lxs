@@ -165,10 +165,28 @@
     (studio-runtime-watch-key name
         (fn (key) (laxis-interpreter-debug-watch (car session) key))))
 
+; On a literal top-level definition the existing Debug root owns the
+; new procedure. The temporary controller never owns a paused body.
+(defn studio-runtime-debug-definition-session (runtime data)
+    (let ((read-output (at runtime 2)) (read-wiki (at runtime 3)))
+        (funcall (at runtime 1))
+        (try
+            (let ((debugger (laxis-interpreter-debug-open-frame (car runtime))))
+                (unwind-protect
+                    (let ((value (studio-runtime-debug-evaluate-capture debugger (car data) (at data 1))))
+                        (list true (text+ (funcall read-output) (%native-test-repr value))
+                            (funcall read-wiki)))
+                    (laxis-interpreter-debug-close debugger)))
+            (catch condition failure
+                (list false (studio-runtime-error-report (funcall read-output) failure) nil)))))
+
 ; Wrap the existing retained Debug root, never the ordinary Console session.
 (defn studio-runtime-debug-direct-control (session action data)
-    (if (eq? action "open")
-        (list (laxis-interpreter-debug-open-frame (car session)) session)
+    (cond
+        ((eq? action "open")
+            (list (laxis-interpreter-debug-open-frame (car session)) session))
+        ((eq? action "definition") (studio-runtime-debug-definition-session session data))
+        (else
         (let ((debugger (car session)) (runtime (at session 1)))
             (cond
                 ((eq? action "close") (laxis-interpreter-debug-close debugger))
@@ -196,7 +214,7 @@
                                         (list true (text+ (funcall read-output) (%native-test-repr value))))))
                             (catch condition failure
                                 (list false (studio-runtime-error-report (funcall read-output) failure))))))
-                (else (list false "Unknown direct debug action"))))))
+                (else (list false "Unknown direct debug action")))))))
 
 (defn studio-runtime-expand-session (session source)
     (try

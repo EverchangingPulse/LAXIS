@@ -56,7 +56,19 @@
                 (assert-equal 1 (studio-runtime-debug-evaluate-capture session source capture))
                 (assert-equal 10 debug-read-count)
                 (assert-equal 1 (laxis-interpreter-eval 'evaluated root))
-                (laxis-interpreter-debug-close session)))))
+                (laxis-interpreter-debug-close session)
+                ; Exercise the actual runtime-control entry on the retained
+                ; root; the temporary definition controller is not the pause.
+                (set debug-read-datum (at capture 1))
+                (let ((runtime (list root (fn () unit) (fn () "") (fn () "wiki"))))
+                    (let ((reply (studio-runtime-debug-direct-control runtime "definition" (list source capture))))
+                        (assert-equal true (car reply))
+                        (assert-equal "wiki" (at reply 2)))
+                    (let ((owner (studio-runtime-debug-direct-control runtime "open" nil)))
+                        (studio-runtime-debug-direct-control owner "enter" '(mark ()))
+                        (assert-equal '(19 21) (laxis-interpreter-debug-body-range (car owner)))
+                        (assert-equal '(true "42") (studio-runtime-debug-direct-control owner "resume" nil))
+                        (studio-runtime-debug-direct-control owner "close" nil)))))))
 
 (defn verify-studio-debug-direct-worker (unused)
     (verify-studio-debug-reader-handoff)
