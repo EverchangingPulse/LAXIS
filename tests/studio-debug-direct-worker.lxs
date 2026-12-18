@@ -8,11 +8,18 @@
         (laxis-interpreter-bind! root (quote +) +)
         (let ((runtime (list root (fn () (set resets (+ resets 1))) (fn () ""))))
             (laxis-interpreter-eval '(def executed 0) root)
+            (laxis-interpreter-eval '(def visible 99) root)
             (laxis-interpreter-eval
-                '(defn mark () (do (set executed (+ executed 1)) 42)) root)
+                '(defn mark (visible) (do (set executed (+ executed 1)) visible)) root)
             (let ((debugger (studio-runtime-debug-direct-control runtime "open" nil)))
                 (assert-equal '(true "Paused before function body: mark")
-                    (studio-runtime-debug-direct-control debugger "enter" '(mark nil)))
+                    (studio-runtime-debug-direct-control debugger "enter" '(mark (42))))
+                ; Native name decoding has its own ARM64 unit. Inspect the
+                ; actual paused frame created by this worker, with decoded keys.
+                (assert-equal '(true 42)
+                    (laxis-interpreter-debug-session-watch (car debugger) 'visible))
+                (assert-equal '(false "Unavailable in this frame")
+                    (laxis-interpreter-debug-session-watch (car debugger) 'executed))
                 (assert-equal 1 resets)
                 (assert-equal 0 (laxis-interpreter-eval 'executed root))
                 (assert-equal '(false "Unknown direct debug action")
@@ -24,4 +31,4 @@
                 (assert-equal 2 resets)
                 (assert-equal 1 (laxis-interpreter-eval 'executed root))
                 (studio-runtime-debug-direct-control debugger "close" nil))))
-    (list true "PASS: invalid worker ingress preserves the paused body and output"))
+    (list true "PASS: direct worker Watch is frame-local and invalid ingress preserves the pause"))
