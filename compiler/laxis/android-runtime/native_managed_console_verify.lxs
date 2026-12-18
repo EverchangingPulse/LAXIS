@@ -81,7 +81,7 @@
                             (if (= (cc_kind arena words left) 3)
                                 (= (cc_kind arena words right) 3) 0) 0)
                         (let ((operation (cc_field arena words tag 1)))
-                            (if (if (= operation 1) 1 (= operation 2)) operation 0))
+                            (if (if (< 0 operation) (< operation 4) 0) operation 0))
                         0))))
         0))
 

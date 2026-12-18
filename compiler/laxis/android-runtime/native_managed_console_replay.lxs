@@ -27,7 +27,10 @@
         (if (= tag 2)
             (managed_console_exact_mirror capture (managed_console_sub_code_begin)
                 (managed_console_sub_code_size))
-            0)))
+            (if (= tag 3)
+                (managed_console_exact_mirror capture (managed_console_mul_code_begin)
+                    (managed_console_mul_code_size))
+                0))))
 
 ; The replay guard is private to the immutable table and validates the
 ; one-shot frame prepared after both compiler and text verification.
@@ -50,8 +53,9 @@
                           (c (word_buffer_set frame 6 9 left))
                           (d (word_buffer_set frame 7 9 right)))
                         (if (= (+ (+ a b) (+ c d)) 0)
-                            (let ((ran (if (= tag 2) (managed_console_sub_enter_code frame)
-                                               (managed_console_enter_code frame))))
+                            (let ((ran (if (= tag 1) (managed_console_enter_code frame)
+                                           (if (= tag 2) (managed_console_sub_enter_code frame)
+                                               (if (= tag 3) (managed_console_mul_enter_code frame) -67)))))
                                 (if (if (= ran 0) (= (word_buffer_get frame 3 9) 2) 0)
                                     (word_buffer_get frame 8 9)
                                     (let ((why (word_buffer_get frame 4 9)))
@@ -77,8 +81,11 @@
 
 
 (defn managed_console_tag_authorized ((mask :i64) (tag :i64)) :i64
-    (if (= tag 1) (if (= mask 1) 1 (= mask 3))
-        (if (= tag 2) (if (= mask 2) 1 (= mask 3)) 0)))
+    (if (if (< 0 mask) (< mask 8) 0)
+        (if (= tag 1) (= (bit-and mask 1) 1)
+            (if (= tag 2) (= (bit-and mask 2) 2)
+                (if (= tag 3) (= (bit-and mask 4) 4) 0)))
+        0))
 
 ; Scratch holds operation, two verified operands and the nine-word frame.
 ; The mask is a capability signal from the owning interpreter frame, not
@@ -89,7 +96,7 @@
     (if (word_buffer_valid scratch 12)
         (let ((cleared (managed_console_clear_replay scratch 12 0)))
             (if (< cleared 0) cleared
-                (if (if (< 0 mask) (< mask 4) 0)
+                (if (if (< 0 mask) (< mask 8) 0)
                     (let ((verified (managed_verify_tagged_compile compiler capture name size scratch)))
                         (if (< verified 0) verified
                             (let ((tag (word_buffer_get scratch 0 12)))

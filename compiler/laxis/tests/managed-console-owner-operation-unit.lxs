@@ -13,12 +13,12 @@
             (if (= handle 5) 6 0))
         (if (= handle 1) 5
             (if (if (< 1 handle) (< handle 7) 0) (+ handle 5)
-                (if (= handle 7) (if (if (= arena 1) 1 (= arena 8)) 2 (if (= arena 2) 3 1))
+                (if (= handle 7) (if (if (= arena 1) 1 (= arena 8)) 2 (if (if (= arena 2) 1 (= arena 10)) 3 (if (= arena 11) 4 1)))
                     (if (= handle 8) 20
                         (if (= handle 9) -22
                             (if (= handle 10) 41
                                 (if (= handle 11) (if (= arena 9) 256
-                                    (if (if (= arena 6) 1 (= arena 8)) 99 42)) 0)))))))))
+                                    (if (if (= arena 6) 1 (= arena 8)) 99 (if (= arena 2) 43 42))) 0)))))))))
 
 (defn cc_count_list ((arena :i64) (words :i64) (handle :i64) (count :i64)) :i64
     (if (= arena 7) -1
@@ -42,7 +42,7 @@
 (defn managed_verify_private_services ((env :i64) (session :i64)
         (a :i64) (b :i64) (c :i64) (d :i64)) :i64 -1)
 (defn managed_capture_path ((capture :i64) (name :i64) (size :i64) (offset :i64)) :i64
-    (if (if (if (= capture 1) 1 (= capture 2)) (if (= name 99) (if (= size 1) (= offset 0) 0) 0) 0)
+    (if (if (if (= capture 1) 1 (if (= capture 2) 1 (= capture 4))) (if (= name 99) (if (= size 1) (= offset 0) 0) 0) 0)
         (let ((scratch (static_word_buffer 2)))
             (if (= (word_buffer_set scratch 0 2 97) 0) scratch 0))
         0))
@@ -52,11 +52,12 @@
         101
         (if (if (= size 2)
                 (if (= (literal_byte source 0) 41)
-                    (if (= (literal_byte source 1) 42) 1 (= (literal_byte source 1) 99)) 0) 0)
+                    (if (= (literal_byte source 1) 42) 1
+                        (if (= (literal_byte source 1) 99) 1 (= (literal_byte source 1) 43))) 0) 0)
             102 -1)))
 
 (defn managed_capture_source ((capture :i64)) :i64 (managed_capture_image capture))
-(defn managed_capture_source_size ((capture :i64)) :i64 (if (if (= capture 1) 1 (= capture 2)) 2 0))
+(defn managed_capture_source_size ((capture :i64)) :i64 (if (if (= capture 1) 1 (if (= capture 2) 1 (= capture 4))) 2 0))
 (defn managed_console_compiler ((env :i64) (source :i64) (size :i64)) :i64 -1)
 
 (defn managed_console_operation_compiler ((env :i64) (args :i64) (argc :i64)) :i64
@@ -84,7 +85,7 @@
 (defn managed_verify_unit_output_cases () :i64
     (if (< 0 (managed_verify_unit_case 0 1 1 0 1 20 -22)) 10
         (if (< 0 (managed_verify_unit_case 1 1 1 0 2 20 -22)) 11
-            (if (< 0 (managed_verify_unit_case 2 1 1 -66 11 22 33)) 12
+            (if (< 0 (managed_verify_unit_case 11 1 1 -66 11 22 33)) 12
                 (if (< 0 (managed_verify_unit_case 3 1 1 -66 11 22 33)) 13
                     (if (< 0 (managed_verify_unit_case 4 1 1 -66 11 22 33)) 14
                         (if (< 0 (managed_verify_unit_case 5 1 1 -66 11 22 33)) 15
@@ -124,6 +125,11 @@
 ; literal-byte lowering against these bounded native test buffers.
 (defn managed_console_code_size () :i64 1)
 (defn managed_console_sub_code_size () :i64 1)
+(defn managed_console_mul_code_size () :i64 1)
+
+(defn managed_console_mul_code_begin () :i64
+    (let ((mirror (static_word_buffer 1)))
+        (if (= (word_buffer_set mirror 0 1 43) 0) mirror 0)))
 
 (defn managed_console_code_begin () :i64
     (let ((mirror (static_word_buffer 1)))
@@ -149,6 +155,8 @@
 
 (defn managed_console_enter_code ((frame :i64)) :i64 (managed_verify_unit_enter frame 111))
 (defn managed_console_sub_enter_code ((frame :i64)) :i64 (managed_verify_unit_enter frame 222))
+
+(defn managed_console_mul_enter_code ((frame :i64)) :i64 (managed_verify_unit_enter frame 333))
 
 (defn managed_verify_unit_select_cases () :i64
     (if (= (managed_console_exact_tagged_code 1 1) 0) 30
@@ -184,6 +192,15 @@
                                             (if (= (managed_verify_unit_replay_case 0 1 1 3 111 2) 1) 50
                                                 (if (= (managed_verify_unit_replay_case 8 2 1 3 222 2) 1) 51 0)))))))))))))
 
+(defn managed_verify_unit_multiply_cases () :i64
+    (if (= (managed_verify_unit_replay_case 2 4 1 4 333 2) 1) 70
+        (if (= (managed_verify_unit_replay_case 2 4 1 7 333 2) 1) 71
+            (if (= (managed_verify_unit_replay_case 2 4 1 3 -67 0) 1) 72
+                (if (= (managed_verify_unit_replay_case 2 4 1 8 -67 0) 1) 73
+                    (if (= (managed_verify_unit_replay_case 10 4 1 4 -65 0) 1) 74
+                        (if (= (managed_verify_unit_replay_case 10 1 1 4 -66 0) 1) 75
+                            (if (= (managed_verify_unit_replay_case 11 1 1 7 -66 0) 1) 76 0))))))))
+
 (defn managed_publish_put ((out :i64) (index :i64) (value :i64)) :i64
     (word_buffer_set out index 2 value))
 
@@ -202,7 +219,7 @@
 (defn managed_publish_unit_cases () :i64
     (if (= (managed_publish_unit_case 0 1 2 41 42) 1) 60
         (if (= (managed_publish_unit_case 1 1 2 41 42) 1) 61
-            (if (= (managed_publish_unit_case 2 1 -66 11 22) 1) 62
+            (if (= (managed_publish_unit_case 2 1 2 41 43) 1) 62
                 (if (= (managed_publish_unit_case 4 1 -66 11 22) 1) 63
                     (if (= (managed_publish_unit_case 7 1 -66 11 22) 1) 64
                         (if (= (managed_publish_unit_case 9 1 -66 41 22) 1) 65
@@ -214,6 +231,9 @@
             (let ((selected (managed_verify_unit_select_cases)))
                 (if (= selected 0)
                     (let ((replayed (managed_verify_unit_replay_cases)))
-                        (if (= replayed 0) (managed_publish_unit_cases) replayed))
+                        (if (= replayed 0)
+                            (let ((multiplied (managed_verify_unit_multiply_cases)))
+                                (if (= multiplied 0) (managed_publish_unit_cases) multiplied))
+                            replayed))
                     selected))
             compiled)))

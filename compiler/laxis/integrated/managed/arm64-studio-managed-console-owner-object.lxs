@@ -20,6 +20,9 @@
       (managed_console_sub_code_begin 0 "laxis_managed_console_sub_code_begin")
       (managed_console_enter_code 1 "laxis_managed_console_enter_code")
       (managed_console_sub_enter_code 1 "laxis_managed_console_sub_enter_code")
+      (managed_console_mul_code_size 0 "laxis_managed_console_mul_code_size")
+      (managed_console_mul_code_begin 0 "laxis_managed_console_mul_code_begin")
+      (managed_console_mul_enter_code 1 "laxis_managed_console_mul_enter_code")
       (managed_console_box 2 "laxis_native_box_i64")
       (managed_verify_text 3 "laxis_native_startup_literal_text")
       (managed_capture_bytes 0 "laxis_reader_managed_capture_bytes")
@@ -54,6 +57,7 @@
             (arm64-managed-aot-add-frame
                 (read (text+ "(" (read-text-file (text+ root "/native_managed_aot_frame.lxs")) "\n)")))
             (at (emit-managed-console-prelinked-code nil) 1)
+            (managed-console-prelinked-multiply)
             ".text\n.p2align 2\nlaxis_managed_publish_put:\n"
             "    strb w2,[x0,x1]\n    mov x0,#0\n    ret\n"
             "laxis_managed_publish_dot:\n    adrp x0,.Lmanaged_publish_dot\n    add x0,x0,:lo12:.Lmanaged_publish_dot\n    ret\n"
