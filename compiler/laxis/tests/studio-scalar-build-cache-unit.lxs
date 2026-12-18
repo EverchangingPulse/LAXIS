@@ -56,4 +56,16 @@
         (assert-equal (list 4 4 3) (list fixture-matches fixture-compiles fixture-writes))
         (set fixture-source "new source")
         (assert-equal 'cached (at (studio-asm-file-record fixture-path fixture-files false 'Debug) 3))
-        (list true "PASS: scalar Build cache validates current source and artifact bytes")))
+        ; A Debug and a Release key can both be retained for the same file.
+        ; Reusing either still requires comparing the actual saved artifact.
+        (assert-equal 3 (length (studio-asm-file-record fixture-path fixture-files false 'Release)))
+        (assert-equal 'cached (at (studio-asm-file-record fixture-path fixture-files false 'Debug) 3))
+        (assert-equal 'cached (at (studio-asm-file-record fixture-path fixture-files false 'Release) 3))
+        (assert-equal (list 7 5 4) (list fixture-matches fixture-compiles fixture-writes))
+        ; Cache keys do not override the single output path: another profile
+        ; (or an external write) can still make the bytes fail comparison.
+        (set fixture-output "different-profile artifact")
+        (assert-equal 3 (length (studio-asm-file-record fixture-path fixture-files false 'Debug)))
+        (assert-equal "native:new source" fixture-output)
+        (assert-equal (list 8 6 5) (list fixture-matches fixture-compiles fixture-writes))
+        (list true "PASS: scalar Build cache validates current source, artifact bytes and profiles")))

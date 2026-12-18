@@ -33,11 +33,14 @@
                         (studio-asm-source-next source spans 1 nil))))
             (list false (text+ "Invalid or unsupported source form at byte " (at scanned 1))))))
 
+(defn studio-asm-cache-key? (path chosen row)
+    (if (eq? path (car row)) (eq? chosen (at row 1)) false))
+
 (defn studio-asm-cache-find (path source chosen items)
     (if (null? items) nil
         (let ((row (car items)))
-            (if (if (eq? path (car row)) (if (eq? chosen (at row 1))
-                    (eq? source (at row 2)) false) false)
+            (if (if (studio-asm-cache-key? path chosen row)
+                    (eq? source (at row 2)) false)
                 row (studio-asm-cache-find path source chosen (cdr items))))))
 
 (defn studio-asm-cache-tail (items room chosen)
@@ -45,10 +48,11 @@
         (studio-asm-cache-tail (cdr items) (- room 1) (cons (car items) chosen))))
 
 (defn studio-asm-cache-store (path source assembly chosen)
-    (let ((rest (filter (fn (row) (not (eq? (car row) path))) studio-asm-cache)))
-        (set studio-asm-cache
-            (if (if (< 8192 (text-length source)) false (not (< 8192 (text-length assembly))))
-                (cons (list path chosen source assembly) (studio-asm-cache-tail rest 11 nil)) rest))))
+    (if (if (< 8192 (text-length source)) false (not (< 8192 (text-length assembly))))
+        (let ((rest (filter (fn (row) (not (studio-asm-cache-key? path chosen row))) studio-asm-cache)))
+            (set studio-asm-cache
+                (cons (list path chosen source assembly) (studio-asm-cache-tail rest 11 nil))))
+        studio-asm-cache))
 
 (defn studio-asm-file-record (path files force chosen)
     (if (if (member? path files) (text-suffix? path ".lxs") false)
