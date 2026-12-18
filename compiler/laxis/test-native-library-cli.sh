@@ -1243,11 +1243,12 @@ if [[ ${1:-} == --verify-native-activation-transaction-unit ]]; then
     "$llvm/aarch64-linux-android26-clang" -static -Wl,--no-undefined,-z,max-page-size=16384 \
         -x assembler "$work/activation.lxd" "$work/storage.lxd" \
         "$root/android-runtime/runtime-bindings-generated.S" "$root/standalone-runtime/value-arena.S" \
+        "$root/android-runtime/linked-calls-generated.S" "$root/android-runtime/linked-function-slots.S" \
         "$root/standalone-proof/bionic-test-tls.S" -o "$work/storage.lxc"
     code=0
     timeout 12 "$qemu" "$work/storage.lxc" || code=$?
     if (( code != 0 )); then echo "FAIL: native activation storage unit (exit $code)" >&2; exit "$code"; fi
-    echo 'PASS: real native activation rollback restores committed bindings and arena counters'
+    echo 'PASS: real native activation rollback restores bindings and arena counters; activated primitive alias executes'
     exit 0
 fi
 if [[ ${1:-} == --verify-closed-library-activation ]]; then
