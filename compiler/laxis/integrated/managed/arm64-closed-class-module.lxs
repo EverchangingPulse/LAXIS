@@ -211,8 +211,14 @@
                 "Closed method specializer or receiver is invalid")
             (if (arm64-class-module-form? body 'let 3)
                 (let ((bindings (at body 1)) (reader (if (null? policy) nil (car policy))))
-                    (arm64-require (if (list? bindings) (= (length bindings) (length slots)) false)
-                        "Closed class method must bind each slot exactly once")
+                    (arm64-require
+                        (if (list? bindings)
+                            (if (null? policy)
+                                (= (length bindings) (length slots))
+                                (not (< (length slots) (length bindings))))
+                            false)
+                        (if (null? policy) "Closed class method must bind each slot exactly once"
+                            "Closed method slot bindings exceed its declared slots"))
                     (let ((checked (map (fn (binding) (arm64-class-module-method-slot binding receiver slots reader)) bindings)))
                         (arm64-require (arm64-class-module-names? (map car checked) (cons receiver reserved))
                             "Closed method slot bindings are duplicate or shadow a module name")

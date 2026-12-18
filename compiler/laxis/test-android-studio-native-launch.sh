@@ -82,6 +82,7 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
     if [[ $1 == --compiled-class-read-policy ]]; then
         class_run emit-class-module-result-read 142
         class_run emit-class-module-direct-body 142
+        class_run emit-class-module-partial-bindings 142
     elif [[ $1 == --compiled-class-write-policy ]]; then
         "$bootstrap" call-task "$work/compiler.lxs" class-module-write-policy-imports
         class_run emit-class-module-nested-write-policy 244

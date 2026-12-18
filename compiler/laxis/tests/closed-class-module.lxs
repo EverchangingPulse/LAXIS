@@ -75,6 +75,14 @@
 (defn emit-class-module-direct-body ()
   (list true (arm64-class-module-assembly (class-module-direct-body-fixture))))
 
+(defn class-module-partial-bindings-fixture ()
+  (with-at (class-module-read-policy-fixture) 2
+    '(defmethod sum-two ((receiver sum-input))
+       (let ((x (slot receiver 'x))) (+ x (raw-slot receiver 'y))))))
+
+(defn emit-class-module-partial-bindings ()
+  (list true (arm64-class-module-assembly (class-module-partial-bindings-fixture))))
+
 (defn class-module-read-policy-checks ()
   (let ((forms (class-module-read-policy-fixture)))
     (let ((method (car (arm64-class-module-plan forms))))
@@ -110,6 +118,28 @@
                             (unknown-call receiver))))
         (class-module-must-refuse
           (with-at direct 2 (list 'defmethod 'sum-two '((receiver sum-input)) invalid)))))
+    (let ((partial (class-module-partial-bindings-fixture)))
+      (assert-equal
+        '(let ((x (let ((value (raw-slot receiver 'x))) (+ value 100))))
+           (+ x (raw-slot receiver 'y)))
+        (at (at (car (arm64-class-module-plan partial)) 3) 2))
+      (class-module-must-refuse
+        (with-at partial 2
+          '(defmethod sum-two ((receiver sum-input))
+             (let ((x (raw-slot receiver 'x)) (x (raw-slot receiver 'x))) x))))
+      (let ((write (with-at partial 2
+                     '(defmethod sum-two ((receiver sum-input))
+                        (let ((x (slot receiver 'x))) (set-slot receiver 'y x))))))
+        (assert-equal
+          '(let ((x (let ((value (raw-slot receiver 'x))) (+ value 100))))
+             (raw-set-slot receiver 'y x))
+          (at (at (car (arm64-class-module-plan write)) 3) 2)))
+      (assert-equal true (try
+        (do (arm64-class-module-method-body
+              '(defmethod sum-two ((receiver sum-input)) (let ((x (raw-slot receiver 'x))) x))
+              'sum-input 'sum-two '(x y) nil nil)
+            false)
+        (catch error failure true))))
     (list true "PASS: sealed read policy in bindings and return expressions, raw-slot bypass, and invalid slot refusals")))
 
 (defn emit-class-module-read-policy ()
