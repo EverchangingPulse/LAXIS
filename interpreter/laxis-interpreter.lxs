@@ -2,8 +2,8 @@
 ; explicitly registered value primitives, never evaluation of a guest form.
 
 (def %li-procedure (class '%li-procedure nil '(frame parameters result body replacement hot-count hot-code)))
-(def %li-transformer (class '%li-transformer nil '(frame fixed rest body syntax-scope)))
-(def %li-symbol-macro (class '%li-symbol-macro nil '(expansion)))
+(def %li-transformer (class '%li-transformer nil '(frame fixed rest body syntax-scope definition-span)))
+(def %li-symbol-macro (class '%li-symbol-macro nil '(expansion definition-span)))
 (def %li-operative (class '%li-operative nil '(transformer caller-name)))
 (def %li-caller-evaluator (class '%li-caller-evaluator nil '(frame)))
 (def %li-forwarder (class '%li-forwarder nil '(spread)))
@@ -1719,7 +1719,7 @@
           (%li-iterations (cdr values) name clauses body frame updated)))))
 
 (defn %li-new-transformer (frame fixed rest body)
-  (let ((transformer (new %li-transformer frame fixed rest body nil)))
+  (let ((transformer (new %li-transformer frame fixed rest body nil nil)))
     (%li-capture-frame frame)
     transformer))
 
@@ -1870,16 +1870,18 @@
               false)
           (eq? left right))))
 
-(defn %li-record-compiler-origin (frame depth kind name)
+(defn %li-record-compiler-origin (frame depth kind name transformer)
   (if (null? depth) unit
       (let ((log (raw-slot (%li-phase-space frame) 'compiler-origin-log)))
         (if (null? log) unit
             (let ((entries (raw-slot log 'value)))
               (cond
                   ((< (car entries) 128)
-                    (raw-set-slot log 'value
-                        (cons (+ 1 (car entries))
-                              (cons (list kind depth (%li-identifier-key name)) (cdr entries)))))
+                    (let ((span (raw-slot transformer 'definition-span))
+                          (step (list kind depth (%li-identifier-key name))))
+                      (raw-set-slot log 'value
+                          (cons (+ 1 (car entries))
+                                (cons (if span (append step (list span)) step) (cdr entries))))))
                   ((= (car entries) 128)
                     (raw-set-slot log 'value (cons 129 (cdr entries))))
                   (else unit)))))))
@@ -1892,7 +1894,7 @@
             (let ((candidate (%li-expand transformer (cdr form) frame)))
               (if (if (eq? candidate ':keep-original) true
                       (%li-compiler-syntax=? candidate form 0))
-                  form (do (%li-record-compiler-origin frame depth 'compiler-macro (car form)) candidate)))
+                  form (do (%li-record-compiler-origin frame depth 'compiler-macro (car form) transformer) candidate)))
             form))
       form))
 
@@ -1958,7 +1960,8 @@
                       ((eq? kind 'symbol) form)
                       ((eq? kind 'alias) (at form 1))
                       ((eq? kind 'setter) (car (at form 1)))
-                      (else (car form))))))
+                      (else (car form)))
+                    (at task 1))))
             (if once? expanded (%li-expand-head expanded frame (- limit 1) false compiler-depth)))))))
 
 (defn %li-expand-forms (forms frame depth)
@@ -2522,7 +2525,7 @@
       ((eq? operator 'import-phase) (%li-import-phase args frame))
       ((eq? operator 'defsymbol)
         (%li-arity args 2)
-        (%li-frame-access frame 'define (%li-name (car args)) (new %li-symbol-macro (at args 1))))
+        (%li-frame-access frame 'define (%li-name (car args)) (new %li-symbol-macro (at args 1) nil)))
       ((eq? operator 'defcompiler-macro) (%li-define-compiler-macro args frame))
       ((eq? operator 'defsetter)
         (%li-minimum args 3)

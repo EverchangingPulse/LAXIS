@@ -20,7 +20,7 @@
       (cond
         ((= (length rows) 3)
           (assert-equal '(56 65 (bump 40)) (at rows 1))
-          (list true (list (list path 56 65 '(+ 40 2) '((call 0 bump)) false)
+          (list true (list (list path 56 65 '(+ 40 2) '((call 0 bump (definition-span "src/é.lxs" 5 55))) false)
                            (list path 66 112 '(throw (condition :error "guest must not run")) nil false)) 1))
         ((eq? (car (at (car rows) 2)) 'defmacro) '(true nil 1))
         (else (list true (list (append (cons path (car rows)) (list nil false))) 0))))))
@@ -33,7 +33,7 @@
 (defn studio-macro-origin-fixture (unused)
   (let ((result (host-meta-inspect "origins" "src/é.lxs" "local macro")))
     (assert-equal true (car result))
-    (assert-equal '(((+ 40 2) (source-span "src/é.lxs" 56 65) (expansion-steps ((call 0 bump)) false))
+    (assert-equal '(((+ 40 2) (source-span "src/é.lxs" 56 65) (expansion-steps ((call 0 bump (definition-span "src/é.lxs" 5 55))) false))
                     ((throw (condition :error "guest must not run"))
                      (source-span "src/é.lxs" 66 112)))
       (read (text+ "(" (at result 1) ")"))))

@@ -20,7 +20,17 @@
         (let ((head (if (cons? form) (car form) nil)))
             (cond
                 ((lx-phase-directive? head)
-                    (do (laxis-interpreter-eval form frame) (list true nil)))
+                    (let ((installed (laxis-interpreter-eval form frame)))
+                        ; The returned object is the exact definition installed by
+                        ; this directive. Never attribute a compile-time sequence's
+                        ; arbitrary result, or invent a nested declaration range.
+                        (if (if (cons? (cdr expansion))
+                                (%li-expansion-name? head
+                                    '(defmacro defcompiler-macro defsymbol defsetter)) false)
+                            (raw-set-slot installed 'definition-span
+                                (list 'definition-span path start end))
+                            unit)
+                        (list true nil)))
                 ((%li-expansion-name? head '(defreader defphase-module import-phase))
                     (list false
                         (text+ path ":" start ": Reader and module phase installation is not wired")))

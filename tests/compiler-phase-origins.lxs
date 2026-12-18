@@ -7,7 +7,8 @@
                            (69 85 (quote (outer 8)))
                            (86 91 42))))))
         (assert-equal
-            '(true (("main.lxs" 51 68 (+ 1 (+ 39 2)) ((call 1 outer) (call 1 inner)) false)
+            '(true (("main.lxs" 51 68 (+ 1 (+ 39 2)) ((call 1 outer (definition-span "main.lxs" 26 50))
+                         (call 1 inner (definition-span "main.lxs" 0 25))) false)
                     ("main.lxs" 69 85 (quote (outer 8)) nil false)
                     ("main.lxs" 86 91 42 nil false)) 2)
             (laxis-compiler-expand-source-origins sources 1000))
@@ -32,12 +33,12 @@
             (let ((rows (at out 1)))
                 (assert-equal '(128 false) (list (length (at (at rows 0) 4)) (at (at rows 0) 5)))
                 (assert-equal '(128 true) (list (length (at (at rows 1) 4)) (at (at rows 1) 5)))
-                (assert-equal '(("stress.lxs" 52 63 42 ((call 0 forty-two)) false)) (cdr (cdr rows))))))
+                (assert-equal '(("stress.lxs" 52 63 42 ((call 0 forty-two (definition-span "stress.lxs" 0 24))) false)) (cdr (cdr rows))))))
     (let ((out (laxis-compiler-expand-source-origins
                  '(("macro.lxs" ((0 11 (defmacro small () 7))
                                   (12 41 (defmacro outer () (do (macroexpand-all '(small)) 42)))
                                   (42 49 (outer))))) 1000)))
-        (assert-equal '(true (("macro.lxs" 42 49 42 ((call 0 outer)) false)) 2) out))
+        (assert-equal '(true (("macro.lxs" 42 49 42 ((call 0 outer (definition-span "macro.lxs" 12 41))) false)) 2) out))
     (list true "PASS: exact 128 limit, truncation flag, reset per form, internal queries not traced"))
 
 (defn compiler-phase-origin-range-order (unused)
@@ -54,3 +55,41 @@
                               ("second.lxs" 0 6 3 nil false)) 0)
             (laxis-compiler-expand-source-origins separate 1000)))
     (list true "PASS: ordered non-overlapping ranges reset for each source"))
+
+(defn compiler-phase-origin-definition-identity (unused)
+    (let ((sources
+            '(("defs.lxs" ((0 49 (defmacro bump (x) (quasiquote (+ (unquote x) 1))))))
+              ("use.lxs" ((10 19 (bump 40))
+                          (20 69 (defmacro bump (x) (quasiquote (+ (unquote x) 2))))
+                          (70 79 (bump 40))
+                          (80 115 (compile-time (defmacro generated () 7)))
+                          (116 127 (generated)))))))
+        (assert-equal
+            '(true (("use.lxs" 10 19 (+ 40 1)
+                      ((call 0 bump (definition-span "defs.lxs" 0 49))) false)
+                    ("use.lxs" 70 79 (+ 40 2)
+                      ((call 0 bump (definition-span "use.lxs" 20 69))) false)
+                    ("use.lxs" 116 127 7 ((call 0 generated)) false)) 3)
+            (laxis-compiler-expand-source-origins sources 1000)))
+    (list true "PASS: exact macro definition identity across files, redefinition, and unlocated phase definitions"))
+
+(defn compiler-phase-origin-directive-kinds (unused)
+    (let ((out (laxis-compiler-expand-source-origins
+        '(("kinds.lxs" ((0 23 (defsymbol alias value))
+                       (24 29 alias)
+                       (30 43 (set alias 9))
+                       (44 90 (defsetter place (p v) (list 'put p v)))
+                       (91 110 (set (place a) 9))
+                       (111 177 (defcompiler-macro step (x) (list '+ x 2)))
+                       (178 188 (step 40))))) 1000)))
+        (assert-equal
+          '(true (("kinds.lxs" 24 29 value
+                    ((symbol 0 alias (definition-span "kinds.lxs" 0 23))) false)
+                  ("kinds.lxs" 30 43 (set value 9)
+                    ((alias 0 alias (definition-span "kinds.lxs" 0 23))) false)
+                  ("kinds.lxs" 91 110 (put a 9)
+                    ((setter 0 place (definition-span "kinds.lxs" 44 90))) false)
+                  ("kinds.lxs" 178 188 (+ 40 2)
+                    ((compiler-macro 0 step (definition-span "kinds.lxs" 111 177))) false)) 3)
+          out))
+    (list true "PASS: symbol macros, assignment aliases, setters, and compiler macros retain definition ranges"))
