@@ -5170,6 +5170,27 @@ ASM
             "$part" "$part" "$part" "$part" >> "$pending"
     done
 fi
+# Append the build-owned collection entry only to the rooted Console profile.
+# Its private labels live outside the stock compiler's allocation lanes.
+if [[ $retained_console_roots == true ]]; then
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
+            standalone-reader-backend closed-source-units closed-library-set closed-callbacks closed-startup \
+            closed-boxed-startup boxed-gc-lowering boxed-gc-profile boxed-gc-root-plan studio-retained-heap-collector; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat <<'LXS'
+(defn emit-retained-heap-companion (rooted request)
+    (list true
+        (arm64-studio-retained-heap-collector
+            (read (text+ "(" (read-text-file rooted) "\n" (read-text-file request) "\n)")))))
+LXS
+    } > "$work/retained-heap-compiler.lxs"
+    "$bootstrap" call-task "$work/retained-heap-compiler.lxs" emit-retained-heap-companion \
+        "$root/android-runtime/native_heap_collect_rooted.lxs" \
+        "$root/android-runtime/native_heap_collect_request.lxs" >> "$pending"
+fi
 # Android Clang consumes the production seed directly as assembly. Reject
 # preprocessor directives (including digraph/trigraph spellings), C block
 # comments and line splices that could hide them, and assembler file inputs.
