@@ -83,6 +83,16 @@
 (defn emit-class-module-partial-bindings ()
   (list true (arm64-class-module-assembly (class-module-partial-bindings-fixture))))
 
+(defn class-module-conditional-result-fixture ()
+  (with-at (class-module-read-policy-fixture) 2
+    '(defmethod sum-two ((receiver sum-input))
+       (let ((x (slot receiver 'x)))
+         (+ (if (> x 100) x (set-slot receiver 'y 0))
+            (raw-slot receiver 'y))))))
+
+(defn emit-class-module-conditional-result ()
+  (list true (arm64-class-module-assembly (class-module-conditional-result-fixture))))
+
 (defn class-module-read-policy-checks ()
   (let ((forms (class-module-read-policy-fixture)))
     (let ((method (car (arm64-class-module-plan forms))))
@@ -140,6 +150,19 @@
               'sum-input 'sum-two '(x y) nil nil)
             false)
         (catch error failure true))))
+    (let ((conditional (class-module-conditional-result-fixture)))
+      (assert-equal
+        '(let ((x (let ((value (raw-slot receiver 'x))) (+ value 100))))
+           (+ (if (> x 100) x (raw-set-slot receiver 'y 0))
+              (raw-slot receiver 'y)))
+        (at (at (car (arm64-class-module-plan conditional)) 3) 2))
+      (class-module-must-refuse
+        (with-at conditional 2
+          '(defmethod sum-two ((receiver sum-input))
+             (if true 1 (slot receiver 'missing)))))
+      (class-module-must-refuse
+        (with-at conditional 2
+          '(defmethod sum-two ((receiver sum-input)) (if true 1)))))
     (list true "PASS: sealed read policy in bindings and return expressions, raw-slot bypass, and invalid slot refusals")))
 
 (defn emit-class-module-read-policy ()

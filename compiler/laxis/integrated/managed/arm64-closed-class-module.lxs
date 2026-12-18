@@ -156,6 +156,12 @@
 (defn arm64-class-module-method-result (form locals receiver slots policy depth)
     (arm64-require (< depth 33) "Closed method result depth limit")
     (cond
+        ((arm64-class-module-form? form 'if 4)
+            (arm64-require (not (null? policy)) "Conditional closed method requires a sealed executable")
+            (list 'if
+                (arm64-class-module-method-result (at form 1) locals receiver slots policy (+ depth 1))
+                (arm64-class-module-method-result (at form 2) locals receiver slots policy (+ depth 1))
+                (arm64-class-module-method-result (at form 3) locals receiver slots policy (+ depth 1))))
         ((arm64-class-module-form? form 'raw-slot 3)
             (list 'raw-slot receiver (arm64-class-module-slot-key form receiver slots)))
         ((arm64-class-module-form? form 'slot 3)
