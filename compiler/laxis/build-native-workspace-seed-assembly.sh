@@ -342,7 +342,8 @@ if [[ ${1:-} == --project-compile-only-compiler || ${1:-} == --project-named-com
             envelope="($(cat -- "$runtime"/native_project_named_{forward_frame,run}.lxs))"
         elif [[ $1 == --project-linked-build-stage ]]; then
             cat -- "$runtime/native_project_linked_catalogue_child.lxs" \
-                 "$runtime/native_project_linked_build_stage.lxs" >> "$work/stage.lxs"
+                 "$runtime/native_project_linked_build_stage.lxs" \
+                 "$runtime/native_project_linked_build_boxed.lxs" >> "$work/stage.lxs"
             task=emit-project-linked-build-native
         else
             cat -- "$runtime"/native_managed_aot_{action,set}.lxs \

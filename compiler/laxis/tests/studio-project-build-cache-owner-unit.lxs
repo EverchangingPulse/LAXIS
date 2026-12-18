@@ -172,3 +172,48 @@
             (studio-project-linked-build-session) "app.lxp" stable false))
         (assert-equal 5 cache-owner-compile-count))
     (list true "PASS: linked-build session reuses same-project data, and resets on switch or retirement"))
+
+; The fixed linked-stage adapter must receive the original root and the
+; entire immutable capture, including freshness rows. A changed snapshot
+; after compilation must suppress publication and cache promotion.
+(def captured-linked-callback-count 0)
+(def captured-linked-callback-root nil)
+(def captured-linked-callback-capture nil)
+(def captured-linked-octets '(76 65 88 65 79 84 50 10 1 0 0 0 0))
+(defn captured-linked-call (session root reads force?)
+    (set cache-owner-reads reads)
+    (session 'build root force?))
+
+(defn verify-studio-project-captured-linked-owner (unused)
+    (set captured-linked-callback-count 0)
+    (set captured-linked-callback-root nil)
+    (set captured-linked-callback-capture nil)
+    (let ((stable (list cache-owner-capture cache-owner-capture))
+          (session (studio-project-native-linked-build-session-captured
+              (fn (root capture)
+                  (set captured-linked-callback-count (+ captured-linked-callback-count 1))
+                  (set captured-linked-callback-root root)
+                  (set captured-linked-callback-capture capture)
+                  captured-linked-octets))))
+        (let ((cold (captured-linked-call session "app.lxp" stable false)))
+            (assert-equal (list true captured-linked-octets false) cold)
+            (assert-equal "app.lxp" captured-linked-callback-root)
+            (assert-equal cache-owner-capture captured-linked-callback-capture)
+            (assert-equal 1 captured-linked-callback-count)
+            (assert-equal '(false nil false)
+                (captured-linked-call session "app.lxp"
+                    (list cache-owner-capture cache-owner-edited) true))
+            (assert-equal (list true captured-linked-octets true)
+                (captured-linked-call session "app.lxp" stable false))
+            (assert-equal 2 captured-linked-callback-count)
+            ; The second read changes exact saved freshness after callback.
+            (assert-equal '(false nil false)
+                (captured-linked-call session "other.lxp"
+                    (list cache-owner-capture cache-owner-edited) false))
+            (assert-equal 3 captured-linked-callback-count)
+            ; A malformed data result is rejected before cache promotion.
+            (let ((bad-session (studio-project-native-linked-build-session-captured
+                    (fn (root capture generation) '(76 65 88)))))
+                (assert-equal '(false nil false)
+                    (captured-linked-call bad-session "bad.lxp" stable false)))))
+    (list true "PASS: captured linked owner forwards exact root/freshness and refuses stale or malformed output"))

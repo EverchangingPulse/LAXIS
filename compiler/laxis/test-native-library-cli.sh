@@ -1196,6 +1196,7 @@ if [[ ${1:-} == --verify-studio-project-build-cache ]]; then
     "$bootstrap" call-task "$work/owner.lxs" verify-studio-project-cache-producer ""
     "$bootstrap" call-task "$work/owner.lxs" verify-studio-project-owned-build ""
     "$bootstrap" call-task "$work/owner.lxs" verify-studio-project-linked-session ""
+    "$bootstrap" call-task "$work/owner.lxs" verify-studio-project-captured-linked-owner ""
     {
         while IFS= read -r unit; do
             cat -- "$root/integrated/${unit%.lxc}.lxs"
@@ -1225,8 +1226,9 @@ if [[ ${1:-} == --verify-studio-linked-build-menu ]]; then
     "$bootstrap" call-task "$work/fixture.lxs" studio-linked-build-menu-unit no
     exit 0
 fi
-if [[ ${1:-} == --verify-project-linked-child-unit || ${1:-} == --verify-project-linked-stage-unit ]]; then
-    (( $# == 4 )) || { echo 'Usage: --verify-project-linked-{child,stage}-unit LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
+if [[ ${1:-} == --verify-project-linked-child-unit || ${1:-} == --verify-project-linked-stage-unit ||
+      ${1:-} == --verify-project-linked-boxed-unit ]]; then
+    (( $# == 4 )) || { echo 'Usage: --verify-project-linked-{child,stage,boxed}-unit LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)
     bootstrap=$(realpath -- "$2")
     llvm=$(realpath -- "$3")
@@ -1240,31 +1242,44 @@ if [[ ${1:-} == --verify-project-linked-child-unit || ${1:-} == --verify-project
     main=linked_${variant}_unit_main
     component=native_project_linked_catalogue_child
     [[ $variant != stage ]] || component=native_project_linked_build_stage
+    [[ $variant != boxed ]] || component=native_project_linked_build_boxed
+    extra=()
+    [[ $variant != boxed ]] || extra=("$root/standalone-runtime/value-arena.S")
     {
         for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
             closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
             cat -- "$managed/arm64-$unit.lxs"; printf '\n'
         done
         cat <<'LXS'
-(defn emit-linked-unit (path main)
+(defn emit-linked-unit (path main boxed)
     (list true (text+
         (arm64-standalone-reader-unit
             (read (text+ "(" (read-text-file path) "\n)"))
-            '((native_buffer_capability 0 "")))
+            (append '((native_buffer_capability 0 ""))
+                (if (eq? boxed "boxed")
+                    '((pco_cons 3 "laxis_arena_cons") (pco_scalar 3 "laxis_arena_scalar")
+                      (pco_car 2 "laxis_arena_car") (pco_cdr 2 "laxis_arena_cdr")
+                      (pco_payload 2 "laxis_arena_scalar_payload"))
+                    nil)))
+        ; Unused text-related branches in the assembly arena reference the
+        ; C ABI memmove. These tests fail if it is ever reached.
+        (if (eq? boxed "boxed") ".text\n.global memmove\nmemmove:\n    brk #0\n" "")
         ".text\n.global _start\n_start:\n"
         "    bl laxis_reader_" main "\n    mov x8,#93\n    svc #0\n")))
 LXS
     } > "$work/emitter.lxs"
     cat "$root/android-runtime/$component.lxs" \
         "$root/tests/$fixture.lxs" > "$work/fixture.lxs"
-    "$bootstrap" call-task "$work/emitter.lxs" emit-linked-unit "$work/fixture.lxs" "$main" > "$work/fixture.lxd"
+    "$bootstrap" call-task "$work/emitter.lxs" emit-linked-unit "$work/fixture.lxs" "$main" "$variant" > "$work/fixture.lxd"
     "$llvm/aarch64-linux-android26-clang" -nostdlib -static -Wl,--no-undefined \
-        -x assembler "$work/fixture.lxd" -o "$work/fixture.lxc"
+        -x assembler "$work/fixture.lxd" "${extra[@]}" -o "$work/fixture.lxc"
     code=0
     timeout 12 "$qemu" "$work/fixture.lxc" || code=$?
     if (( code != 0 )); then echo "FAIL: Linked Build $variant (exit $code)" >&2; exit "$code"; fi
     if [[ $variant == stage ]]; then
         echo 'PASS: Linked Build fails closed on compiler, stale lease, cleanup and sink rejection'
+    elif [[ $variant == boxed ]]; then
+        echo 'PASS: Linked Build boxes exact octets and rolls back incomplete output'
     else
         echo 'PASS: Linked Build child forwards only copied inputs and closes on success or failure'
     fi

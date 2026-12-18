@@ -1,0 +1,51 @@
+; The transport double publishes one byte list with a repeated value. The
+; actual runtime scalar/cons operations allocate the resulting boxed list.
+(defn circular_session_arena ((owner :i64)) :i64 (+ owner 8))
+(defn circular_session_words ((arena :i64)) :i64 36)
+(defn cc_arena_ok ((arena :i64) (words :i64)) :i64
+    (if (= words 36) (= (word_buffer_get arena 1 words) 8) 0))
+(defn project_profile_linked_build_entry ((owner :i64) (args :i64) (arity :i64)
+                                          (sink :i64)) :i64
+    (let ((mode (word_buffer_get owner 0 1)))
+        (if (if (= args owner) (= arity 2) 0)
+            (if (= mode 1) -52
+                (let ((bytes (word_buffer_get sink 0 3)))
+                    (let ((written (word_buffer_set bytes 0 1 591750947)))
+                        (word_buffer_set sink 2 3 (if (= mode 2) 16385 4)))))
+            -51)))
+
+; 591750947 = 0x23456723. Verify the exact little-endian result,
+; actual i64 handles, proper termination, and reuse of the repeated octet.
+(defn linked_boxed_unit_exact ((arena :i64) (result_list :i64)) :i64
+    (let ((first (pco_car arena result_list)) (rest (pco_cdr arena result_list)))
+        (let ((next (pco_car arena rest)) (third (pco_cdr arena rest)))
+            (let ((third_item (pco_car arena third)) (last (pco_cdr arena third)))
+                (if (if (= (pco_payload arena first) 35)
+                        (if (= (pco_payload arena next) 103)
+                            (if (= (pco_payload arena third_item) 69)
+                                (if (= first (pco_car arena last))
+                                    (= (pco_cdr arena last) 0) 0) 0) 0) 0)
+                    1 0)))))
+
+(defn linked_boxed_unit_main () :i64
+    (let ((owner (static_word_buffer 37)) (scratch (static_word_buffer 2307)))
+        (let ((arena (circular_session_arena owner)))
+            (let ((limit (word_buffer_set arena 1 36 8)))
+                (let ((result_list (project_linked_boxed_result owner owner 2 scratch)))
+                    (if (if (= (word_buffer_get arena 0 36) 7)
+                            (= (linked_boxed_unit_exact arena result_list) 1) 0)
+                        (let ((before (word_buffer_set arena 0 36 3)))
+                            ; 5 free words admit the size check but cannot
+                            ; fit 4 pairs + 3 scalars. No partial suffix.
+                            (if (if (= (project_linked_boxed_result owner owner 2 scratch) -53)
+                                    (= (word_buffer_get arena 0 36) 3) 0)
+                                (let ((reject (word_buffer_set owner 0 1 1)))
+                                    (if (if (= (project_linked_boxed_result owner owner 2 scratch) -52)
+                                            (= (word_buffer_get arena 0 36) 3) 0)
+                                        (let ((oversize (word_buffer_set owner 0 1 2)))
+                                            (if (if (= (project_linked_boxed_result owner owner 2 scratch) -52)
+                                                    (= (word_buffer_get arena 0 36) 3) 0)
+                                                0 4))
+                                        3))
+                                2))
+                        1))))))

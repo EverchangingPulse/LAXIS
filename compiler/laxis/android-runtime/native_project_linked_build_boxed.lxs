@@ -1,0 +1,52 @@
+; The fixed ARM64 entry owns the scratch span for the duration of this call.
+; [sink: 3 words][octet handle memo: 256 words][bytes: 16 KiB]. No guest can
+; supply a scratch address or byte list, and no executable mapping is used.
+(defn project_linked_boxed_memo_clear ((memo :i64) (at :i64)) :i64
+    (if (= at 256) 0
+        (let ((clear (word_buffer_set memo at 256 0)))
+            (project_linked_boxed_memo_clear memo (+ at 1)))))
+
+(defn project_linked_boxed_octet ((arena :i64) (memo :i64) (octet :i64)) :i64
+    (let ((saved (word_buffer_get memo octet 256)))
+        (if (< 0 saved) saved
+            (let ((boxed (pco_scalar arena 3 octet)))
+                (if (< 0 boxed)
+                    (let ((stored (word_buffer_set memo octet 256 boxed))) boxed)
+                    -53)))))
+
+(defn project_linked_boxed_octets ((arena :i64) (memo :i64) (bytes :i64)
+                                   (left :i64) (tail :i64)) :i64
+    (if (= left 0) tail
+        (let ((at (- left 1)))
+            (let ((head (project_linked_boxed_octet arena memo (literal_byte bytes at))))
+                (if (< 0 head)
+                    (let ((pair (pco_cons arena head tail)))
+                        (if (< 0 pair) (project_linked_boxed_octets arena memo bytes at pair) -53))
+                    -53)))))
+
+(defn project_linked_boxed_result ((owner :i64) (args :i64) (arity :i64)
+                                   (scratch :i64)) :i64
+    (if (word_buffer_valid scratch 2307)
+        (let ((memo (+ scratch 24)) (bytes (+ scratch 2072)))
+            (let ((base (word_buffer_set scratch 0 3 bytes))
+                  (capacity (word_buffer_set scratch 1 3 16384))
+                  (blank (word_buffer_set scratch 2 3 0)))
+                (let ((status (project_profile_linked_build_entry owner args arity scratch)))
+                    (if (= status 0)
+                        (let ((size (word_buffer_get scratch 2 3))
+                              (arena (circular_session_arena owner))
+                              (words (circular_session_words (circular_session_arena owner))))
+                            (if (if (< 0 size) (if (< size 16385) (cc_arena_ok arena words) 0) 0)
+                                (let ((start (word_buffer_get arena 0 words))
+                                      (limit (word_buffer_get arena 1 words)))
+                                    (if (< (- limit start) size) -53
+                                        (let ((zeroed (project_linked_boxed_memo_clear memo 0)))
+                                            (let ((value (project_linked_boxed_octets arena memo bytes size 0)))
+                                                ; Only raw scalar/cons append operations took place
+                                                ; after start. No cached/interner handles point here.
+                                                (if (< value 0)
+                                                    (let ((rollback (word_buffer_set arena 0 words start))) value)
+                                                    value)))))
+                                -52))
+                        status))))
+        -52))

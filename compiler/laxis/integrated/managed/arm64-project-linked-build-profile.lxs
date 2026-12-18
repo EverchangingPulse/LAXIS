@@ -45,4 +45,13 @@
             "laxis_project_linked_build_request:\n"
             "    b laxis_reader_project_profile_linked_build_entry\n"
             ".size laxis_project_linked_build_request,.-laxis_project_linked_build_request\n"
+            ; The boxed ABI is (locked Studio owner/environment, argv, arity).
+            ; The result is a boxed list in that owner, or a negative status.
+            ".global laxis_project_linked_build_boxed\n.hidden laxis_project_linked_build_boxed\n"
+            ".type laxis_project_linked_build_boxed,%function\nlaxis_project_linked_build_boxed:\n"
+            "    stp x29,x30,[sp,#-16]!\n    mov x29,sp\n"
+            "    sub sp,sp,#4,lsl #12\n    sub sp,sp,#2080\n    mov x3,sp\n"
+            "    bl laxis_reader_project_linked_boxed_result\n"
+            "    mov sp,x29\n    ldp x29,x30,[sp],#16\n    ret\n"
+            ".size laxis_project_linked_build_boxed,.-laxis_project_linked_build_boxed\n"
             ".section .note.GNU-stack,\"\",%progbits\n"))))

@@ -82,7 +82,7 @@
 ; function its workspace context, generation and private cache rows. A warm
 ; request reuses canonical octets without first requiring a new candidate.
 ; Result: (ok? canonical-octets next-cache hit?). Failures publish nothing.
-(defn studio-project-aot-prepare-cached-by (root context generation force? rows compile)
+(defn studio-project-aot-prepare-cached-captured-by (root context generation force? rows compile)
     (let ((refused (list false nil rows false)))
         (if (if (studio-project-aot-request-generation? generation generation)
                 (studio-build-cache-context? context) false)
@@ -92,7 +92,7 @@
                         (let ((cached (studio-build-cache-probe context capture force? rows)))
                             (let ((hit (car cached)))
                                 (let ((canonical (if hit (at cached 1)
-                                            (funcall compile (at capture 1) (at capture 2) generation))))
+                                            (funcall compile root capture generation))))
                                     (if (studio-project-aot-current? root capture)
                                         (list true canonical
                                             (if hit (at cached 2)
@@ -103,6 +103,14 @@
                 (catch condition failure refused))
             refused)))
 
+(defn studio-project-aot-entry-callback (compile)
+    (fn (root capture generation)
+        (funcall compile (at capture 1) (at capture 2) generation)))
+
+(defn studio-project-aot-prepare-cached-by (root context generation force? rows compile)
+    (studio-project-aot-prepare-cached-captured-by root context generation force? rows
+        (studio-project-aot-entry-callback compile)))
+
 (defn studio-project-aot-prepare-cached (root context generation force? rows)
     (studio-project-aot-prepare-cached-by
         root context generation force? rows arm64-aot-owned-canonical))
@@ -111,7 +119,7 @@
 ; canonical compiler profile. The returned function is synchronous and must
 ; be called by that process serially. It only returns data, never a lease,
 ; cache rows, caller-controlled generation, or an activation receipt.
-(defn studio-project-build-owner-by (root context compile)
+(defn studio-project-captured-build-owner-by (root context compile)
     (let ((rows nil) (generation 0) (building? false))
         (fn (force?)
             (let ((refused (list false nil false)))
@@ -124,7 +132,7 @@
                                 (try
                                     (do
                                         (set generation (+ generation 1))
-                                        (let ((built (studio-project-aot-prepare-cached-by
+                                        (let ((built (studio-project-aot-prepare-cached-captured-by
                                                 root context generation force? rows compile)))
                                             (if (car built)
                                                 (let ((octets (map (fn (byte) byte) (at built 1))))
@@ -136,6 +144,10 @@
                         refused)
                     refused)))))
 
+(defn studio-project-build-owner-by (root context compile)
+    (studio-project-captured-build-owner-by root context
+        (studio-project-aot-entry-callback compile)))
+
 (defn studio-project-build-owner (root)
     (studio-project-build-owner-by
         root "canonical-arm64-project" arm64-aot-owned-canonical))
@@ -144,7 +156,7 @@
 ; current saved project, and owns one serial session per workspace. A project
 ; switch discards the old owner even if the new project cannot be compiled.
 ; This channel cannot run, activate, or execute the result.
-(defn studio-project-linked-build-session-by (context compile)
+(defn studio-project-linked-build-session-captured-by (context compile)
     (let ((selected nil) (owner nil) (running? false) (retired? false))
         (fn (action root force?)
             (let ((refused (list false nil false)))
@@ -161,13 +173,17 @@
                                 (unwind-protect
                                     (do
                                         (if (eq? selected root) unit
-                                            (do (set owner (studio-project-build-owner-by root context compile))
+                                            (do (set owner (studio-project-captured-build-owner-by root context compile))
                                                 (set selected root)))
                                         (owner force?))
                                     (set running? false)))
                             refused))
                     (else refused))))))
 
+
+(defn studio-project-linked-build-session-by (context compile)
+    (studio-project-linked-build-session-captured-by context
+        (studio-project-aot-entry-callback compile)))
 
 (defn studio-project-linked-build-session ()
     (studio-project-linked-build-session-by
@@ -200,5 +216,15 @@
     (studio-project-linked-build-session-by "compact-arm64-linked-v1"
         (fn (entry sources generation)
             (let ((octets (funcall compile entry sources)))
+                (if (studio-project-linked-catalogue? octets) octets
+                    (error "Malformed native linked-build result"))))))
+
+; Fixed native stage receives the original project and complete capture.
+; Its generation comes from its own locked request state; cache epochs
+; must not be used as native authority.
+(defn studio-project-native-linked-build-session-captured (compile)
+    (studio-project-linked-build-session-captured-by "compact-arm64-linked-v1"
+        (fn (root capture generation)
+            (let ((octets (funcall compile root capture)))
                 (if (studio-project-linked-catalogue? octets) octets
                     (error "Malformed native linked-build result"))))))
