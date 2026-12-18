@@ -49,6 +49,27 @@
           (len (word_buffer_set row 6 7 size)))
         (+ (+ op key) (+ n (+ p len)))))
 
+(defn activation_storage_missing_alias ((env :i64) (arena :i64)
+                                        (rows :i64) (status :i64) (old :i64)) :i64
+    (let ((slots (word_buffer_get arena 0 324))
+          (text (word_buffer_get arena 2 324))
+          (updated (activation_storage_write_i64 rows (activation_storage_a) 13))
+          (alias (activation_storage_write_name_operand (+ rows 56) 6
+                   (activation_storage_b) (activation_storage_sample) 3)))
+        (if (= (+ updated alias) 0)
+            (let ((rejected (activation_storage_entry env rows 2 status)))
+                (if (if (= rejected -1)
+                        (if (= (word_buffer_get status 0 2) 1)
+                            (= (word_buffer_get status 1 2) -1) 0) 0)
+                    (if (if (= (word_buffer_get arena 0 324) slots)
+                            (= (word_buffer_get arena 2 324) text) 0)
+                        (if (if (= (activation_storage_lookup env 0 (activation_storage_a) 1 0) old)
+                                (= (activation_storage_lookup env 0 (activation_storage_b) 1 0) -1) 0)
+                            0 119)
+                        120)
+                    121))
+            122)))
+
 (defn activation_storage_text_tail_rollback ((env :i64) (arena :i64)
                                             (rows :i64) (status :i64)) :i64
     (let ((slots (word_buffer_get arena 0 324))
@@ -188,7 +209,12 @@
                     (if (= (activation_storage_entry env rows 1 status) 0)
                         (let ((old (activation_storage_lookup env 0 (activation_storage_a) 1 0)))
                             (if (if (< 0 old) (= (activation_storage_payload arena old) 7) 0)
-                                (let ((rollback (activation_storage_rollback env arena rows status old)))
+                                (let ((rollback
+                                        (let ((missing_alias (activation_storage_missing_alias
+                                                env arena (static_word_buffer 14) status old)))
+                                            (if (= missing_alias 0)
+                                                (activation_storage_rollback env arena rows status old)
+                                                missing_alias))))
                                     (if (= rollback 0)
                                         (let ((text_copy (activation_storage_text_copy)))
                                             (if (= text_copy 0)
