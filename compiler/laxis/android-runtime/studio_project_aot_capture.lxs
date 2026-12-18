@@ -103,3 +103,32 @@
                         refused))
                 (catch condition failure refused))
             refused)))
+
+; A trusted build process creates one owner for its fixed project and this
+; canonical compiler profile. The returned function is synchronous and must
+; be called by that process serially. It only returns data, never a lease,
+; cache rows, caller-controlled generation, or an activation receipt.
+(defn studio-project-build-owner (root)
+    (let ((rows nil) (generation 0) (building? false))
+        (fn (force?)
+            (let ((refused (list false nil false)))
+                (if (if building? false
+                        (if (eq? force? true) true (eq? force? false)))
+                    (if (< generation 9223372036854775807)
+                        (do
+                            (set building? true)
+                            (unwind-protect
+                                (try
+                                    (do
+                                        (set generation (+ generation 1))
+                                        (let ((built (studio-project-aot-prepare-cached
+                                                root "canonical-arm64-project" generation force? rows)))
+                                            (if (car built)
+                                                (let ((octets (map (fn (byte) byte) (at built 1))))
+                                                    (set rows (at built 2))
+                                                    (list true octets (at built 3)))
+                                                refused)))
+                                    (catch condition failure refused))
+                                (set building? false)))
+                        refused)
+                    refused)))))
