@@ -132,3 +132,31 @@
                                 (set building? false)))
                         refused)
                     refused)))))
+
+; Retained Studio build-data dispatch. The trusted caller supplies the
+; current saved project, and owns one serial session per workspace. A project
+; switch discards the old owner even if the new project cannot be compiled.
+; This channel cannot run, activate, or execute the result.
+(defn studio-project-linked-build-session ()
+    (let ((selected nil) (owner nil) (running? false) (retired? false))
+        (fn (action root force?)
+            (let ((refused (list false nil false)))
+                (cond
+                    (running? refused)
+                    ((eq? action 'retire)
+                        (do (set selected nil) (set owner nil) (set retired? true)
+                            (list true nil false)))
+                    ((if retired? false (eq? action 'build))
+                        (if (if (studio-build-cache-context? root)
+                                (if (eq? force? true) true (eq? force? false)) false)
+                            (do
+                                (set running? true)
+                                (unwind-protect
+                                    (do
+                                        (if (eq? selected root) unit
+                                            (do (set owner (studio-project-build-owner root))
+                                                (set selected root)))
+                                        (owner force?))
+                                    (set running? false)))
+                            refused))
+                    (else refused))))))

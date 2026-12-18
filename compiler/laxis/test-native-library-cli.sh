@@ -1195,6 +1195,7 @@ if [[ ${1:-} == --verify-studio-project-build-cache ]]; then
     "$bootstrap" call-task "$work/owner.lxs" verify-studio-project-cache-owner ""
     "$bootstrap" call-task "$work/owner.lxs" verify-studio-project-cache-producer ""
     "$bootstrap" call-task "$work/owner.lxs" verify-studio-project-owned-build ""
+    "$bootstrap" call-task "$work/owner.lxs" verify-studio-project-linked-session ""
     {
         while IFS= read -r unit; do
             cat -- "$root/integrated/${unit%.lxc}.lxs"
