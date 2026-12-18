@@ -61,7 +61,7 @@
       (%li-frame-access frame 'set 'captured 9)
       (%hot-assert (= (%li-call unsupported nil frame) 9) "captured binding did not change")
       (%hot-assert (vector? (raw-slot identity 'hot-code)) "identity did not compile")
-      (let ((alias (new %li-symbol-macro 81)))
+      (let ((alias (laxis-interpreter-eval '(defsymbol hot-alias 81) frame)))
         (%hot-assert (= (%li-call identity (list alias) frame) 81) "symbol macro argument skipped evaluator"))
       (laxis-interpreter-set-hot-bytecode! foreign true)
       (%hot-assert (not (%li-hot-session-eligible? choose foreign)) "cross-session fast path")

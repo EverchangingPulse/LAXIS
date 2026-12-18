@@ -175,7 +175,7 @@
                 ((eq? action "watch")
                     (studio-runtime-watch-key data
                         (fn (key) (laxis-interpreter-debug-session-watch debugger key))))
-                (else
+                ((if (eq? action "enter") true (eq? action "resume"))
                     (let ((read-output (at runtime 2)))
                         (funcall (at runtime 1))
                         (try
@@ -186,7 +186,8 @@
                                 (let ((value (laxis-interpreter-debug-resume debugger)))
                                     (list true (text+ (funcall read-output) (%native-test-repr value)))))
                             (catch condition failure
-                                (list false (studio-runtime-error-report (funcall read-output) failure))))))))))
+                                (list false (studio-runtime-error-report (funcall read-output) failure))))))
+                (else (list false "Unknown direct debug action"))))))
 
 (defn studio-runtime-expand-session (session source)
     (try

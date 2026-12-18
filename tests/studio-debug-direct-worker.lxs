@@ -1,0 +1,27 @@
+; The worker and interpreter are real; only the outer output formatter is
+; replaced here. No Studio UI, device, or transport is needed.
+(defn %native-test-repr (value) (text+ value ""))
+
+(defn verify-studio-debug-direct-worker (unused)
+    (let ((root (%li-frame nil))
+          (resets 0))
+        (laxis-interpreter-bind! root (quote +) +)
+        (let ((runtime (list root (fn () (set resets (+ resets 1))) (fn () ""))))
+            (laxis-interpreter-eval '(def executed 0) root)
+            (laxis-interpreter-eval
+                '(defn mark () (do (set executed (+ executed 1)) 42)) root)
+            (let ((debugger (studio-runtime-debug-direct-control runtime "open" nil)))
+                (assert-equal '(true "Paused before function body: mark")
+                    (studio-runtime-debug-direct-control debugger "enter" '(mark nil)))
+                (assert-equal 1 resets)
+                (assert-equal 0 (laxis-interpreter-eval 'executed root))
+                (assert-equal '(false "Unknown direct debug action")
+                    (studio-runtime-debug-direct-control debugger "invalid" nil))
+                (assert-equal 1 resets)
+                (assert-equal 0 (laxis-interpreter-eval 'executed root))
+                (assert-equal '(true "42")
+                    (studio-runtime-debug-direct-control debugger "resume" nil))
+                (assert-equal 2 resets)
+                (assert-equal 1 (laxis-interpreter-eval 'executed root))
+                (studio-runtime-debug-direct-control debugger "close" nil))))
+    (list true "PASS: invalid worker ingress preserves the paused body and output"))
