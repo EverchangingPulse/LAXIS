@@ -209,16 +209,19 @@
             (arm64-require (if (eq? (at (car parameters) 1) class)
                 (arm64-class-module-names? (list receiver) reserved) false)
                 "Closed method specializer or receiver is invalid")
-            (arm64-require (arm64-class-module-form? body 'let 3) "Closed class method requires one slot let")
-            (let ((bindings (at body 1)) (reader (if (null? policy) nil (car policy))))
-                (arm64-require (if (list? bindings) (= (length bindings) (length slots)) false)
-                    "Closed class method must bind each slot exactly once")
-                (let ((checked (map (fn (binding) (arm64-class-module-method-slot binding receiver slots reader)) bindings)))
-                    (arm64-require (arm64-class-module-names? (map car checked) (cons receiver reserved))
-                        "Closed method slot bindings are duplicate or shadow a module name")
-                    (list receiver
-                        (list 'let checked
-                            (arm64-class-module-method-result (at body 2) (map car checked) receiver slots policy 0))))))))
+            (if (arm64-class-module-form? body 'let 3)
+                (let ((bindings (at body 1)) (reader (if (null? policy) nil (car policy))))
+                    (arm64-require (if (list? bindings) (= (length bindings) (length slots)) false)
+                        "Closed class method must bind each slot exactly once")
+                    (let ((checked (map (fn (binding) (arm64-class-module-method-slot binding receiver slots reader)) bindings)))
+                        (arm64-require (arm64-class-module-names? (map car checked) (cons receiver reserved))
+                            "Closed method slot bindings are duplicate or shadow a module name")
+                        (list receiver
+                            (list 'let checked
+                                (arm64-class-module-method-result (at body 2) (map car checked) receiver slots policy 0)))))
+                (do
+                    (arm64-require (not (null? policy)) "Closed class method requires one slot let")
+                    (list receiver (arm64-class-module-method-result body nil receiver slots policy 0)))))))
 
 (defn arm64-class-module-method (form class generic slots reserved policy)
     (let ((method (arm64-class-module-method-body form class generic slots reserved policy)))
