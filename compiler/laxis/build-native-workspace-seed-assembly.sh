@@ -480,7 +480,15 @@ if [[ ${1:-} == --with-retained-console-roots ]]; then
     retained_console_roots=true
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only | --with-project-named-native-run | --with-condition-selected-run] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-stock-project-module-set] [--with-window-preview-owner] [--with-native-random] [--with-retained-console-roots] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+retained_console_collect=false
+if [[ ${1:-} == --with-retained-console-collect ]]; then
+    [[ $retained_console_roots == true ]] || {
+        echo "Retained Console collection requires --with-retained-console-roots" >&2; exit 2;
+    }
+    retained_console_collect=true
+    shift
+fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only | --with-project-named-native-run | --with-condition-selected-run] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-stock-project-module-set] [--with-window-preview-owner] [--with-native-random] [--with-retained-console-roots [--with-retained-console-collect]] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 # The stock retained Console owns Window resources. Borrowed and
 # asset-enabled session families keep their existing interpreter layout.
 window_console=false
@@ -799,6 +807,10 @@ fi
         printf '%s\n' '(defn launch-native-random? () false)'
     fi
     printf '(defn launch-retained-console-roots? () %s)\n' "$retained_console_roots"
+    printf '(defn launch-retained-console-collect? () %s)\n' "$retained_console_collect"
+    if [[ $retained_console_collect == true ]]; then
+        cp -- "$root/android-runtime/studio_retained_heap_input.lxs" retained-heap-input.lxs
+    fi
     if [[ $joint_run == true ]]; then
         printf '%s\n' '(defn launch-joint-run-bindings () (quote (("%studio-joint-run-owner-capability" 12))))'
     else
@@ -3887,6 +3899,22 @@ fi
                         form)) runtime)
         (filter (fn (form) (not (eq? (at form 1) 'studio-runtime-random-binding))) runtime)))
 
+; Only the rooted Console window opener receives a canonical collect binding.
+(defn launch-retained-heap-window-definitions (forms)
+    (if (launch-retained-console-collect?)
+        (let ((open (launch-scalar-definition forms 'studio-runtime-open-window-session)))
+            (arm64-require (= (at open 2) '(roots hot)) "Retained Console opener ABI changed")
+            (append
+                (map (fn (form)
+                    (if (eq? (at form 1) 'studio-runtime-open-window-session)
+                        '(defn studio-runtime-open-window-session (roots hot)
+                            (studio-retained-heap-open-session
+                                (studio-runtime-open-window-session-base roots hot)))
+                        form)) forms)
+                (list (cons 'defn (cons 'studio-runtime-open-window-session-base (cdr (cdr open)))))
+                (read (text+ "(" (read-text-file "retained-heap-input.lxs") "\n)"))))
+        forms))
+
 (defn launch-runtime-definitions (studio macro-forms catalogue assets?)
     (let ((compact (if assets? (launch-console-compact-source) nil)))
         (launch-renderer-declarations
@@ -3908,9 +3936,10 @@ fi
                         (studio-checkpoint-runtime-forms runtime)
                         (if (launch-window-console?)
                             (let ((window (read (text+ "(" (read-text-file "console-window-bindings.lxs") "\n)"))))
-                                (append (window-console-runtime-forms runtime window)
-                                    (if (launch-window-preview-owner?)
-                                        (window-preview-ingress-runtime-forms window) nil))) nil)
+                                (launch-retained-heap-window-definitions
+                                    (append (window-console-runtime-forms runtime window)
+                                        (if (launch-window-preview-owner?)
+                                            (window-preview-ingress-runtime-forms window) nil)))) nil)
                         (filter (fn (form) (not (eq? (at form 1) '%li-frame-access))) compact)
                         (if assets? (launch-console-compact-definitions macro-forms runtime) nil))))
             catalogue "guest runtime catalogue")))
@@ -3941,6 +3970,11 @@ fi
                 '(studio-runtime-open-checkpoint-session)
                 (if (launch-window-console?) (window-console-runtime-names) nil)
                 (if (launch-window-preview-owner?) (window-preview-ingress-runtime-names) nil)
+                (if (launch-retained-console-collect?)
+                    '(studio-runtime-open-window-session-base studio-retained-heap-refuse-reader
+                      studio-retained-heap-form? studio-retained-heap-input?
+                      studio-retained-heap-open-session studio-retained-heap-select-with
+                      studio-retained-heap-select studio-retained-heap-reply) nil)
                 (if assets? '(%li-console-copy-common-root %li-console-writable-cell?
                               %li-console-runtime-environment studio-runtime-open-asset-session) nil)))
           (bindings (launch-runtime-bindings macro-forms)))
@@ -3983,6 +4017,11 @@ fi
                         (if (launch-retained-console-roots?)
                             (launch-runtime-export 'studio-runtime-eval-rooted-session
                                 "laxis_aot_studio_retained_console_eval" (car emitted)) "")
+                        (if (launch-retained-console-collect?)
+                            (text+ (launch-runtime-export 'studio-retained-heap-select
+                                       "laxis_aot_studio_retained_heap_select" (car emitted))
+                                   (launch-runtime-export 'studio-retained-heap-reply
+                                       "laxis_aot_studio_retained_heap_reply" (car emitted))) "")
                         (launch-runtime-export 'studio-runtime-watch-session
                             "laxis_aot_studio_debug_watch_frame" (car emitted))
                         (launch-runtime-export 'studio-runtime-expand-session
@@ -4591,7 +4630,9 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                         nil)
                     (if (launch-window-console?) (window-console-worker-imports) nil)
                     (if (launch-retained-console-roots?)
-                        '((worker_console_eval_rooted_session 4 "laxis_worker_console_eval_rooted")) nil)
+                        (list (list 'worker_console_eval_rooted_session 4
+                            (if (launch-retained-console-collect?)
+                                "laxis_reader_worker_console_eval_rooted_heap" "laxis_worker_console_eval_rooted"))) nil)
                     (if (launch-window-preview-owner?) (window-preview-selected-worker-imports) nil)
                     (launch-worker-timer-layout-imports)
                     (if sparse? nil (launch-wiki-catalogue-imports))
@@ -5180,7 +5221,13 @@ if [[ $retained_console_roots == true ]]; then
             closed-boxed-startup boxed-gc-lowering boxed-gc-profile boxed-gc-root-plan studio-retained-heap-collector; do
             cat -- "$managed/arm64-$unit.lxs"; printf '\n'
         done
+        if [[ $retained_console_collect == true ]]; then
+            cat -- "$managed/arm64-studio-retained-heap-dispatch.lxs"; printf '\n'
+        fi
         cat <<'LXS'
+(defn emit-retained-heap-dispatch (path)
+    (list true (arm64-studio-retained-heap-dispatch
+        (read (text+ "(" (read-text-file path) "\n)")))))
 (defn emit-retained-heap-companion (rooted request)
     (list true
         (arm64-studio-retained-heap-collector
@@ -5190,6 +5237,10 @@ LXS
     "$bootstrap" call-task "$work/retained-heap-compiler.lxs" emit-retained-heap-companion \
         "$root/android-runtime/native_heap_collect_rooted.lxs" \
         "$root/android-runtime/native_heap_collect_request.lxs" >> "$pending"
+    if [[ $retained_console_collect == true ]]; then
+        "$bootstrap" call-task "$work/retained-heap-compiler.lxs" emit-retained-heap-dispatch \
+            "$root/android-runtime/native_retained_console_heap_dispatch.lxs" >> "$pending"
+    fi
 fi
 # Android Clang consumes the production seed directly as assembly. Reject
 # preprocessor directives (including digraph/trigraph spellings), C block

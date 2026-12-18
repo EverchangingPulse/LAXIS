@@ -1,0 +1,23 @@
+(defn retained-console-output-after (rows index source)
+    (let ((output (condition-editor-console (at rows index)))
+          (prompt (text+ "> " source "\n")))
+        (let ((start (text-find output prompt)))
+            (assert-equal true (not (< start 0)))
+            (text-slice output (+ start (text-length prompt)) (text-length output)))))
+
+(defn verify-retained-console-collect (reply profile)
+    (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
+        (assert-equal 9 (length rows))
+        (if (eq? profile "collect")
+            (do
+                (let ((count (read (retained-console-output-after rows 4 "(collect)"))))
+                    (assert-equal true (if (integer? count) (not (< count 0)) false)))
+                (assert-equal true (condition-editor-ends-with?
+                    (condition-editor-console (at rows 5)) "\ntrue\n")))
+            (assert-equal true (text-contains? (condition-editor-console (at rows 4))
+                "Error: unbound symbol: collect")))
+        (assert-equal true (condition-editor-ends-with?
+            (condition-editor-console (at rows 6)) "\n42\n"))
+        (assert-equal true (condition-editor-ends-with?
+            (condition-editor-console (at rows 8)) "\n77\n"))
+        (list true (text+ "PASS: retained Console collect profile=" profile))))

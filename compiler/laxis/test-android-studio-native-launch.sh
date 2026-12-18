@@ -1373,6 +1373,39 @@ if [[ ${1:-} == --native-decimal-reader-bits ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --retained-console-collector ]]; then
+    (( $# == 6 )) || { echo "Usage: $0 --retained-console-collector BOOTSTRAP OBJDUMP QEMU STOCK_CLI COLLECT_CLI" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); objdump=$(realpath -- "$3"); qemu=$(realpath -- "$4")
+    stock=$(realpath -- "$5"); collect=$(realpath -- "$6")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    "$objdump" -d --disassemble-symbols=laxis_reader_console_window_eval_original "$collect" > "$work/route.lxd"
+    "$objdump" -d --disassemble-symbols=laxis_reader_worker_console_eval_rooted_heap "$collect" > "$work/gate.lxd"
+    "$objdump" -d --disassemble-symbols=laxis_reader_worker_console_heap_eval_selected "$collect" > "$work/selector.lxd"
+    grep -Eq 'bl[[:space:]].*<laxis_reader_worker_console_eval_rooted_heap>' "$work/route.lxd"
+    grep -Eq '(bl|b)[[:space:]].*<laxis_reader_worker_console_heap_eval_selected>' "$work/gate.lxd"
+    grep -Eq 'bl[[:space:]].*<laxis_worker_console_heap_collect_explicit>' "$work/selector.lxd"
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" \
+        "$root/tests/native-named-project-workspace-unit.lxs" \
+        "$root/tests/native-condition-editor-run.lxs" \
+        "$root/tests/native-retained-console-collect.lxs" > "$work/verify.lxs"
+    for profile in stock collect; do
+        cli=${!profile}
+        mkdir -- "$work/$profile"
+        timeout 120 "$qemu" "$cli" studio-request "$work/$profile" panel Console '' \
+            eval '(do (def keeper (let ((value 42)) (fn () value))) (keeper))' '' \
+            eval '(do (def dropped (let ((value 17)) (fn () value))) (set dropped nil))' '' \
+            eval '(def before-collect (heap-scopes))' '' \
+            eval '(collect)' '' \
+            eval '(< (heap-scopes) before-collect)' '' \
+            eval '(keeper)' '' \
+            eval '(defn collect () 77)' '' \
+            eval '(collect)' '' > "$work/$profile/reply.lxd"
+        "$bootstrap" call-task "$work/verify.lxs" verify-retained-console-collect "$work/$profile/reply.lxd" "$profile"
+    done
+    exit 0
+fi
 if [[ ${1:-} == --retained-console-roots ]]; then
     (( $# == 6 )) || { echo "Usage: $0 --retained-console-roots BOOTSTRAP LLVM_OBJDUMP QEMU STOCK_CLI ROOTED_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); objdump=$(realpath -- "$3"); qemu=$(realpath -- "$4")

@@ -886,6 +886,14 @@ function(laxis_generate_workspace_seed target)
         list(APPEND seed_sources "${random_owner}")
         list(APPEND stage_policy "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_studio_random_lazy.lxs")
     endif()
+    if(seed_JOINT_CALL_TASK AND NOT seed_CONSOLE_ASSETS)
+        list(APPEND profile --with-retained-console-roots --with-retained-console-collect)
+        list(APPEND stage_policy
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_heap_collect_rooted.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_heap_collect_request.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_retained_heap_input.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_retained_console_heap_dispatch.lxs")
+    endif()
     add_custom_command(
         OUTPUT "${generated}"
         COMMAND "${laxis_seed_bash}" "${driver}" ${profile} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" "${generated}"
