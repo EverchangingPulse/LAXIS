@@ -1,0 +1,57 @@
+; Request-owner policy. Rows are most recent first and never grant activation.
+; Context identifies workspace, target and compiler profile. Only the trusted
+; owner supplies a freshly captured snapshot or publishes verified octets.
+
+(defn studio-build-cache-key? (context entry row)
+    (if (eq? context (car row)) (eq? entry (at row 1)) false))
+
+(defn studio-build-cache-context? (context)
+    (if (string? context)
+        (let ((size (text-length context))) (if (< 0 size) (< size 1025) false))
+        false))
+
+(defn studio-build-cache-other (context entry rows)
+    (filter (fn (row) (not (studio-build-cache-key? context entry row))) rows))
+
+(defn studio-build-cache-match (context entry capture rows)
+    (if (null? rows) nil
+        (let ((row (car rows)))
+            (if (studio-build-cache-key? context entry row)
+                (if (studio-project-input-datum=? capture (at row 2)) row nil)
+                (studio-build-cache-match context entry capture (cdr rows))))))
+
+(defn studio-build-cache-probe (context capture force? rows)
+    (let ((row (if (if force? false (if (studio-build-cache-context? context) (car capture) false))
+                   (studio-build-cache-match context (at capture 1) capture rows)
+                   nil)))
+        (if row
+            (list true (at row 3)
+                (cons row (studio-build-cache-other context (at capture 1) rows)))
+            (list false nil rows))))
+
+(defn studio-build-cache-row-bytes (rows bytes)
+    (if (null? rows) bytes
+        (let ((row (car rows)))
+            (studio-build-cache-row-bytes (cdr rows)
+                (+ bytes (+ (text-length (car row)) (text-length (at row 1))))))))
+
+(defn studio-build-cache-trim (rows count bytes)
+    (if (if (null? rows) true (= count 0)) nil
+        (let ((row (car rows)))
+            (let ((size (at row 4)))
+                (if (< bytes size) nil
+                    (cons row (studio-build-cache-trim (cdr rows) (- count 1) (- bytes size))))))))
+
+(defn studio-build-cache-publish (context capture verified-octets rows)
+    (if (if (studio-build-cache-context? context) (car capture) false)
+        (let ((entry (at capture 1)))
+            (let ((bytes
+                    (+ (+ (text-length context) (text-length entry))
+                        (+ (length verified-octets)
+                            (+ (studio-build-cache-row-bytes (at capture 2) 0)
+                               (studio-build-cache-row-bytes (at capture 3) 0))))))
+                (if (< 16777216 bytes) rows
+                    (cons (list context entry capture verified-octets bytes)
+                        (studio-build-cache-trim (studio-build-cache-other context entry rows)
+                            15 (- 16777216 bytes))))))
+        rows))

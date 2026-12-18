@@ -1168,6 +1168,17 @@ if [[ ${1:-} == --verify-studio-preview-jni-units ]]; then
     done
     exit 0
 fi
+if [[ ${1:-} == --verify-studio-project-build-cache ]]; then
+    (( $# == 2 )) || { echo 'Usage: --verify-studio-project-build-cache LAXIS_BOOTSTRAP' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/android-runtime/studio_project_run_inputs.lxs" \
+        "$root/android-runtime/studio_project_build_cache.lxs" \
+        "$root/tests/studio-project-build-cache-unit.lxs" > "$work/suite.lxs"
+    "$(realpath -- "$2")" call-task "$work/suite.lxs" verify-studio-project-build-cache ""
+    exit
+fi
 if [[ ${1:-} == --verify-native-activation-transaction-unit ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-native-activation-transaction-unit LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)
