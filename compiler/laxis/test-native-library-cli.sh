@@ -1168,6 +1168,33 @@ if [[ ${1:-} == --verify-studio-preview-jni-units ]]; then
     done
     exit 0
 fi
+if [[ ${1:-} == --verify-native-activation-transaction-unit ]]; then
+    (( $# == 4 )) || { echo 'Usage: --verify-native-activation-transaction-unit LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4")
+    managed="$root/integrated/managed"
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$root/tests/native-activation-transaction-emitter.lxs"
+    } > "$work/fixture-compiler.lxs"
+    bash "$root/build-standalone-activation-data-assembly.sh" "$bootstrap" "$work/activation.lxd"
+    "$bootstrap" call-task "$work/fixture-compiler.lxs" emit-native-activation-transaction-unit \
+        "$root/tests/native-activation-transaction-unit.lxs" > "$work/fixture.lxd"
+    "$llvm/aarch64-linux-android26-clang" -nostdlib -static -Wl,--no-undefined,-e,_start,-z,max-page-size=16384 \
+        -x assembler "$work/activation.lxd" "$work/fixture.lxd" -o "$work/proof.lxc"
+    code=0
+    timeout 12 "$qemu" "$work/proof.lxc" || code=$?
+    if (( code != 0 )); then echo "FAIL: native activation transaction unit (exit $code)" >&2; exit "$code"; fi
+    echo 'PASS: native activation commit, rollback, error precedence, and scope-row boundaries'
+    exit 0
+fi
 if [[ ${1:-} == --verify-closed-library-activation ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-closed-library-activation LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)

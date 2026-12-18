@@ -1,0 +1,86 @@
+; Native activation unit: real compiled row loop, deterministic environment
+; callbacks. The transaction double keeps committed and staged frames
+; distinct so failed branches cannot appear successful merely by status.
+; Fields: begin/commit/rollback statuses, respective call counts,
+; staged frame count and committed frame count.
+(defn activation_unit_enter ((env :i64)) :i64
+    (let ((calls (word_buffer_get env 3 8)))
+        (if (= (word_buffer_set env 3 8 (+ calls 1)) 0)
+            (word_buffer_get env 0 8) -91)))
+
+(defn activation_unit_commit ((env :i64)) :i64
+    (let ((recorded (word_buffer_set env 4 8 (+ (word_buffer_get env 4 8) 1)))
+          (status (word_buffer_get env 1 8)))
+        (if (= recorded 0)
+            (if (< status 0) status
+                (let ((published (word_buffer_set env 7 8
+                    (+ (word_buffer_get env 7 8) (word_buffer_get env 6 8)))))
+                    (if (= published 0) (word_buffer_set env 6 8 0) published)))
+            -92)))
+
+(defn activation_unit_rollback ((env :i64)) :i64
+    (let ((recorded (word_buffer_set env 5 8 (+ (word_buffer_get env 5 8) 1)))
+          (status (word_buffer_get env 2 8)))
+        (if (= recorded 0)
+            (if (< status 0) status (word_buffer_set env 6 8 0))
+            -93)))
+
+(defn activation_unit_frame ((env :i64) (parent :i64)) :i64
+    (let ((next (+ (word_buffer_get env 6 8) 1)))
+        (if (= next (+ parent 1))
+            (if (= (word_buffer_set env 6 8 next) 0) next -94)
+            -94)))
+
+; The fixture uses scope rows only. Any unexpected value/import path fails.
+(defn activation_unit_unused_1 ((a :i64)) :i64 -90)
+(defn activation_unit_unused_2 ((a :i64) (b :i64)) :i64 -90)
+(defn activation_unit_unused_3 ((a :i64) (b :i64) (c :i64)) :i64 -90)
+(defn activation_unit_unused_4 ((a :i64) (b :i64) (c :i64) (d :i64)) :i64 -90)
+(defn activation_unit_unused_5 ((a :i64) (b :i64) (c :i64) (d :i64) (e :i64)) :i64 -90)
+
+; Cases: 0 success, 1 later row refused, 2 rollback fails, 3 commit fails,
+; 4 begin fails, 5 invalid count, 6 refused scope after allocating a frame.
+(defn activation_unit_case ((scenario :i64) (expected :i64) (row :i64)
+                           (begins :i64) (commits :i64) (rollbacks :i64)
+                           (staged :i64) (visible :i64)) :i64
+    (let ((env (static_word_buffer 8))
+          (rows (static_word_buffer 21))
+          (failure (static_word_buffer 2)))
+        (let ((b (word_buffer_set env 0 8 (if (= scenario 4) -39 0)))
+              (c (word_buffer_set env 1 8 (if (= scenario 3) -37 0)))
+              (r (word_buffer_set env 2 8 (if (= scenario 2) -7 0)))
+              (n0 (word_buffer_set env 3 8 0))
+              (n1 (word_buffer_set env 4 8 0))
+              (n2 (word_buffer_set env 5 8 0))
+              (s (word_buffer_set env 6 8 0))
+              (v (word_buffer_set env 7 8 7)))
+            (let ((op0 (word_buffer_set rows 0 21 1))
+                  (dst0 (word_buffer_set rows 1 21 1))
+                  (op1 (word_buffer_set rows 7 21
+                    (if (if (= scenario 1) 1 (= scenario 2)) 10 1)))
+                  (dst1 (word_buffer_set rows 8 21 (if (= scenario 6) 9 2)))
+                  (par1 (word_buffer_set rows 11 21 1))
+                  (op2 (word_buffer_set rows 14 21 1))
+                  (dst2 (word_buffer_set rows 15 21 3))
+                  (par2 (word_buffer_set rows 18 21 2)))
+                (let ((actual (activation_unit_entry env rows (if (= scenario 5) 0 3) failure)))
+                    (if (= actual expected)
+                        (if (if (= (word_buffer_get failure 0 2) row)
+                                (= (word_buffer_get failure 1 2) expected) 0)
+                            (if (if (= (word_buffer_get env 3 8) begins)
+                                    (if (= (word_buffer_get env 4 8) commits)
+                                        (= (word_buffer_get env 5 8) rollbacks) 0) 0)
+                                (if (if (= (word_buffer_get env 6 8) staged)
+                                        (= (word_buffer_get env 7 8) visible) 0) 0 4)
+                                3)
+                            2)
+                        1))))))
+
+(defn activation_unit_main () :i64
+    (if (< 0 (activation_unit_case 0 0 -1 1 1 0 0 10)) 10
+        (if (< 0 (activation_unit_case 1 -30 1 1 0 1 0 7)) 11
+            (if (< 0 (activation_unit_case 2 -33 1 1 0 1 1 7)) 12
+                (if (< 0 (activation_unit_case 3 -37 3 1 1 1 0 7)) 13
+                    (if (< 0 (activation_unit_case 4 -39 -1 1 0 0 0 7)) 14
+                        (if (< 0 (activation_unit_case 5 -31 -1 0 0 0 0 7)) 15
+                            (if (< 0 (activation_unit_case 6 -31 1 1 0 1 0 7)) 16 0))))))))

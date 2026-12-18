@@ -1,0 +1,26 @@
+(defn activation-fixture-alias (row)
+    (let ((name (car row)) (target (at row 1)))
+        (text+ ".global " name "\n.set " name ",laxis_reader_" target "\n")))
+
+(defn emit-native-activation-transaction-unit (fixture)
+    (list true
+        (text+ (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file fixture) "\n)"))
+            '((native_buffer_capability 0 "")
+              (activation_unit_entry 4 "laxis_activate_verified_data")))
+            (apply text+ (map activation-fixture-alias
+                '(("laxis_environment_begin" "activation_unit_enter")
+                  ("laxis_environment_commit" "activation_unit_commit")
+                  ("laxis_environment_rollback" "activation_unit_rollback")
+                  ("laxis_environment_new_frame" "activation_unit_frame")
+                  ("laxis_arena_scalar" "activation_unit_unused_3")
+                  ("laxis_arena_text" "activation_unit_unused_3")
+                  ("laxis_environment_intern" "activation_unit_unused_3")
+                  ("laxis_linked_primitive_new" "activation_unit_unused_2")
+                  ("laxis_native_function_new" "activation_unit_unused_2")
+                  ("laxis_native_initializer" "activation_unit_unused_2")
+                  ("laxis_environment_define" "activation_unit_unused_4")
+                  ("laxis_environment_lookup" "activation_unit_unused_5"))))
+            ".text\n.global _start\n_start:\n"
+            "    bl laxis_reader_activation_unit_main\n    mov x8, #93\n    svc #0\n"
+            ".data\n.p2align 3\n.quad 1\n")))
