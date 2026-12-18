@@ -1055,6 +1055,33 @@ if [[ ${1:-} == --verify-scalar-parity ]]; then
     echo 'PASS: compiled and interpreted signed i64 multiplication preserve the same overflow semantics'
     exit
 fi
+if [[ ${1:-} == --verify-studio-preview-jni-units ]]; then
+    (( $# == 4 )) || { echo 'Usage: --verify-studio-preview-jni-units LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    managed="$root/integrated/managed"
+    for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+        closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
+        cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+    done > "$work/shared.lxs"
+    # JNI and the owning session are test doubles. These units do not
+    # configure or link Studio and do not require a JVM or an Android app.
+    for lane in frame input; do
+        cat "$work/shared.lxs" "$root/tests/native-studio-preview-jni-$lane-fixture.lxs" > "$work/$lane.lxs"
+        "$bootstrap" call-task "$work/$lane.lxs" "preview-jni-$lane-test-assembly" \
+            "$root/android-runtime/studio-preview-jni-$lane.lxs" > "$work/adapter.lxd"
+        "$bootstrap" call-task "$work/$lane.lxs" "preview-jni-$lane-test-driver" no > "$work/driver.lxd"
+        "$llvm/aarch64-linux-android26-clang" -static -nostdlib -Wl,--no-undefined -x assembler \
+            "$work/adapter.lxd" "$work/driver.lxd" -o "$work/$lane.lxc"
+        timeout 20 "$qemu" "$work/$lane.lxc"
+        printf 'PASS: ARM64 Preview JNI %s unit\n' "$lane"
+    done
+    exit 0
+fi
 if [[ ${1:-} == --verify-closed-library-activation ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-closed-library-activation LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)
