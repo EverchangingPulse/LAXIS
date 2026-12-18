@@ -14,12 +14,16 @@
     (if (not (ps-valid-doc? candidate)) (set status "Invalid project manifest")
         (let ((check (studio-project-candidate-plan owner files (list owner candidate))))
             (if (car check)
-                (if (eq? original (host-read owner))
-                    (let ((encoded (studio-project-manifest-text candidate)))
-                        (host-write owner encoded)
-                        (if (eq? active owner) (set buffer encoded) unit)
-                        (set status "Dependency added"))
-                    (set status "Manifest changed during validation; dependency not added"))
+                (cond
+                    ((not (eq? original (host-read owner)))
+                        (set status "Manifest changed during validation; dependency not added"))
+                    ((if (eq? active owner) (not (eq? buffer original)) false)
+                        (set status "Save manifest edits before adding a dependency"))
+                    (else
+                        (let ((encoded (studio-project-manifest-text candidate)))
+                            (host-write owner encoded)
+                            (if (eq? active owner) (set buffer encoded) unit)
+                            (set status "Dependency added"))))
                 (set status (at check 1))))))
 
 (defn studio-project-add-dependency (owner target doc dependency original files)

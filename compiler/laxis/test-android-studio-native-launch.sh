@@ -2,6 +2,16 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
+if [[ ${1:-} == --verify-project-dependency-buffer ]]; then
+    (( $# == 2 )) || { echo "Usage: $0 --verify-project-dependency-buffer LAXIS_BOOTSTRAP" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/android-runtime/studio_project_dependency.lxs" \
+        "$root/../../tests/studio_project_dependency_buffer.lxs" > "$work/dependency.lxs"
+    "$bootstrap" call-task "$work/dependency.lxs" verify-studio-project-dependency-buffer ""
+    exit 0
+fi
 if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inheritance ||
       ${1:-} == --compiled-class-write-policy || ${1:-} == --compiled-class-dispatch ||
       ${1:-} == --compiled-class-inherited-policy || ${1:-} == --compiled-class-paired-policy ||
