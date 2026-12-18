@@ -26,9 +26,17 @@
               (stored_status (activation_store failure 1 status)))
             status)))
 
+; These checks bound representable address arithmetic, not memory access.
+; The owning caller still supplies readable row and operand storage.
+(defn activation_range_valid ((address :i64) (size :i64)) :i64
+    (if (< 0 address)
+        (if (< size 1) 0 (= (< (- 9223372036854775807 address) size) 0))
+        0))
+
 (defn activation_span_valid ((address :i64) (size :i64)) :i64
-    (if (< size 0) 0 (if (< 1048576 size) 0
-        (if (= size 0) 1 (if (= address 0) 0 1)))))
+    (if (< size 0) 0
+        (if (< 1048576 size) 0
+            (if (= size 0) (= (< address 0) 0) (activation_range_valid address size)))))
 
 (defn activation_empty_operand ((address :i64) (size :i64)) :i64
     (if (= size 0) (= address 0) 0))
@@ -98,11 +106,13 @@
                 (activation_apply_all env rows count failure (+ at 1))))))
 
 (defn activate_verified_data ((env :i64) (rows :i64) (count :i64) (failure :i64)) :i64
-    (if (if (= env 0) 1 (if (= rows 0) 1 (if (< count 1) 1 (< 65536 count))))
-        (activation_report failure -1 -31)
+    (if (if (< 0 env)
+            (if (if (< 0 count) (= (< 65536 count) 0) 0)
+                (activation_range_valid rows (* count 56)) 0) 0)
         (let ((status (activation_begin env)))
             (if (< status 0) (activation_report failure -1 status)
-                (activation_apply_all env rows count failure 0)))))
+                (activation_apply_all env rows count failure 0)))
+        (activation_report failure -1 -31)))
 
 (defn activation_data_entry ((env :i64) (rows :i64) (count :i64)
                             (failure :i64)) :i64

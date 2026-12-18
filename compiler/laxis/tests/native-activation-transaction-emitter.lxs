@@ -7,7 +7,8 @@
         (text+ (arm64-standalone-reader-unit
             (read (text+ "(" (read-text-file fixture) "\n)"))
             '((native_buffer_capability 0 "")
-              (activation_unit_entry 4 "laxis_activate_verified_data")))
+              (activation_unit_entry 4 "laxis_activate_verified_data")
+              (activation_unit_span_valid 2 "laxis_reader_activation_span_valid")))
             (apply text+ (map activation-fixture-alias
                 '(("laxis_environment_begin" "activation_unit_enter")
                   ("laxis_environment_commit" "activation_unit_commit")
