@@ -2717,12 +2717,18 @@
   (%li-debug-idle-frame session)
   (let ((pending (raw-slot session 'pending-call)))
     (if (null? pending) (error "No paused debug call") unit)
-    (raw-set-slot session 'running true)
-    (unwind-protect
-      (let ((value (%li-sequence (at pending 1) (car pending))) (tag (at pending 2)))
-        (if (null? tag) value (%li-check tag value)))
-      (%li-debug-release-call session pending)
-      (raw-set-slot session 'running false))))
+    (let ((root (%li-session-frame (car pending))))
+      (let ((hot (raw-slot root 'hot-bytecode)))
+        (raw-set-slot session 'running true)
+        ; Direct Step Into stays interpreted for nested calls in this root.
+        ; Do not discard any compiled plans or change the normal Console mode.
+        (unwind-protect
+          (do (raw-set-slot root 'hot-bytecode false)
+              (let ((value (%li-sequence (at pending 1) (car pending))) (tag (at pending 2)))
+                (if (null? tag) value (%li-check tag value))))
+          (raw-set-slot root 'hot-bytecode hot)
+          (%li-debug-release-call session pending)
+          (raw-set-slot session 'running false))))))
 
 (defn laxis-interpreter-debug-session-watch (session name)
   (%li-debug-checked-session session)
