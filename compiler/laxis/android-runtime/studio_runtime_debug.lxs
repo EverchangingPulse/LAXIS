@@ -23,6 +23,51 @@
                     (list source spans)))
             (list false (text+ "Invalid debug source at byte " (at parsed 1))))))
 
+(defn studio-debug-body-ranges-valid? (ranges previous limit)
+    (if (null? ranges) true
+        (let ((range (car ranges)))
+            (if (if (list? range) (= (length range) 2) false)
+                (let ((first (car range)) (after (at range 1)))
+                    (if (if (integer? first) (integer? after) false)
+                        (if (if (< first previous) false
+                                (if (< first after) (< after limit) false))
+                            (studio-debug-body-ranges-valid? (cdr ranges) after limit)
+                            false)
+                        false))
+                false))))
+
+; Return the exact literal definition and its post-parameter operand ranges
+; as candidates, including a return annotation if written. This is not a
+; procedure identity or a permission to report a location after expansion.
+(defn studio-debug-definition-capture (source index)
+    (if (if (integer? index) (not (< index 0)) false)
+        (try
+            (let ((parsed (studio-source-forms source)))
+                (if (car parsed)
+                    (let ((rows (at parsed 1)))
+                        (if (< index (length rows))
+                            (let ((row (at rows index)))
+                                (let ((first (car row)) (after (at row 1)) (datum (at row 2)))
+                                    (if (if (list? datum)
+                                            (if (< 3 (length datum))
+                                                (if (eq? (car datum) 'defn)
+                                                    (if (symbol? (at datum 1)) (list? (at datum 2)) false)
+                                                    false) false) false)
+                                        (let ((structure (studio-structural-spans source first after)))
+                                            (if (if (= (car structure) 1) (not (at structure 1)) false)
+                                                (let ((ranges (at structure 2)))
+                                                    (if (if (= (length ranges) (length datum))
+                                                            (studio-debug-body-ranges-valid? ranges (+ first 1) after)
+                                                            false)
+                                                        (list datum (cdr (cdr (cdr ranges))))
+                                                        nil))
+                                                nil))
+                                        nil)))
+                            nil))
+                    nil))
+            (catch condition failure nil))
+        nil))
+
 (defn studio-debug-reset-frame (snapshot)
     (if (null? (at snapshot 1)) unit
         (let ((session (funcall %studio-console-open (studio-runtime-root-bundle) false)))

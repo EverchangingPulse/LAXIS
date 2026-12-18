@@ -14,8 +14,9 @@
 (def lifecycle-close "ok")
 (def lifecycle-step "paused")
 
+(def debug-fixture-read nil)
 (defn studio-source-forms (text)
-    (if (eq? text "(f ())") '(true ((0 6 (f ())))) '(false 0)))
+    (if (eq? text "(f ())") '(true ((0 6 (f ())))) debug-fixture-read))
 
 (defn %studio-debug-direct-control (session action data)
     (set lifecycle-events (cons action lifecycle-events))
@@ -144,3 +145,32 @@
                          (studio-debug-direct-note "Resume or stop the paused direct call first.")) unit)
                 (at linked 3))))
     (list true "PASS: native dispatcher routes only paused direct Step to the one-form worker"))
+
+(def debug-fixture-ranges nil)
+(def debug-fixture-source "; é\r\n(defn f ((x :i64)) :i64\n  (+ x 1)\n  (+ x 2))")
+
+(defn studio-structural-spans (source first after)
+    (assert-equal debug-fixture-source source)
+    (assert-equal '(6 50) (list first after))
+    debug-fixture-ranges)
+
+(defn verify-studio-debug-definition-capture (unused)
+    (let ((datum '(defn f ((x :i64)) :i64 (+ x 1) (+ x 2))))
+        (set debug-fixture-read (list true (list (list 6 50 datum))))
+        (set debug-fixture-ranges '(1 false ((7 11) (12 13) (14 24) (25 29) (32 39) (42 50))))
+        ; Invalid: the last span cannot include the outer closing paren.
+        (assert-equal nil (studio-debug-definition-capture debug-fixture-source 0))
+        (set debug-fixture-ranges '(1 false ((7 11) (12 13) (14 24) (25 29) (32 39) (42 49))))
+        (assert-equal (list datum '((25 29) (32 39) (42 49)))
+            (studio-debug-definition-capture debug-fixture-source 0))
+        (assert-equal nil (studio-debug-definition-capture debug-fixture-source 1))
+        (assert-equal nil (studio-debug-definition-capture debug-fixture-source -1))
+        (set debug-fixture-ranges '(1 true ((7 11) (12 13) (14 24) (25 29) (32 39) (42 49))))
+        (assert-equal nil (studio-debug-definition-capture debug-fixture-source 0))
+        (set debug-fixture-ranges '(1 false ((7 11) (12 13) (14 24) (25 29) (32 39) (38 49))))
+        (assert-equal nil (studio-debug-definition-capture debug-fixture-source 0))
+        (set debug-fixture-ranges '(1 false ((7 11) (12 13) (14 24) (25 29) (32 39))))
+        (assert-equal nil (studio-debug-definition-capture debug-fixture-source 0))
+        (set debug-fixture-read '(true ((6 50 (do (defn f (x) x))))))
+        (assert-equal nil (studio-debug-definition-capture debug-fixture-source 0)))
+    (list true "PASS: Debug definition capture preserves only exact original body candidates"))
