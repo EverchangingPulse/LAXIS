@@ -83,7 +83,8 @@ cat >> compiler.lxs <<'LXS'
                     (let ((form (car (filter (fn (f) (eq? (at f 1) (car row))) forms))))
                         (arm64-boxed-linked-entry-with-state form (at row 1) targets roots)))
                     '((studio-debug-current-direct 6) (studio-debug-source-current? 7)
-                      (studio-debug-source-range-valid? 8) (studio-debug-current-source-range 9)))))))))
+                      (studio-debug-source-range-valid? 8) (studio-debug-current-source-range 9)
+                      (studio-debug-source-range-line 10)))))))))
 LXS
 "$bootstrap" call-task "$w/compiler.lxs" check-debug-definition-capture \
     "$root/android-runtime/studio_runtime_debug.lxs" > debug-capture.S
@@ -92,4 +93,6 @@ grep -Fq 'bl laxis_reader_native_structural_spans' debug-capture.S
 grep -Fq 'laxis_circular_descriptor_debug_direct_control' debug-capture.S
 grep -Fq 'laxis_circular_descriptor_console_eval' debug-capture.S
 grep -Fq '.Llinked_boxed_9:' debug-capture.S
+grep -Fq '.Llinked_boxed_10:' debug-capture.S
+grep -Eq 'bl laxis_reader_(native_text_line_count|lines_native_count)' debug-capture.S
 echo 'PASS: Debug capture, guarded range and stock fallback lower to native entry points'

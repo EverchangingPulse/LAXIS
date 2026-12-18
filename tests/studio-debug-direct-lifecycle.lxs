@@ -89,6 +89,15 @@
     (assert-equal false lifecycle-open?)
     (assert-equal session studio-debug-session))
 
+(defn verify-studio-debug-editor-line ()
+    (assert-equal 1 (studio-debug-source-range-line "(+ 1 2)" '(0 7)))
+    (assert-equal 1 (studio-debug-source-range-line "é (+ 1 2)" '(3 10)))
+    (assert-equal 2 (studio-debug-source-range-line "; é\r\n(+ 1 2)" '(6 13)))
+    (assert-equal 2 (studio-debug-source-range-line "\r\n(+ 1 2)" '(2 9)))
+    (assert-equal 3 (studio-debug-source-range-line "a\n\n(+ 1 2)" '(3 10)))
+    (for/list ((range '((1 11) (4 12) (4 4) (-1 11) (4 . 11) nil)))
+        (assert-equal nil (studio-debug-source-range-line "é\r\n(+ 1 2)" range))))
+
 (defn verify-studio-debug-source-range ()
     (lifecycle-reset)
     (assert-equal nil (studio-debug-current-source-range))
@@ -123,6 +132,7 @@
 
 (defn verify-studio-debug-direct-lifecycle (unused)
     (verify-studio-debug-source-range)
+    (verify-studio-debug-editor-line)
     (lifecycle-reset)
     (set lifecycle-enter "fail")
     (studio-debug-direct-enter "(f ())")

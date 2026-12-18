@@ -91,6 +91,13 @@
                 false))
         false))
 
+; The line index omits an empty final line. Add one visible byte after
+; the prefix so a range at byte zero or directly after LF has a line.
+(defn studio-debug-source-range-line (source range)
+    (if (studio-debug-source-range-valid? source range)
+        (text-line-count (text-line-index (text+ (text-slice source 0 (car range)) " ")))
+        nil))
+
 ; A worker range belongs to its paused closure and the exact source
 ; snapshot, never to the editor merely because a file name matches.
 (defn studio-debug-current-source-range ()
