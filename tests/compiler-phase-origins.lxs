@@ -93,3 +93,13 @@
                     ((compiler-macro 0 step (definition-span "kinds.lxs" 111 177))) false)) 3)
           out))
     (list true "PASS: symbol macros, assignment aliases, setters, and compiler macros retain definition ranges"))
+
+(defn compiler-phase-origin-generated-definition (unused)
+    (let ((sources
+            '(("defs.lxs" ((0 60 (defmacro declare () '(defmacro generated () 42)))))
+              ("use.lxs" ((0 9 (declare))
+                          (10 21 (generated)))))))
+        (assert-equal
+            '(true (("use.lxs" 10 21 42 ((call 0 generated)) false)) 2)
+            (laxis-compiler-expand-source-origins sources 1000)))
+    (list true "PASS: generated macro declarations do not borrow their generating call's range"))

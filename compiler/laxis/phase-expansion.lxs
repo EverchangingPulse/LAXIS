@@ -15,7 +15,7 @@
         (laxis-interpreter-reserve-runtime! frame (at form 1))
         unit))
 
-(defn lx-phase-finish-row (path start end expansion frame)
+(defn lx-phase-finish-row (path start end source-form expansion frame)
     (let ((form (car expansion)))
         (let ((head (if (cons? form) (car form) nil)))
             (cond
@@ -24,7 +24,7 @@
                         ; The returned object is the exact definition installed by
                         ; this directive. Never attribute a compile-time sequence's
                         ; arbitrary result, or invent a nested declaration range.
-                        (if (if (cons? (cdr expansion))
+                        (if (if (if (cons? (cdr expansion)) (eq? source-form form) false)
                                 (%li-expansion-name? head
                                     '(defmacro defcompiler-macro defsymbol defsetter)) false)
                             (raw-set-slot installed 'definition-span
@@ -48,7 +48,7 @@
                         (let ((expansion (if origins?
                                            (laxis-interpreter-compiler-expand-with-origins (at row 2) frame)
                                            (list (laxis-interpreter-compiler-expand (at row 2) frame)))))
-                            (lx-phase-finish-row path start end expansion frame))
+                            (lx-phase-finish-row path start end (at row 2) expansion frame))
                         (catch error c (list false (text+ path ":" start ": " (ex-message c))))))
                 (list false (text+ path ": Invalid source-form byte range"))))
         (list false (text+ path ": Invalid source-form record"))))
