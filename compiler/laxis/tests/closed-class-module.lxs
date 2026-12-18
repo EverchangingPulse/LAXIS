@@ -57,6 +57,16 @@
     (defn answer (x y) (sum-two (new sum-input x y)))
     (answer 19 23)))
 
+(defn class-module-result-read-fixture ()
+  (with-at (class-module-read-policy-fixture) 2
+    '(defmethod sum-two ((receiver sum-input))
+      (let ((x (raw-slot receiver 'x))
+            (y (raw-slot receiver 'y)))
+        (+ (slot receiver 'x) y)))))
+
+(defn emit-class-module-result-read ()
+  (list true (arm64-class-module-assembly (class-module-result-read-fixture))))
+
 (defn class-module-read-policy-checks ()
   (let ((forms (class-module-read-policy-fixture)))
     (let ((method (car (arm64-class-module-plan forms))))
@@ -72,7 +82,18 @@
       (class-module-must-refuse
         (append (list (car forms) (at forms 1) (at forms 2) registration)
           (cdr (cdr (cdr (cdr forms)))))))
-    (list true "PASS: one sealed read policy, raw-slot bypass, four explicit refusals")))
+    (let ((direct (class-module-result-read-fixture)))
+      (let ((method (car (arm64-class-module-plan direct))))
+        (assert-equal
+          '(let ((x (raw-slot receiver 'x)) (y (raw-slot receiver 'y)))
+             (+ (let ((value (raw-slot receiver 'x))) (+ value 100)) y))
+          (at (at method 3) 2)))
+      (for/list ((invalid '((slot other 'x) (slot receiver 'missing) (slot receiver x))))
+        (class-module-must-refuse
+          (with-at direct 2
+            (list 'defmethod 'sum-two '((receiver sum-input))
+                (list 'let '((x (raw-slot receiver 'x)) (y (raw-slot receiver 'y))) invalid))))))
+    (list true "PASS: sealed read policy in bindings and return expressions, raw-slot bypass, and invalid slot refusals")))
 
 (defn emit-class-module-read-policy ()
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))

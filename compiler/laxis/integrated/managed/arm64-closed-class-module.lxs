@@ -153,23 +153,29 @@
                         (list (at parameters 1) 'native-class-write-value))
                     (at writer 1))))))
 
-(defn arm64-class-module-method-result (form locals receiver slots writer depth)
+(defn arm64-class-module-method-result (form locals receiver slots policy depth)
     (arm64-require (< depth 33) "Closed method result depth limit")
     (cond
         ((arm64-class-module-form? form 'raw-slot 3)
             (list 'raw-slot receiver (arm64-class-module-slot-key form receiver slots)))
+        ((arm64-class-module-form? form 'slot 3)
+            (let ((key (arm64-class-module-slot-key form receiver slots)))
+                (at (arm64-class-module-method-slot
+                        (list (at key 1) form) receiver slots
+                        (if (null? policy) nil (car policy))) 1)))
         ((arm64-class-module-form? form 'set-slot 4)
-            (arm64-require (not (null? writer)) "Closed slot write needs an inline write policy")
-            (let ((key (arm64-class-module-slot-key form receiver slots))
-                  (replacement (arm64-class-module-method-result (at form 3) locals receiver slots writer (+ depth 1))))
-                (if (eq? writer 'storage)
-                    (list 'raw-set-slot receiver key replacement)
-                    (arm64-class-module-write-slot receiver key replacement writer))))
+            (let ((writer (if (null? policy) nil (at policy 1))))
+                (arm64-require (not (null? writer)) "Closed slot write needs an inline write policy")
+                (let ((key (arm64-class-module-slot-key form receiver slots))
+                      (replacement (arm64-class-module-method-result (at form 3) locals receiver slots policy (+ depth 1))))
+                    (if (eq? writer 'storage)
+                        (list 'raw-set-slot receiver key replacement)
+                        (arm64-class-module-write-slot receiver key replacement writer)))))
         ((if (list? form) (if (= (length form) 3)
                 (arm64-control-name-member? (car form) '(+ - * = < >)) false) false)
             (list (car form)
-                (arm64-class-module-method-result (at form 1) locals receiver slots writer (+ depth 1))
-                (arm64-class-module-method-result (at form 2) locals receiver slots writer (+ depth 1))))
+                (arm64-class-module-method-result (at form 1) locals receiver slots policy (+ depth 1))
+                (arm64-class-module-method-result (at form 2) locals receiver slots policy (+ depth 1))))
         (else (arm64-class-module-expression form locals nil nil nil nil depth))))
 
 (defn arm64-class-module-method-slot (binding receiver slots policy)
@@ -212,8 +218,7 @@
                         "Closed method slot bindings are duplicate or shadow a module name")
                     (list receiver
                         (list 'let checked
-                            (arm64-class-module-method-result (at body 2) (map car checked) receiver slots
-                                (if (null? policy) nil (at policy 1)) 0))))))))
+                            (arm64-class-module-method-result (at body 2) (map car checked) receiver slots policy 0))))))))
 
 (defn arm64-class-module-method (form class generic slots reserved policy)
     (let ((method (arm64-class-module-method-body form class generic slots reserved policy)))

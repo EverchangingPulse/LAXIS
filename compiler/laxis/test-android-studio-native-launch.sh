@@ -79,7 +79,9 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         printf 'PASS: %s native ARM64 returned %s\n' "$entry" "$result"
     }
     class_run "$emission" "$expected"
-    if [[ $1 == --compiled-class-write-policy ]]; then
+    if [[ $1 == --compiled-class-read-policy ]]; then
+        class_run emit-class-module-result-read 142
+    elif [[ $1 == --compiled-class-write-policy ]]; then
         "$bootstrap" call-task "$work/compiler.lxs" class-module-write-policy-imports
         class_run emit-class-module-nested-write-policy 244
     elif [[ $1 == --compiled-class-dispatch ]]; then
