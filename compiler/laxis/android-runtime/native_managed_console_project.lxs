@@ -43,6 +43,6 @@
 (defn managed_console_project_load_tagged ((owner :i64) (workspace :i64)
                                           (project :i64) (project_size :i64)
                                           (name :i64) (size :i64) (mask :i64)) :i64
-    (if (if (< 0 mask) (< mask 4) 0)
+    (if (managed_console_mask_valid mask)
         (managed_console_project_load_for owner workspace project project_size name size mask)
         -67))

@@ -93,7 +93,6 @@
         nil))
 
 
-; Stock replay admits only the existing add/subtract operations until its
-; immutable multiplication entry and verifier support the new tag.
+; Studio's owner admits tag 3 only with the current original * binding.
 (defn studio-managed-console-compile-operation (entry source)
-    (studio-managed-console-compile-operation-for-replay entry source false))
+    (studio-managed-console-compile-operation-for-replay entry source true))

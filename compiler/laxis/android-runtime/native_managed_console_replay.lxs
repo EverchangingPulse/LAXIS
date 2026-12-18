@@ -80,8 +80,11 @@
         -52))
 
 
+(defn managed_console_mask_valid ((mask :i64)) :i64
+    (if (< 0 mask) (< mask 8) 0))
+
 (defn managed_console_tag_authorized ((mask :i64) (tag :i64)) :i64
-    (if (if (< 0 mask) (< mask 8) 0)
+    (if (managed_console_mask_valid mask)
         (if (= tag 1) (= (bit-and mask 1) 1)
             (if (= tag 2) (= (bit-and mask 2) 2)
                 (if (= tag 3) (= (bit-and mask 4) 4) 0)))
@@ -96,7 +99,7 @@
     (if (word_buffer_valid scratch 12)
         (let ((cleared (managed_console_clear_replay scratch 12 0)))
             (if (< cleared 0) cleared
-                (if (if (< 0 mask) (< mask 8) 0)
+                (if (managed_console_mask_valid mask)
                     (let ((verified (managed_verify_tagged_compile compiler capture name size scratch)))
                         (if (< verified 0) verified
                             (let ((tag (word_buffer_get scratch 0 12)))

@@ -36,22 +36,27 @@
   (let ((frame (%li-frame nil)) (calls 0))
     (%li-frame-access frame 'define '+ +)
     (%li-frame-access frame 'define '- -)
+    (%li-frame-access frame 'define '* *)
     (laxis-interpreter-install-tagged-compiled-load frame
         (fn (path mask)
             (assert-equal "unit.lxc" path)
             (set calls (+ calls 1))
             mask))
-    (assert-equal 3 (laxis-interpreter-eval '(load "unit.lxc") frame))
-    (assert-equal 1 (laxis-interpreter-eval '(let ((- (fn (a b) 99))) (load "unit.lxc")) frame))
-    (assert-equal 2 (laxis-interpreter-eval '(let ((+ (fn (a b) 99))) (load "unit.lxc")) frame))
-    (assert-equal 1 (laxis-interpreter-eval
+    (assert-equal 7 (laxis-interpreter-eval '(load "unit.lxc") frame))
+    (assert-equal 5 (laxis-interpreter-eval '(let ((- (fn (a b) 99))) (load "unit.lxc")) frame))
+    (assert-equal 6 (laxis-interpreter-eval '(let ((+ (fn (a b) 99))) (load "unit.lxc")) frame))
+    (assert-equal 5 (laxis-interpreter-eval
         '(let ((loader load)) (let ((- (fn (a b) 99))) (loader "unit.lxc"))) frame))
+    (assert-equal 3 (laxis-interpreter-eval
+        '(let ((* (fn (a b) 99))) (load "unit.lxc")) frame))
+    (assert-equal 4 (laxis-interpreter-eval
+        '(let ((+ (fn (a b) 99)) (- (fn (a b) 98))) (load "unit.lxc")) frame))
     (assert-equal "native load requires an original arithmetic binding"
         (managed-load-binding-failure frame
-            '(let ((+ (fn (a b) 99)) (- (fn (a b) 98))) (load "unit.lxc"))))
+            '(let ((+ (fn (a b) 99)) (- (fn (a b) 98)) (* (fn (a b) 97))) (load "unit.lxc"))))
     (assert-equal "native load expects a path"
         (managed-load-binding-failure frame '(load 1)))
-    (assert-equal 4 calls)
+    (assert-equal 6 calls)
     (raw-set-slot (%li-phase-space frame) 'parallel-branch true)
     (assert-equal "file I/O unavailable in parallel branches"
         (managed-load-binding-failure frame '(load "unit.lxc")))
@@ -59,5 +64,5 @@
     (raw-set-slot frame 'expansion-budget (new %li-cell 128))
     (assert-equal "file I/O unavailable during compiler expansion"
         (managed-load-binding-failure frame '(load "unit.lxc")))
-    (assert-equal 4 calls)
+    (assert-equal 6 calls)
     (list true "PASS: tagged load grants only the current original arithmetic bindings")))
