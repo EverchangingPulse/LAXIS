@@ -957,7 +957,7 @@ LAXIS
         "($(cat "$root/android-runtime/native_managed_aot_frame.lxs"))" > "$work/frame.lxd"
     link "$work/replay.lxc" "$work/runner.lxd" "$work/frame.lxd" "$work/program.lxd"
     trace=$(timeout 30 "$qemu" "$work/replay.lxc")
-    [[ "$trace" == '3 42 11 42 44 PASS prelinked two-unit managed AOT ordered replay' ]]
+    [[ "$trace" == '3 -42 11 -42 44 PASS prelinked two-unit managed AOT ordered replay' ]]
     printf '%s\n' "$trace"
     exit 0
 fi

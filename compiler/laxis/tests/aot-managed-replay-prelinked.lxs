@@ -2,7 +2,7 @@
 ; Run with the compiler, authenticated catalogue and a source-span adapter
 ; whose byte spans were produced by the real Studio native reader.
 (def replay-root "(+ 1 2)\n(load \"dep.lxs\")\n(+ 5 6)\n(load \"dep.lxs\")\n(+ 20 24)")
-(def replay-child "(+ 40 2)")
+(def replay-child "(- 6 48)")
 
 (defn replay-test-unit (units name)
     (if (null? units) (error "Replay fixture: missing unit")
@@ -42,7 +42,7 @@
                           (source-size (replay-test-le32 payload 8))
                           (words (replay-test-le32 payload 12)))
                         (arm64-require (if (= (length form) 3)
-                            (if (eq? (car form) '+)
+                            (if (arm64-control-name-member? (car form) '(+ -))
                                 (if (integer? (at form 1)) (integer? (at form 2)) false)
                                 false) false)
                             "Unexpected fixture operand")
@@ -53,7 +53,9 @@
                         (replay-test-code payload (+ 28 source-size) words 0 code)
                         (array-list-add! rows
                             (text+ "    .quad " label "," (at form 1) "," (at form 2)
-                                   "," (+ (at form 1) (at form 2)) "\n"))
+                                   "," (if (eq? (car form) '+) (+ (at form 1) (at form 2))
+                                       (- (at form 1) (at form 2)))
+                                   "," (if (eq? (car form) '+) 0 1) ",0\n"))
                         (replay-test-emit (cdr steps) (+ number 1) code rows)))))))
 
 (defn replay-test-fixture (unused)
@@ -321,21 +323,37 @@
           " mov x3,x25\n"
           " bl laxis_environment_define\n"
           " expect 0,6\n"
+          " addr x9,canonical_add\n"
+          " str x22,[x9]\n"
+          " mov x0,x19\n"
+          " mov x1,#6\n"
+          " bl laxis_linked_primitive_new\n"
+          " mov x25,x0\n"
+          " addr x9,canonical_sub\n"
+          " str x25,[x9]\n"
+          " mov x0,x20\n"
+          " addr x1,minus\n"
+          " mov x2,#1\n"
+          " bl laxis_environment_intern\n"
+          " mov x2,x0\n"
+          " mov x0,x20\n"
+          " mov x1,#0\n"
+          " mov x3,x25\n"
+          " bl laxis_environment_define\n"
+          " expect 0,8\n"
           " mov x0,x20\n"
           " bl laxis_environment_commit\n"
           " expect 0,7\n"
           " box 3,99,x24\n"
           " str x20,[x21]\n"
-          " str x22,[x21,#16]\n"
-          "\n"
-          " str x22,[x21,#16]\n"
+
           " addr x27,fixture_replay_steps\n"
           " mov x28,#0\n"
           "loop:\n"
           " cmp x28,#5\n"
           " b.eq replay_done\n"
-          " lsl x0,x28,#5\n"
-          " add x0,x27,x0\n"
+          " mov x9,#48\n"
+          " madd x0,x28,x9,x27\n"
           " ldp x23,x26,[x0]\n"
           " ldp x25,x22,[x0,#16]\n"
           " str xzr,[x21,#8]\n"
@@ -352,8 +370,20 @@
           " mov x2,x25\n"
           " bl laxis_arena_scalar\n"
           " str x0,[x21,#56]\n"
-          " mov x0,x21\n"
+          " mov x9,#48\n"
+          " madd x9,x28,x9,x27\n"
+          " ldr x9,[x9,#32]\n"
+          " cbnz x9,replay_sub\n"
+          " addr x10,canonical_add\n"
           " addr x1,laxis_managed_aot_add_table\n"
+          " b replay_enter\n"
+          "replay_sub:\n"
+          " addr x10,canonical_sub\n"
+          " addr x1,laxis_managed_aot_sub_table\n"
+          "replay_enter:\n"
+          " ldr x10,[x10]\n"
+          " str x10,[x21,#16]\n"
+          " mov x0,x21\n"
           " blr x23\n"
           " expect 0,32\n"
           " mov x0,x19\n"
@@ -414,6 +444,40 @@
           " mov x26,#42\n"
           " cmp x0,x24\n"
           " b.ne fail\n"
+          ; The addition receipt must never authorize the subtraction slot.
+          " stp xzr,xzr,[x21,#24]\n"
+          " mov x0,x21\n"
+          " mov x1,#0\n"
+          " bl laxis_reader_managed_frame_guard_sub\n"
+          " expect 1,43\n"
+          " ldr x0,[x21,#32]\n"
+          " expect -40,44\n"
+          ; The native i64 result uses the same wrapping rule as ordinary -.
+          " addr x9,canonical_sub\n"
+          " ldr x9,[x9]\n"
+          " str x9,[x21,#16]\n"
+          " stp xzr,xzr,[x21,#24]\n"
+          " box 3,-9223372036854775808,x10\n"
+          " str x10,[x21,#48]\n"
+          " box 3,1,x10\n"
+          " str x10,[x21,#56]\n"
+          " mov x0,x21\n"
+          " mov x1,#0\n"
+          " bl laxis_reader_managed_frame_guard_sub\n"
+          " expect 0,45\n"
+          " mov x0,x21\n"
+          " mov x1,#3\n"
+          " mov x2,#1\n"
+          " mov x3,#2\n"
+          " bl laxis_reader_managed_frame_sub_i64\n"
+          " expect 0,46\n"
+          " mov x0,x19\n"
+          " ldr x1,[x21,#64]\n"
+          " bl laxis_arena_scalar_payload\n"
+          " ldr x9,=9223372036854775807\n"
+          " mov x26,#47\n"
+          " cmp x0,x9\n"
+          " b.ne fail\n"
           " addr x0,passed\n"
           " bl puts\n"
           " mov w0,#0\n"
@@ -434,14 +498,17 @@
           " ret\n"
           ".section .rodata\n"
           ".balign 8\n"
-          "replay_expected: .quad 3,42,11,42,44\n"
+          "replay_expected: .quad 3,-42,11,-42,44\n"
           "plus: .ascii \"+\"\n"
+          "minus: .ascii \"-\"\n"
           "trace_fmt: .asciz \"%ld \"\n"
           "passed: .asciz \"PASS prelinked two-unit managed AOT ordered replay\"\n"
           "failed: .asciz \"FAIL check %ld status %ld\\n\"\n"
           ".bss\n"
           ".balign 16\n"
           "frame: .skip 72\n"
+          "canonical_add: .skip 8\n"
+          "canonical_sub: .skip 8\n"
           ".balign 16\n"
           "env: .skip 18496\n"
           "frames: .skip 256\n"
