@@ -1,7 +1,7 @@
 ; An evaluator for parsed LAXIS forms. The host supplies the reader and
 ; explicitly registered value primitives, never evaluation of a guest form.
 
-(def %li-procedure (class '%li-procedure nil '(frame parameters result body replacement hot-count hot-code)))
+(def %li-procedure (class '%li-procedure nil '(frame parameters result body replacement hot-count hot-code debug-body-ranges)))
 (def %li-transformer (class '%li-transformer nil '(frame fixed rest body syntax-scope definition-span)))
 (def %li-symbol-macro (class '%li-symbol-macro nil '(expansion definition-span)))
 (def %li-operative (class '%li-operative nil '(transformer caller-name)))
@@ -93,7 +93,7 @@
               (%li-capture-frame (raw-slot frame 'parent))))))
 
 (defn %li-new-procedure (frame required result body)
-  (let ((procedure (new %li-procedure frame required result body nil 0 nil)))
+  (let ((procedure (new %li-procedure frame required result body nil 0 nil nil)))
     (%li-capture-frame frame)
     procedure))
 
@@ -2697,6 +2697,48 @@
     (unwind-protect (laxis-interpreter-eval form frame)
       (raw-set-slot session 'running false))))
 
+(defn %li-debug-ranges-valid? (ranges)
+  (if (not (list? ranges)) false
+      (let ((rest ranges) (previous 0) (valid true))
+        (loop (if valid (cons? rest) false)
+          (let ((span (car rest)))
+            (set valid
+              (if (if (list? span) (= (length span) 2) false)
+                  (let ((first (car span)) (after (at span 1)))
+                    (if (if (integer? first) (integer? after) false)
+                        (if (< first previous) false (< first after)) false))
+                  false))
+            (if valid (set previous (at span 1)) unit)
+            (set rest (cdr rest))))
+        valid)))
+
+; Host-only. The host supplies the exact parsed literal definition and
+; matching original source ranges, not a name or independently parsed form.
+; Ordinary definition evaluation and macro expansion never install ranges.
+(defn laxis-interpreter-debug-step-definition (session form ranges)
+  (%li-debug-idle-frame session)
+  (%li-debug-unpaused session)
+  (if (not (if (list? form)
+               (if (< 3 (length form)) (eq? (car form) 'defn) false)
+               false))
+      (error "Expected a literal debug definition") unit)
+  (let ((body (cdr (cdr (cdr form)))))
+    (if (not (if (%li-debug-ranges-valid? ranges)
+                 (= (length ranges) (length body)) false))
+        (error "Invalid debug definition ranges") unit)
+    ; Match %li-make-procedure's optional type marker; it is not a body step.
+    (let ((body-ranges (if (%li-type? (car body)) (cdr ranges) ranges)))
+      (let ((procedure (laxis-interpreter-debug-step session form)))
+        (raw-set-slot procedure 'debug-body-ranges body-ranges)
+        procedure))))
+
+(defn laxis-interpreter-debug-body-range (session)
+  (%li-debug-idle-frame session)
+  (let ((pending (raw-slot session 'pending-call)))
+    (if (null? pending) nil
+        (let ((ranges (at pending 3)))
+          (if (null? ranges) nil (car ranges))))))
+
 ; This is explicit invocation by name, not evaluation of an arbitrary call
 ; form. The target must be an ordinary closure before any operand is run.
 (defn %li-debug-direct-target (name frame)
@@ -2716,7 +2758,8 @@
         (do (%li-arity arguments (length parameters))
             (%li-bind-parameters parameters arguments frame)
             (raw-set-slot session 'pending-call
-              (list frame (raw-slot effective 'body) (raw-slot effective 'result)))
+              (list frame (raw-slot effective 'body) (raw-slot effective 'result)
+                          (raw-slot effective 'debug-body-ranges)))
             (set published true)
             'paused)
         (if published unit (%li-leave-frame frame))))))
@@ -2762,9 +2805,11 @@
     (let ((frame (car pending)) (forms (at pending 1)) (tag (at pending 2)))
       (let ((root (%li-session-frame frame))
             (remaining (if (null? forms) nil (cdr forms)))
+            (ranges (at pending 3))
             (keep false))
         (let ((hot (raw-slot root 'hot-bytecode))
-              (next (if (null? remaining) nil (list frame remaining tag))))
+              (next (if (null? remaining) nil
+                        (list frame remaining tag (if (null? ranges) nil (cdr ranges))))))
           (raw-set-slot session 'running true)
           (unwind-protect
             (do (raw-set-slot root 'hot-bytecode false)

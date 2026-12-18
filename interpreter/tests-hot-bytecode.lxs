@@ -75,7 +75,42 @@
         (%hot-assert (raw-slot root 'hot-bytecode) "step error did not restore hot mode"))
       (laxis-interpreter-debug-close session))))
 
+(defn %hot-debug-definition-check ()
+  (let ((root (%li-frame nil)))
+    (let ((session (laxis-interpreter-debug-open-frame root)))
+      (let ((old (laxis-interpreter-debug-step-definition session
+                   '(defn mark () :i64 41 42) '((14 18) (19 21) (22 24)))))
+        (laxis-interpreter-bind! root 'older old)
+        (let ((new (laxis-interpreter-debug-step-definition session
+                     '(defn mark () 43) '((14 16)))))
+          (%hot-assert (not (eq? old new)) "same name shared procedure identity")
+          (laxis-interpreter-debug-enter-direct session 'older nil)
+          (assert-equal '(19 21) (laxis-interpreter-debug-body-range session))
+          (assert-equal '(paused) (laxis-interpreter-debug-step-body session))
+          (assert-equal '(22 24) (laxis-interpreter-debug-body-range session))
+          (assert-equal '(done 42) (laxis-interpreter-debug-step-body session))
+          (assert-equal nil (laxis-interpreter-debug-body-range session))
+          (laxis-interpreter-debug-enter-direct session 'mark nil)
+          (assert-equal '(14 16) (laxis-interpreter-debug-body-range session))
+          (assert-equal 43 (laxis-interpreter-debug-resume session))
+          ; Normal evaluation, including generated definitions, owns no spans.
+          (laxis-interpreter-debug-step session '(defn replacement () :i64 44))
+          (raw-set-slot old 'replacement (%li-frame-access root 'get 'replacement nil))
+          (laxis-interpreter-debug-enter-direct session 'older nil)
+          (assert-equal nil (laxis-interpreter-debug-body-range session))
+          (assert-equal 44 (laxis-interpreter-debug-resume session))
+          ; A bad capture must fail before creating or replacing a binding.
+          (%hot-assert
+            (try (do (laxis-interpreter-debug-step-definition session
+                       '(defn mark () 0) '((14 13))) false)
+                 (catch error ignored true))
+            "bad source capture was not rejected")
+          (%hot-assert (eq? new (%li-frame-access root 'get 'mark nil))
+            "bad source capture replaced the current binding")
+          (laxis-interpreter-debug-close session))))))
+
 (defn hot-checks (ignored)
+  (%hot-debug-definition-check)
   (let ((frame (%li-frame nil)) (foreign (%li-frame nil)))
     (let ((choose (laxis-interpreter-eval '(fn (a b) (if a (if b a b) 42)) frame))
           (unsupported (laxis-interpreter-eval '(fn () captured) frame))
