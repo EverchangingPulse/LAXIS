@@ -2074,6 +2074,21 @@ fi
         '((defn project-manifests ()
             (let ((files (host-files)))
                 (filter (fn (path) (car (ps-read-in path files))) (ps-project-paths-in files)))))))
+; The dependency writer validates the bytes it captured, not a second
+; read. Specialize the stock reader so path and document rules stay shared.
+(defn launch-project-captured-manifest (forms keys)
+    (let ((stock (car (launch-renderer-declarations forms '(ps-read-in) "captured manifest reader"))))
+        (let ((body (at stock 3)))
+            (arm64-require (if (= (at stock 2) '(path files))
+                (arm64-boxed-tree-has? body 'host-read true) false)
+                "Unexpected project manifest reader")
+            (let ((captured (launch-rewrite-exact body '(host-read path) 'captured-source)))
+                (arm64-require (not (arm64-boxed-tree-has? captured 'host-read true))
+                    "Captured manifest reader must not read the file")
+                (list (launch-project-picker-bind
+                    (list 'defn 'studio-project-read-captured-manifest '(path files captured-source) captured)
+                    keys))))))
+
 (defn launch-project-picker (forms)
     (let ((key-defs (filter (fn (form)
                 (if (arm64-phase-form? form 'def 3)
@@ -2097,6 +2112,7 @@ fi
                           ps-valid-version? ps-valid-dep? ps-all? ps-profile? ps-key
                           ps-source-name? ps-valid-fields? ps-valid-doc? ps-read-in ps-read)
                         "production manifest checks"))
+                (launch-project-captured-manifest forms keys)
                 (launch-project-manifests forms)
                 (launch-renderer-declarations forms
                     '(project-name-from-manifest choose-project)

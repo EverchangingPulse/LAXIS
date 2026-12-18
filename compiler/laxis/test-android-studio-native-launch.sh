@@ -10,6 +10,7 @@ if [[ ${1:-} == --verify-project-dependency-buffer ]]; then
     cat "$root/android-runtime/studio_project_dependency.lxs" \
         "$root/../../tests/studio_project_dependency_buffer.lxs" > "$work/dependency.lxs"
     "$bootstrap" call-task "$work/dependency.lxs" verify-studio-project-dependency-buffer ""
+    "$bootstrap" call-task "$work/dependency.lxs" verify-studio-project-dependency-captured ""
     exit 0
 fi
 if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inheritance ||
