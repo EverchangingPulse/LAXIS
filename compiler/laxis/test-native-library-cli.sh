@@ -1061,6 +1061,7 @@ if [[ ${1:-} == --verify-managed-console-prelinked-unit ]]; then
     bootstrap=$(realpath -- "$2")
     llvm=$(realpath -- "$3")
     qemu=$(realpath -- "$4")
+    managed="$root/integrated/managed"
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
     {
@@ -1076,6 +1077,13 @@ if [[ ${1:-} == --verify-managed-console-prelinked-unit ]]; then
         -x assembler "$work/replay.lxd" "$work/probe.lxd" -o "$work/proof.lxc"
     timeout 12 "$qemu" "$work/proof.lxc"
     echo 'PASS: immutable ARM64 Console addition and subtraction entries and mirrors'
+    {
+        cat -- "$work/compiler.lxs" "$root/integrated/artifact-writer.lxs" \
+            "$managed/arm64-studio-scalar-tree.lxs" "$managed/arm64-aot-owned-catalog.lxs" \
+            "$managed/arm64-aot-owned-plan.lxs" "$managed/arm64-aot-owned-compact-set.lxs" \
+            "$managed/arm64-studio-managed-console-compile.lxs" "$root/tests/managed-console-operation-unit.lxs"
+    } > "$work/operation.lxs"
+    "$bootstrap" call-task "$work/operation.lxs" verify-managed-console-operation no
     exit 0
 fi
 if [[ ${1:-} == --verify-managed-set-unit ]]; then

@@ -1,0 +1,50 @@
+; Unit source-span stub: all successful fixtures are ASCII, a single literal
+; form starting at zero, with or without one terminal LF. Refusal fixtures
+; explicitly describe the exact span a production scanner would report.
+(defn studio-source-forms (source)
+    (cond
+        ((eq? source "(+ 20 22)") '(true ((0 9 (+ 20 22)))))
+        ((eq? source "(+ 20 22)\n") '(true ((0 9 (+ 20 22)))))
+        ((eq? source "(- 22 20)") '(true ((0 9 (- 22 20)))))
+        ((eq? source "(- 22 20)\n") '(true ((0 9 (- 22 20)))))
+        ((eq? source "(- 22 20)\n\n") '(true ((0 9 (- 22 20)))))
+        ((eq? source " (- 22 20)") '(true ((1 10 (- 22 20)))))
+        ((eq? source "(- 22 20) 0") '(true ((0 9 (- 22 20)) (10 11 0))))
+        ((eq? source "(* 20 22)") '(true ((0 9 (* 20 22)))))
+        ((eq? source "(- x 20)") '(true ((0 8 (- x 20)))))
+        (true '(false nil))))
+
+; Build byte-exact expectations through the existing compact writer and
+; independently specified source bounds, not via the tagged callback.
+(defn managed-console-operation-test-image (source form)
+    (arm64-aot-encode-owned-compact-set
+        (list (list "main.lxs"
+            (list (arm64-aot-compact-expression-record 0 (text-length source) 1 1
+                (arm64-artifact source (arm64-compile-scoped-entry form) false)))))))
+
+(defn verify-managed-console-operation (unused)
+    (for/list ((row '(("(+ 20 22)" 1 (+ 20 22))
+                      ("(+ 20 22)\n" 1 (+ 20 22))
+                      ("(- 22 20)" 2 (- 22 20))
+                      ("(- 22 20)\n" 2 (- 22 20)))))
+        (let ((source (car row)) (op (at row 1)) (form (at row 2)))
+            (let ((result (studio-managed-console-compile-operation "main.lxs" source))
+                  (image (managed-console-operation-test-image source form)))
+                (arm64-require (= (length result) 4) "Wrong tagged result shape")
+                (arm64-require (arm64-aot-owned-same-octets? (car result) image)
+                    (text+ "Wrong exact image: " source))
+                (arm64-require (= (at result 1) op) "Wrong operator")
+                (arm64-require (= (at result 2) (at form 1)) "Wrong left operand")
+                (arm64-require (= (at result 3) (at form 2)) "Wrong right operand")
+                (let ((original (studio-managed-console-compile "main.lxs" source)))
+                    (if (= op 1)
+                        (do
+                            (arm64-require (= (length original) 3) "Old Console ABI changed")
+                            (arm64-require (arm64-aot-owned-same-octets? (car original) image) "Old artifact changed")
+                            (arm64-require (= (at original 1) (at form 1)) "Old left operand changed")
+                            (arm64-require (= (at original 2) (at form 2)) "Old right operand changed"))
+                        (arm64-require (null? original) "Old Console route must still refuse subtraction"))))))
+    (for/list ((source '("(- 22 20)\n\n" " (- 22 20)" "(- 22 20) 0" "(* 20 22)" "(- x 20)" "")))
+        (arm64-require (null? (studio-managed-console-compile-operation "main.lxs" source))
+            "Tagged Console profile accepted unsupported source"))
+    (list true "PASS: exact compiler-owned add/subtract tags with legacy Console ABI unchanged"))
