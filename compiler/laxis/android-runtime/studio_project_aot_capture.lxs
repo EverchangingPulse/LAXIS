@@ -77,3 +77,29 @@
                             (list false rows false)))))
             (list false rows false))
         (catch condition failure (list false rows false))))
+
+; Build producer, not an activation receipt. Only the build owner gives this
+; function its workspace context, generation and private cache rows. A warm
+; request reuses canonical octets without first requiring a new candidate.
+; Result: (ok? canonical-octets next-cache hit?). Failures publish nothing.
+(defn studio-project-aot-prepare-cached (root context generation force? rows)
+    (let ((refused (list false nil rows false)))
+        (if (if (studio-project-aot-request-generation? generation generation)
+                (studio-build-cache-context? context) false)
+            (try
+                (let ((capture (studio-project-aot-snapshot root)))
+                    (if (car capture)
+                        (let ((cached (studio-build-cache-probe context capture force? rows)))
+                            (let ((hit (car cached)))
+                                (let ((canonical (if hit (at cached 1)
+                                            (arm64-aot-owned-canonical (at capture 1)
+                                                (at capture 2) generation))))
+                                    (if (studio-project-aot-current? root capture)
+                                        (list true canonical
+                                            (if hit (at cached 2)
+                                                (studio-build-cache-publish context capture canonical rows))
+                                            hit)
+                                        refused))))
+                        refused))
+                (catch condition failure refused))
+            refused)))

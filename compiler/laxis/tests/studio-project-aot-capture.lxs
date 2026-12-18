@@ -62,3 +62,21 @@
         (append canonical '(0)) (at first-cached 1))))
     "trailing bytes are rejected on cache hit")
 (print "PASS: real AOT compiler artifact admitted with and without cache")
+
+(set scheduled (list ready ready))
+(def prepared
+    (studio-project-aot-prepare-cached "main.lxp" "test/arm64/build" 4 false nil))
+(owned-check (if (car prepared) (not (at prepared 3)) false) "build producer cold compile")
+(owned-check (arm64-aot-owned-same-octets? (at prepared 1) canonical)
+    "producer emits the real compiler catalogue exactly")
+(set scheduled (list ready ready))
+(def reused
+    (studio-project-aot-prepare-cached "main.lxp" "test/arm64/build" 5 false (at prepared 2)))
+(owned-check (if (car reused) (at reused 3) false) "build producer reuses exact captured artifact")
+(owned-check (arm64-aot-owned-same-octets? (at reused 1) canonical)
+    "reused artifact matches the real compiler across request generations")
+(set scheduled (list ready added))
+(owned-check (not (car (studio-project-aot-prepare-cached
+    "main.lxp" "test/arm64/build" 6 false (at prepared 2))))
+    "build producer never publishes a stale cache hit")
+(print "PASS: real cold compiler output and warm build reuse are byte-exact")

@@ -1193,6 +1193,7 @@ if [[ ${1:-} == --verify-studio-project-build-cache ]]; then
         "$root/integrated/managed/arm64-aot-owned-catalog.lxs" \
         "$root/tests/studio-project-build-cache-owner-unit.lxs" > "$work/owner.lxs"
     "$bootstrap" call-task "$work/owner.lxs" verify-studio-project-cache-owner ""
+    "$bootstrap" call-task "$work/owner.lxs" verify-studio-project-cache-producer ""
     {
         while IFS= read -r unit; do
             cat -- "$root/integrated/${unit%.lxc}.lxs"
