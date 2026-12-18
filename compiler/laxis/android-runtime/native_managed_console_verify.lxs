@@ -37,19 +37,26 @@
 (defn managed_verify_prepare_env ((env :i64)) :i64
     (managed_verify_private_services env (worker_program_session env) 0 64 0 64))
 
+(defn managed_verify_captured_call ((env :i64) (capture :i64) (name :i64)
+                                    (size :i64) (tagged :i64)) :i64
+    (let ((scratch (managed_capture_path capture name size 0)))
+        (if (< 0 scratch)
+            (let ((key (managed_verify_text env scratch size))
+                  (source (managed_verify_text env (managed_capture_source capture)
+                              (managed_capture_source_size capture))))
+                (if (if (< 0 key) (< 0 source) 0)
+                    (let ((entry (word_buffer_set scratch 0 2 key))
+                          (body (word_buffer_set scratch 1 2 source)))
+                        (if (if (= entry 0) (= body 0) 0)
+                            (if tagged (managed_console_operation_compiler env scratch 2)
+                                (managed_console_compiler env scratch 2))
+                            -53))
+                    -53))
+            -53)))
+
 (defn managed_verify_compiler_result ((env :i64) (capture :i64) (name :i64)
                                       (size :i64)) :i64
-    (let ((scratch (managed_capture_path capture name size 0)))
-        (let ((key (managed_verify_text env scratch size))
-              (source (managed_verify_text env (managed_capture_source capture)
-                          (managed_capture_source_size capture))))
-            (if (if (< 0 key) (< 0 source) 0)
-                (let ((entry (word_buffer_set scratch 0 2 key))
-                      (body (word_buffer_set scratch 1 2 source)))
-                    (if (= (+ entry body) 0)
-                        (managed_console_compiler env scratch 2)
-                        -53))
-                -53))))
+    (managed_verify_captured_call env capture name size 0))
 
 (defn managed_verify_compile ((env :i64) (capture :i64) (name :i64)
                               (size :i64) (operands :i64)) :i64
@@ -94,4 +101,17 @@
                         (managed_verify_tagged_scalars arena words result capture output)
                         -66)))
             -66)
+        -52))
+
+
+; Uses only copied, saved source bytes and the build-owned callback.
+; This internal entry does not publish an artifact or execute native code.
+(defn managed_verify_tagged_compile ((env :i64) (capture :i64) (name :i64)
+                                     (size :i64) (output :i64)) :i64
+    (if (if (word_buffer_valid output 3)
+            (if (< 0 (managed_capture_source_size capture))
+                (if (< 0 (managed_capture_image_size capture))
+                    (if (< 0 size) (< size 257) 0) 0) 0) 0)
+        (let ((compiled (managed_verify_captured_call env capture name size 1)))
+            (if (= compiled -53) compiled (managed_verify_tagged_output env capture output compiled)))
         -52))

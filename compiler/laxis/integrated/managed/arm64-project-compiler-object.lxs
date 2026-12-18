@@ -32,9 +32,10 @@
         'studio-project-compile-pair "laxis_project_compile_copied_pair"))
 
 (defn emit-managed-console-compiler-object (catalogue root packets callback)
-    (project-compiler-object-assembly
+    (project-compiler-object-assembly-with-exports
         (project-compiler-object-definitions catalogue root packets callback)
-        'studio-managed-console-compile "laxis_managed_console_compile"))
+        '((studio-managed-console-compile "laxis_managed_console_compile")
+          (studio-managed-console-compile-operation "laxis_managed_console_compile_operation"))))
 
 ; Build the named compiler owner separately from the scalar owner. Both use
 ; the same (env, raw argument words, argc) ABI and named exports remain

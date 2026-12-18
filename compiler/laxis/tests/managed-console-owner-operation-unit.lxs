@@ -36,11 +36,28 @@
 (defn worker_program_session ((env :i64)) :i64 0)
 (defn managed_verify_private_services ((env :i64) (session :i64)
         (a :i64) (b :i64) (c :i64) (d :i64)) :i64 -1)
-(defn managed_capture_path ((capture :i64) (name :i64) (size :i64) (offset :i64)) :i64 0)
-(defn managed_verify_text ((env :i64) (source :i64) (size :i64)) :i64 -1)
-(defn managed_capture_source ((capture :i64)) :i64 0)
-(defn managed_capture_source_size ((capture :i64)) :i64 0)
+(defn managed_capture_path ((capture :i64) (name :i64) (size :i64) (offset :i64)) :i64
+    (if (if (= capture 1) (if (= name 99) (if (= size 1) (= offset 0) 0) 0) 0)
+        (let ((scratch (static_word_buffer 2)))
+            (if (= (word_buffer_set scratch 0 2 97) 0) scratch 0))
+        0))
+
+(defn managed_verify_text ((env :i64) (source :i64) (size :i64)) :i64
+    (if (if (= size 1) (= (literal_byte source 0) 97) 0)
+        101
+        (if (if (= size 2)
+                (if (= (literal_byte source 0) 41) (= (literal_byte source 1) 42) 0) 0)
+            102 -1)))
+
+(defn managed_capture_source ((capture :i64)) :i64 (managed_capture_image capture))
+(defn managed_capture_source_size ((capture :i64)) :i64 (if (= capture 1) 2 0))
 (defn managed_console_compiler ((env :i64) (source :i64) (size :i64)) :i64 -1)
+
+(defn managed_console_operation_compiler ((env :i64) (args :i64) (argc :i64)) :i64
+    (if (if (= argc 2)
+            (if (= (word_buffer_get args 0 2) 101)
+                (= (word_buffer_get args 1 2) 102) 0) 0)
+        1 -53))
 
 (defn managed_verify_unit_case ((mode :i64) (result :i64) (valid :i64)
                                (status :i64) (tag :i64) (left :i64) (right :i64)) :i64
@@ -58,7 +75,7 @@
                         1))
                 3))))
 
-(defn managed_verify_unit_main () :i64
+(defn managed_verify_unit_output_cases () :i64
     (if (< 0 (managed_verify_unit_case 0 1 1 0 1 20 -22)) 10
         (if (< 0 (managed_verify_unit_case 1 1 1 0 2 20 -22)) 11
             (if (< 0 (managed_verify_unit_case 2 1 1 -66 11 22 33)) 12
@@ -69,3 +86,29 @@
                                 (if (< 0 (managed_verify_unit_case 7 1 1 -66 11 22 33)) 17
                                     (if (< 0 (managed_verify_unit_case 0 0 1 -66 11 22 33)) 18
                                         (if (< 0 (managed_verify_unit_case 0 1 0 -52 11 22 33)) 19 0)))))))))))
+
+
+(defn managed_verify_unit_compile_case ((mode :i64) (name :i64) (size :i64)
+                                       (expected :i64) (tag :i64)) :i64
+    (let ((output (static_word_buffer 3)))
+        (let ((a (word_buffer_set output 0 3 11))
+              (b (word_buffer_set output 1 3 22))
+              (c (word_buffer_set output 2 3 33)))
+            (if (= (+ (+ a b) c) 0)
+                (let ((status (managed_verify_tagged_compile mode 1 name size output)))
+                    (if (= status expected)
+                        (if (if (= (word_buffer_get output 0 3) tag)
+                                (if (= (word_buffer_get output 1 3) (if (= status 0) 20 22))
+                                    (= (word_buffer_get output 2 3) (if (= status 0) -22 33)) 0) 0)
+                            0 2)
+                        1))
+                3))))
+
+(defn managed_verify_unit_main () :i64
+    (let ((output (managed_verify_unit_output_cases)))
+        (if (< 0 output) output
+            (if (< 0 (managed_verify_unit_compile_case 0 99 1 0 1)) 20
+                (if (< 0 (managed_verify_unit_compile_case 1 99 1 0 2)) 21
+                    (if (< 0 (managed_verify_unit_compile_case 6 99 1 -65 11)) 22
+                        (if (< 0 (managed_verify_unit_compile_case 0 98 1 -53 11)) 23
+                            (if (< 0 (managed_verify_unit_compile_case 0 99 257 -52 11)) 24 0))))))))

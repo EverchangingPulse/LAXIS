@@ -13,6 +13,7 @@
       (worker_program_session 1 "laxis_reader_worker_program_session")
       (managed_verify_private_services 6 "laxis_reader_studio_worker_private_services")
       (managed_console_compiler 3 "laxis_managed_console_compile")
+      (managed_console_operation_compiler 3 "laxis_managed_console_compile_operation")
       (managed_console_code_size 0 "laxis_managed_console_code_size")
       (managed_console_code_begin 0 "laxis_managed_console_code_begin")
       (managed_console_enter_code 1 "laxis_managed_console_enter_code")
