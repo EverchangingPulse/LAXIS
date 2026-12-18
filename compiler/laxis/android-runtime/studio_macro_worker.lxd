@@ -37,6 +37,7 @@
   %li-define-phase-module %li-find-export %li-import-phase %li-parallel-availability
   %li-parallel-callback %li-parallel %li-parallel-with-checkpoint %li-eval-list
   %li-eval laxis-interpreter-eval lx-phase-directive? lx-phase-reserve-runtime-name lx-phase-finish-row lx-phase-row
+  lx-phase-install-syntax-module lx-phase-import-syntax-module
   lx-phase-forms lx-phase-sources lx-phase-expand-sources
   laxis-compiler-expand-source-forms laxis-compiler-expand-source-origins
 )

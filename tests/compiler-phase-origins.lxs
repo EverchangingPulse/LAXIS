@@ -103,3 +103,28 @@
             '(true (("use.lxs" 10 21 42 ((call 0 generated)) false)) 2)
             (laxis-compiler-expand-source-origins sources 1000)))
     (list true "PASS: generated macro declarations do not borrow their generating call's range"))
+
+(defn compiler-phase-origin-syntax-module (unused)
+    (let ((sources
+            '(("defs.lxs" ((0 180 (defphase-module math
+                                      (syntax (boost) (def delta 2)
+                                          (defmacro boost (n) (list '+ n delta)))
+                                      (runtime ())))))
+              ("use.lxs" ((0 38 (import-phase math syntax (boost more)))
+                          (39 48 (more 40)))))))
+        (assert-equal
+            '(true (("use.lxs" 39 48 (+ 40 2) ((call 0 more)) false)) 2)
+            (laxis-compiler-expand-source-origins sources 1000))
+        (assert-equal '(true (("use.lxs" 39 48 (+ 40 2))) 2)
+            (laxis-compiler-expand-source-forms sources 1000)))
+    (assert-equal '(false "use.lxs:0: unknown phase module: math")
+        (laxis-compiler-expand-source-forms
+            '(("use.lxs" ((0 38 (import-phase math syntax (boost more)))))) 1000))
+    (assert-equal '(false "bad.lxs:0: Compiler phase modules require an empty runtime section")
+        (laxis-compiler-expand-source-forms
+            '(("bad.lxs" ((0 120 (defphase-module forbidden (syntax ())
+                                      (runtime () (error "must not run"))))))) 1000))
+    (assert-equal '(false "bad.lxs:0: Runtime imports are not supported by the compiler phase")
+        (laxis-compiler-expand-source-forms
+            '(("bad.lxs" ((0 40 (import-phase math runtime boost))))) 1000))
+    (list true "PASS: explicit syntax-only module imports expand across files without runtime evaluation"))

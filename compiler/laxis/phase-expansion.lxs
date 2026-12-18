@@ -15,6 +15,22 @@
         (laxis-interpreter-reserve-runtime! frame (at form 1))
         unit))
 
+(defn lx-phase-install-syntax-module (form frame)
+    ; A pre-parsed compiler phase can run syntax definitions, but it does
+    ; not evaluate runtime module bodies or resolve runtime module imports.
+    (%li-arity (%li-list form) 4)
+    (let ((runtime (%li-list (at form 3))))
+        (if (if (= (length runtime) 2)
+                (if (eq? (car runtime) 'runtime) (null? (at runtime 1)) false) false)
+            (do (laxis-interpreter-eval form frame) (list true nil))
+            (error "Compiler phase modules require an empty runtime section"))))
+
+(defn lx-phase-import-syntax-module (form frame)
+    (%li-minimum (%li-list form) 4)
+    (if (eq? (at form 2) 'syntax)
+        (do (laxis-interpreter-eval form frame) (list true nil))
+        (error "Runtime imports are not supported by the compiler phase")))
+
 (defn lx-phase-finish-row (path start end source-form expansion frame)
     (let ((form (car expansion)))
         (let ((head (if (cons? form) (car form) nil)))
@@ -31,9 +47,11 @@
                                 (list 'definition-span path start end))
                             unit)
                         (list true nil)))
-                ((%li-expansion-name? head '(defreader defphase-module import-phase))
+                ((eq? head 'defphase-module) (lx-phase-install-syntax-module form frame))
+                ((eq? head 'import-phase) (lx-phase-import-syntax-module form frame))
+                ((eq? head 'defreader)
                     (list false
-                        (text+ path ":" start ": Reader and module phase installation is not wired")))
+                        (text+ path ":" start ": Reader phase installation is not wired")))
                 (else
                     (do (lx-phase-reserve-runtime-name head form frame)
                         (list true (append (list path start end form) (cdr expansion)))))))))
