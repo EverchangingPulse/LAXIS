@@ -1193,6 +1193,16 @@ if [[ ${1:-} == --verify-native-activation-transaction-unit ]]; then
     timeout 12 "$qemu" "$work/proof.lxc" || code=$?
     if (( code != 0 )); then echo "FAIL: native activation transaction unit (exit $code)" >&2; exit "$code"; fi
     echo 'PASS: native activation commit, rollback, error precedence, and scope-row boundaries'
+    "$bootstrap" call-task "$work/fixture-compiler.lxs" emit-native-activation-storage-unit \
+        "$root/tests/native-activation-storage-unit.lxs" > "$work/storage.lxd"
+    "$llvm/aarch64-linux-android26-clang" -static -Wl,--no-undefined,-z,max-page-size=16384 \
+        -x assembler "$work/activation.lxd" "$work/storage.lxd" \
+        "$root/android-runtime/runtime-bindings-generated.S" "$root/standalone-runtime/value-arena.S" \
+        "$root/standalone-proof/bionic-test-tls.S" -o "$work/storage.lxc"
+    code=0
+    timeout 12 "$qemu" "$work/storage.lxc" || code=$?
+    if (( code != 0 )); then echo "FAIL: native activation storage unit (exit $code)" >&2; exit "$code"; fi
+    echo 'PASS: real native activation rollback restores committed bindings and arena counters'
     exit 0
 fi
 if [[ ${1:-} == --verify-closed-library-activation ]]; then
