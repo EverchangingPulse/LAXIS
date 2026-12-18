@@ -1204,6 +1204,8 @@ if [[ ${1:-} == --verify-studio-project-build-cache ]]; then
         cat "$root/integrated/artifact-writer.lxs" \
             "$root/integrated/managed/arm64-studio-scalar-tree.lxs" \
             "$root/integrated/managed/arm64-aot-owned-catalog.lxs" \
+            "$root/integrated/managed/arm64-aot-owned-plan.lxs" \
+            "$root/integrated/managed/arm64-aot-owned-compact-set.lxs" \
             "$root/android-runtime/studio_project_run_inputs.lxs" \
             "$root/android-runtime/studio_project_build_cache.lxs" \
             "$root/android-runtime/studio_project_aot_capture.lxs" \

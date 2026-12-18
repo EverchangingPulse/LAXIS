@@ -31,6 +31,16 @@
         (project-compiler-object-definitions catalogue root packets callback)
         'studio-project-compile-pair "laxis_project_compile_copied_pair"))
 
+; Data-only export for the separate Linked Build mode. The retained caller
+; supplies the validated, ordered saved source list. This export cannot
+; authorize activation or compile through the bootstrap host reader.
+(defn emit-project-linked-build-compiler-object (catalogue root)
+    (let ((rows (read (read-text-file catalogue)))
+          (files (array-list (sorted-dictionary))))
+        (project-compiler-object-assembly
+            (map (fn (row) (compact-owner-definition row files root)) rows)
+            'arm64-aot-owned-compile-compact-set "laxis_project_compile_linked_catalogue")))
+
 (defn emit-managed-console-compiler-object (catalogue root packets callback)
     (project-compiler-object-assembly-with-exports
         (project-compiler-object-definitions catalogue root packets callback)
