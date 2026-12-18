@@ -158,21 +158,27 @@
                                     (if (= (managed_console_exact_tagged_code 5 1) 1) 38 0))))))))))
 
 (defn managed_verify_unit_replay_case ((compiler :i64) (capture :i64)
-                                      (owner :i64) (expected :i64) (phase :i64)) :i64
+                                      (owner :i64) (mask :i64) (expected :i64) (phase :i64)) :i64
     (let ((scratch (static_word_buffer 12)))
         (let ((prior (word_buffer_set scratch 6 12 9)))
             (if (= prior 0)
-                (let ((actual (managed_console_replay_verified_tagged owner compiler capture 99 1 scratch)))
+                (let ((actual (managed_console_replay_verified_tagged owner compiler capture 99 1 scratch mask)))
                     (if (if (= actual expected) (= (word_buffer_get scratch 6 12) phase) 0) 0 1))
                 1))))
 
 (defn managed_verify_unit_replay_cases () :i64
-    (if (= (managed_verify_unit_replay_case 0 1 1 111 2) 1) 40
-        (if (= (managed_verify_unit_replay_case 8 2 1 222 2) 1) 41
-            (if (= (managed_verify_unit_replay_case 1 1 1 -66 0) 1) 42
-                (if (= (managed_verify_unit_replay_case 6 2 1 -66 0) 1) 43
-                    (if (= (managed_verify_unit_replay_case 0 2 1 -65 0) 1) 44
-                        (if (= (managed_verify_unit_replay_case 0 1 0 -77 0) 1) 45 0)))))))
+    (if (= (managed_verify_unit_replay_case 0 1 1 1 111 2) 1) 40
+        (if (= (managed_verify_unit_replay_case 8 2 1 2 222 2) 1) 41
+            (if (= (managed_verify_unit_replay_case 1 1 1 3 -66 0) 1) 42
+                (if (= (managed_verify_unit_replay_case 6 2 1 3 -66 0) 1) 43
+                    (if (= (managed_verify_unit_replay_case 0 2 1 3 -65 0) 1) 44
+                        (if (= (managed_verify_unit_replay_case 0 1 0 3 -77 0) 1) 45
+                            (if (= (managed_verify_unit_replay_case 0 1 1 2 -67 0) 1) 46
+                                (if (= (managed_verify_unit_replay_case 8 2 1 1 -67 0) 1) 47
+                                    (if (= (managed_verify_unit_replay_case 0 1 1 0 -67 0) 1) 48
+                                        (if (= (managed_verify_unit_replay_case 8 2 1 4 -67 0) 1) 49
+                                            (if (= (managed_verify_unit_replay_case 0 1 1 3 111 2) 1) 50
+                                                (if (= (managed_verify_unit_replay_case 8 2 1 3 222 2) 1) 51 0)))))))))))))
 
 (defn managed_verify_unit_main () :i64
     (let ((compiled (managed_verify_unit_compile_cases)))

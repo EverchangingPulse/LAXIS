@@ -827,13 +827,33 @@
             (%li-frame-access root 'define 'load
                 (new %li-file-entry (list 'compiled-load canonical provider)))))))
 
+; Separate from the original one-argument provider. The arithmetic mask
+; comes from the caller's current lexical bindings, not from load arguments.
+(defn laxis-interpreter-install-tagged-compiled-load (root provider)
+  (if (not (function? provider)) (error "expected compiled file provider function")
+      (let ((add (%li-frame-access root 'probe '+ nil))
+            (sub (%li-frame-access root 'probe '- nil)))
+        (if (not (if (eq? add +) (eq? sub -) false))
+            (error "native load requires the original + and - bindings")
+            (%li-frame-access root 'define 'load
+                (new %li-file-entry (list 'tagged-compiled-load add sub provider)))))))
+
+(defn %li-tagged-compiled-load-call (grant path frame)
+  (let ((add (if (eq? (%li-frame-access frame 'probe '+ nil) (at grant 1)) 1 0))
+        (sub (if (eq? (%li-frame-access frame 'probe '- nil) (at grant 2)) 2 0)))
+    (let ((mask (+ add sub)))
+      (if (= mask 0) (error "native load requires an original arithmetic binding")
+          (funcall (at grant 3) path mask)))))
+
 (defn %li-compiled-load-call (grant args frame)
   (if (not (null? (raw-slot frame 'expansion-budget)))
       (error "file I/O unavailable during compiler expansion")
       (if (not (string? (car args))) (error "native load expects a path")
-          (if (not (eq? (%li-frame-access frame 'probe '+ nil) (at grant 1)))
-              (error "native load requires the original + binding")
-              (funcall (at grant 2) (car args))))))
+          (if (eq? (car grant) 'tagged-compiled-load)
+              (%li-tagged-compiled-load-call grant (car args) frame)
+              (if (not (eq? (%li-frame-access frame 'probe '+ nil) (at grant 1)))
+                  (error "native load requires the original + binding")
+                  (funcall (at grant 2) (car args)))))))
 
 (defn %li-file-call (kind args frame)
   (%li-arity args (if (eq? kind 'save-image) 2 1))

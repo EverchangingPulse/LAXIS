@@ -76,19 +76,27 @@
         -52))
 
 
+(defn managed_console_tag_authorized ((mask :i64) (tag :i64)) :i64
+    (if (= tag 1) (if (= mask 1) 1 (= mask 3))
+        (if (= tag 2) (if (= mask 2) 1 (= mask 3)) 0)))
+
 ; Scratch holds operation, two verified operands and the nine-word frame.
-; The explicit build-owned entry runs only after matching the mirror for
-; the verified operation. Keep the existing add-only caller until the
-; Studio request's lexical guard can certify both operators.
+; The mask is a capability signal from the owning interpreter frame, not
+; from the compiler, the capture or the guest's load argument.
 (defn managed_console_replay_verified_tagged ((owner :i64) (compiler :i64) (capture :i64)
-                                             (name :i64) (size :i64) (scratch :i64)) :i64
+                                             (name :i64) (size :i64) (scratch :i64)
+                                             (mask :i64)) :i64
     (if (word_buffer_valid scratch 12)
         (let ((cleared (managed_console_clear_replay scratch 12 0)))
             (if (< cleared 0) cleared
-                (let ((verified (managed_verify_tagged_compile compiler capture name size scratch)))
-                    (if (< verified 0) verified
-                        (let ((tag (word_buffer_get scratch 0 12)))
-                            (if (= (managed_console_exact_tagged_code capture tag) 1)
-                                (managed_console_replay_call_for owner (+ scratch 8) (+ scratch 24) tag)
-                                -66))))))
+                (if (if (< 0 mask) (< mask 4) 0)
+                    (let ((verified (managed_verify_tagged_compile compiler capture name size scratch)))
+                        (if (< verified 0) verified
+                            (let ((tag (word_buffer_get scratch 0 12)))
+                                (if (managed_console_tag_authorized mask tag)
+                                    (if (= (managed_console_exact_tagged_code capture tag) 1)
+                                        (managed_console_replay_call_for owner (+ scratch 8) (+ scratch 24) tag)
+                                        -66)
+                                    -67))))
+                    -67)))
         -52))

@@ -1288,6 +1288,7 @@ if [[ ${1:-} == --managed-console-load-binding ]]; then
     cat "$root/../../interpreter/laxis-interpreter.lxs" \
         "$root/tests/native-managed-console-load-binding-unit.lxs" > "$work/frontend.lxs"
     "$bootstrap" call-task "$work/frontend.lxs" managed-load-binding-probe
+    "$bootstrap" call-task "$work/frontend.lxs" managed-tagged-load-binding-probe
     exit 0
 fi
 
