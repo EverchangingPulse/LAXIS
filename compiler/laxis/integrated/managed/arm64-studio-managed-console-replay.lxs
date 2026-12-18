@@ -1,26 +1,41 @@
 ; The same native backend emits both the candidate and this immutable
 ; implementation. Runtime admits it only if the authenticated code bytes
 ; agree. The identical read-only mirror avoids reading an executable page.
-(defn emit-managed-console-prelinked-code (unused)
-    (let ((program (arm64-compile-scoped-entry '(+ 0 0))))
-        (let ((words (car program)))
+(defn managed-console-replay-global (symbol)
+    (text+ ".global " symbol "\n.hidden " symbol "\n" symbol ":\n"))
+
+(defn managed-console-prelinked-entry (form prefix label slots thunk)
+    (let ((program (arm64-compile-scoped-entry form)))
+        (let ((words (car program))
+              (table (text+ label "_thunks"))
+              (mirror (text+ label "_mirror"))
+              (entry (text+ label "_text")))
             (arm64-require (if (= (at program 2) 4)
                 (if (= (at program 3) 3)
                     (if (< 0 (length words)) (< (length words) 257) false)
                     false) false) "Unexpected managed Console prelinked ABI")
             (let ((body (apply text+ (map (fn (word) (text+ "    .long " word "\n")) words))))
-                (list true
-                    (text+ ".text\n.p2align 2\n.global laxis_managed_console_enter_code\n"
-                        ".hidden laxis_managed_console_enter_code\nlaxis_managed_console_enter_code:\n    adrp x1, .Lconsole_managed_thunks\n"
-                        "    add x1, x1, :lo12:.Lconsole_managed_thunks\n"
-                        "    b .Lconsole_managed_text\n"
-                        ".global laxis_managed_console_code_begin\n.hidden laxis_managed_console_code_begin\nlaxis_managed_console_code_begin:\n"
-                        "    adrp x0, .Lconsole_managed_mirror\n    add x0, x0, :lo12:.Lconsole_managed_mirror\n    ret\n"
-                        ".global laxis_managed_console_code_size\n.hidden laxis_managed_console_code_size\nlaxis_managed_console_code_size:\n"
-                        "    mov x0, #" (* 4 (length words)) "\n    ret\n"
-                        ".p2align 2\n.Lconsole_managed_text:\n" body
-                        ".pushsection .rodata\n.p2align 2\n.Lconsole_managed_mirror:\n" body ".popsection\n"
-                        ".pushsection .data.rel.ro.local,\"aw\",%progbits\n.p2align 3\n"
-                        ".Lconsole_managed_thunks:\n    .zero 240\n    .quad laxis_reader_managed_frame_add_i64\n"
-                        "    .zero 40\n    .quad laxis_reader_managed_console_replay_guard\n.popsection\n"
-                        ".section .note.GNU-stack,\"\",%progbits\n"))))))
+                (text+ ".text\n.p2align 2\n"
+                    (managed-console-replay-global (text+ prefix "_enter_code"))
+                    "    adrp x1, " table "\n    add x1, x1, :lo12:" table "\n    b " entry "\n"
+                    (managed-console-replay-global (text+ prefix "_code_begin"))
+                    "    adrp x0, " mirror "\n    add x0, x0, :lo12:" mirror "\n    ret\n"
+                    (managed-console-replay-global (text+ prefix "_code_size"))
+                    "    mov x0, #" (* 4 (length words)) "\n    ret\n"
+                    ".p2align 2\n" entry ":\n" body
+                    ".pushsection .rodata\n.p2align 2\n" mirror ":\n" body ".popsection\n"
+                    ".pushsection .data.rel.ro.local,\"aw\",%progbits\n.p2align 3\n"
+                    table ":\n    .zero " (* 8 slots) "\n    .quad " thunk "\n"
+                    "    .zero " (* 8 (- 35 slots)) "\n"
+                    "    .quad laxis_reader_managed_console_replay_guard\n.popsection\n")))))
+
+(defn emit-managed-console-prelinked-code (unused)
+    (list true
+        (text+ (managed-console-prelinked-entry '(+ 0 0)
+                   "laxis_managed_console" ".Lconsole_managed" 30
+                   "laxis_reader_managed_frame_add_i64")
+               ; Not called by Console yet; typed owner admission must precede entry.
+               (managed-console-prelinked-entry '(- 0 0)
+                   "laxis_managed_console_sub" ".Lconsole_managed_sub" 31
+                   "laxis_reader_managed_frame_sub_i64")
+               ".section .note.GNU-stack,\"\",%progbits\n")))

@@ -1055,6 +1055,29 @@ if [[ ${1:-} == --verify-scalar-parity ]]; then
     echo 'PASS: compiled and interpreted signed i64 multiplication preserve the same overflow semantics'
     exit
 fi
+if [[ ${1:-} == --verify-managed-console-prelinked-unit ]]; then
+    (( $# == 4 )) || { echo 'Usage: --verify-managed-console-prelinked-unit LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    {
+        while IFS= read -r unit; do
+            cat -- "$root/integrated/${unit%.lxc}.lxs"; printf '\n'
+        done < <(sed -nE 's/^\(load "([^"]+)"\)$/\1/p' "$root/integrated/load-compiler.lxs")
+        cat -- "$root/integrated/managed/arm64-studio-managed-console-replay.lxs" \
+            "$root/tests/managed-console-prelinked-code-unit.lxs"
+    } > "$work/compiler.lxs"
+    "$bootstrap" call-task "$work/compiler.lxs" verify-managed-console-prelinked-code no > "$work/replay.lxd"
+    "$bootstrap" call-task "$work/compiler.lxs" emit-managed-console-prelinked-probe no > "$work/probe.lxd"
+    "$llvm/aarch64-linux-android26-clang" -nostdlib -static -Wl,--no-undefined,-e,_start \
+        -x assembler "$work/replay.lxd" "$work/probe.lxd" -o "$work/proof.lxc"
+    timeout 12 "$qemu" "$work/proof.lxc"
+    echo 'PASS: immutable ARM64 Console addition and subtraction entries and mirrors'
+    exit 0
+fi
 if [[ ${1:-} == --verify-managed-set-unit ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-managed-set-unit LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)

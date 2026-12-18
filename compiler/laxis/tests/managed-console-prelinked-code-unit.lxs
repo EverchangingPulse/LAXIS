@@ -1,0 +1,49 @@
+; Exercise the compiler-owned emitter without starting the Studio owner.
+(defn managed-console-test-body (form)
+    (apply text+ (map (fn (word) (text+ "    .long " word "\n"))
+        (car (arm64-compile-scoped-entry form)))))
+
+(defn verify-managed-console-prelinked-code (unused)
+    (let ((assembly (at (emit-managed-console-prelinked-code nil) 1))
+          (add (managed-console-test-body '(+ 0 0)))
+          (sub (managed-console-test-body '(- 0 0))))
+        (arm64-require (not (eq? add sub)) "Managed arithmetic must produce different code")
+        (arm64-require (text-contains? assembly (text+ ".Lconsole_managed_text:\n" add))
+            "Addition must keep its existing entry")
+        (arm64-require (text-contains? assembly (text+ ".Lconsole_managed_mirror:\n" add))
+            "Addition mirror must contain the exact compiler output")
+        (arm64-require (text-contains? assembly (text+ ".Lconsole_managed_sub_text:\n" sub))
+            "Subtraction must have its own compiled entry")
+        (arm64-require (text-contains? assembly (text+ ".Lconsole_managed_sub_mirror:\n" sub))
+            "Subtraction mirror must contain the exact compiler output")
+        (arm64-require (text-contains? assembly
+            (text+ "laxis_managed_console_sub_code_size:\n    mov x0, #"
+                (* 4 (length (car (arm64-compile-scoped-entry '(- 0 0))))) "\n"))
+            "Subtraction mirror size must match its own code")
+        (list true assembly)))
+
+; The frame callbacks are local to the test. This executes the actual
+; prelinked machine words and checks thunk selection, not Studio admission.
+(defn emit-managed-console-prelinked-probe (unused)
+    (list true (text+
+        ".text\n.global _start\n_start:\n"
+        "    sub sp, sp, #80\n    mov x19, sp\n"
+        "    mov x9, #6\n    mov x10, #48\n    stp x9, x10, [x19, #48]\n"
+        "    str xzr, [x19, #24]\n    mov x0, x19\n"
+        "    bl laxis_managed_console_enter_code\n    cbnz x0, fail\n"
+        "    ldr x9, [x19, #64]\n    cmp x9, #54\n    b.ne fail\n"
+        "    str xzr, [x19, #24]\n    mov x0, x19\n"
+        "    bl laxis_managed_console_sub_enter_code\n    cbnz x0, fail\n"
+        "    ldr x9, [x19, #64]\n    cmn x9, #42\n    b.ne fail\n"
+        "    mov x0, #0\n    b finish\nfail:\n    mov x0, #1\nfinish:\n    mov x8, #93\n    svc #0\n"
+        ".global laxis_reader_managed_frame_add_i64\nlaxis_reader_managed_frame_add_i64:\n"
+        "    ldp x9, x10, [x0, #48]\n    add x9, x9, x10\n    b save\n"
+        ".global laxis_reader_managed_frame_sub_i64\nlaxis_reader_managed_frame_sub_i64:\n"
+        "    ldp x9, x10, [x0, #48]\n    sub x9, x9, x10\nsave:\n"
+        "    ldr x10, [x0, #24]\n    cmp x10, #1\n    b.ne refuse\n"
+        "    cmp x1, #3\n    b.ne refuse\n    cmp x2, #1\n    b.ne refuse\n    cmp x3, #2\n    b.ne refuse\n"
+        "    str x9, [x0, #64]\n    mov x0, #0\n    ret\n"
+        ".global laxis_reader_managed_console_replay_guard\nlaxis_reader_managed_console_replay_guard:\n"
+        "    cbnz x1, refuse\n    mov x9, #1\n    str x9, [x0, #24]\n    mov x0, #0\n    ret\n"
+        "refuse:\n    mov x0, #1\n    ret\n"
+        ".section .note.GNU-stack,\"\",%progbits\n")))
