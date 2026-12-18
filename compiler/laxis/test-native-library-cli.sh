@@ -1084,6 +1084,22 @@ if [[ ${1:-} == --verify-managed-console-prelinked-unit ]]; then
             "$managed/arm64-studio-managed-console-compile.lxs" "$root/tests/managed-console-operation-unit.lxs"
     } > "$work/operation.lxs"
     "$bootstrap" call-task "$work/operation.lxs" verify-managed-console-operation no
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$root/tests/native-managed-console-verify-emitter.lxs"
+    } > "$work/owner.lxs"
+    "$bootstrap" call-task "$work/owner.lxs" emit-managed-console-owner-operation-unit \
+        "$root/android-runtime/native_managed_console_verify.lxs" \
+        "$root/tests/managed-console-owner-operation-unit.lxs" > "$work/owner.lxd"
+    "$llvm/aarch64-linux-android26-clang" -nostdlib -static -Wl,--no-undefined,-e,_start,-z,max-page-size=16384 \
+        -x assembler "$work/owner.lxd" -o "$work/owner.lxc"
+    code=0
+    timeout 12 "$qemu" "$work/owner.lxc" || code=$?
+    if (( code != 0 )); then echo "FAIL: tagged owner result unit (exit $code)" >&2; exit "$code"; fi
+    echo 'PASS: tagged owner results validate exact image, types and output canaries'
     exit 0
 fi
 if [[ ${1:-} == --verify-managed-set-unit ]]; then

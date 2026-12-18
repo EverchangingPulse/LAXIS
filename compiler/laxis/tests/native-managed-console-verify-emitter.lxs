@@ -20,3 +20,13 @@
                       (cc_kind 3 "laxis_reader_cc_kind")
                       (cc_field 4 "laxis_reader_cc_field")))
             ".text\n.global main\nmain:\n    b laxis_reader_managed_verify_fixture_main\n")))
+
+(defn emit-managed-console-owner-operation-unit (source fixture)
+    (list true
+        (text+ (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file source) "\n" (read-text-file fixture) "\n)"))
+            '((native_buffer_capability 0 "")))
+            ".text\n.global _start\n_start:\n"
+            "    bl laxis_reader_managed_verify_unit_main\n    mov x8, #93\n    svc #0\n"
+            ; Keep the writable ELF segment file-backed for older QEMU.
+            ".data\n.p2align 3\n.quad 1\n")))
