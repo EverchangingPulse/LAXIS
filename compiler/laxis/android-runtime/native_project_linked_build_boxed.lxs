@@ -24,6 +24,25 @@
                         (if (< 0 pair) (project_linked_boxed_octets arena memo bytes at pair) -53))
                     -53)))))
 
+(defn project_linked_boxed_magic ((bytes :i64) (at :i64)) :i64
+    (if (= at 8) 1
+        (if (= (literal_byte bytes at) (literal_byte "LAXAOT2\n" at))
+            (project_linked_boxed_magic bytes (+ at 1)) 0)))
+
+; Match the compact v2 header before allocating boxed values. This only
+; checks the transport shape; it grants no activation or execution right.
+(defn project_linked_boxed_catalogue ((bytes :i64) (size :i64)) :i64
+    (if (if (< 12 size) (< size 16385) 0)
+        (if (project_linked_boxed_magic bytes 0)
+            (let ((units (literal_byte bytes 8)))
+                (if (if (< 0 units) (< units 33) 0)
+                    (if (= (literal_byte bytes 9) 0)
+                        (if (= (literal_byte bytes 10) 0)
+                            (= (literal_byte bytes 11) 0) 0) 0)
+                    0))
+            0)
+        0))
+
 (defn project_linked_boxed_result ((owner :i64) (args :i64) (arity :i64)
                                    (scratch :i64)) :i64
     (if (word_buffer_valid scratch 2307)
@@ -36,7 +55,7 @@
                         (let ((size (word_buffer_get scratch 2 3))
                               (arena (circular_session_arena owner))
                               (words (circular_session_words (circular_session_arena owner))))
-                            (if (if (< 0 size) (if (< size 16385) (cc_arena_ok arena words) 0) 0)
+                            (if (if (project_linked_boxed_catalogue bytes size) (cc_arena_ok arena words) 0)
                                 (let ((start (word_buffer_get arena 0 words))
                                       (limit (word_buffer_get arena 1 words)))
                                     (if (< (- limit start) size) -53
