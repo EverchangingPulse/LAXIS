@@ -92,17 +92,28 @@
             (let ((data (studio-debug-direct-arguments source)))
                 (if (null? data)
                     (studio-debug-direct-note "Expected (function-name (argument-form ...)).")
-                    (let ((owner (funcall %studio-debug-direct-control (car studio-debug-session) "open" nil)))
-                        (let ((reply (funcall %studio-debug-direct-control owner "enter" data)))
-                            (if (car reply) (set studio-debug-session (list (car studio-debug-session) owner)) unit)
-                            (studio-debug-direct-note (at reply 1)))))))))
+                    (let ((root (car studio-debug-session)) (published? false))
+                        (let ((owner (funcall %studio-debug-direct-control root "open" nil)))
+                            (unwind-protect
+                                (let ((reply (funcall %studio-debug-direct-control owner "enter" data)))
+                                    (if (car reply)
+                                        (do (set studio-debug-session (list root owner))
+                                            (set published? true))
+                                        unit)
+                                    (studio-debug-direct-note (at reply 1)))
+                                (if published? unit
+                                    (funcall %studio-debug-direct-control owner "close" nil))))))))))
 
 (defn studio-debug-direct-resume ()
-    (if (null? (studio-debug-current-direct))
-        (studio-debug-direct-note "No paused direct debug call")
-        (let ((reply (funcall %studio-debug-direct-control (studio-debug-current-direct) "resume" nil)))
-            (set studio-debug-session (list (car studio-debug-session) nil))
-            (studio-debug-direct-note (text+ "Direct call => " (at reply 1))))))
+    (let ((owner (studio-debug-current-direct)))
+        (if (null? owner)
+            (studio-debug-direct-note "No paused direct debug call")
+            (let ((root (car studio-debug-session)))
+                (let ((reply (unwind-protect
+                                (funcall %studio-debug-direct-control owner "resume" nil)
+                                (funcall %studio-debug-direct-control owner "close" nil)
+                                (set studio-debug-session (list root nil)))))
+                    (studio-debug-direct-note (text+ "Direct call => " (at reply 1))))))))
 
 (defn studio-debug-direct-event (event argument)
     (cond
