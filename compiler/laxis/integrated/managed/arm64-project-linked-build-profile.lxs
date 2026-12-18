@@ -1,0 +1,48 @@
+; This compiler profile emits only the opt-in Linked Build stage. Its raw
+; export accepts a trusted argv and caller-owned sink; the ordinary Build,
+; compile-only stage, and Named Run exports are not present in this object.
+
+(defn project-linked-build-omit-name? (name)
+    (arm64-control-name-member? name
+        '(project_compiler_stage_current project_compiler_request
+          project_compiler_stage project_stage_compile_copied
+          project_stage_compile_only project_stage_verify
+          managed_set_live_generation project_profile_enter
+          project_profile_boxed_compile_only project_compiler_discoverable
+          project_stage_scratch project_stage_verify_receipt project_stage_scratch_bytes
+          project_stage_scratch_close project_stage_drain_before_pair pair_lease_live
+          pair_copy_octets pair_discoverable pair_valid_shape pair_copy_seal
+          pair_prepare pair_prepare_lists pair_prepare_value pair_rollback pair_seal_and_release)))
+
+(defn project-linked-build-filter (forms)
+    (filter (fn (form)
+        (if (if (cons? form) (eq? (car form) 'defn) false)
+            (not (project-linked-build-omit-name? (at form 1)))
+            true))
+        forms))
+
+(defn project-linked-build-imports ()
+    (append
+        (filter (fn (row) (not (arm64-control-name-member? (car row)
+                          '(project_stage_compile pair_protect aot_byte aot_emit_span aot_envelope_project))))
+            (project-compile-only-imports))
+        '((project_linked_compile_catalogue 3 "laxis_project_compile_linked_catalogue"))))
+
+(defn emit-project-linked-build-native (controller stage envelope)
+    (let ((generated (emit-project-compile-only-stage-unit
+            (project-linked-build-filter (read controller))
+            (append (project-linked-build-filter (read stage))
+                '((defn project_stage_drain_before_pair ((context :i64) (owner :i64)) :i64
+                    (project_linked_drain_child context owner))))
+            nil
+            (project-linked-build-imports))))
+        (list true (text+
+            (at generated 1)
+            ".text\n.p2align 2\n"
+            ".global laxis_project_linked_build_request\n"
+            ".hidden laxis_project_linked_build_request\n"
+            ".type laxis_project_linked_build_request,%function\n"
+            "laxis_project_linked_build_request:\n"
+            "    b laxis_reader_project_profile_linked_build_entry\n"
+            ".size laxis_project_linked_build_request,.-laxis_project_linked_build_request\n"
+            ".section .note.GNU-stack,\"\",%progbits\n"))))
