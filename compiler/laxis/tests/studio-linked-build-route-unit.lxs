@@ -112,6 +112,11 @@
         (studio-linked-build-command "linked-build-submit")
         (assert-equal "Native compiler refused this project." status)
         (assert-equal warm studio-linked-build-cache)
+        (assert-equal 7 calls)
+        ; Refusal must not invalidate the last good result for these inputs.
+        (linked-route-build)
+        (assert-equal "Reused unchanged result" status)
+        (assert-equal warm studio-linked-build-cache)
         (assert-equal 7 calls))
     ; Switch after native compilation begins, not while options are open.
     (set refuse-on-compile false)
