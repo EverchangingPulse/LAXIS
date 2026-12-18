@@ -40,24 +40,26 @@
                 nil))
         nil))
 
-; The tag comes from the compiler-owned parsed form. The current native
-; receiver remains on the three-field addition ABI until its unit closes.
+; The tag comes from the compiler-owned parsed form.
 (defn studio-managed-console-operation-tag (form)
     (if (list? form)
         (if (if (= (length form) 3)
                 (if (arm64-phase-i64? (at form 1)) (arm64-phase-i64? (at form 2)) false)
                 false)
-            (cond ((eq? (car form) '+) 1) ((eq? (car form) '-) 2) (else 0))
+            (cond ((eq? (car form) '+) 1)
+                  ((eq? (car form) '-) 2)
+                  ((eq? (car form) '*) 3)
+                  (else 0))
             0)
         0))
 
-(defn studio-managed-console-operation-result (entry source form end size)
+(defn studio-managed-console-operation-result (entry source form end size multiply?)
     (let ((tag (studio-managed-console-operation-tag form)))
         (if (= tag 1)
             (let ((original (studio-managed-console-compile entry source)))
                 (if (cons? original)
                     (list (car original) tag (at original 1) (at original 2)) nil))
-            (if (= tag 2)
+            (if (if (= tag 2) true (if (= tag 3) multiply? false))
                 (if (if (= end size) true
                         (if (= (+ end 1) size)
                             (eq? (text-slice source end size) "\n") false))
@@ -72,7 +74,7 @@
                     nil)
                 nil))))
 
-(defn studio-managed-console-compile-operation (entry source)
+(defn studio-managed-console-compile-operation-for-replay (entry source multiply?)
     (if (if (string? entry) (string? source) false)
         (let ((size (text-length source)))
             (if (if (< 0 size) (< size 1025) false)
@@ -83,9 +85,15 @@
                                 (let ((span (car spans)))
                                     (if (if (= (car span) 0) (< 0 (at span 1)) false)
                                         (studio-managed-console-operation-result entry source
-                                            (at span 2) (at span 1) size)
+                                            (at span 2) (at span 1) size multiply?)
                                         nil))
                                 nil))
                         nil))
                 nil))
         nil))
+
+
+; Stock replay admits only the existing add/subtract operations until its
+; immutable multiplication entry and verifier support the new tag.
+(defn studio-managed-console-compile-operation (entry source)
+    (studio-managed-console-compile-operation-for-replay entry source false))
