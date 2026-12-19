@@ -140,14 +140,27 @@
                         (checkpoint_parent_finish link arena (circular_session_words arena)
                             (word_buffer_get link 2 6))))))))
 
-(defn checkpoint_batch_results ((batch :i64) (arena :i64) (words :i64)
-                                (remaining :i64) (result :i64)) :i64
-    (if (= remaining 0) result
+; Branch failure is selected in submission order, before spending any
+; of the parent's arena on a result list the caller will never see.
+(defn checkpoint_batch_results_first_error ((batch :i64) (count :i64) (branch :i64)) :i64
+    (if (= branch count) 0
+        (let ((value (word_buffer_get (checkpoint_batch_job batch branch) 15 16)))
+            (if (< value 0) value
+                (checkpoint_batch_results_first_error batch count (+ branch 1))))))
+
+(defn checkpoint_batch_results_prepend ((batch :i64) (arena :i64) (words :i64)
+                                        (remaining :i64) (result :i64)) :i64
+    (if (if (= remaining 0) 1 (< result 0)) result
         (let ((next (- remaining 1)))
             (let ((value (word_buffer_get (checkpoint_batch_job batch next) 15 16)))
-                (checkpoint_batch_results batch arena words next
-                    (if (< value 0) value
-                        (if (< result 0) result (cc_cons arena words value result))))))))
+                (checkpoint_batch_results_prepend batch arena words next
+                    (cc_cons arena words value result))))))
+
+(defn checkpoint_batch_results ((batch :i64) (arena :i64) (words :i64)
+                                (remaining :i64) (result :i64)) :i64
+    (let ((failed (checkpoint_batch_results_first_error batch remaining 0)))
+        (if (< failed 0) failed
+            (checkpoint_batch_results_prepend batch arena words remaining result))))
 
 ; A completed child may have found the pin lock held by a later
 ; branch. After the first pass has joined the remaining children,

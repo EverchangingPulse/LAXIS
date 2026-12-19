@@ -38,6 +38,34 @@ if [[ ${1:-} == --worker-refused-start ]]; then
     echo "PASS: refused worker launches preserve peak and started counts"
     exit 0
 fi
+if [[ ${1:-} == --native-checkpoint-batch-results ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --native-checkpoint-batch-results BOOTSTRAP LLVM_BIN QEMU" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); llvm=$(realpath -- "$3"); qemu=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    unit="$root/tests/native-checkpoint-batch-results-unit.lxs"
+    batch="$root/android-runtime/native_checkpoint_batch.lxs"
+    {
+        for name in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
+            cat -- "$root/integrated/managed/arm64-$name.lxs"; printf '\n'
+        done
+        cat -- "$unit"
+    } > "$work/driver.lxs"
+    {
+        sed -n '/^(defn checkpoint_batch_job /p' "$batch"
+        sed -n '/^(defn checkpoint_batch_.*result/,/^; A completed child/{ /^; A completed child/d; p; }' "$batch"
+    } > "$work/batch.lxs"
+    "$bootstrap" call-task "$work/driver.lxs" emit-checkpoint-batch-results \
+        "($(cat -- "$work/batch.lxs")
+)" "($(sed '/^(defn emit-checkpoint-batch-results/,$d' "$unit")
+)" > "$work/test.lxd"
+    "$llvm/clang" --target=aarch64-linux-gnu -nostdlib -static -fuse-ld=lld \
+        -x assembler "$work/test.lxd" -o "$work/test.lxc"
+    "$qemu" "$work/test.lxc"
+    echo "PASS: failed checkpoint batches do not allocate result lists"
+    exit 0
+fi
 if [[ ${1:-} == --verify-project-dependency-buffer ]]; then
     (( $# == 2 )) || { echo "Usage: $0 --verify-project-dependency-buffer LAXIS_BOOTSTRAP" >&2; exit 2; }
     bootstrap=$(realpath -- "$2")
