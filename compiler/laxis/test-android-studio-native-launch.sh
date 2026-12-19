@@ -92,8 +92,9 @@ fi
 if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inheritance ||
       ${1:-} == --compiled-class-write-policy || ${1:-} == --compiled-class-dispatch ||
       ${1:-} == --compiled-class-inherited-policy || ${1:-} == --compiled-class-paired-policy ||
-      ${1:-} == --compiled-class-default-slot || ${1:-} == --compiled-class-instance ]]; then
-    (( $# == 5 )) || { echo "Usage: $0 --compiled-class-read-policy|--compiled-class-inheritance|--compiled-class-write-policy|--compiled-class-dispatch|--compiled-class-inherited-policy|--compiled-class-paired-policy|--compiled-class-default-slot|--compiled-class-instance BOOTSTRAP LLVM_BIN QEMU STUDIO_ARCHIVE_DIR" >&2; exit 2; }
+      ${1:-} == --compiled-class-default-slot || ${1:-} == --compiled-class-instance ||
+      ${1:-} == --compiled-class-identity ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --compiled-class-read-policy|--compiled-class-inheritance|--compiled-class-write-policy|--compiled-class-dispatch|--compiled-class-inherited-policy|--compiled-class-paired-policy|--compiled-class-default-slot|--compiled-class-instance|--compiled-class-identity BOOTSTRAP LLVM_BIN QEMU STUDIO_ARCHIVE_DIR" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); llvm=$(realpath -- "$3")
     qemu=$(realpath -- "$4"); build=$(realpath -- "$5")
     work=$(mktemp -d)
@@ -133,6 +134,10 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         verification=class-module-paired-policy-checks
         emission=emit-class-module-paired-policy
         expected=7
+    elif [[ $1 == --compiled-class-identity ]]; then
+        verification=class-module-class-identity-checks
+        emission=emit-class-module-class-identity
+        expected=31
     elif [[ $1 == --compiled-class-instance ]]; then
         verification=class-module-instance-checks
         emission=emit-class-module-instance
@@ -195,8 +200,9 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
     fi
     exit 0
 fi
-if [[ ${1:-} == --stock-class-editor-run || ${1:-} == --stock-class-editor-instance ]]; then
-    (( $# == 4 )) || { echo "Usage: $0 --stock-class-editor-run|--stock-class-editor-instance LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
+if [[ ${1:-} == --stock-class-editor-run || ${1:-} == --stock-class-editor-instance ||
+      ${1:-} == --stock-class-editor-identity ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-class-editor-run|--stock-class-editor-instance|--stock-class-editor-identity LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
@@ -207,8 +213,9 @@ if [[ ${1:-} == --stock-class-editor-run || ${1:-} == --stock-class-editor-insta
         "$root/tests/native-class-editor-run.lxs" > "$work/verify.lxs"
     variants=(read lexical-let lexical-set inclusive-comparison conditional-policy conditional-write-policy
         inherit write raw-write dispatch inherit-read inherit-write clear-policy default-slot sequence
-        instance invalid-sequence dynamic duplicate)
+        instance class-identity invalid-sequence dynamic duplicate)
     if [[ $1 == --stock-class-editor-instance ]]; then variants=(instance); fi
+    if [[ $1 == --stock-class-editor-identity ]]; then variants=(class-identity); fi
     for variant in "${variants[@]}"; do
         source=$("$bootstrap" call-task "$work/verify.lxs" class-editor-source "$variant")
         mkdir -- "$work/$variant"

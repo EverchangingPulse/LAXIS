@@ -660,3 +660,44 @@
 
 (defn emit-class-module-instance ()
   (list true (arm64-class-module-assembly (class-module-instance-fixture))))
+
+(defn class-module-class-identity-fixture ()
+  (let ((forms (class-module-instance-fixture)))
+    (with-at (with-at forms 3
+      '(defmethod rank-pair ((receiver rank-parent))
+         (if (eq? (class-of receiver) rank-parent) 11 100))) 4
+      '(defmethod rank-pair ((receiver rank-child))
+         (if (eq? (class-of receiver) rank-child) 20 200)))))
+
+(defn class-module-class-identity-checks ()
+  (let ((forms (class-module-class-identity-fixture)))
+    (let ((listing (arm64-class-module-owned-listing forms)))
+      (class-module-must-emit listing "laxis_reader_native_class_of")
+      (class-module-must-emit listing "laxis_reader_native_value_eq")
+      (let ((image (arm64-restart-canonical-image listing)))
+        (let ((rows (at (car (car image)) 4)))
+          (assert-equal 2 (length (filter (fn (row)
+            (if (= (car row) 1) (if (= (at row 2) 90) (= (at row 3) 2) false) false))
+            rows)))))))
+  (let ((imports (arm64-restart-link-imports)))
+    (assert-equal 91 (length imports))
+    (assert-equal '("laxis_reader_native_not" 2 89) (at imports 89))
+    (assert-equal '("laxis_reader_native_class_of" 2 90) (at imports 90)))
+  (let ((old (arm64-restart-canonical-image (arm64-class-module-owned-listing
+                 (class-module-inclusive-comparison-fixture)))))
+    (let ((rows (at (car (car old)) 4)))
+      (assert-equal true (null? (filter (fn (row)
+          (if (= (car row) 1) (= (at row 2) 90) false)) rows)))))
+  (let ((forms (class-module-class-identity-fixture)))
+    (class-module-must-refuse
+      (with-at forms 4
+        '(defmethod rank-pair ((receiver rank-child))
+           (eq? (class-of receiver) outsider))))
+    (class-module-must-refuse
+      (with-at forms 4
+        '(defmethod rank-pair ((receiver rank-child))
+           (eq? (class-of 17) rank-child)))))
+  (list true "PASS: sealed class equality uses the exact declared owner and refuses other inputs"))
+
+(defn emit-class-module-class-identity ()
+  (list true (arm64-class-module-assembly (class-module-class-identity-fixture))))
