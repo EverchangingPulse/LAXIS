@@ -34,6 +34,7 @@
         ((eq? kind "clear-policy") (list (class-module-cleared-policy-fixture) "\n238\n"))
         ((eq? kind "default-slot") (list (class-module-default-slot-fixture) "\n111\n"))
         ((eq? kind "sequence") (list (class-module-sequenced-slot-fixture) "\n120\n"))
+        ((eq? kind "instance") (list (class-module-instance-fixture) "\n31\n"))
         ((eq? kind "invalid-sequence") (list (class-editor-invalid-sequence-fixture)
             "Closed slot access requires the receiver and a declared slot"))
         ((eq? kind "dynamic") (list (class-editor-dynamic-policy-fixture) "Closed slot policy needs an inline function"))

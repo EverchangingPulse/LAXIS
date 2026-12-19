@@ -195,8 +195,8 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
     fi
     exit 0
 fi
-if [[ ${1:-} == --stock-class-editor-run ]]; then
-    (( $# == 4 )) || { echo "Usage: $0 --stock-class-editor-run LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
+if [[ ${1:-} == --stock-class-editor-run || ${1:-} == --stock-class-editor-instance ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-class-editor-run|--stock-class-editor-instance LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
@@ -205,7 +205,11 @@ if [[ ${1:-} == --stock-class-editor-run ]]; then
         "$root/tests/native-named-project-workspace-unit.lxs" \
         "$root/tests/native-condition-editor-run.lxs" "$root/tests/closed-class-module.lxs" \
         "$root/tests/native-class-editor-run.lxs" > "$work/verify.lxs"
-    for variant in read lexical-let lexical-set inclusive-comparison conditional-policy conditional-write-policy inherit write raw-write dispatch inherit-read inherit-write clear-policy default-slot sequence invalid-sequence dynamic duplicate; do
+    variants=(read lexical-let lexical-set inclusive-comparison conditional-policy conditional-write-policy
+        inherit write raw-write dispatch inherit-read inherit-write clear-policy default-slot sequence
+        instance invalid-sequence dynamic duplicate)
+    if [[ $1 == --stock-class-editor-instance ]]; then variants=(instance); fi
+    for variant in "${variants[@]}"; do
         source=$("$bootstrap" call-task "$work/verify.lxs" class-editor-source "$variant")
         mkdir -- "$work/$variant"
         requests=(run-mode '' "$source")
