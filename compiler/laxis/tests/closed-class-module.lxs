@@ -781,3 +781,33 @@
 (defn emit-class-module-constructor-parent-child ()
   (list true (arm64-class-module-assembly
     (class-module-constructor-parent-child-fixture))))
+
+(defn class-module-cond-result-fixture (value)
+  (with-at (with-at (class-module-read-policy-fixture) 2
+    '(defmethod sum-two ((receiver sum-input))
+       (let ((chosen 7))
+         (cond
+           ((= (raw-slot receiver 'x) 19)
+             (set chosen (+ chosen 1))
+             (+ 33 chosen))
+           (else chosen))))) 5 (list 'answer value 23)))
+
+(defn emit-class-module-cond-selected ()
+  (list true (arm64-class-module-assembly (class-module-cond-result-fixture 19))))
+
+(defn emit-class-module-cond-default ()
+  (list true (arm64-class-module-assembly (class-module-cond-result-fixture 20))))
+
+(defn class-module-cond-result-checks ()
+  (let ((forms (class-module-cond-result-fixture 19)))
+    (let ((method (car (arm64-class-module-plan forms))))
+      (assert-equal
+        '(let ((chosen 7))
+           (if (= (raw-slot receiver 'x) 19)
+               (do (set chosen (+ chosen 1)) (+ 33 chosen)) chosen))
+        (at (at method 3) 2)))
+    (for/list ((invalid '((cond) (cond (true 1)) (cond (else 1) (true 2))
+                           (cond (true) (else 2)) (cond (true . 1) (else 2)))))
+      (class-module-must-refuse
+        (with-at forms 2 (list 'defmethod 'sum-two '((receiver sum-input)) invalid)))))
+  (list true "PASS: native sealed cond normalizes and refuses malformed or implicit fallback clauses"))

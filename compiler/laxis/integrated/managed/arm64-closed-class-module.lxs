@@ -170,6 +170,21 @@
                         (list (at parameters 1) 'native-class-write-value))
                     (at writer 1))))))
 
+; Expand only the sealed subset with an explicit value on every path.
+; Reuse the method validator for all tests, branches and lexical effects.
+(defn arm64-class-module-cond-result (clauses depth)
+    (arm64-require (< depth 33) "Closed method result depth limit")
+    (arm64-require (cons? clauses) "Closed method cond requires a final else clause")
+    (let ((clause (car clauses)))
+        (arm64-require (if (list? clause) (< 1 (length clause)) false)
+            "Closed method cond needs a test and body")
+        (let ((body (if (= (length clause) 2) (at clause 1) (cons 'do (cdr clause)))))
+            (if (if (eq? (car clause) 'else) (not (syntax-contextual? (car clause))) false)
+                (do (arm64-require (null? (cdr clauses)) "Closed method cond else must be final")
+                    body)
+                (list 'if (car clause) body
+                    (arm64-class-module-cond-result (cdr clauses) (+ depth 1)))))))
+
 (defn arm64-class-module-method-result (form locals receiver slots policy reserved classes depth)
     (arm64-require (< depth 33) "Closed method result depth limit")
     (cond
@@ -198,6 +213,12 @@
                 (list 'set name
                     (arm64-class-module-method-result (at form 2)
                         locals receiver slots policy reserved classes (+ depth 1)))))
+        ((if (list? form) (if (cons? form) (eq? (car form) 'cond) false) false)
+            (arm64-require (if (null? policy) false (not (syntax-contextual? (car form))))
+                "Closed method cond requires a sealed executable and a plain head")
+            (arm64-class-module-method-result
+                (arm64-class-module-cond-result (cdr form) depth)
+                locals receiver slots policy reserved classes depth))
         ((arm64-class-module-form? form 'if 4)
             (arm64-require (not (null? policy)) "Conditional closed method requires a sealed executable")
             (list 'if

@@ -236,6 +236,9 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         class_run emit-class-module-lexical-let 138
         class_run emit-class-module-lexical-set 242
         class_run emit-class-module-conditional-local-set 64
+        "$bootstrap" call-task "$work/compiler.lxs" class-module-cond-result-checks
+        class_run emit-class-module-cond-selected 41
+        class_run emit-class-module-cond-default 7
         class_run emit-class-module-inclusive-comparison 143
     elif [[ $1 == --compiled-class-write-policy ]]; then
         "$bootstrap" call-task "$work/compiler.lxs" class-module-write-policy-imports
@@ -255,8 +258,8 @@ fi
 if [[ ${1:-} == --stock-class-editor-run || ${1:-} == --stock-class-editor-instance ||
       ${1:-} == --stock-class-editor-identity || ${1:-} == --stock-class-editor-inherited-nil ||
       ${1:-} == --stock-class-editor-constructor-parent-child ||
-      ${1:-} == --stock-class-editor-reversed-identity ]]; then
-    (( $# == 4 )) || { echo "Usage: $0 --stock-class-editor-run|--stock-class-editor-instance|--stock-class-editor-identity|--stock-class-editor-inherited-nil|--stock-class-editor-constructor-parent-child|--stock-class-editor-reversed-identity LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
+      ${1:-} == --stock-class-editor-reversed-identity || ${1:-} == --stock-class-editor-cond ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-class-editor-run|--stock-class-editor-instance|--stock-class-editor-identity|--stock-class-editor-inherited-nil|--stock-class-editor-constructor-parent-child|--stock-class-editor-reversed-identity|--stock-class-editor-cond LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
@@ -271,6 +274,7 @@ if [[ ${1:-} == --stock-class-editor-run || ${1:-} == --stock-class-editor-insta
     if [[ $1 == --stock-class-editor-instance ]]; then variants=(instance); fi
     if [[ $1 == --stock-class-editor-identity ]]; then variants=(class-identity); fi
     if [[ $1 == --stock-class-editor-reversed-identity ]]; then variants=(reversed-class-identity); fi
+    if [[ $1 == --stock-class-editor-cond ]]; then variants=(cond-selected cond-default); fi
     if [[ $1 == --stock-class-editor-inherited-nil ]]; then variants=(inherited-nil); fi
     if [[ $1 == --stock-class-editor-constructor-parent-child ]]; then variants=(constructor-parent-child); fi
     for variant in "${variants[@]}"; do
