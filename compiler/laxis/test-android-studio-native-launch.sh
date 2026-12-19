@@ -671,6 +671,22 @@ main:
     bl check_canaries
     orr w20,w20,w0
     mov x0,x19
+    adrp x1,panel_event
+    add x1,x1,:lo12:panel_event
+    mov x2,#5
+    adrp x3,console_panel
+    add x3,x3,:lo12:console_panel
+    mov x4,#7
+    adrp x5,empty
+    add x5,x5,:lo12:empty
+    mov x6,#0
+    adr x7,consume
+    sub sp,sp,#16
+    str xzr,[sp]
+    bl laxis_studio_owner_request
+    add sp,sp,#16
+    cbnz x0,5f
+    mov x0,x19
     adrp x1,eval_event
     add x1,x1,:lo12:eval_event
     mov x2,#4
@@ -714,6 +730,50 @@ main:
     orr w20,w20,w10
     subs x11,x11,#1
     b.ne .Ltail
+    // Send an old generation first, then a move to the real Console Window.
+    adrp x9,packet
+    add x9,x9,:lo12:packet
+    mov x10,#2
+    str x10,[x9,#16]
+    mov x0,x19
+    mov x1,x9
+    mov x2,#56
+    bl laxis_reader_studio_owner_preview_input
+    cmn x0,#54
+    b.ne .Lreject
+    adrp x9,packet
+    add x9,x9,:lo12:packet
+    mov x10,#1
+    str x10,[x9,#16]
+    mov x0,x19
+    mov x1,x9
+    mov x2,#56
+    bl laxis_reader_studio_owner_preview_input
+    cmp x0,#1
+    b.ne .Lreject
+    mov x0,x19
+    adrp x1,eval_event
+    add x1,x1,:lo12:eval_event
+    mov x2,#4
+    adrp x3,poll_source
+    add x3,x3,:lo12:poll_source
+    mov x4,#(poll_end-poll_source)
+    adrp x5,empty
+    add x5,x5,:lo12:empty
+    mov x6,#0
+    adrp x7,reply
+    add x7,x7,:lo12:reply
+    bl laxis_studio_owner_request_json
+    cbnz x0,.Lreject
+    adrp x9,reply
+    add x9,x9,:lo12:reply
+    ldr x0,[x9]
+    ldr x1,[x9,#16]
+    adrp x2,expected_event
+    add x2,x2,:lo12:expected_event
+    mov x3,#(expected_event_end-expected_event)
+    bl memmem
+    cbz x0,.Lreject
     mov x0,x19
     bl laxis_studio_owner_destroy
     cbnz x0,3f
@@ -728,6 +788,9 @@ main:
 5:  mov w0,#14
     b 4f
 6:  mov w0,#15
+    b 4f
+.Lreject:
+    mov w0,#16
 4:  ldr x30,[sp,#16]
     ldp x19,x20,[sp],#96
     ret
@@ -752,8 +815,14 @@ dir: .asciz "."
 editor_event: .ascii "adaptive-editor"
 empty: .asciz ""
 eval_event: .ascii "eval"
-source: .ascii "(let ((surface (canvas 2 1 1122867))) (let ((preview (window \"Frame probe\" surface))) (window-size preview)))"
+panel_event: .ascii "panel"
+console_panel: .ascii "Console"
+source: .ascii "(do (def frame-probe-window (window \"Frame probe\" (canvas 2 1 1122867))) (window-size frame-probe-window))"
 source_end:
+poll_source: .ascii "(list (window-poll frame-probe-window) (window-poll frame-probe-window))"
+poll_end:
+expected_event: .ascii "\\u000a((pointer-move -3 7) unit)\\u000a"
+expected_event_end:
 .p2align 3
 expected:
     .quad 1,1,1,4,0
@@ -761,6 +830,11 @@ expected:
 .data
 .p2align 3
 buf: .fill 512,8,123
+packet: .quad 1,1,1,1,2,-3,7
+reply: .quad reply_bytes,262144,0
+.bss
+.p2align 3
+reply_bytes: .zero 262144
 ASM
     "$llvm/aarch64-linux-android26-clang" -static \
         -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384 \
@@ -770,7 +844,7 @@ ASM
         -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/frame-probe.lxc"
     mkdir -- "$work/workspace"
     (cd -- "$work/workspace"; timeout 30 "$qemu" "$work/frame-probe.lxc")
-    echo 'PASS: Preview owner refusal, empty window, and exact 2x1 frame from normal Console'
+    echo 'PASS: Preview owner refusal, empty window, exact 2x1 frame, and one admitted pointer event from normal Console'
     exit 0
 fi
 
