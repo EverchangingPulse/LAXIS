@@ -127,6 +127,26 @@
 (defn emit-class-module-lexical-set ()
   (list true (arm64-class-module-assembly (class-module-lexical-set-fixture))))
 
+; The selected assignment returns 11 and the subsequent local read is 11.
+; Both raw slots must remain 19 and 23; the combined result must be 64.
+(defn class-module-conditional-local-set-fixture ()
+  (with-at (class-module-read-policy-fixture) 2
+    '(defmethod sum-two ((receiver sum-input))
+       (let ((local 10))
+         (let ((assigned (if (= (raw-slot receiver 'x) 19)
+                             (set local (+ local 1))
+                             (set local (+ local 2)))))
+           (if (= assigned 11)
+               (if (= local 11)
+                   (if (= (raw-slot receiver 'x) 19)
+                       (if (= (raw-slot receiver 'y) 23) 64 -4)
+                       -3)
+                   -2)
+               -1))))))
+
+(defn emit-class-module-conditional-local-set ()
+  (list true (arm64-class-module-assembly (class-module-conditional-local-set-fixture))))
+
 (defn class-module-inclusive-comparison-fixture ()
   (with-at (with-at (class-module-read-policy-fixture) 2
     '(defmethod sum-two ((receiver sum-input))
@@ -287,7 +307,7 @@
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
 (defn emit-class-module-runner (expected)
-  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258")))
+  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258" "64")))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"

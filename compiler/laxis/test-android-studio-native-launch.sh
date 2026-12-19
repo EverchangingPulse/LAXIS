@@ -162,6 +162,7 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         class_run emit-class-module-sequenced-slot 120
         class_run emit-class-module-lexical-let 138
         class_run emit-class-module-lexical-set 242
+        class_run emit-class-module-conditional-local-set 64
         class_run emit-class-module-inclusive-comparison 143
     elif [[ $1 == --compiled-class-write-policy ]]; then
         "$bootstrap" call-task "$work/compiler.lxs" class-module-write-policy-imports
