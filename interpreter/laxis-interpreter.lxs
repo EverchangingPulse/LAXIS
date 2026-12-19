@@ -2533,6 +2533,10 @@
             (funcall driver selected (%li-parallel-callback frame 'checkpoint-branch)
                 (cdr args)))))))
 
+(defn %li-if-selected (args frame)
+  (%li-arity args 3)
+  (if (laxis-interpreter-eval (car args) frame) (at args 1) (at args 2)))
+
 (defn %li-eval-list (form frame expansions enter application)
   (let ((operator (car form)) (args (cdr form)))
     (cond
@@ -2581,9 +2585,7 @@
         (%li-minimum args 2)
         (%li-make-transformer (%li-list (car args)) (cdr args) frame nil (dictionary)))
       ((eq? operator 'if)
-        (%li-arity args 3)
-        (laxis-interpreter-eval
-          (if (laxis-interpreter-eval (car args) frame) (at args 1) (at args 2)) frame))
+        (laxis-interpreter-eval (%li-if-selected args frame) frame))
       ((eq? operator 'cond)
         (let ((remaining args))
           (for/list ((clause args))
@@ -2905,13 +2907,20 @@
 
 (defn %li-debug-step-form (form frame enter rooted-enter deliver)
   (if (if (null? enter) false (cons? form))
-      (let ((dispatched false))
+      (do
         (%li-expansion-charge frame)
-        (let ((value (%li-eval-list (%li-list form) frame 0 rooted-enter
-                       (fn (function args)
-                         (set dispatched true)
-                         (%li-debug-application function args frame nil false enter deliver)))))
-          (if dispatched value (funcall deliver value enter))))
+        (let ((form (%li-list form)))
+          ; The condition stays on the ordinary evaluator. Once selected,
+          ; only the chosen arm participates in the pending debug call.
+          (if (eq? (car form) 'if)
+              (%li-debug-step-form (%li-if-selected (cdr form) frame)
+                frame enter rooted-enter deliver)
+              (let ((dispatched false))
+                (let ((value (%li-eval-list form frame 0 rooted-enter
+                               (fn (function args)
+                                 (set dispatched true)
+                                 (%li-debug-application function args frame nil false enter deliver)))))
+                  (if dispatched value (funcall deliver value enter)))))))
       (funcall deliver (laxis-interpreter-eval form frame) enter)))
 
 (defn %li-debug-step-body (session into scan-continuation?)

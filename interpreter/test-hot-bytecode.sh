@@ -11,6 +11,7 @@ cat "$root/laxis-interpreter.lxs" "$root/tests-hot-bytecode.lxs" > "$w/suite.lxs
 cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-debug-operands.lxs" > "$w/debug-operands.lxs"
 "$bootstrap" call-task "$w/debug-operands.lxs" check-debug-operand-pause ""
 "$bootstrap" call-task "$w/debug-operands.lxs" check-debug-sibling-operands ""
+"$bootstrap" call-task "$w/debug-operands.lxs" check-debug-selected-if-arm ""
 cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-debug-breakpoint-step-over.lxs" > "$w/debug-body-breakpoints.lxs"
 "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-breakpoint-step-over ""
 "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-breakpoint-in-later-argument ""

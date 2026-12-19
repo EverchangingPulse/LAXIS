@@ -2403,6 +2403,26 @@ if [[ ${1:-} == --production-debug-nested-step ]]; then
     sed -n '11p' "$work/siblings/replies.lxd" | grep -Fq 'Direct call => 1246'
     sed -n '12p' "$work/siblings/replies.lxd" | grep -Fq 'events = 1234'
     echo 'PASS: stock Studio Step Into pauses in sibling calls without repeating effects'
+    mkdir -- "$work/if-arm"
+    selected='(def events 0)
+(defn child (tag)
+  (set events (+ (* events 10) (+ tag 1)))
+  events)
+(defn choose (flag)
+  (+ 10
+     (if (do (set events (+ (* events 10) 1)) flag)
+         (child (do (set events (+ (* events 10) 2)) 2))
+         (child (do (set events (+ (* events 10) 4)) 4)))))'
+    timeout 90 "$qemu" "$cli" studio-request "$work/if-arm" debug-start '' "$selected" \
+        debug-step '' "$selected" debug-step '' "$selected" debug-step '' "$selected" \
+        debug-enter-call '(choose (false))' "$selected" debug-step-into '' "$selected" \
+        debug-watch tag "$selected" debug-watch events "$selected" debug-continue '' "$selected" \
+        > "$work/if-arm/replies.lxd"
+    sed -n '7p' "$work/if-arm/replies.lxd" | grep -Fq 'tag = 4'
+    sed -n '8p' "$work/if-arm/replies.lxd" | grep -Fq 'events = Unavailable in this frame'
+    sed -n '9p' "$work/if-arm/replies.lxd" | grep -Fq 'Direct call => 155'
+    sed -n '9p' "$work/if-arm/replies.lxd" | grep -Fq 'events = 145'
+    echo 'PASS: stock Studio Step Into enters only the selected if arm, with no replay'
     exit 0
 fi
 

@@ -35,7 +35,7 @@
   %li-restart-transfer %li-restart-bind-parameters %li-restart-case %li-restart-select %li-restart-names
   %li-restart-query %li-phase-space %li-phase-located-sequence %li-phase-run %li-phase-exports %li-phase-scope
   %li-define-phase-module-located %li-define-phase-module %li-find-export %li-import-phase %li-parallel-availability
-  %li-parallel-callback %li-parallel %li-parallel-with-checkpoint %li-eval-list
+  %li-parallel-callback %li-parallel %li-parallel-with-checkpoint %li-if-selected %li-eval-list
   %li-eval laxis-interpreter-eval lx-phase-directive? lx-phase-reserve-runtime-name
   lx-phase-definition-spans lx-phase-install-syntax-module lx-phase-import-syntax-module lx-phase-finish-row lx-phase-row
   lx-phase-forms lx-phase-sources lx-phase-expand-sources
