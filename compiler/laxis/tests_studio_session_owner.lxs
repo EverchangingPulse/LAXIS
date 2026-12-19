@@ -5,7 +5,9 @@
             (if (= mode 1) -321
                 (if (= mode 2)
                     (if (= (fixture_retry_query (word_buffer_get ctx 1 16) ctx) -50) -322 -323)
-                    0)))))
+                    (if (= mode 3)
+                        (word_buffer_set ctx 11 16 (+ (word_buffer_get ctx 11 16) 1))
+                        0))))))
 
 (defn session_fixture_invalid ((state :i64)) :i64
     (let ((sentinel (word_buffer_set state 1 16 22)))
@@ -54,6 +56,40 @@
                     4))
             3)))
 
+; The fixture owns the still-mapped prefix. Always restore the role
+; before returning from the denial check or destroying the owner.
+(defn session_fixture_reject_wrong_role ((owner :i64) (context :i64)) :i64
+    (let ((prefix (word_buffer_get owner 14 2311)))
+        (if (if (word_buffer_valid prefix 25)
+                (= (word_buffer_get prefix 15 25) 3) 0)
+            (if (= (word_buffer_set context 0 16 3) 0)
+                (let ((first (fixture_request owner context)))
+                    (if (if (= first 0) (= (word_buffer_get context 11 16) 1) 0)
+                        (if (= (word_buffer_set prefix 15 25 2) 0)
+                            (let ((denied (fixture_request owner context)))
+                                (let ((restored (word_buffer_set prefix 15 25 3)))
+                                    (if (if (= restored 0) (= denied -50) 0)
+                                        (if (= (word_buffer_get context 11 16) 1) 0 48)
+                                        47)))
+                            46)
+                        45))
+                44)
+            43)))
+
+(defn session_fixture_role_gate ((fd :i64) (context :i64)) :i64
+    (let ((mode (word_buffer_set context 0 16 0))
+          (calls (word_buffer_set context 11 16 0)))
+        (if (= (+ mode calls) 0)
+            (if (= (fixture_start fd context) 0)
+                (let ((owner (word_buffer_get context 1 16)))
+                    (if (< 0 owner)
+                        (let ((result (session_fixture_reject_wrong_role owner context)))
+                            (let ((closed (fixture_destroy owner)))
+                                (if (= closed 0) result 42)))
+                        41))
+                40)
+            39)))
+
 (defn session_fixture_main ((argc :i64) (argv :i64)) :i64
     (if (= argc 2)
         (let ((fd (fixture_open (word_buffer_get argv 1 2)))
@@ -62,5 +98,6 @@
                 (let ((status (if (session_fixture_invalid state)
                                     (if (session_fixture_bad_sink fd state) (session_fixture_live fd state) 2)
                                     1)))
-                    (let ((closed (fixture_close fd))) status))))
+                    (let ((checked (if (= status 0) (session_fixture_role_gate fd state) status)))
+                        (let ((closed (fixture_close fd))) checked)))))
         24))

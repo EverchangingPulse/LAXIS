@@ -135,6 +135,28 @@ if [[ ${1:-} == --verify-run-library-host-filter ]]; then
     echo 'PASS: real Linux kernel allows the result FD and exit, and kills open, socket, read and other-FD writes'
     exit
 fi
+if [[ ${1:-} == --verify-studio-session-owner-role ]]; then
+    (( $# == 5 )) || { echo 'Usage: --verify-studio-session-owner-role LAXIS_BOOTSTRAP NDK_LLVM_BIN QEMU STUDIO_ARCHIVE_DIR' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4")
+    build=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/workspace"
+    bash "$root/build-studio-request-json-assembly.sh" --studio-session-owner-probe \
+        "$bootstrap" "$work/probe.S"
+    (cd "$build"
+        "$llvm/aarch64-linux-android26-clang" -static \
+            -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384,--wrap=main \
+            -Wl,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64,--wrap=laxis_studio_launch_services \
+            "$root/standalone-proof/bionic-test-tls.S" "$work/probe.S" \
+            -Wl,--start-group liblaxis_*.a -Wl,--end-group -lz -lm -o "$work/probe.lxc")
+    timeout 75 "$qemu" "$work/probe.lxc" "$work/workspace"
+    echo 'PASS: wrong-role mapped owner refuses the request before the consumer'
+    exit 0
+fi
 if [[ ${1:-} == --verify-run-library-root-export ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-run-library-root-export PRODUCTION_ARM64 QEMU PACKAGE_FIXTURE_DIRECTORY' >&2; exit 2; }
     production=$(realpath -- "$2")
