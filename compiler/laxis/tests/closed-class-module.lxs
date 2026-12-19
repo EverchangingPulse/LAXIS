@@ -84,11 +84,15 @@
   (list true (arm64-class-module-assembly (class-module-partial-bindings-fixture))))
 
 (defn class-module-conditional-result-fixture ()
-  (with-at (class-module-read-policy-fixture) 2
+  (with-at (with-at (class-module-read-policy-fixture) 2
     '(defmethod sum-two ((receiver sum-input))
        (let ((x (slot receiver 'x)))
          (+ (if (> x 100) x (set-slot receiver 'y 0))
-            (raw-slot receiver 'y))))))
+            (raw-slot receiver 'y))))) 3
+    '(register-slot-policy sum-input
+       (fn (object key value)
+         (if (< value 19) (+ nil 1)
+             (if (> value 19) (+ nil 2) (+ value 100)))) nil)))
 
 (defn emit-class-module-conditional-result ()
   (list true (arm64-class-module-assembly (class-module-conditional-result-fixture))))
@@ -197,17 +201,26 @@
         (catch error failure true))))
     (let ((conditional (class-module-conditional-result-fixture)))
       (assert-equal
-        '(let ((x (let ((value (raw-slot receiver 'x))) (+ value 100))))
+        '(let ((x (let ((value (raw-slot receiver 'x)))
+                    (if (< value 19) (+ nil 1)
+                        (if (> value 19) (+ nil 2) (+ value 100))))))
            (+ (if (> x 100) x (raw-set-slot receiver 'y 0))
               (raw-slot receiver 'y)))
         (at (at (car (arm64-class-module-plan conditional)) 3) 2))
+      (arm64-restart-canonical-image (arm64-class-module-owned-listing conditional))
       (class-module-must-refuse
         (with-at conditional 2
           '(defmethod sum-two ((receiver sum-input))
              (if true 1 (slot receiver 'missing)))))
       (class-module-must-refuse
         (with-at conditional 2
-          '(defmethod sum-two ((receiver sum-input)) (if true 1)))))
+          '(defmethod sum-two ((receiver sum-input)) (if true 1))))
+      (class-module-must-refuse
+        (with-at conditional 3
+          '(register-slot-policy sum-input (fn (object key value) (if true value)) nil)))
+      (class-module-must-refuse
+        (with-at conditional 3
+          '(register-slot-policy sum-input (fn (object key value) (if true value object)) nil))))
     (let ((sequenced (class-module-sequenced-slot-fixture)))
       (assert-equal
         '(do (raw-set-slot receiver 'y

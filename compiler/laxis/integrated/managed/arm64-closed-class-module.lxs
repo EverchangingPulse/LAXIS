@@ -71,6 +71,10 @@
                     ((arm64-class-module-binary? op)
                         (arm64-require (= (length args) 2) "Wrong closed class arithmetic arity")
                         (cons op (arm64-class-module-arguments args locals class generic slots peers (+ depth 1))))
+                    ((eq? op 'if)
+                        (arm64-require (= (length args) 3) "Wrong closed class if arity")
+                        (cons 'if (arm64-class-module-arguments args
+                            locals class generic slots peers (+ depth 1))))
                     ((eq? op 'not)
                         (arm64-require (= (length args) 1) "Wrong closed class not arity")
                         (list 'not (arm64-class-module-expression (car args)
