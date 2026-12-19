@@ -29,11 +29,29 @@
 
 ; Return the immutable source inputs separately from metadata. The launcher's
 ; declaration contract is checked with the data reader, never by evaluation.
+(defn studio-project-export-parameter-name (arg annotated?)
+    (cond
+        ((symbol? arg)
+            (if (text-prefix? (text+ arg) "&") nil arg))
+        ((if annotated?
+             (if (list? arg) (= (length arg) 2) false) false)
+            (if (member? (at arg 1) '(:i64 :bool :f64))
+                (let ((name (car arg)))
+                    (if (symbol? name)
+                        (studio-project-export-parameter-name name false) nil))
+                nil))
+        (else nil)))
+
+(defn studio-project-export-parameters? (args annotated?)
+    (if (if (list? args) (< (length args) 9) false)
+        (let ((names (map (fn (arg) (studio-project-export-parameter-name arg annotated?)) args)))
+            (if (member? nil names) false (= (length (ps-unique names)) (length names))))
+        false))
+
 (defn studio-project-export-dispatch? (form)
     (let ((args (at form 2)))
-        (if (if (list? args) (= (length args) 3) false)
-            (if (sequence-all? (fn (arg) (symbol? arg)) args)
-                (= (length (ps-unique args)) 3) false)
+        (if (studio-project-export-parameters? args false)
+            (= (length args) 3)
             false)))
 
 (defn studio-project-export-declaration (form names)
@@ -47,6 +65,8 @@
                     (list false "Provide exactly one dispatch with three distinct plain parameters."))
                 ((member? name names)
                     (list false (text+ "Duplicate standalone function: " name ".")))
+                ((not (studio-project-export-parameters? (at form 2) true))
+                    (list false (text+ "Invalid standalone parameters for " name ".")))
                 ((< 255 (length names))
                     (list false "Standalone native export supports at most 256 definitions."))
                 (else (list true (cons name names)))))

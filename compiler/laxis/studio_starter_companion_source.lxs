@@ -18,7 +18,8 @@
         (starter-companion-selected "compiler/laxis/android-runtime/studio_project_dependency.lxs"
             '(studio-project-manifest-text))
         (starter-companion-selected "compiler/laxis/android-runtime/studio_project_export.lxs"
-            '(studio-project-export-dispatch? studio-project-export-declaration
+            '(studio-project-export-parameter-name studio-project-export-parameters?
+              studio-project-export-dispatch? studio-project-export-declaration
               studio-project-export-spans studio-project-export-source))
         (starter-companion-forms "repo/android/app/src/main/assets/docs/standalone-app-plan.lxs")
         (starter-companion-forms "repo/compiler/laxis/android-runtime/studio_android_starter.lxs")
