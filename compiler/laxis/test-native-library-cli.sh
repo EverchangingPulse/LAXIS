@@ -135,6 +135,29 @@ if [[ ${1:-} == --verify-run-library-host-filter ]]; then
     echo 'PASS: real Linux kernel allows the result FD and exit, and kills open, socket, read and other-FD writes'
     exit
 fi
+if [[ ${1:-} == --verify-run-library-root-export ]]; then
+    (( $# == 4 )) || { echo 'Usage: --verify-run-library-root-export PRODUCTION_ARM64 QEMU PACKAGE_FIXTURE_DIRECTORY' >&2; exit 2; }
+    production=$(realpath -- "$2")
+    qemu=$(realpath -- "$3")
+    source_fixtures=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir -m 700 "$work/runner"
+    cp -- "$source_fixtures"/pkg_{entry,base,helper}.lxs "$work/runner/"
+    cp -- "$source_fixtures/oracle.lxc" "$work/runner/pkg.lxc"
+    cd "$work/runner"
+    status=0
+    timeout 6 "$qemu" -strace "$production" run-library \
+        pkg_entry.lxs pkg.lxc forward pkg_base.lxs pkg_helper.lxs -- 10 \
+        > "$work/stdout" 2> "$work/trace" || status=$?
+    [[ $status == 1 && ! -s "$work/stdout" ]]
+    grep -Fq 'root export not found' "$work/trace"
+    if grep -Eq '(^|[[:space:]])(clone3?|fork|vfork)\(' "$work/trace"; then
+        echo 'Dependency-only export reached worker creation' >&2; exit 1
+    fi
+    echo 'PASS: production ARM64 rejects a dependency-only export before starting a worker'
+    exit 0
+fi
 if [[ ${1:-} == --verify-run-library-worker ]]; then
     (( $# == 5 )) || { echo 'Usage: --verify-run-library-worker PRODUCTION_ARM64 TEST_WRAP_ARM64 QEMU PACKAGE_FIXTURE_DIRECTORY' >&2; exit 2; }
     production=$(realpath -- "$2")
