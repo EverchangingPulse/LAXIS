@@ -37,16 +37,21 @@
         (word_buffer_set arena 5 8 1) -52))
 (defn project_linked_catalogue_compile_copied ((ctx :i64) (generation :i64)) :i64
     (let ((mode (word_buffer_get ctx 0 8)))
-        (if (= mode 1) -77 (if (= mode 5) 0 42))))
+        (if (= mode 1) -77 (if (= mode 5) 0 (if (= mode 6) 43 42)))))
 (defn pco_publish ((scope :i64) (generation :i64) (value :i64) (sink :i64)) :i64
-    (if (= value 42)
-        (let ((published (word_buffer_set sink 2 3 1))
-              (marked (word_buffer_set (- scope 64) 6 8 1)))
-            0)
-        -52))
+    ; The separately tested transfer publishes only whole results. Inject a
+    ; two-octet result here to test caller cleanup on actual capacity refusal.
+    (let ((size (if (= value 42) 1 (if (= value 43) 2 0))))
+        (if (< 0 size)
+            (if (< (word_buffer_get sink 1 3) size)
+                -53
+                (let ((published (word_buffer_set sink 2 3 size))
+                      (marked (word_buffer_set (- scope 64) 6 8 1)))
+                    0))
+            -52)))
 (defn project_retained_before_reply ((owner :i64) (status :i64)) :i64
     (let ((closed (word_buffer_set owner 5 8 0))
-          (called (word_buffer_set owner 7 8 1)))
+          (called (word_buffer_set owner 7 8 (+ 1 (word_buffer_get owner 7 8)))))
         (if (= (word_buffer_get owner 0 8) 3) -53 status)))
 (defn project_stage_child ((ctx :i64)) :i64 (+ ctx 192))
 (defn project_child_empty ((ledger :i64) (at :i64)) :i64 1)
@@ -62,14 +67,19 @@
               (root (word_buffer_set argv 0 2 11))
               (capture (word_buffer_set argv 1 2 12))
               (out (word_buffer_set sink 0 3 (if (= mode 4) ctx (+ ctx 16432))))
-              (capacity (word_buffer_set sink 1 3 32))
-              (size (word_buffer_set sink 2 3 0)))
+              (capacity (word_buffer_set sink 1 3 (if (= mode 6) 1 32)))
+              (size (word_buffer_set sink 2 3 0))
+              (sentinel (word_buffer_set (+ ctx 16432) 0 1 731)))
             (let ((result (project_profile_linked_build_entry ctx argv 2 sink)))
                 (if (if (= result status)
                         (if (= length (word_buffer_get sink 2 3))
                             (if (= cleanup (word_buffer_get ctx 7 8))
                                 (if (= (word_buffer_get ctx 4 8) 0)
-                                    (= (word_buffer_get ctx 5 8) 0) 0) 0) 0) 0)
+                                    (if (= (word_buffer_get ctx 5 8) 0)
+                                        (if (= mode 6)
+                                            (if (= (word_buffer_get ctx 6 8) 0)
+                                                (= (word_buffer_get (+ ctx 16432) 0 1) 731) 0)
+                                            1) 0) 0) 0) 0) 0)
                     0 (+ 20 mode))))))
 (defn linked_stage_unit_main () :i64
     (let ((ctx (static_word_buffer 2064)))
@@ -78,8 +88,9 @@
               (c (linked_stage_unit_case ctx 2 -52 0 1))
               (d (linked_stage_unit_case ctx 3 -53 0 1))
               (e (linked_stage_unit_case ctx 4 -52 0 0))
-              (last_case (linked_stage_unit_case ctx 5 -52 0 1)))
+              (f (linked_stage_unit_case ctx 5 -52 0 1))
+              (last_case (linked_stage_unit_case ctx 6 -53 0 1)))
             (if (< 0 a) a
                 (if (< 0 b) b
                     (if (< 0 c) c
-                        (if (< 0 d) d (if (< 0 e) e last_case))))))))
+                        (if (< 0 d) d (if (< 0 e) e (if (< 0 f) f last_case)))))))))
