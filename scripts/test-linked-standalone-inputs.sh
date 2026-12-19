@@ -1,10 +1,21 @@
 #!/usr/bin/env bash
 # Exercise the exact Studio snapshot shape through the native SDK producer.
 set -euo pipefail
-if (( $# != 3 )); then echo "Usage: $0 LAXIS_BOOTSTRAP ANDROID_SDK ANDROID_NDK" >&2; exit 2; fi
-bootstrap=$(realpath -- "$1")
-sdk=$(realpath -- "$2")
-ndk=$(realpath -- "$3")
+focused=false
+if [[ ${1:-} == --declarations ]]; then
+    focused=true
+    shift
+fi
+if [[ $focused == true && $# == 1 ]]; then
+    bootstrap=$(realpath -- "$1")
+elif [[ $focused == false && $# == 3 ]]; then
+    bootstrap=$(realpath -- "$1")
+    sdk=$(realpath -- "$2")
+    ndk=$(realpath -- "$3")
+else
+    echo "Usage: $0 --declarations LAXIS_BOOTSTRAP | LAXIS_BOOTSTRAP ANDROID_SDK ANDROID_NDK" >&2
+    exit 2
+fi
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -17,6 +28,31 @@ cd "$work"
         "$root/compiler/laxis/tests_studio_export_declarations.lxs"
 } > "$work/export-declarations.lxs"
 "$bootstrap" call-task "$work/export-declarations.lxs" check-studio-export-declarations
+producer="$root/compiler/laxis/build-closed-source-assembly.sh"
+for bad in duplicate rest duplicate-helper; do
+    case "$bad" in
+        duplicate) printf '%s\n' '(defn dispatch (event event state) state)' ;;
+        rest) printf '%s\n' '(defn dispatch (event &rest state) state)' ;;
+        duplicate-helper) printf '%s\n' '(defn helper (value value) value)' \
+            '(defn dispatch (event argument state) state)' ;;
+    esac > "$bad.lxs"
+    for mode in --boxed-app-profile --boxed-app; do
+        if bash "$producer" "$mode" "$bootstrap" "$bad.lxd" "$bad.lxs" > rejected.log 2>&1; then
+            echo "Invalid $bad signature unexpectedly passed $mode" >&2
+            exit 1
+        fi
+        grep -Fq 'Invalid or duplicate boxed parameter' rejected.log
+        [[ ! -e $bad.lxd ]]
+    done
+done
+printf '%s\n' '(defn helper ((value :i64)) value)' \
+    '(defn dispatch (event argument state) (helper state))' > valid.lxs
+bash "$producer" --boxed-app-profile "$bootstrap" valid.lxd valid.lxs
+grep -qx 'stateless' valid.lxd
+bash "$producer" --boxed-app "$bootstrap" valid.S valid.lxs
+grep -Fq '.global laxis_native_app_dispatch' valid.S
+echo 'PASS: standalone profile and assembly agree on parameter declarations'
+if [[ $focused == true ]]; then exit 0; fi
 python3 - <<'PY'
 import json
 from pathlib import Path

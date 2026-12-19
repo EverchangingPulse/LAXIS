@@ -106,6 +106,10 @@
                             "Standalone dispatch requires three plain parameters")
                         (set dispatch index))
                     unit)
+                ; A profile query and assembly emission must agree on the
+                ; exact fixed names, including annotations on helpers.
+                (arm64-boxed-entry-params (map (fn (param)
+                    (car (arm64-boxed-parameter-annotation param))) params) nil)
                 (let ((body (at (arm64-boxed-entry-body (cdr (cdr (cdr form)))) 1)))
                     (let ((work (arm64-app-expression-list body classes 0 session)))
                         (if (at work 2) (set retained true) unit)
