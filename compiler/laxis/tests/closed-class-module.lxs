@@ -249,6 +249,9 @@
         (class-module-must-refuse
           (with-at forms 2 (list 'defmethod 'sum-two '((receiver sum-input)) body)))))
     (let ((forms (class-module-inclusive-comparison-fixture)))
+      (let ((listing (arm64-class-module-owned-listing forms)))
+        (class-module-must-emit listing "laxis_reader_native_not")
+        (arm64-restart-canonical-image listing))
       (assert-equal
         '(let ((y (raw-slot receiver 'y)))
            (if (not (let ((value (raw-slot receiver 'x))) (not (< value 19))))

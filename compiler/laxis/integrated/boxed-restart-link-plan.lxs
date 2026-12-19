@@ -92,7 +92,8 @@
       ("laxis_reader_native_text_line_count" 2 85)
       ("laxis_reader_native_text_line_at" 3 86)
       ("laxis_reader_native_step_range" 5 87)
-      ("laxis_reader_native_raw_set_slot" 4 88)))
+      ("laxis_reader_native_raw_set_slot" 4 88)
+      ("laxis_reader_native_not" 2 89)))
 
 (defn arm64-restart-find-import (name remaining)
     (if (null? remaining) nil
