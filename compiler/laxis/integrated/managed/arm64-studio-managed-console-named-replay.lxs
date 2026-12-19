@@ -42,3 +42,17 @@
                             (managed-console-named-fixed-entry (car operator) (at operator 1)
                                 (car pair) (at pair 1))))))
             (managed-console-named-fixed-table))))
+
+; Only the private owned route may call this entry. The thunk table is
+; link-time data; callers cannot supply or modify its target addresses.
+(defn managed-console-named-linked-invoker ()
+    (text+
+        ".text\n.p2align 2\n.global laxis_managed_named_linked_invoke\n"
+        ".hidden laxis_managed_named_linked_invoke\nlaxis_managed_named_linked_invoke:\n"
+        "    ldr x16,[x0]\n    mov x0,x1\n    adrp x1,.Lmanaged_named_thunks\n"
+        "    add x1,x1,:lo12:.Lmanaged_named_thunks\n    br x16\n"
+        ".pushsection .data.rel.ro.local,\"aw\",%progbits\n.p2align 3\n.Lmanaged_named_thunks:\n"
+        "    .zero 240\n    .quad laxis_reader_managed_named_frame_add\n"
+        "    .quad laxis_reader_managed_named_frame_sub\n"
+        "    .quad laxis_reader_managed_named_frame_mul\n"
+        "    .zero 24\n    .quad laxis_reader_managed_named_frame_guard\n.popsection\n"))

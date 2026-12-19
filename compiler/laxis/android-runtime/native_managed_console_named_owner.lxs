@@ -1,0 +1,64 @@
+; Owner-locked context, never a guest binding:
+; [child, frame, scope, canonical, arity, op, left-index, right-index,
+;  captured-image, captured-size]. The compiler must already have verified
+; the entire captured source/artifact pair. Check the executable words again
+; against the immutable entry selected from that compiler-owned plan.
+(defn managed_named_owner_same_code ((image :i64) (mirror :i64) (bytes :i64) (at :i64)) :i64
+    (if (= at bytes) 1
+        (if (= (literal_byte image at) (literal_byte mirror at))
+            (managed_named_owner_same_code image mirror bytes (+ at 1)) 0)))
+
+(defn managed_named_owner_frame ((child :i64) (context :i64) (frame :i64)
+                                 (left :i64) (right :i64)) :i64
+    (let ((a (word_buffer_set frame 0 11 child))
+          (b (word_buffer_set frame 1 11 (word_buffer_get context 2 10)))
+          (c (word_buffer_set frame 2 11 (word_buffer_get context 3 10)))
+          (d (word_buffer_set frame 3 11 (word_buffer_get context 5 10)))
+          (e (word_buffer_set frame 4 11 (word_buffer_get context 6 10)))
+          (f (word_buffer_set frame 5 11 (word_buffer_get context 7 10)))
+          (g (word_buffer_set frame 6 11 left))
+          (h (word_buffer_set frame 7 11 right))
+          (i (word_buffer_set frame 8 11 2))
+          (j (word_buffer_set frame 9 11 0))
+          (k (word_buffer_set frame 10 11 0)))
+        (+ (+ (+ (+ a b) (+ c d)) (+ (+ e f) (+ g h))) (+ i (+ j k)))))
+
+(defn managed_named_owner_run ((child :i64) (context :i64) (descriptor :i64)
+                               (left :i64) (right :i64)) :i64
+    (let ((frame (word_buffer_get context 1 10)))
+        (if (word_buffer_valid frame 11)
+            (if (= (managed_named_owner_frame child context frame left right) 0)
+                (let ((ran (managed_named_linked_invoke descriptor frame)))
+                    (if (if (= ran 0) (= (word_buffer_get frame 8 11) 6) 0)
+                        (word_buffer_get frame 9 11)
+                        (let ((why (word_buffer_get frame 10 11)))
+                            (if (< why 0) why -50))))
+                -52)
+            -52)))
+
+(defn managed_named_owner_image_matches ((context :i64) (descriptor :i64)) :i64
+    (if (word_buffer_valid descriptor 3)
+        (let ((mirror (word_buffer_get descriptor 1 3))
+              (bytes (word_buffer_get descriptor 2 3))
+              (image (word_buffer_get context 8 10))
+              (size (word_buffer_get context 9 10)))
+            (if (if (< 0 bytes) (if (< bytes size) (< size 16385) 0) 0)
+                (if (if (< 0 image) (< 0 mirror) 0)
+                    (managed_named_owner_same_code (+ image (- size bytes)) mirror bytes 0)
+                    0)
+                0))
+        0))
+
+(defn managed_named_owner_enter ((child :i64) (context :i64) (left :i64) (right :i64)) :i64
+    (if (word_buffer_valid context 10)
+        (if (if (= child (word_buffer_get context 0 10))
+                (= (word_buffer_get context 4 10) 2) 0)
+            (let ((descriptor (managed_named_fixed_descriptor
+                               (word_buffer_get context 5 10)
+                               (word_buffer_get context 6 10)
+                               (word_buffer_get context 7 10))))
+                (if (= (managed_named_owner_image_matches context descriptor) 1)
+                    (managed_named_owner_run child context descriptor left right)
+                    -66))
+            -52)
+        -52))

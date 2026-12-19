@@ -1113,6 +1113,13 @@ if [[ ${1:-} == --verify-managed-console-named-unit ]]; then
             -x assembler "$work/leaf.lxd" "$work/selector.lxd" -o "$work/named-selector.lxc"
         timeout 12 "$qemu" "$work/named-selector.lxc"
         echo 'PASS: immutable ARM64 descriptors select all twelve named entries and refuse invalid plans'
+        "$bootstrap" call-task "$work/compiler.lxs" emit-managed-console-named-owner-image "" > "$work/owner-image.lxd"
+        "$bootstrap" call-task "$work/frame-compiler.lxs" emit-managed-console-named-owner-unit \
+            "$root/android-runtime" "$root/tests" > "$work/owner.lxd"
+        "$llvm/aarch64-linux-android26-clang" -nostdlib -static -Wl,--no-undefined,-e,_start,-z,max-page-size=16384 \
+            -x assembler "$work/leaf.lxd" "$work/owner.lxd" "$work/owner-image.lxd" -o "$work/named-owner.lxc"
+        timeout 12 "$qemu" "$work/named-owner.lxc"
+        echo 'PASS: combined named owner roots the real result and rejects stale code, wrong arity, plan and binding'
     fi
     exit
 fi

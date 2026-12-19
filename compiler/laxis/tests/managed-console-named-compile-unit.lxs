@@ -77,3 +77,21 @@
                     (set entries (cons (car a) entries)))))
         (assert-equal 12 (length entries)))
     (list true "PASS: twelve exact named ARM64 shapes preserve slots and ignore parameter spelling"))
+
+(defn emit-managed-console-named-owner-image (unused)
+    (let ((source "(defn combine ((left :i64) (right :i64)) :i64 (- left right))"))
+        (let ((image (car (studio-managed-console-compile-named-binary source))))
+            (let ((different (append (reverse (cdr (reverse image)))
+                                  (list (+ 1 (car (reverse image)))))))
+                (list true
+                    (text+ (managed-console-named-linked-invoker)
+                        ".pushsection .rodata\n.Lowner_image:\n"
+                        (apply text+ (map (fn (n) (text+ ".byte " n "\n")) image))
+                        ".Lowner_stale:\n"
+                        (apply text+ (map (fn (n) (text+ ".byte " n "\n")) different))
+                        ".popsection\n.text\n.global managed_named_owner_fixture_image\n"
+                        "managed_named_owner_fixture_image:\n    cbnz x0,1f\n"
+                        "    adrp x0,.Lowner_image\n    add x0,x0,:lo12:.Lowner_image\n    ret\n"
+                        "1:  adrp x0,.Lowner_stale\n    add x0,x0,:lo12:.Lowner_stale\n    ret\n"
+                        ".global managed_named_owner_fixture_size\nmanaged_named_owner_fixture_size:\n"
+                        "    mov x0,#" (length image) "\n    ret\n"))))))
