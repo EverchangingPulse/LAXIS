@@ -248,13 +248,13 @@
                                 (funcall %studio-debug-direct-control owner "close" nil))))
                     (studio-debug-direct-note (text+ "Direct call => " (at reply 1))))))))
 
-(defn studio-debug-direct-step ()
+(defn studio-debug-direct-step-mode (action)
     (let ((owner (studio-debug-current-direct)))
         (if (null? owner)
             (studio-debug-direct-note "No paused direct debug call")
             (let ((idle (list (car studio-debug-session) nil)) (keep? false))
                 (unwind-protect
-                    (let ((reply (funcall %studio-debug-direct-control owner "step-body" nil)))
+                    (let ((reply (funcall %studio-debug-direct-control owner action nil)))
                         (if (car reply)
                             (if (eq? (at reply 2) true)
                                 (do
@@ -267,8 +267,12 @@
                             (set studio-debug-session idle)
                             (funcall %studio-debug-direct-control owner "close" nil))))))))
 
+(defn studio-debug-direct-step ()
+    (studio-debug-direct-step-mode "step-body"))
+
 (defn studio-debug-direct-event (event argument)
     (cond
         ((eq? event "debug-enter-call") (studio-debug-direct-enter argument))
         ((eq? event "debug-resume-call") (studio-debug-direct-resume))
+        ((eq? event "debug-step-into") (studio-debug-direct-step-mode "step-into"))
         (else unit)))

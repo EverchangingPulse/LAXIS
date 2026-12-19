@@ -1393,6 +1393,34 @@ if [[ ${1:-} == --console-checkpoint-form ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --production-debug-nested-step ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-debug-nested-step QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    source='(def operand-count 0)
+(def nested-count 0)
+(def outer-after false)
+(defn nested (value) (set nested-count (+ nested-count 1)) (+ value 1))
+(defn outer () (nested (do (set operand-count (+ operand-count 1)) 7)) (do (set outer-after true) 42))'
+    timeout 90 "$qemu" "$cli" studio-request "$work" debug-start '' "$source" \
+        debug-step '' "$source" debug-step '' "$source" debug-step '' "$source" \
+        debug-step '' "$source" debug-step '' "$source" \
+        debug-enter-call '(outer ())' "$source" debug-step-into '' "$source" debug-watch value "$source" \
+        debug-step '' "$source" debug-step '' "$source" debug-step '' "$source" \
+        debug-watch operand-count "$source" debug-watch nested-count "$source" debug-watch outer-after "$source" \
+        > "$work/replies.lxd"
+    [[ $(wc -l < "$work/replies.lxd") == 15 ]]
+    sed -n '7p' "$work/replies.lxd" | grep -Fq 'Paused before function body: outer'
+    sed -n '9p' "$work/replies.lxd" | grep -Fq 'value = 7'
+    sed -n '12p' "$work/replies.lxd" | grep -Fq 'Direct call → 42'
+    sed -n '13p' "$work/replies.lxd" | grep -Fq 'operand-count = 1'
+    sed -n '14p' "$work/replies.lxd" | grep -Fq 'nested-count = 1'
+    sed -n '15p' "$work/replies.lxd" | grep -Fq 'outer-after = true'
+    echo 'PASS: stock Studio nested Step Into, Watch, no operand replay, returned to caller'
+    exit 0
+fi
+
 if [[ ${1:-} == --production-console-parallel-checkpoint ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --production-console-parallel-checkpoint LAXIS_BOOTSTRAP QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")

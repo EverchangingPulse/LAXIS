@@ -1050,14 +1050,19 @@
       (funcall publish token ordered)
       ordered)))
 
-(defn %li-rooted-call (function args frame scopes)
+(defn %li-deliver-call (function arguments frame enter)
+  (if (if (null? enter) false (%li-object-of? function %li-procedure))
+      (funcall enter function arguments)
+      (%li-call function arguments frame)))
+
+(defn %li-rooted-call (function args frame scopes enter)
   (let ((token (funcall (car scopes))) (publish (at scopes 1)))
     (unwind-protect
       (do (funcall publish token function)
           (funcall publish token frame)
           (funcall publish token args)
-          (%li-call function
-            (%li-rooted-values args frame (eq? function %li-map-entry) token publish) frame))
+          (%li-deliver-call function
+            (%li-rooted-values args frame (eq? function %li-map-entry) token publish) frame enter))
       (funcall (at scopes 2) token))))
 
 (defn %li-bind-parameters (parameters arguments frame)
@@ -2508,7 +2513,7 @@
             (funcall driver selected (%li-parallel-callback frame 'checkpoint-branch)
                 (cdr args)))))))
 
-(defn %li-eval-list (form frame expansions)
+(defn %li-eval-list (form frame expansions enter)
   (let ((operator (car form)) (args (cdr form)))
     (cond
       ((eq? operator 'quote)
@@ -2635,8 +2640,8 @@
                                         (cons (laxis-interpreter-eval (car args) frame)
                                           (%li-operands (cdr args) frame nil true))
                                         (%li-operands args frame nil false))))
-                        (%li-call function values frame))
-                      (%li-rooted-call function args frame scopes)))))))))))
+                        (%li-deliver-call function values frame enter))
+                      (%li-rooted-call function args frame scopes enter)))))))))))
 
 (defn %li-eval (form frame expansions)
   (%li-expansion-charge frame)
@@ -2650,7 +2655,7 @@
                          (%li-object-of? value %li-runtime-only))
                      (error (text+ "Runtime definition unavailable at compile time: " form))
                      value)))))
-        ((cons? form) (%li-eval-list (%li-list form) frame expansions))
+        ((cons? form) (%li-eval-list (%li-list form) frame expansions nil))
         (else form)))
 
 (defn laxis-interpreter-eval (form frame) (%li-eval form frame 0))
@@ -2751,7 +2756,7 @@
     (if (%li-object-of? target %li-procedure) target
         (error "Debug entry requires a named interpreted closure"))))
 
-(defn %li-debug-prepare-call (session original arguments)
+(defn %li-debug-prepare-call (session original arguments caller)
   ; Capture the effective body after evaluating operands, as normal calls do.
   (let ((effective (%li-resolve-procedure original)))
     (let ((parameters (raw-slot effective 'parameters))
@@ -2762,7 +2767,9 @@
             (%li-bind-parameters parameters arguments frame)
             (raw-set-slot session 'pending-call
               (list frame (raw-slot effective 'body) (raw-slot effective 'result)
-                          (raw-slot effective 'debug-body-ranges)))
+                          ; A nested callee does not inherit the editor's source snapshot.
+                          (if (null? caller) (raw-slot effective 'debug-body-ranges) nil)
+                          caller))
             (set published true)
             'paused)
         (if published unit (%li-leave-frame frame))))))
@@ -2774,58 +2781,99 @@
       (%li-list operands)
       (raw-set-slot session 'running true)
       (unwind-protect
-        (%li-debug-prepare-call session target (%li-operands operands frame nil false))
+        (%li-debug-prepare-call session target (%li-operands operands frame nil false) nil)
         (raw-set-slot session 'running false)))))
 
 (defn %li-debug-release-call (session pending)
-  (if (null? pending) unit
-      (do (raw-set-slot session 'pending-call nil)
-          (%li-leave-frame (car pending)))))
+  (raw-set-slot session 'pending-call nil)
+  (loop (not (null? pending))
+    (%li-leave-frame (car pending))
+    (set pending (at pending 4))))
+
+(defn %li-debug-return (pending value)
+  (let ((tag (at pending 2)))
+    (if (null? tag) value (%li-check tag value))))
+
+(defn %li-debug-resume-chain (pending)
+  (let ((value unit) (first true))
+    (loop (not (null? pending))
+      (let ((forms (at pending 1)))
+        (if (if first true (not (null? forms)))
+            (set value (%li-sequence forms (car pending))) unit)
+        (set value (%li-debug-return pending value))
+        (set first false)
+        (set pending (at pending 4))))
+    value))
 
 (defn laxis-interpreter-debug-resume (session)
-  (%li-debug-idle-frame session)
-  (let ((pending (raw-slot session 'pending-call)))
+  (let ((root (%li-debug-idle-frame session))
+        (pending (raw-slot session 'pending-call)))
     (if (null? pending) (error "No paused debug call") unit)
-    (let ((root (%li-session-frame (car pending))))
+    (let ((root (%li-session-frame root)))
       (let ((hot (raw-slot root 'hot-bytecode)))
         (raw-set-slot session 'running true)
-        ; Direct Step Into stays interpreted for nested calls in this root.
-        ; Do not discard any compiled plans or change the normal Console mode.
         (unwind-protect
           (do (raw-set-slot root 'hot-bytecode false)
-              (let ((value (%li-sequence (at pending 1) (car pending))) (tag (at pending 2)))
-                (if (null? tag) value (%li-check tag value))))
+              (%li-debug-resume-chain pending))
           (raw-set-slot root 'hot-bytecode hot)
           (%li-debug-release-call session pending)
           (raw-set-slot session 'running false))))))
 
-; One body form, not a source-line or nested breakpoint. The retained
-; closure frame stays live only when there is another form to execute.
-(defn laxis-interpreter-debug-step-body (session)
-  (%li-debug-idle-frame session)
-  (let ((pending (raw-slot session 'pending-call)))
+(defn %li-debug-next (pending)
+  (let ((forms (at pending 1)) (ranges (at pending 3)))
+    (list (car pending) (if (null? forms) nil (cdr forms)) (at pending 2)
+          (if (null? ranges) nil (cdr ranges)) (at pending 4))))
+
+; Returning from a nested call consumes its caller's current form without
+; replaying it. Only tail callers permit the callee result to pass through.
+(defn %li-debug-step-return (session pending value)
+  (let ((caller (at pending 4)))
+    (set value (%li-debug-return pending value))
+    (%li-leave-frame (car pending))
+    (raw-set-slot session 'pending-call caller)
+    (cond ((null? caller) (list 'done value))
+          ((null? (at caller 1)) (%li-debug-step-return session caller value))
+          (else '(paused)))))
+
+; Intercept only a direct call in the current body form. Operand evaluation
+; and transformed forms still use the ordinary synchronous evaluator.
+(defn %li-debug-step-form (form frame enter)
+  (if (cons? form)
+      (do (%li-expansion-charge frame)
+          (%li-eval-list (%li-list form) frame 0 enter))
+      (laxis-interpreter-eval form frame)))
+
+(defn %li-debug-step-body (session into)
+  (let ((root (%li-debug-idle-frame session))
+        (pending (raw-slot session 'pending-call)))
     (if (null? pending) (error "No paused debug call") unit)
-    (let ((frame (car pending)) (forms (at pending 1)) (tag (at pending 2)))
-      (let ((root (%li-session-frame frame))
-            (remaining (if (null? forms) nil (cdr forms)))
-            (ranges (at pending 3))
-            (keep false))
-        (let ((hot (raw-slot root 'hot-bytecode))
-              (next (if (null? remaining) nil
-                        (list frame remaining tag (if (null? ranges) nil (cdr ranges))))))
-          (raw-set-slot session 'running true)
-          (unwind-protect
-            (do (raw-set-slot root 'hot-bytecode false)
-                (let ((value (if (null? forms) unit
-                                  (laxis-interpreter-eval (car forms) frame))))
-                  (if (null? next)
-                      (list 'done (if (null? tag) value (%li-check tag value)))
-                      (do (raw-set-slot session 'pending-call next)
-                          (set keep true)
-                          '(paused)))))
-            (raw-set-slot root 'hot-bytecode hot)
-            (if keep unit (%li-debug-release-call session pending))
-            (raw-set-slot session 'running false)))))))
+    (let ((frame (car pending)) (forms (at pending 1)) (root (%li-session-frame root))
+          (next (%li-debug-next pending)) (entered false) (keep false))
+      (let ((hot (raw-slot root 'hot-bytecode)))
+        (raw-set-slot session 'running true)
+        (unwind-protect
+          (do (raw-set-slot root 'hot-bytecode false)
+              (let ((value (if (null? forms) unit
+                            (if into
+                                (%li-debug-step-form (car forms) frame
+                                  (fn (function arguments)
+                                    (%li-debug-prepare-call session function arguments next)
+                                    (set entered true)))
+                                (laxis-interpreter-eval (car forms) frame)))))
+                (let ((result (cond (entered '(paused))
+                                    ((null? (at next 1)) (%li-debug-step-return session pending value))
+                                    (else (do (raw-set-slot session 'pending-call next) '(paused))))))
+                  (set keep (eq? (car result) 'paused))
+                  result)))
+          (raw-set-slot root 'hot-bytecode hot)
+          (if keep unit (%li-debug-release-call session (raw-slot session 'pending-call)))
+          (raw-set-slot session 'running false))))))
+
+(defn laxis-interpreter-debug-step-body (session)
+  (%li-debug-step-body session false))
+
+(defn laxis-interpreter-debug-step-into (session)
+  (%li-debug-step-body session true))
 
 (defn laxis-interpreter-debug-session-watch (session name)
   (%li-debug-checked-session session)

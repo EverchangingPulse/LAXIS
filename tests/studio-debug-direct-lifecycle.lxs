@@ -67,7 +67,7 @@
                 ((eq? action "range")
                     (if lifecycle-move-file? (set active "src/other.lxs") unit)
                     lifecycle-range)
-                ((eq? action "step-body")
+                ((if (eq? action "step-body") true (eq? action "step-into"))
                     (cond
                         ((eq? lifecycle-step "throw") (error "step transport failed"))
                         ((eq? lifecycle-step "paused") '(true "still paused" true))
@@ -218,6 +218,14 @@
         (lifecycle-check-closed '("open" "enter" "step-body" "step-body" "close") '(root nil))
         (studio-debug-direct-step)
         (lifecycle-check-closed '("open" "enter" "step-body" "step-body" "close") '(root nil)))
+    (lifecycle-reset)
+    (studio-debug-direct-enter "(f ())")
+    (studio-debug-direct-event "debug-step-into" "")
+    (assert-equal '(root direct) studio-debug-session)
+    (assert-equal '("open" "enter" "step-into") (reverse lifecycle-events))
+    (set lifecycle-step "done")
+    (studio-debug-direct-event "debug-step-into" "")
+    (lifecycle-check-closed '("open" "enter" "step-into" "step-into" "close") '(root nil))
     (list true "PASS: direct debugger retains only live pauses and closes once on completion or failure"))
 
 (defn verify-studio-debug-step-dispatch (unused)

@@ -199,7 +199,8 @@
                     (studio-runtime-watch-key data
                         (fn (key) (laxis-interpreter-debug-session-watch debugger key))))
                 ((if (eq? action "enter") true
-                    (if (eq? action "resume") true (eq? action "step-body")))
+                    (if (eq? action "resume") true
+                        (if (eq? action "step-body") true (eq? action "step-into"))))
                     (let ((read-output (at runtime 2)))
                         (funcall (at runtime 1))
                         (try
@@ -208,8 +209,10 @@
                                     (do
                                         (laxis-interpreter-debug-enter-direct debugger (car data) (at data 1))
                                         (list true (text+ (funcall read-output) "Paused before function body: " (car data)))))
-                                ((eq? action "step-body")
-                                    (let ((result (laxis-interpreter-debug-step-body debugger)))
+                                ((if (eq? action "step-body") true (eq? action "step-into"))
+                                    (let ((result (if (eq? action "step-into")
+                                                     (laxis-interpreter-debug-step-into debugger)
+                                                     (laxis-interpreter-debug-step-body debugger))))
                                         (if (eq? (car result) 'paused)
                                             (list true (text+ (funcall read-output) "Paused before next body form.") true)
                                             (list true (text+ (funcall read-output)

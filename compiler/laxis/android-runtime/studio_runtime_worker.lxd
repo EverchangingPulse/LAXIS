@@ -29,7 +29,7 @@
  %li-common-environment %li-runtime-environment %li-bind-host-service
  laxis-interpreter-environment-with-runtime-services %li-tagged-compiled-load-call %li-compiled-load-call %li-file-call %li-type? %li-check %li-parameters
  %li-nonempty-body %li-make-procedure %li-resolve-procedure %li-same-procedure-signature? %li-reload-functions
- %li-rollback-functions %li-function-info %li-sequence %li-operands %li-rooted-values %li-rooted-call %li-bind-parameters %li-spread
+ %li-rollback-functions %li-function-info %li-sequence %li-operands %li-rooted-values %li-deliver-call %li-rooted-call %li-bind-parameters %li-spread
  %li-event-name %li-event-register %li-event-remove %li-event-emit %li-event-dispatch %li-timer-number
  %li-timer-add-time %li-timer-row %li-timer-id %li-timer-before? %li-timer-insert %li-timer-enqueue %li-timer-front %li-timer-schedule %li-timer-remove %li-timer-cancel %li-timer-wall-now
  %li-timer-wall-wait %li-timer-due? %li-timer-advance %li-timer-dispatch %li-lazy-transform %li-build-lazy-array
@@ -56,7 +56,8 @@
  laxis-interpreter-debug-open-frame %li-debug-checked-session %li-debug-idle-frame %li-debug-unpaused
  laxis-interpreter-debug-step %li-debug-ranges-valid? laxis-interpreter-debug-step-definition laxis-interpreter-debug-body-range
  %li-debug-direct-target %li-debug-prepare-call laxis-interpreter-debug-enter-direct
- %li-debug-release-call laxis-interpreter-debug-resume laxis-interpreter-debug-step-body laxis-interpreter-debug-session-watch laxis-interpreter-debug-close
+ %li-debug-release-call %li-debug-return %li-debug-resume-chain laxis-interpreter-debug-resume
+ %li-debug-next %li-debug-step-return %li-debug-step-form %li-debug-step-body laxis-interpreter-debug-step-body laxis-interpreter-debug-step-into laxis-interpreter-debug-session-watch laxis-interpreter-debug-close
  studio-runtime-output studio-runtime-evaluate-buffer-select studio-runtime-evaluate-buffer studio-runtime-debug-evaluate-capture studio-runtime-evaluate-observed studio-runtime-evaluate-input studio-runtime-run-source studio-runtime-worker-bindings studio-runtime-parallel studio-runtime-parallel-with-checkpoint studio-runtime-open-session
  studio-runtime-error-preview studio-runtime-error-causes studio-runtime-error-frames studio-runtime-error-report
  studio-runtime-top-level-context studio-runtime-eval-session-mode studio-runtime-eval-session studio-runtime-execute studio-runtime-watch-key studio-runtime-watch-session studio-runtime-debug-definition-session studio-runtime-debug-direct-control studio-runtime-expand-session
