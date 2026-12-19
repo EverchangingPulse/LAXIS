@@ -1410,7 +1410,7 @@ if [[ ${1:-} == --production-debug-source-breakpoints ]]; then
         debug-start '' "$source" debug-continue '' "$source" > "$work/replies.lxd"
     [[ $(wc -l < "$work/replies.lxd") == 11 ]]
     sed -n '2p' "$work/replies.lxd" | grep -Fq '"4:B"'
-    sed -n '3p' "$work/replies.lxd" | grep -Fq 'No top-level expression starts on this line.'
+    sed -n '3p' "$work/replies.lxd" | grep -Fq 'No original function-body or top-level expression starts on this line.'
     sed -n '5p' "$work/replies.lxd" | grep -Fq 'Paused before form #2'
     sed -n '6p' "$work/replies.lxd" | grep -Fq 'Source changed. Return to the pinned source or restart Debug.'
     sed -n '8p' "$work/replies.lxd" | grep -Fq '=> 42'
@@ -1429,7 +1429,7 @@ if [[ ${1:-} == --production-debug-source-breakpoints ]]; then
     exit 0
 fi
 
-if [[ ${1:-} == --production-debug-body-breakpoints ]]; then
+if [[ ${1:-} == --production-debug-body-breakpoints || ${1:-} == --production-debug-body-preplacement ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-debug-body-breakpoints QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
     work=$(mktemp -d)
@@ -1440,9 +1440,15 @@ if [[ ${1:-} == --production-debug-body-breakpoints ]]; then
   (+ number 1))
 (defn outer () :i64
   (+ (child 19) (child 21)))'
-    timeout 90 "$qemu" "$cli" studio-request "$work" debug-start '' "$source" \
+    before=(); after=()
+    if [[ $1 == --production-debug-body-preplacement ]]; then
+        before=(debug-source-breakpoint $'3\nsrc/main.lxs' "$source")
+    else
+        after=(debug-source-breakpoint $'3\nsrc/main.lxs' "$source")
+    fi
+    timeout 90 "$qemu" "$cli" studio-request "$work" "${before[@]}" debug-start '' "$source" \
         debug-step '' "$source" debug-step '' "$source" debug-step '' "$source" \
-        debug-enter-call '(outer ())' "$source" debug-source-breakpoint $'3\nsrc/main.lxs' "$source" \
+        debug-enter-call '(outer ())' "$source" "${after[@]}" \
         debug-step '' "$source" debug-watch number "$source" debug-watch effect "$source" \
         debug-continue '' "$source" debug-source-breakpoint $'3\nsrc/main.lxs' "$source" \
         debug-continue '' "$source" > "$work/replies.lxd"
@@ -1454,7 +1460,7 @@ if [[ ${1:-} == --production-debug-body-breakpoints ]]; then
     sed -n '10p' "$work/replies.lxd" | grep -Fq 'effect = Unavailable in this frame'
     sed -n '12p' "$work/replies.lxd" | grep -Fq 'Direct call => 42'
     sed -n '12p' "$work/replies.lxd" | grep -Fq 'effect = 2'
-    echo 'PASS: direct Studio Step Over and Continue honor an exact body breakpoint without replay'
+    echo "PASS: $1 stops inside a direct call without replay"
     exit 0
 fi
 

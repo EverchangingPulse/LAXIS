@@ -220,8 +220,9 @@
 (defn studio-debug-place-source-breakpoint (source spans line)
     (let ((top (studio-debug-top-level-site source spans line)))
         (let ((picked (if (null? top)
-                           (if (if (null? (studio-debug-current-direct)) false
-                                   (studio-debug-source-current? studio-debug-origin))
+                           (if (if (if debug-active true (not (null? (studio-debug-current-direct))))
+                               (studio-debug-source-current? studio-debug-origin)
+                               true)
                                (studio-debug-source-breakpoint-at studio-debug-source-points project active
                                   source line (studio-debug-authored-body-site source line) true)
                                (list 'unverified studio-debug-source-points))
@@ -296,9 +297,7 @@
             (let ((note (cond
                             ((eq? status 'stale) "Source changed. Return to the pinned source or restart Debug.")
                             ((eq? status 'unverified)
-                                (if (null? (studio-debug-current-direct))
-                                    "No top-level expression starts on this line."
-                                    "No original function-body or top-level expression starts on this line."))
+                                "No original function-body or top-level expression starts on this line.")
                             ((eq? status 'full) "Remove a breakpoint before adding more than 64.")
                             ((eq? status 'invalid) "Not a valid source breakpoint.")
                             (else nil))))
