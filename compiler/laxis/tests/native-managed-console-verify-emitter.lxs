@@ -66,3 +66,18 @@
             '((native_buffer_capability 0 "")))
         ".text\n.global _start\n_start:\n"
         "    bl laxis_reader_named_roots_unit\n    mov x8,#93\n    svc #0\n")))
+
+(defn emit-managed-console-named-boxed-unit (legacy source fixture)
+    (list true (text+
+        (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file legacy) "\n" (read-text-file source)
+                         "\n" (read-text-file fixture) "\n)"))
+            '((native_buffer_capability 0 "")
+              (named_fixture_enter 2 "laxis_managed_named_code_2_0_1")))
+        ".text\n.global _start\n_start:\n"
+        "    sub sp,sp,#96\n    mov x0,sp\n    adrp x1, named_boxed_thunks\n"
+        "    add x1,x1,:lo12:named_boxed_thunks\n    bl laxis_reader_named_boxed_unit\n"
+        "    mov x8,#93\n    svc #0\n"
+        ".section .data.rel.ro,\"aw\",%progbits\n.p2align 3\nnamed_boxed_thunks:\n"
+        "    .zero 248\n    .quad laxis_reader_managed_named_frame_sub\n"
+        "    .zero 32\n    .quad laxis_reader_managed_named_frame_guard\n")))
