@@ -93,6 +93,16 @@
 (defn emit-class-module-conditional-result ()
   (list true (arm64-class-module-assembly (class-module-conditional-result-fixture))))
 
+(defn class-module-sequenced-slot-fixture ()
+  (with-at (class-module-read-policy-fixture) 2
+    '(defmethod sum-two ((receiver sum-input))
+       (do (set-slot receiver 'y (slot receiver 'x))
+           (set-slot receiver 'y (+ (raw-slot receiver 'y) 1))
+           (raw-slot receiver 'y)))))
+
+(defn emit-class-module-sequenced-slot ()
+  (list true (arm64-class-module-assembly (class-module-sequenced-slot-fixture))))
+
 (defn class-module-read-policy-checks ()
   (let ((forms (class-module-read-policy-fixture)))
     (let ((method (car (arm64-class-module-plan forms))))
@@ -163,13 +173,27 @@
       (class-module-must-refuse
         (with-at conditional 2
           '(defmethod sum-two ((receiver sum-input)) (if true 1)))))
+    (let ((sequenced (class-module-sequenced-slot-fixture)))
+      (assert-equal
+        '(do (raw-set-slot receiver 'y
+                  (let ((value (raw-slot receiver 'x))) (+ value 100)))
+             (raw-set-slot receiver 'y (+ (raw-slot receiver 'y) 1))
+             (raw-slot receiver 'y))
+        (at (at (car (arm64-class-module-plan sequenced)) 3) 2))
+      (class-module-must-refuse
+        (with-at sequenced 2
+          '(defmethod sum-two ((receiver sum-input))
+             (do (set-slot receiver 'missing 2) 1))))
+      (class-module-must-refuse
+        (with-at sequenced 2
+          '(defmethod sum-two ((receiver sum-input)) (do)))))
     (list true "PASS: sealed read policy in bindings and return expressions, raw-slot bypass, and invalid slot refusals")))
 
 (defn emit-class-module-read-policy ()
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
 (defn emit-class-module-runner (expected)
-  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111")))
+  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120")))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"
