@@ -2,6 +2,18 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
+if [[ ${1:-} == --standalone-export-freshness ]]; then
+    (( $# == 2 )) || { echo "Usage: $0 --standalone-export-freshness LAXIS_BOOTSTRAP" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/../../lib/sequence.lxs" \
+        "$root/../../android/app/src/main/assets/docs/standalone-app-plan.lxs" \
+        "$root/android-runtime/studio_project_export.lxs" \
+        "$root/tests/studio-export-freshness-unit.lxs" > "$work/verify.lxs"
+    "$bootstrap" call-task "$work/verify.lxs" verify-studio-export-freshness ""
+    exit 0
+fi
 if [[ ${1:-} == --worker-retained-cleanup ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --worker-retained-cleanup BOOTSTRAP LLVM_BIN QEMU" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); llvm=$(realpath -- "$3"); qemu=$(realpath -- "$4")

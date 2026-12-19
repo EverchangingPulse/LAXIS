@@ -103,10 +103,19 @@
                                 (studio-project-export-capture (cdr paths) (cons (list path source) picked) next (at valid 1))
                                 valid))))))))
 
+; Reconfirm the effective saved plan after capture, before any Studio
+; route publishes the captured inputs. Capture errors retain precedence.
+(defn studio-project-export-capture-current (name plan)
+    (let ((captured (studio-project-export-capture (at plan 9) nil 0 nil)))
+        (if (car captured)
+            (if (= plan (studio-project-export-plan name)) captured
+                (list false "Saved export metadata changed during source capture. Try again."))
+            captured)))
+
 (defn studio-project-export-inputs (name)
     (let ((plan (studio-project-export-plan name)))
         (if (car plan)
-            (let ((captured (studio-project-export-capture (at plan 9) nil 0 nil)))
+            (let ((captured (studio-project-export-capture-current name plan)))
                 (if (car captured) (list true plan (at captured 1)) captured))
             plan)))
 
@@ -150,7 +159,7 @@
             (let ((plan (studio-project-export-plan project)))
                 (if (car plan)
                     (if (eq? build-entry (at plan 8))
-                        (let ((captured (studio-project-export-capture (at plan 9) nil 0 nil))
+                        (let ((captured (studio-project-export-capture-current project plan))
                               (id (text+ "org.nativelisp." package-suffix)))
                             (if (car captured)
                                 (do
@@ -174,7 +183,7 @@
                 (let ((plan (studio-project-export-plan name)))
                     (if (car plan)
                         (if (if (eq? entry "") true (eq? (text+ (at plan 7) entry) (at plan 8)))
-                            (let ((captured (studio-project-export-capture (at plan 9) nil 0 nil)))
+                            (let ((captured (studio-project-export-capture-current name plan)))
                                 (if (car captured)
                                     (list true "PASS Native APK build inputs verified. No APK has been built."
                                         (list "save-native-build-inputs" (text+ name "-native-apk-inputs.json")
