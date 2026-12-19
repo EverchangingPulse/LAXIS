@@ -127,12 +127,13 @@
   (with-at (with-at (class-module-read-policy-fixture) 2
     '(defmethod sum-two ((receiver sum-input))
        (let ((y (raw-slot receiver 'y)))
-         (if (slot receiver 'x)
-             (if (<= y 23)
-                 (if (>= y 24) 1 (if (<= y 22) 2 143))
-                 3)
-             4)))) 3
-    '(register-slot-policy sum-input (fn (object key value) (>= value 19)) nil)))
+         (if (not (slot receiver 'x))
+             4
+             (if (not (<= y 23))
+                 3
+                 (if (>= y 24) 1 (if (<= y 22) 2 143))))))) 3
+    '(register-slot-policy sum-input
+       (fn (object key value) (not (< value 19))) nil)))
 
 (defn emit-class-module-inclusive-comparison ()
   (list true (arm64-class-module-assembly (class-module-inclusive-comparison-fixture))))
@@ -250,14 +251,20 @@
     (let ((forms (class-module-inclusive-comparison-fixture)))
       (assert-equal
         '(let ((y (raw-slot receiver 'y)))
-           (if (let ((value (raw-slot receiver 'x))) (>= value 19))
-               (if (<= y 23) (if (>= y 24) 1 (if (<= y 22) 2 143)) 3)
-               4))
+           (if (not (let ((value (raw-slot receiver 'x))) (not (< value 19))))
+               4
+               (if (not (<= y 23))
+                   3
+                   (if (>= y 24) 1 (if (<= y 22) 2 143)))))
         (at (at (car (arm64-class-module-plan forms)) 3) 2))
       (class-module-must-refuse (with-at forms 2
         '(defmethod sum-two ((receiver sum-input)) (>= (raw-slot receiver 'x)))))
       (class-module-must-refuse (with-at forms 3
-        '(register-slot-policy sum-input (fn (object key value) (<= value 19 20)) nil))))
+        '(register-slot-policy sum-input (fn (object key value) (<= value 19 20)) nil)))
+      (class-module-must-refuse (with-at forms 2
+        '(defmethod sum-two ((receiver sum-input)) (not))))
+      (class-module-must-refuse (with-at forms 3
+        '(register-slot-policy sum-input (fn (object key value) (not value true)) nil))))
     (list true "PASS: sealed read policy in bindings and return expressions, raw-slot bypass, and invalid slot refusals")))
 
 (defn emit-class-module-read-policy ()
