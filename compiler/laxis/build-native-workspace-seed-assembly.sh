@@ -4389,7 +4389,10 @@ fi
                             (list
                                 '(defn studio-editor-completion-sources (files)
                                     (if (null? files) nil
-                                        (cons (host-read (car files)) (studio-editor-completion-sources (cdr files)))))
+                                        (let ((source (studio-workspace-read-status (car files))))
+                                            (if (string? source)
+                                                (cons source (studio-editor-completion-sources (cdr files)))
+                                                (studio-editor-completion-sources (cdr files))))))
                                 '(defn studio-editor-completions ()
                                     (studio-render-completion-marker builtins
                                         (studio-editor-completion-sources (project-files))))

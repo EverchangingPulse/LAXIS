@@ -124,6 +124,12 @@
                     (let ((closed (workspace_owner_close fd)))
                         (if (< match 0) -63 (workspace_owner_linked_source env))))))))
 
+(defn workspace_owner_read_status ((env :i64) (name :i64) (scratch :i64)) :i64
+    ; Keep the ordinary workspace size and read semantics; package expected
+    ; negative statuses so Live Reload may refuse without aborting Studio.
+    (let ((value (workspace_owner_read env name scratch)))
+        (if (< value 0) (workspace_owner_box env value) value)))
+
 (defn workspace_owner_asset_bytes ((env :i64) (name :i64) (scratch :i64)) :i64
     (let ((fd (workspace_owner_open env name 2 scratch)))
         (if (< fd 0) fd (workspace_owner_read_owned env fd))))

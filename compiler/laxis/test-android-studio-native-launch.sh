@@ -2133,6 +2133,18 @@ if [[ ${1:-} == --production-live-reload-refusal ]]; then
     done
     grep -Fq 'Live Reload requires a verified native Studio image.' "$work/limit-32766.lxd"
     grep -Fq 'Live Reload module manifest exceeds 32 KiB.' "$work/limit-32767.lxd"
+    # Beyond the general workspace read cap, the request must still reply.
+    printf '()%*s' 1048575 '' > "$work/present/ide/live-modules.lisp"
+    timeout 90 "$qemu" "$cli" studio-request "$work/present" ide-live-apply '' '' > "$work/over-read-cap.lxd"
+    grep -Fq 'Live Reload module manifest exceeds 32 KiB.' "$work/over-read-cap.lxd"
+    mkdir -p "$work/present/ide/modules"
+    printf '("ide/modules/full.lxs")' > "$work/present/ide/live-modules.lisp"
+    printf '()%*s' 131071 '' > "$work/present/ide/modules/full.lxs"
+    timeout 90 "$qemu" "$cli" studio-request "$work/present" ide-live-apply '' '' > "$work/normal-source-row.lxd"
+    grep -Fq 'Live Reload requires a verified native Studio image.' "$work/normal-source-row.lxd"
+    printf '()%*s' 1048575 '' > "$work/present/ide/modules/full.lxs"
+    timeout 90 "$qemu" "$cli" studio-request "$work/present" ide-live-apply '' '' > "$work/over-source-row-cap.lxd"
+    grep -Fq 'Live Reload source snapshot exceeds 1 MiB.' "$work/over-source-row-cap.lxd"
     cmp "$work/candidate.lxs" "$work/present/ide/studio-live.lxs"
     cmp "$work/active.lxs" "$work/present/ide/studio-active-v239.lxs"
     cmp "$work/previous.lxs" "$work/present/ide/studio-previous-v239.lxs"
@@ -2147,12 +2159,15 @@ if [[ ${1:-} == --production-editor-console-render ]]; then
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
     source=$'; é\r\n(def n 41)\n\n(+ n 1)'
+    printf '(defn completion-file-marker () 42)\n' > "$work/visible.lxs"
+    printf '()%*s' 1048575 '' > "$work/oversized.lxs"
     timeout 90 "$qemu" "$cli" studio-request "$work" \
         adaptive-editor '' "$source" panel Console '' \
         eval '(do (print 17) 29)' '' eval '(* 6 7)' '' > "$work/replies.lxd"
     [[ $(wc -l < "$work/replies.lxd") == 4 ]]
     sed -n '1p' "$work/replies.lxd" | grep -Fq '["editor",'
     sed -n '1p' "$work/replies.lxd" | grep -Fq '["device-capabilities","device-call","def","defn","fn"'
+    sed -n '1p' "$work/replies.lxd" | grep -Fq '"completion-file-marker"'
     sed -n '4p' "$work/replies.lxd" | grep -Fq '> (do (print 17) 29)\u000a17\u000a29\u000a\u000a> (* 6 7)\u000a42\u000a'
     echo 'PASS: Editor completions and the subsequent Console transcript share one Studio owner'
     exit 0

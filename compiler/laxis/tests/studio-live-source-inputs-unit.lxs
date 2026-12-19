@@ -31,6 +31,12 @@
             (do (set live-native-source live-race-source) (set live-race-path nil)) unit)
         source))
 
+(defn studio-test-explorer-read (path)
+    (host-read path))
+
+(defn studio-workspace-read-status (path)
+    (host-read path))
+
 (defn live-snapshot-reset ()
     (set live-files '("ide/studio-live.lxs" "ide/live-modules.lisp"
                       "ide/modules/a.lisp" "ide/modules/native.lxs"))
@@ -72,6 +78,12 @@
         (assert-equal 32768 (text-length (at capture 2))))
     (live-snapshot-reset)
     (set live-manifest (text+ "()" (live-repeat-text " " 32767)))
+    (assert-equal '(false "Live Reload module manifest exceeds 32 KiB.")
+        (studio-live-source-snapshot))
+    (assert-equal '("ide/live-modules.lisp") (reverse live-read-log))
+    (assert-equal nil live-safe-checks)
+    (live-snapshot-reset)
+    (set live-manifest -64)
     (assert-equal '(false "Live Reload module manifest exceeds 32 KiB.")
         (studio-live-source-snapshot))
     (assert-equal '("ide/live-modules.lisp") (reverse live-read-log))
@@ -125,5 +137,24 @@
         (assert-equal false (studio-live-source-snapshot-current? capture)))
 
     (live-verify-snapshot-limits)
+
+    ; 128 KiB belongs to the manifest reader, not to an ordinary source row.
+    (live-snapshot-reset)
+    (set live-a-source (live-repeat-text "a" 131073))
+    (let ((capture (studio-live-source-snapshot)))
+        (assert-equal true (car capture))
+        (assert-equal live-a-source (at (at (at capture 3) 1) 1)))
+    (live-snapshot-reset)
+    (set live-a-source -64)
+    (assert-equal '(false "Live Reload source snapshot exceeds 1 MiB.")
+        (studio-live-source-snapshot))
+    (assert-equal '("ide/live-modules.lisp" "ide/studio-live.lxs" "ide/modules/a.lisp")
+        (reverse live-read-log))
+    (live-snapshot-reset)
+    (set live-a-source -63)
+    (assert-equal '(false "Could not read Live Reload source.")
+        (studio-live-source-snapshot))
+    (assert-equal '("ide/live-modules.lisp" "ide/studio-live.lxs" "ide/modules/a.lisp")
+        (reverse live-read-log))
 
     (list true "PASS: bounded ordered Live Reload saved-source snapshot and recheck"))
