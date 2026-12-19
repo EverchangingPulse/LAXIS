@@ -1600,6 +1600,31 @@ if [[ ${1:-} == --production-debug-source-breakpoints ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --production-debug-secondary-file-breakpoint ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-debug-secondary-file-breakpoint QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir -p -- "$work/src"
+    source=$'; helper\r\n(def n 41)\n\n(+ n 1)'
+    printf '%s' "$source" > "$work/src/helper.lxs"
+    # Identical saved text in another file must not inherit the marker.
+    printf '%s' "$source" > "$work/src/main.lxs"
+    timeout 90 "$qemu" "$cli" studio-request "$work" \
+        open src/helper.lxs '' debug-source-breakpoint $'4\nsrc/helper.lxs' "$source" \
+        open src/main.lxs "$source" open src/helper.lxs "$source" \
+        debug-start '' "$source" debug-continue '' "$source" debug-continue '' "$source" > "$work/replies.lxd"
+    [[ $(wc -l < "$work/replies.lxd") == 7 ]]
+    sed -n '2p' "$work/replies.lxd" | grep -Fq '"4:B"'
+    if sed -n '3p' "$work/replies.lxd" | grep -Fq '"4:B"'; then exit 1; fi
+    sed -n '4p' "$work/replies.lxd" | grep -Fq '"4:B"'
+    sed -n '6p' "$work/replies.lxd" | grep -Fq 'Paused before form #2'
+    if sed -n '6p' "$work/replies.lxd" | grep -Fq '=> 42'; then exit 1; fi
+    sed -n '7p' "$work/replies.lxd" | grep -Fq '=> 42'
+    echo 'PASS: top-level breakpoints belong to the exact active file, even with identical saved text'
+    exit 0
+fi
+
 if [[ ${1:-} == --production-debug-body-breakpoints || ${1:-} == --production-debug-body-preplacement ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-debug-body-breakpoints QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
