@@ -2120,6 +2120,16 @@ if [[ ${1:-} == --production-live-reload-refusal ]]; then
     cmp "$work/active.lxs" "$work/present/ide/studio-active-v239.lxs"
     cmp "$work/previous.lxs" "$work/present/ide/studio-previous-v239.lxs"
 
+    for padding in 32766 32767; do
+        printf '()%*s' "$padding" '' > "$work/present/ide/live-modules.lisp"
+        timeout 90 "$qemu" "$cli" studio-request "$work/present" ide-live-apply '' '' > "$work/limit-$padding.lxd"
+    done
+    grep -Fq 'Live Reload requires a verified native Studio image.' "$work/limit-32766.lxd"
+    grep -Fq 'Live Reload module manifest exceeds 32 KiB.' "$work/limit-32767.lxd"
+    cmp "$work/candidate.lxs" "$work/present/ide/studio-live.lxs"
+    cmp "$work/active.lxs" "$work/present/ide/studio-active-v239.lxs"
+    cmp "$work/previous.lxs" "$work/present/ide/studio-previous-v239.lxs"
+
     echo 'PASS: stock native Live Reload leaves saved images unchanged on apply and rollback refusal'
     exit 0
 fi

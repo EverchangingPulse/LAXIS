@@ -42,6 +42,41 @@
     (set live-race-path nil)
     (set live-race-source nil))
 
+(defn live-repeat-text (text count)
+    (if (= count 0) ""
+        (if (= count 1) text
+            (let ((half (live-repeat-text text (/ count 2))))
+                (if (= (% count 2) 0)
+                    (text+ half half)
+                    (text+ half half text))))))
+
+(defn live-module-count-manifest (count)
+    (text+ "(" (live-repeat-text "\"ide/modules/a.lisp\" " count) ")"))
+
+(defn live-verify-snapshot-limits ()
+    (live-snapshot-reset)
+    (set live-manifest (live-module-count-manifest 32))
+    (let ((capture (studio-live-source-snapshot)))
+        (assert-equal true (car capture))
+        (assert-equal 33 (length (at capture 3))))
+    (live-snapshot-reset)
+    (set live-manifest (live-module-count-manifest 33))
+    (assert-equal '(false "Live Reload supports at most 32 modules.")
+        (studio-live-source-snapshot))
+    (assert-equal '("ide/live-modules.lisp") (reverse live-read-log))
+    (assert-equal nil live-safe-checks)
+    (live-snapshot-reset)
+    (set live-manifest (text+ "()" (live-repeat-text " " 32766)))
+    (let ((capture (studio-live-source-snapshot)))
+        (assert-equal true (car capture))
+        (assert-equal 32768 (text-length (at capture 2))))
+    (live-snapshot-reset)
+    (set live-manifest (text+ "()" (live-repeat-text " " 32767)))
+    (assert-equal '(false "Live Reload module manifest exceeds 32 KiB.")
+        (studio-live-source-snapshot))
+    (assert-equal '("ide/live-modules.lisp") (reverse live-read-log))
+    (assert-equal nil live-safe-checks))
+
 (defn verify-ide-live-source-snapshot (unused)
     (live-snapshot-reset)
     (let ((snapshot (studio-live-source-snapshot)))
@@ -88,5 +123,7 @@
     (let ((capture (studio-live-source-snapshot)))
         (set live-manifest "(\"ide/modules/native.lxs\" \"ide/modules/a.lisp\")")
         (assert-equal false (studio-live-source-snapshot-current? capture)))
+
+    (live-verify-snapshot-limits)
 
     (list true "PASS: bounded ordered Live Reload saved-source snapshot and recheck"))

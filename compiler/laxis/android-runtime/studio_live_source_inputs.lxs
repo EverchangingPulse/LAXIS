@@ -37,7 +37,7 @@
 
 ; Result: (true manifest-present? exact-manifest-bytes ordered-source-rows).
 ; Rows start with the fixed entry, followed by manifest modules in exact order.
-; The optional manifest is bounded to 64 KiB, source rows to 1 MiB total, and
+; The optional manifest is bounded to 32 KiB by the native datum reader; source rows to 1 MiB total, and
 ; the manifest may name at most 32 modules. No activation or staging occurs.
 (defn studio-live-source-capture-rows (entry present bytes paths)
     (cond
@@ -55,8 +55,8 @@
     (cond
         ((if present (not (string? bytes)) false)
             (list false "Could not read Live Reload module manifest."))
-        ((if present (< 65536 (text-length bytes)) false)
-            (list false "Live Reload module manifest exceeds 64 KiB."))
+        ((if present (< 32768 (text-length bytes)) false)
+            (list false "Live Reload module manifest exceeds 32 KiB."))
         (else
             (let ((parsed (studio-live-manifest-parse present bytes)))
                 (if (car parsed)
