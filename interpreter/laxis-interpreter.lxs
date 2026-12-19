@@ -3009,3 +3009,30 @@
           (if (null? sites) false (%li-debug-breakpoint-site? session origin sites)))
       '(paused breakpoint)
       (laxis-interpreter-debug-resume-to session origin sites)))
+
+; Host-only. Enter through the ordinary evaluator's application hook, after
+; normal operator dispatch and argument evaluation (including rooted calls).
+; Never retry evaluation: an unowned procedure simply runs in that same call.
+(defn laxis-interpreter-debug-step-top-to (session form origin sites)
+  (if (if (null? sites) true (if (null? origin) true (not (cons? form))))
+      (list 'done (laxis-interpreter-debug-step session form))
+      (let ((frame (%li-debug-idle-frame session)) (entered false))
+        (%li-debug-unpaused session)
+        (let ((value (unwind-protect
+                       (do
+                         (raw-set-slot session 'running true)
+                         (%li-expansion-charge frame)
+                         (%li-eval-list (%li-list form) frame 0
+                           (fn (function arguments)
+                             (let ((capture
+                                     (raw-slot (%li-resolve-procedure function) 'debug-body-ranges)))
+                               (if (if (null? capture) false (eq? (at capture 1) origin))
+                                   (do (%li-debug-prepare-call session function arguments nil)
+                                       (set entered true)
+                                       unit)
+                                   (%li-call function arguments frame))))
+                           nil))
+                       (raw-set-slot session 'running false))))
+          (if entered
+              (laxis-interpreter-debug-start-to session origin sites)
+              (list 'done value))))))

@@ -196,11 +196,17 @@
                 (assert-equal '(true "Paused at source breakpoint." true)
                     (studio-runtime-debug-direct-control session "start-to"
                         (list snapshot '((10 40)))))
-                (assert-equal 0 (laxis-interpreter-eval 'body-ran root))
                 (assert-equal '(true "42" false)
                     (studio-runtime-debug-direct-control session "resume-to"
                         (list snapshot '((10 40)))))
+                (assert-equal '(true "Paused at source breakpoint." true)
+                    (studio-runtime-debug-direct-control session "step-top-to"
+                        (list '(child 41) snapshot '((10 40)))))
                 (assert-equal 1 (laxis-interpreter-eval 'body-ran root))
+                (assert-equal '(true "42" false)
+                    (studio-runtime-debug-direct-control session "resume-to"
+                        (list snapshot '((10 40)))))
+                (assert-equal 2 (laxis-interpreter-eval 'body-ran root))
                 (studio-runtime-debug-direct-control session "close" nil)))))
 
 (defn verify-studio-debug-direct-worker (unused)

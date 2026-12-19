@@ -14,6 +14,7 @@ cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-debug-breakpoint-s
 "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-breakpoint-step-over ""
 "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-breakpoint-in-later-argument ""
 "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-first-body-breakpoint ""
+"$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-ordinary-top-level-call ""
 cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-rooted-operands.lxs" > "$w/rooted.lxs"
 "$bootstrap" call-task "$w/rooted.lxs" check-rooted-operands ""
 cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-rooted-lexical.lxs" > "$w/lexical.lxs"
