@@ -1698,6 +1698,51 @@ if [[ ${1:-} == --production-debug-body-breakpoints || ${1:-} == --production-de
     exit 0
 fi
 
+if [[ ${1:-} == --production-project-apk-handoff ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-project-apk-handoff QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    python3 - "$(realpath -- "$2")" "$(realpath -- "$3")" <<'PYTHON'
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+qemu, cli = sys.argv[1:]
+source = "(defn dispatch (event argument state) state)\n"
+with tempfile.TemporaryDirectory() as work:
+    for name in ("demo", "ready"):
+        root = Path(work, "projects", name)
+        (root / "src").mkdir(parents=True)
+        (root / f"{name}.lxp").write_text(
+            f'(project (name "{name}") (version "1.0.0") (entry "src/main.lxs")'
+            ' (sources ("src/main.lxs")) (dependencies nil) (modules nil)'
+            ' (profiles ((Debug mixed) (Release interpreted))) (exports nil) (tests nil))\n')
+        (root / "src" / "main.lxs").write_text(source)
+    Path(work, "projects", "ready", "app.lxd").write_text(
+        '(lxd (kind app) (name "ready") (payload (standalone-app'
+        ' (id "org.example.ready") (name "Ready") (version "1.0") (version-code 1))))\n')
+    events = ("switch-project", "demo", "",
+              "file-command", "project-apk", source, "panel", "Build", source,
+              "switch-project", "ready", source,
+              "file-command", "project-apk", source, "panel", "Build", source)
+    replies = [json.loads(row) for row in subprocess.check_output(
+        [qemu, cli, "studio-request", work, *events], text=True, timeout=90).splitlines()]
+    assert len(replies) == 6 and all(row[0] and row[1][0] for row in replies), replies
+    assert replies[1][1][2] == [], replies[1][1][2]
+    assert "This project has no app.lxd." in str(replies[2][1][1])
+    handoff = replies[4][1][2]
+    assert handoff[:2] == ["save-native-build-inputs", "ready-native-apk-inputs.json"], handoff
+    tag, version, plan, rows = handoff[2]
+    assert (tag, version, plan[1]) == ("LAXIS-STANDALONE-INPUTS", 1, "org.example.ready")
+    assert rows == [["projects/ready/src/main.lxs", source]], rows
+    assert "No APK has been built." in str(replies[5][1][1])
+    for name in ("demo", "ready"):
+        assert Path(work, "projects", name, "src", "main.lxs").read_text() == source
+print("PASS: native Project APK menu shows the diagnostic or returns exact verified build inputs")
+PYTHON
+    exit 0
+fi
+
 if [[ ${1:-} == --production-live-reload-refusal ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-live-reload-refusal QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
