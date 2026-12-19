@@ -35,6 +35,8 @@
         ((eq? kind "default-slot") (list (class-module-default-slot-fixture) "\n111\n"))
         ((eq? kind "sequence") (list (class-module-sequenced-slot-fixture) "\n120\n"))
         ((eq? kind "instance") (list (class-module-instance-fixture) "\n31\n"))
+        ((eq? kind "reversed-class-identity")
+            (list (class-module-reversed-class-identity-fixture) "\n31\n"))
         ((eq? kind "class-identity") (list (class-module-class-identity-fixture) "\n31\n"))
         ((eq? kind "constructor-parent-child")
             (list (class-module-constructor-parent-child-fixture) "\n41\n"))

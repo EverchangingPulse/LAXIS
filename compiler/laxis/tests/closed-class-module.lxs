@@ -669,6 +669,32 @@
       '(defmethod rank-pair ((receiver rank-child))
          (if (eq? (class-of receiver) rank-child) 20 200)))))
 
+(defn class-module-reversed-class-identity-fixture ()
+  (let ((forms (class-module-class-identity-fixture)))
+    (with-at (with-at forms 3
+      '(defmethod rank-pair ((receiver rank-parent))
+         (if (eq? rank-parent (class-of receiver)) 11 100))) 4
+      '(defmethod rank-pair ((receiver rank-child))
+         (if (eq? rank-child (class-of receiver)) 20 200)))))
+
+(defn class-module-reversed-class-identity-checks ()
+  (let ((forms (class-module-reversed-class-identity-fixture)))
+    (assert-equal
+      (arm64-class-module-owned-listing (class-module-class-identity-fixture))
+      (arm64-class-module-owned-listing forms))
+    (class-module-must-refuse
+      (with-at forms 4
+        '(defmethod rank-pair ((receiver rank-child))
+           (eq? outsider (class-of receiver)))))
+    (class-module-must-refuse
+      (with-at forms 4
+        '(defmethod rank-pair ((receiver rank-child))
+           (eq? rank-child (class-of 17))))))
+  (list true "PASS: reversed sealed class equality preserves exact receiver and owner"))
+
+(defn emit-class-module-reversed-class-identity ()
+  (list true (arm64-class-module-assembly (class-module-reversed-class-identity-fixture))))
+
 (defn class-module-class-identity-checks ()
   (let ((forms (class-module-class-identity-fixture)))
     (let ((listing (arm64-class-module-owned-listing forms)))
