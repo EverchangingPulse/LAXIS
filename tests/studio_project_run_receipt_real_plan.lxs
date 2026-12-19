@@ -62,7 +62,7 @@
         ((if (eq? path p) (eq? change 'manifest-unreadable) false) -61)
         (else (host-read path))))
 (defn studio-test-explorer-read (path)
-    (if (if (eq? path d) (eq? change 'capability-denied) false) -64 (host-read path)))
+    (if (if (eq? path d) (eq? change 'capability-denied) false) -61 (host-read path)))
 (defn receipt-fixture (capture) (do (set captures (+ captures 1)) capture))
 (defn real-case (mode)
     (do (set listings 0) (set captures 0) (set change mode)

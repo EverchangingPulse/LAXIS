@@ -526,6 +526,42 @@ if [[ ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-mani
             file-command run-project-plan "$edited" panel Console "$edited" > "$work/reply.lxd"
         "$bootstrap" call-task "$work/verify.lxs" verify-stock-project-module-set "$work/reply.lxd" base
         echo 'PASS: stock Project Run reports oversized manifests without aborting and permits retry'
+        {
+            printf '\n;'
+            head -c 131073 /dev/zero | tr '\000' x
+            printf '\n'
+        } >> "$project/src/math.lxs"
+        timeout 120 "$qemu" "$cli" studio-request "$work/workspace" \
+            switch-project cli '' project-menu '' "$edited" \
+            file-command run-project-plan "$edited" panel Console "$edited" > "$work/reply.lxd"
+        [[ $(wc -l < "$work/reply.lxd") == 4 ]]
+        grep -Fq 'projects/cli/src/math.lxs: Project Run input exceeds 128 KiB.' "$work/reply.lxd"
+        write_fixture base "$project/src/math.lxs"
+        timeout 120 "$qemu" "$cli" studio-request "$work/workspace" \
+            switch-project cli '' project-menu '' "$edited" \
+            file-command run-project-plan "$edited" panel Console "$edited" > "$work/reply.lxd"
+        "$bootstrap" call-task "$work/verify.lxs" verify-stock-project-module-set "$work/reply.lxd" base
+        echo 'PASS: stock Project Run distinguishes the source size limit and permits retry'
+        # Two individually legal UTF-8 sources contribute exactly 256 KiB
+        # of bytes (fewer characters). The manifests exceed the combined budget.
+        for source_path in "$project/src/math.lxs" "$project/src/transform.lxs"; do
+            source_size=$(wc -c < "$source_path")
+            (( source_size < 131069 ))
+            padding=$((131072 - source_size - 3))
+            {
+                printf '\n;'
+                printf '%*s' "$((padding / 2))" '' | LC_ALL=C sed 's/ /é/g'
+                if (( padding % 2 )); then printf x; fi
+                printf '\n'
+            } >> "$source_path"
+            [[ $(wc -c < "$source_path") == 131072 ]]
+        done
+        timeout 120 "$qemu" "$cli" studio-request "$work/workspace" \
+            switch-project cli '' project-menu '' "$edited" \
+            file-command run-project-plan "$edited" panel Console "$edited" > "$work/reply.lxd"
+        [[ $(wc -l < "$work/reply.lxd") == 4 ]]
+        grep -Fq 'Project Run inputs exceed 256 KiB.' "$work/reply.lxd"
+        echo 'PASS: stock Project Run distinguishes the combined limit from two legal sources'
         exit 0
     fi
     for mode in base updated unimported scalar; do

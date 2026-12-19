@@ -2,11 +2,14 @@
 ; source rows; the freshness check also covers the exact saved manifests.
 (defn studio-project-input-read (path)
     (let ((bytes (studio-test-explorer-read path)))
-        (if (string? bytes)
-            (if (< 131072 (text-length bytes))
-                (list false (text+ path ": Project Run input exceeds 128 KiB."))
-                (list true bytes))
-            (list false (text+ path ": Could not capture Project Run input.")))))
+        (cond
+            ; The native snapshot reader returns boxed -64 before it can
+            ; construct a string larger than its per-file byte limit.
+            ((eq? bytes -64) (list false (text+ path ": Project Run input exceeds 128 KiB.")))
+            ((not (string? bytes)) (list false (text+ path ": Could not capture Project Run input.")))
+            ((< 131072 (text-length bytes))
+                (list false (text+ path ": Project Run input exceeds 128 KiB.")))
+            (else (list true bytes)))))
 
 (defn studio-project-input-capture (paths files total rows)
     (if (null? paths) (list true (reverse rows) total)
