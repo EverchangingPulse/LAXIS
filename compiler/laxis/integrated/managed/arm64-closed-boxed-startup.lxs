@@ -1234,6 +1234,7 @@
         ((eq? name '%studio-compiled-console-eval) '("compiled_console_eval" 3 "laxis_reader_worker_console_compiled_eval"))
         ((eq? name '%studio-native-managed-console-build) '("native_managed_console_build" 2 "laxis_reader_worker_console_managed_build"))
         ((eq? name '%studio-native-managed-console-load) '("native_managed_console_load" 2 "laxis_reader_worker_console_managed_load"))
+        ((eq? name '%studio-native-managed-console-named-load) '("native_managed_console_named_load" 4 "laxis_reader_worker_console_managed_named_load"))
         ((eq? name '%studio-owned-console-eval) '("owned_console_eval" 2 "laxis_reader_worker_console_guest_eval"))
         ((eq? name '%studio-owned-console-retire) '("owned_console_retire" 0 "laxis_reader_worker_console_guest_retire"))
         ((eq? name '%studio-native-window) '("native_window" 2 "laxis_reader_console_window_session_open"))

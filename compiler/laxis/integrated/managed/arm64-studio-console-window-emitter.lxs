@@ -34,20 +34,13 @@
         (let ((wired (launch-rewrite-exact body '(laxis-interpreter-set-hot-bytecode! frame hot)
                         '(do
                             (laxis-interpreter-set-hot-bytecode! frame hot)
-                            (laxis-interpreter-install-tagged-compiled-load frame
+                            (laxis-interpreter-install-managed-compiled-load frame
                                 (fn (path allowance)
-                                    (let ((reply (%studio-native-managed-console-load path allowance)))
-                                        (let ((status (car reply)))
-                                            (cond
-                                                ((= status 0) (cdr reply))
-                                                ((= status -61) (error "load requires a safe path in the selected project"))
-                                                ((= status -62) (error "compiled file or its saved source was not found"))
-                                                ((= status -63) (error "compiled file or source is inaccessible"))
-                                                ((= status -64) (error "compiled file or source exceeds the load limit"))
-                                                ((= status -65) (error "compiled file does not match the saved source"))
-                                                ((= status -66) (error "compiled file uses an unsupported native form"))
-                                                ((= status -67) (error "native load requires the original binding for this operation"))
-                                                (else (error "could not load compiled file")))))))))))
+                                    (studio-runtime-managed-load-result
+                                        (%studio-native-managed-console-load path allowance)))
+                                (fn (path allowance left right)
+                                    (studio-runtime-managed-load-result
+                                        (%studio-native-managed-console-named-load path allowance left right))))))))
             (arm64-require (not (= wired body)) "Retained managed Console opener anchor changed")
             wired)
         body))

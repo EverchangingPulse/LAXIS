@@ -2,6 +2,18 @@
 (defn verify-stock-console-managed-load (reply variant)
     (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
         (cond
+            ((eq? variant "named")
+                (assert-equal 9 (length rows))
+                (for/list ((check '((2 "\n12\n") (3 "\n-12\n") (5 "\n12\n"))))
+                    (let ((console (condition-editor-console (at rows (car check)))))
+                        (if (condition-editor-ends-with? console (car (cdr check))) true
+                            (error (text+ "Unexpected named load result: " console)))))
+                (for/list ((check '((4 "native load requires the original binding")
+                                    (6 "compiled file does not match the saved source")
+                                    (7 "native named load expects two signed integers"))))
+                    (let ((console (condition-editor-console (at rows (car check)))))
+                        (if (text-contains? console (car (cdr check))) true
+                            (error (text+ "Unexpected named load refusal: " console))))))
             ((eq? variant "exact")
                 (assert-equal 4 (length rows))
                 (assert-equal true (condition-editor-ends-with?
@@ -15,7 +27,7 @@
                 (assert-equal 7 (length rows))
                 (assert-equal true (text-contains?
                     (condition-editor-console (at rows 2))
-                    "native load requires the original + binding"))
+                    "native load requires the original binding for this operation"))
                 (assert-equal true (text-contains?
                     (condition-editor-console (at rows 5))
                     "compiled file or its saved source was not found"))

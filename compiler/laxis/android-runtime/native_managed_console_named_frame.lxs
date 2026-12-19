@@ -19,13 +19,23 @@
     (word_buffer_get frame (+ 6 slot) 11))
 
 (defn managed_named_frame_guard_binding ((frame :i64) (env :i64)) :i64
-    (let ((name (managed_named_frame_name (word_buffer_get frame 3 11)))
-          (canonical (word_buffer_get frame 2 11)))
-        (if (if (< 0 name) (< 0 canonical) 0)
-            (if (= canonical (managed_frame_lookup env (word_buffer_get frame 1 11) name 1 0))
-                (word_buffer_set frame 8 11 3)
-                (managed_named_frame_fail frame -40))
-            (managed_named_frame_fail frame -50))))
+    (let ((operation (word_buffer_get frame 3 11))
+          (canonical (word_buffer_get frame 2 11))
+          (scope (word_buffer_get frame 1 11)))
+        (if (= scope -1)
+            ; Only the locked Console host sets this mode. Its grant derives
+            ; the mask by comparing actual lexical arithmetic bindings.
+            (let ((bit (if (= operation 1) 1 (if (= operation 2) 2 (if (= operation 3) 4 0)))))
+                (if (if (< 0 canonical) (if (< canonical 8)
+                         (if (< 0 bit) (= (bit-and canonical bit) bit) 0) 0) 0)
+                    (word_buffer_set frame 8 11 3)
+                    (managed_named_frame_fail frame -67)))
+            (let ((name (managed_named_frame_name operation)))
+                (if (if (< 0 name) (< 0 canonical) 0)
+                    (if (= canonical (managed_frame_lookup env scope name 1 0))
+                        (word_buffer_set frame 8 11 3)
+                        (managed_named_frame_fail frame -40))
+                    (managed_named_frame_fail frame -50))))))
 
 (defn managed_named_frame_guard_local ((frame :i64) (env :i64) (site :i64)) :i64
     (let ((slot (word_buffer_get frame (+ 1 site) 11))

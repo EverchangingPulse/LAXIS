@@ -4026,7 +4026,8 @@ fi
                         (cond
                             ((if (launch-stock-project-module-set?)
                                 (eq? name '%li-tagged-compiled-load-call) false)
-                                (list 'laxis-interpreter-install-compiled-load 'laxis-interpreter-install-tagged-compiled-load name))
+                                (list 'laxis-interpreter-install-compiled-load 'laxis-interpreter-install-tagged-compiled-load
+                                      'laxis-interpreter-install-managed-compiled-load name))
                             ((if (launch-retained-console-roots?)
                                 (eq? name 'laxis-interpreter-eval) false)
                                 (list name 'laxis-interpreter-with-root-scopes))
@@ -4036,6 +4037,7 @@ fi
                             (else (list name))))
                         (read (read-text-file "studio-runtime-worker.lxd"))))
                 (if (launch-native-random?) '(studio-runtime-random-binding) nil)
+                (if (launch-stock-project-module-set?) '(studio-runtime-managed-load-result) nil)
                 '(studio-runtime-open-checkpoint-session)
                 (if (launch-window-console?) (window-console-runtime-names) nil)
                 (if (launch-window-preview-owner?) (window-preview-ingress-runtime-names) nil)
@@ -4681,7 +4683,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
         (if (launch-stock-project-module-set?)
             (apply text+ (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
                 '(%studio-compiled-console-eval %studio-native-managed-console-load
-                  %studio-native-managed-console-build))) "")
+                  %studio-native-managed-console-named-load %studio-native-managed-console-build))) "")
         (apply text+ (map (fn (name) (launch-circular-descriptor (arm64-boxed-circular-primitive name)))
             '(%studio-heap-scopes %studio-heap-objects %studio-worker-owner %studio-worker-limit %studio-worker-configure
               %studio-worker-stats %studio-worker-run-batch %studio-worker-run-checkpoint-batch
@@ -4731,6 +4733,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                           (managed_console_text_view 2 "laxis_arena_text_view")
                           (managed_console_text_size 2 "laxis_native_text_size")
                           (managed_console_project_load_tagged 7 "laxis_reader_managed_console_project_load_tagged")
+                          (managed_named_console_load 8 "laxis_reader_managed_named_console_load")
                           (managed_console_project_publish 5 "laxis_reader_managed_console_project_publish"))
                         nil)
                     (if (launch-window-console?) (window-console-worker-imports) nil)

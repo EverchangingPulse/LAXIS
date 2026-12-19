@@ -93,3 +93,64 @@
                             (cc_box_scalar arena words 3 result)))
                     -52)))
         -51))
+
+(defn worker_console_managed_named_load_from_proof ((ui :i64) (child :i64) (proof :i64)
+                                                    (path :i64) (incoming :i64) (token :i64)) :i64
+    (let ((project (worker_console_get_roots ui proof))
+          (owner_arena (circular_session_arena ui))
+          (guest_arena (circular_session_arena child))
+          (workspace (managed_console_workspace_fd ui)))
+        (let ((owner_words (circular_session_words owner_arena)))
+            (if (if (< -1 workspace) (= (cc_kind owner_arena owner_words project) 1) 0)
+                (let ((project_text (managed_console_text_view owner_arena project))
+                      (path_text (managed_console_text_view guest_arena path))
+                      (project_size (managed_console_text_size owner_arena project))
+                      (path_size (managed_console_text_size guest_arena path)))
+                    (if (if (< 0 project_text) (< 0 path_text) 0)
+                        (managed_named_console_load child workspace project_text project_size
+                                                    path_text path_size incoming token)
+                        -61))
+                -61))))
+
+(defn worker_console_managed_named_reply ((ui :i64) (child :i64) (proof :i64)
+                                         (path :i64) (incoming :i64)) :i64
+    (let ((token (worker_console_heap_roots_begin child)) (arena (circular_session_arena child)))
+        (if (< token 0) token
+            (let ((value (worker_console_managed_named_load_from_proof ui child proof path incoming token)))
+                (let ((reply (worker_console_managed_load_reply arena (circular_session_words arena) value)))
+                    ; Assemble the outward result while every handle remains rooted.
+                    ; No allocation or guest execution follows scope release.
+                    (if (= (worker_console_heap_roots_end child token) 0) reply -53))))))
+
+(defn worker_console_managed_named_load ((child :i64) (args :i64) (count :i64)) :i64
+    (if (if (= count 4) (word_buffer_valid args 4) 0)
+        (let ((ui (checkpoint_serial_scope_owner (worker_program_checkpoint_scope_slot child)))
+              (session (word_buffer_get (worker_console_session_slot child) 0 1)))
+            (if (if (< 0 ui) (checkpoint_serial_console_current ui child session) 0)
+                (let ((proof (managed_selection_project (worker_console_managed_slot child) ui))
+                      (path (word_buffer_get args 0 4))
+                      (allowance (word_buffer_get args 1 4)) (arena (circular_session_arena child)))
+                    (let ((words (circular_session_words arena)))
+                        (if (if (< 0 proof)
+                                (if (= (cc_kind arena words path) 1) (= (cc_kind arena words allowance) 3) 0) 0)
+                            (let ((mask (cc_field arena words allowance 1)))
+                                (if (if (< 0 mask) (< mask 8) 0)
+                                    ; Retain the original argv: it belongs to the caller.
+                                    ; The temporary copy supplies three raw owner words.
+                                    (worker_console_managed_named_args ui child proof path args mask)
+                                    (worker_console_managed_load_reply arena words -67)))
+                            (worker_console_managed_load_reply arena words -61))))
+                -50))
+        -51))
+
+(defn worker_console_managed_named_args ((ui :i64) (child :i64) (proof :i64)
+                                         (path :i64) (args :i64) (mask :i64)) :i64
+    (let ((incoming (worker_platform_map 0 24 3 34 -1 0)))
+        (if (< 0 incoming)
+            (let ((a (word_buffer_set incoming 0 3 mask))
+                  (b (word_buffer_set incoming 1 3 (word_buffer_get args 2 4)))
+                  (c (word_buffer_set incoming 2 3 (word_buffer_get args 3 4))))
+                (let ((result (if (= (+ (+ a b) c) 0)
+                                  (worker_console_managed_named_reply ui child proof path incoming) -52)))
+                    (if (= (worker_platform_unmap incoming 24) 0) result -53)))
+            -53)))

@@ -314,6 +314,51 @@ if [[ ${1:-} == --stock-compact-build-cli ]]; then
     "$bootstrap" call-task "$work/verify.lxs" verify-stock-console-managed-load "$work/reply.lxd" stale
     exit 0
 fi
+if [[ ${1:-} == --stock-console-managed-named-load ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --stock-console-managed-named-load LAXIS_BOOTSTRAP LLVM_BIN QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4"); cli=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    managed="$root/integrated/managed"
+    {
+        while IFS= read -r unit; do
+            cat -- "$root/integrated/${unit%.lxc}.lxs"
+            printf '\n'
+        done < <(sed -nE 's/^\(load "([^"]+)"\)$/\1/p' "$root/integrated/load-compiler.lxs")
+        cat -- "$root/integrated/artifact-writer.lxs" \
+            "$managed/arm64-studio-managed-console-named-compile.lxs" \
+            "$root/tests/managed-console-named-compile-unit.lxs"
+    } > "$work/compiler.lxs"
+    "$bootstrap" call-task "$work/compiler.lxs" emit-staged-named-saved-images "" > "$work/images.lxd"
+    "$llvm/aarch64-linux-android26-clang" -c -x assembler "$work/images.lxd" -o "$work/images.lxc"
+    "$llvm/llvm-objcopy" \
+        --dump-section ".laxis_test_named_source=$work/named.lxs" \
+        --dump-section ".laxis_test_named_image=$work/named.lxc" \
+        --dump-section ".laxis_test_stale_image=$work/stale.lxc" "$work/images.lxc" "$work/images-copy.lxc"
+    project="$work/workspace/projects/cli"
+    mkdir -p -- "$project/src"
+    "$bootstrap" call-task "$root/tests/native-stock-project-module-set.lxs" \
+        emit-stock-project-module-set-file scalar-project > "$project/cli.lxp"
+    printf '(+ 1 1)' > "$project/src/main.lxs"
+    cp -- "$work/named.lxs" "$work/named.lxc" "$work/stale.lxc" "$project/"
+    cp -- "$work/named.lxs" "$project/stale.lxs"
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" \
+        "$root/tests/native-named-project-workspace-unit.lxs" \
+        "$root/tests/native-condition-editor-run.lxs" \
+        "$root/tests/native-stock-console-managed-load.lxs" > "$work/verify.lxs"
+    timeout 75 "$qemu" "$cli" studio-request "$work/workspace" switch-project cli '' panel Console '' \
+        eval '(load "named.lxc" 19 7)' '' \
+        eval '(load "named.lxc" 7 19)' '' \
+        eval '(let ((- (fn (a b) 77))) (load "named.lxc" 19 7))' '' \
+        eval '(let ((+ (fn (a b) 77))) (load "named.lxc" 19 7))' '' \
+        eval '(load "stale.lxc" 19 7)' '' \
+        eval '(load "named.lxc" true 7)' '' \
+        eval '(+ 1 1)' '' > "$work/reply.lxd"
+    "$bootstrap" call-task "$work/verify.lxs" verify-stock-console-managed-load "$work/reply.lxd" named
+    exit 0
+fi
 if [[ ${1:-} == --stock-console-managed-load ]]; then
     (( $# == 5 )) || { echo "Usage: $0 --stock-console-managed-load LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI ARM64_COMPILER_FIXTURE" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3")
@@ -1437,6 +1482,7 @@ if [[ ${1:-} == --managed-console-load-binding ]]; then
         "$root/tests/native-managed-console-load-binding-unit.lxs" > "$work/frontend.lxs"
     "$bootstrap" call-task "$work/frontend.lxs" managed-load-binding-probe
     "$bootstrap" call-task "$work/frontend.lxs" managed-tagged-load-binding-probe
+    "$bootstrap" call-task "$work/frontend.lxs" managed-named-load-binding-probe
     exit 0
 fi
 

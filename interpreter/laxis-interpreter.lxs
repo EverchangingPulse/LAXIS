@@ -839,26 +839,46 @@
             (%li-frame-access root 'define 'load
                 (new %li-file-entry (list 'tagged-compiled-load add sub mul provider)))))))
 
-(defn %li-tagged-compiled-load-call (grant path frame)
+; Only the retained Studio owner may add named execution to the existing
+; literal loader. Standard and sandboxed interpreter installations stay
+; one-argument unless the second scoped provider is explicitly installed.
+(defn laxis-interpreter-install-managed-compiled-load (root provider named-provider)
+  (if (not (function? named-provider)) (error "expected named compiled provider function")
+      (do
+        (laxis-interpreter-install-tagged-compiled-load root provider)
+        (let ((entry (%li-frame-access root 'probe 'load nil)))
+          (raw-set-slot entry 'kind (append (raw-slot entry 'kind) (list named-provider)))))))
+
+(defn %li-tagged-compiled-load-call (grant args frame)
   (let ((add (if (eq? (%li-frame-access frame 'probe '+ nil) (at grant 1)) 1 0))
         (sub (if (eq? (%li-frame-access frame 'probe '- nil) (at grant 2)) 2 0))
         (mul (if (eq? (%li-frame-access frame 'probe '* nil) (at grant 3)) 4 0)))
     (let ((mask (+ (+ add sub) mul)))
       (if (= mask 0) (error "native load requires an original arithmetic binding")
-          (funcall (at grant 4) path mask)))))
+          (if (= (length args) 1)
+              (funcall (at grant 4) (car args) mask)
+              (let ((left (at args 1)) (right (at args 2)))
+                (if (if (integer? left) (if (integer? right)
+                        (if (bigint? left) false (not (bigint? right))) false) false)
+                    (funcall (at grant 5) (car args) mask left right)
+                    (error "native named load expects two signed integers"))))))))
 
 (defn %li-compiled-load-call (grant args frame)
   (if (not (null? (raw-slot frame 'expansion-budget)))
       (error "file I/O unavailable during compiler expansion")
       (if (not (string? (car args))) (error "native load expects a path")
           (if (eq? (car grant) 'tagged-compiled-load)
-              (%li-tagged-compiled-load-call grant (car args) frame)
+              (%li-tagged-compiled-load-call grant args frame)
               (if (not (eq? (%li-frame-access frame 'probe '+ nil) (at grant 1)))
                   (error "native load requires the original + binding")
                   (funcall (at grant 2) (car args)))))))
 
 (defn %li-file-call (kind args frame)
-  (%li-arity args (if (eq? kind 'save-image) 2 1))
+  (%li-arity args
+    (if (eq? kind 'save-image) 2
+        (if (if (cons? kind)
+                (if (eq? (car kind) 'tagged-compiled-load) (= (length kind) 6) false) false)
+            (if (= (length args) 1) 1 3) 1)))
   (let ((state (%li-phase-space frame)))
     (if (raw-slot state 'syntax-phase) (error "file I/O unavailable in module syntax execution") unit)
     (if (raw-slot state 'parallel-branch) (error "file I/O unavailable in parallel branches") unit)

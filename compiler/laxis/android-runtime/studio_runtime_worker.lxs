@@ -261,3 +261,17 @@
     (list 'random (fn (arguments branch)
         (%li-arity arguments 1)
         (%studio-native-random (car arguments)))))
+
+(defn studio-runtime-managed-load-result (reply)
+    (let ((status (car reply)))
+        (cond
+            ((= status 0) (cdr reply))
+            ((= status -61) (error "load requires a safe path in the selected project"))
+            ((= status -62) (error "compiled file or its saved source was not found"))
+            ((= status -63) (error "compiled file or source is inaccessible"))
+            ((= status -64) (error "compiled file or source exceeds the load limit"))
+            ((= status -65) (error "compiled file does not match the saved source"))
+            ((= status -66) (error "compiled file uses an unsupported native form"))
+            ((= status -67) (error "native load requires the original binding for this operation"))
+            ((= status -42) (error "native named load expects two signed integers"))
+            (else (error "could not load compiled file")))))

@@ -66,3 +66,27 @@
         (managed-load-binding-failure frame '(load "unit.lxc")))
     (assert-equal 6 calls)
     (list true "PASS: tagged load grants only the current original arithmetic bindings")))
+
+(defn managed-named-load-binding-probe ()
+    (let ((frame (%li-frame nil)) (named-calls 0) (literal-calls 0))
+        (%li-frame-access frame 'define '+ +)
+        (%li-frame-access frame 'define '- -)
+        (%li-frame-access frame 'define '* *)
+        (laxis-interpreter-install-managed-compiled-load frame
+            (fn (path mask) (set literal-calls (+ literal-calls 1)) 42)
+            (fn (path mask left right)
+                (set named-calls (+ named-calls 1))
+                (assert-equal "named.lxc" path)
+                (if (= (bit-and mask 2) 2) (- left right)
+                    (error "native load requires the original binding for this operation"))))
+        (assert-equal 42 (laxis-interpreter-eval '(load "literal.lxc") frame))
+        (assert-equal 12 (laxis-interpreter-eval '(load "named.lxc" 19 7) frame))
+        (assert-equal -12 (laxis-interpreter-eval '(load "named.lxc" 7 19) frame))
+        (assert-equal "native load requires the original binding for this operation"
+            (managed-load-binding-failure frame '(let ((- (fn (a b) 99))) (load "named.lxc" 19 7))))
+        (assert-equal "native named load expects two signed integers"
+            (managed-load-binding-failure frame '(load "named.lxc" 19 true)))
+        (assert-equal "incorrect argument count" (managed-load-binding-failure frame '(load "named.lxc" 19)))
+        (assert-equal 3 named-calls)
+        (assert-equal 1 literal-calls))
+    (list true "PASS: named Console load preserves literal arity and current lexical authorization"))
