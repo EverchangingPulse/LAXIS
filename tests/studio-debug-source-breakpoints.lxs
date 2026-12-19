@@ -69,6 +69,7 @@
         (assert-equal 1 request-parse-count)
         (assert-equal true (studio-debug-source-pauses-here? 0))
         (assert-equal nil (studio-debug-source-breakpoint-request argument source))
+        (assert-equal 1 request-parse-count)
         (assert-equal false (studio-debug-source-pauses-here? 0)))
     (list true "PASS: gutter request records the tapped draft and rejects stale path and pinned source"))
 

@@ -262,6 +262,24 @@
 (defn studio-debug-source-pauses-here? (index)
     (studio-debug-source-breakpoint-hit? studio-debug-source-points studio-debug-origin index))
 
+; A current row was already verified by placement. Remove it using its
+; exact editor snapshot; stale rows still require ordinary placement checks.
+(defn studio-debug-remove-current-point (source line)
+    (let ((rows studio-debug-source-points) (found false))
+        (loop (if found false (cons? rows))
+            (let ((row (car rows)))
+                (if (studio-debug-source-point-key? row project active line)
+                    (if (eq? (at row 2) source) (set found true) unit)
+                    unit))
+            (set rows (cdr rows)))
+        (if found
+            (do (set studio-debug-source-points
+                    (filter (fn (row)
+                        (not (studio-debug-source-point-key? row project active line)))
+                        studio-debug-source-points))
+                true)
+            false)))
+
 (defn studio-debug-source-breakpoint-request (argument edited)
     (set build-action nil)
     (let ((split (text-find argument "\n")))
@@ -288,10 +306,12 @@
                                         (do (editor-record active buffer edited)
                                             (set buffer edited)
                                             (set observer-dirty true)))
-                                    (let ((parsed (studio-source-spans edited)))
-                                        (if (car parsed)
-                                            (studio-debug-place-source-breakpoint edited (at parsed 1) line)
-                                            'unverified)))))
+                                    (if (studio-debug-remove-current-point edited line)
+                                        'removed
+                                        (let ((parsed (studio-source-spans edited)))
+                                            (if (car parsed)
+                                                (studio-debug-place-source-breakpoint edited (at parsed 1) line)
+                                                'unverified))))))
                           (else 'invalid))))
                  (else 'invalid))))
             (let ((note (cond

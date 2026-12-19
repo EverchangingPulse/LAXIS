@@ -1586,6 +1586,36 @@ if [[ ${1:-} == --production-debug-body-breakpoints || ${1:-} == --production-de
     exit 0
 fi
 
+if [[ ${1:-} == --production-debug-live-breakpoints ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-debug-live-breakpoints QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    source='(def body-effects 0)
+(defn child (amount) :i64
+  (set body-effects (+ body-effects 1))
+  (set body-effects (+ body-effects 1))
+  (+ amount 1))
+(child 41)
+123'
+    timeout 90 "$qemu" "$cli" studio-request "$work" \
+        debug-source-breakpoint $'3\nsrc/main.lxs' "$source" debug-start '' "$source" \
+        debug-step '' "$source" debug-step '' "$source" debug-step '' "$source" \
+        debug-source-breakpoint $'4\nsrc/main.lxs' "$source" debug-step '' "$source" \
+        debug-source-breakpoint $'4\nsrc/main.lxs' "$source" debug-continue '' "$source" \
+        debug-watch body-effects "$source" > "$work/replies.lxd"
+    [[ $(wc -l < "$work/replies.lxd") == 10 ]]
+    sed -n '5p' "$work/replies.lxd" | grep -Fq 'Next: 3 / 4'
+    sed -n '5p' "$work/replies.lxd" | grep -Fq 'Paused at source breakpoint.'
+    sed -n '7p' "$work/replies.lxd" | grep -Fq 'Next: 3 / 4'
+    sed -n '7p' "$work/replies.lxd" | grep -Fq 'Paused at source breakpoint.\u000aPaused at source breakpoint.'
+    sed -n '9p' "$work/replies.lxd" | grep -Fq 'Next: 4 / 4'
+    sed -n '9p' "$work/replies.lxd" | grep -Fq '=> 42'
+    sed -n '10p' "$work/replies.lxd" | grep -Fq 'body-effects = 2'
+    echo 'PASS: adding and removing body breakpoints on the paused ordinary Studio call preserves effects'
+    exit 0
+fi
+
 if [[ ${1:-} == --production-debug-top-level-call-breakpoint ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-debug-top-level-call-breakpoint QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
