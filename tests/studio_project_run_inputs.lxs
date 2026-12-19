@@ -1,4 +1,4 @@
-; Run with studio_project_run_inputs.lxs as the preceding source.
+; Run after compiler/laxis/android-runtime/studio_project_run_inputs.lxs.
 (def base "projects/demo/demo.lxp")
 (def module-path "projects/demo/modules/util/util.lxd")
 (def library "projects/demo/src/util.lxs")
@@ -18,8 +18,12 @@
 (def module-name "util")
 (defn lxd-read (bytes) (list true module-kind module-name (read bytes)))
 (def manifest "(project (entry \"src/main.lxs\"))")
+(def read-failure-path nil)
+(def read-paths nil)
 (defn studio-test-explorer-read (path)
+    (set read-paths (cons path read-paths))
     (cond
+        ((eq? path read-failure-path) -64)
         ((eq? path base) manifest)
         ((eq? path module-path) "(module (name \"util\"))")
         ((eq? path library) "(defn answer () 42)")
@@ -34,6 +38,17 @@
 (assert-equal entry (at result 1))
 (assert-equal (list (list library "(defn answer () 42)") (list entry "(answer)")) (at result 2))
 (assert-equal (list module-path base library entry) (map car (at result 3)))
+(assert-equal true (studio-project-input-fresh? (at result 3)))
+; The dependency is still listed. A read failure must stop before the entry
+; read, leave the last snapshot untouched, and permit retry after recovery.
+(set read-paths nil)
+(set read-failure-path library)
+(assert-equal (list false (text+ library ": Could not capture Project Run input."))
+    (studio-project-run-inputs base ordered files))
+(assert-equal (list module-path base library) (reverse read-paths))
+(assert-equal false (studio-project-input-fresh? (at result 3)))
+(set read-failure-path nil)
+(assert-equal result (studio-project-run-inputs base ordered files))
 (assert-equal true (studio-project-input-fresh? (at result 3)))
 (assert-equal false (car (studio-project-run-inputs base (list true (list project-row mod-row)) files)))
 (assert-equal false (car (studio-project-run-inputs base ordered (list base module-path library))))
