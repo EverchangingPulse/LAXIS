@@ -2513,7 +2513,7 @@
             (funcall driver selected (%li-parallel-callback frame 'checkpoint-branch)
                 (cdr args)))))))
 
-(defn %li-eval-list (form frame expansions enter)
+(defn %li-eval-list (form frame expansions enter application)
   (let ((operator (car form)) (args (cdr form)))
     (cond
       ((eq? operator 'quote)
@@ -2635,13 +2635,15 @@
               (let ((function (laxis-interpreter-eval operator frame)))
                 (let ((scopes (if (cons? args)
                                   (raw-slot (%li-phase-space frame) 'root-scopes) nil)))
-                  (if (null? scopes)
+                  (cond
+                    ((not (null? scopes)) (%li-rooted-call function args frame scopes enter))
+                    ((not (null? application)) (funcall application function args))
+                    (else
                       (let ((values (if (if (eq? function %li-map-entry) (cons? args) false)
                                         (cons (laxis-interpreter-eval (car args) frame)
                                           (%li-operands (cdr args) frame nil true))
                                         (%li-operands args frame nil false))))
-                        (%li-deliver-call function values frame enter))
-                      (%li-rooted-call function args frame scopes enter)))))))))))
+                        (%li-deliver-call function values frame enter)))))))))))))
 
 (defn %li-eval (form frame expansions)
   (%li-expansion-charge frame)
@@ -2655,7 +2657,7 @@
                          (%li-object-of? value %li-runtime-only))
                      (error (text+ "Runtime definition unavailable at compile time: " form))
                      value)))))
-        ((cons? form) (%li-eval-list (%li-list form) frame expansions nil))
+        ((cons? form) (%li-eval-list (%li-list form) frame expansions nil nil))
         (else form)))
 
 (defn laxis-interpreter-eval (form frame) (%li-eval form frame 0))
@@ -2779,7 +2781,7 @@
                           (if (null? capture) nil
                               (if (if (null? caller) true (not (null? (at capture 1))))
                                   (car capture) nil))
-                          caller (if (null? capture) nil (at capture 1))))
+                          caller (if (null? capture) nil (at capture 1)) nil))
             (set published true)
             'paused)
         (if published unit (%li-leave-frame frame))))))
@@ -2808,6 +2810,9 @@
   (let ((value unit) (first true))
     (loop (not (null? pending))
       (let ((forms (at pending 1)))
+        (if first unit
+            (let ((continue (at pending 6)))
+              (if (null? continue) unit (set value (funcall continue value nil)))))
         (if (if first true (not (null? forms)))
             (set value (%li-sequence forms (car pending))) unit)
         (set value (%li-debug-return pending value))
@@ -2832,26 +2837,49 @@
 (defn %li-debug-next (pending)
   (let ((forms (at pending 1)) (ranges (at pending 3)))
     (list (car pending) (if (null? forms) nil (cdr forms)) (at pending 2)
-          (if (null? ranges) nil (cdr ranges)) (at pending 4) (at pending 5))))
+          (if (null? ranges) nil (cdr ranges)) (at pending 4) (at pending 5) nil)))
 
 ; Returning from a nested call consumes its caller's current form without
-; replaying it. Only tail callers permit the callee result to pass through.
+; replaying it. An operand continuation first completes the caller application.
 (defn %li-debug-step-return (session pending value)
   (let ((caller (at pending 4)))
     (set value (%li-debug-return pending value))
     (%li-leave-frame (car pending))
     (raw-set-slot session 'pending-call caller)
-    (cond ((null? caller) (list 'done value))
-          ((null? (at caller 1)) (%li-debug-step-return session caller value))
-          (else '(paused)))))
+    (if (null? caller) (list 'done value)
+        (let ((continue (at caller 6)))
+          (if (null? continue) unit (set value (funcall continue value nil)))
+          (if (null? (at caller 1)) (%li-debug-step-return session caller value)
+              '(paused))))))
 
-; Intercept only a direct call in the current body form. Operand evaluation
-; and transformed forms still use the ordinary synchronous evaluator.
-(defn %li-debug-step-form (form frame enter)
-  (if (cons? form)
-      (do (%li-expansion-charge frame)
-          (%li-eval-list (%li-list form) frame 0 enter))
-      (laxis-interpreter-eval form frame)))
+; A pending application keeps its evaluated prefix, remaining operands and
+; lexical frame. Resuming finishes it in source order without replaying it.
+; Special forms and transformed forms keep their ordinary evaluation path.
+(defn %li-debug-application (function args frame prefix placeholders enter deliver)
+  (cond
+    ((null? args)
+      (let ((values (reverse prefix)))
+        (if (if (null? enter) false (%li-object-of? function %li-procedure))
+            (funcall enter function values deliver)
+            (funcall deliver (%li-call function values frame) enter))))
+    ((if placeholders (eq? (car args) '_) false)
+      (%li-debug-application function (cdr args) frame (cons '_ prefix) true enter deliver))
+    (else
+      (%li-debug-step-form (car args) frame enter nil
+        (fn (value mode)
+          (%li-debug-application function (cdr args) frame (cons value prefix)
+            (eq? function %li-map-entry) mode deliver))))))
+
+(defn %li-debug-step-form (form frame enter rooted-enter deliver)
+  (if (if (null? enter) false (cons? form))
+      (let ((dispatched false))
+        (%li-expansion-charge frame)
+        (let ((value (%li-eval-list (%li-list form) frame 0 rooted-enter
+                       (fn (function args)
+                         (set dispatched true)
+                         (%li-debug-application function args frame nil false enter deliver)))))
+          (if dispatched value (funcall deliver value enter))))
+      (funcall deliver (laxis-interpreter-eval form frame) enter)))
 
 (defn %li-debug-step-body (session into)
   (let ((root (%li-debug-idle-frame session))
@@ -2866,9 +2894,15 @@
               (let ((value (if (null? forms) unit
                             (if into
                                 (%li-debug-step-form (car forms) frame
+                                  (fn (function arguments continue)
+                                    (%li-debug-prepare-call session function arguments
+                                      (list (car next) (at next 1) (at next 2) (at next 3)
+                                            (at next 4) (at next 5) continue))
+                                    (set entered true))
                                   (fn (function arguments)
                                     (%li-debug-prepare-call session function arguments next)
-                                    (set entered true)))
+                                    (set entered true))
+                                  (fn (value ignored) value))
                                 (laxis-interpreter-eval (car forms) frame)))))
                 (let ((result (cond (entered '(paused))
                                     ((null? (at next 1)) (%li-debug-step-return session pending value))

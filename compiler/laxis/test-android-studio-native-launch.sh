@@ -1394,6 +1394,29 @@ if [[ ${1:-} == --console-checkpoint-form ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --production-debug-operand-step ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-debug-operand-step QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    source='(def early 0)
+(def late 0)
+(defn child (number) :i64 (+ number 1))
+(defn parent () :i64 (+ (child (do (set early (+ early 1)) 19)) (do (set late (+ late 1)) 22)))'
+    timeout 90 "$qemu" "$cli" studio-request "$work" debug-start '' "$source" \
+        debug-step '' "$source" debug-step '' "$source" debug-step '' "$source" debug-step '' "$source" \
+        debug-enter-call '(parent ())' "$source" debug-step-into '' "$source" debug-watch number "$source" \
+        debug-resume-call '' "$source" debug-watch early "$source" debug-watch late "$source" \
+        > "$work/replies.lxd"
+    [[ $(wc -l < "$work/replies.lxd") == 11 ]]
+    sed -n '8p' "$work/replies.lxd" | grep -Fq 'number = 19'
+    sed -n '9p' "$work/replies.lxd" | grep -Fq 'Direct call => 42'
+    sed -n '10p' "$work/replies.lxd" | grep -Fq 'early = 1'
+    sed -n '11p' "$work/replies.lxd" | grep -Fq 'late = 1'
+    echo 'PASS: stock Studio pauses inside an operand and resumes without replay'
+    exit 0
+fi
+
 if [[ ${1:-} == --production-debug-nested-step ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-debug-nested-step QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
@@ -1413,18 +1436,27 @@ if [[ ${1:-} == --production-debug-nested-step ]]; then
         > "$work/replies.lxd"
     [[ $(wc -l < "$work/replies.lxd") == 15 ]]
     sed -n '7p' "$work/replies.lxd" | grep -Fq 'Paused before function body: outer'
-    sed -n '7p' "$work/replies.lxd" | grep -Fq '"5:P"'
-    sed -n '8p' "$work/replies.lxd" | grep -Fq '"4:P"'
-    if sed -n '12p' "$work/replies.lxd" | grep -Eq '"[0-9]+:P"'; then
-        echo 'Stale current-line annotation after direct call completed' >&2
-        exit 1
-    fi
     sed -n '9p' "$work/replies.lxd" | grep -Fq 'value = 7'
     sed -n '12p' "$work/replies.lxd" | grep -Fq 'Direct call → 42'
     sed -n '13p' "$work/replies.lxd" | grep -Fq 'operand-count = 1'
     sed -n '14p' "$work/replies.lxd" | grep -Fq 'nested-count = 1'
     sed -n '15p' "$work/replies.lxd" | grep -Fq 'outer-after = true'
-    echo 'PASS: stock Studio nested Step Into, Watch, no operand replay, and current-line annotation'
+    echo 'PASS: stock Studio nested Step Into, Watch, and no operand replay'
+    mkdir -- "$work/editor"
+    timeout 90 "$qemu" "$cli" studio-request "$work/editor" debug-start '' "$source" \
+        debug-step '' "$source" debug-step '' "$source" debug-step '' "$source" \
+        debug-step '' "$source" debug-step '' "$source" debug-enter-call '(outer ())' "$source" \
+        adaptive-editor '' "$source" debug-step-into '' "$source" \
+        debug-step '' "$source" debug-step '' "$source" debug-step '' "$source" \
+        > "$work/editor/replies.lxd"
+    sed -n '8p' "$work/editor/replies.lxd" | grep -Fq '"5:P"'
+    sed -n '9p' "$work/editor/replies.lxd" | grep -Fq '"4:P"'
+    sed -n '12p' "$work/editor/replies.lxd" | grep -Fq '["editor",'
+    if sed -n '12p' "$work/editor/replies.lxd" | grep -Eq '"[0-9]+:P"'; then
+        echo 'Stale current-line annotation after direct call completed' >&2
+        exit 1
+    fi
+    echo 'PASS: stock Editor displays and clears the current-line annotation'
     mkdir -- "$work/numbered"
     numbered=$'(def a 41)\n(+ a 1)'
     timeout 25 "$qemu" "$cli" studio-request "$work/numbered" debug-start '' "$numbered" \
