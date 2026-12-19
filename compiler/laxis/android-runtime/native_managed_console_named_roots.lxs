@@ -1,0 +1,17 @@
+; Owner-private entry. The locked caller supplies its original child, its
+; current root token and a verified native call context. The caller ends the
+; scope after consuming the result, including after any error here. No
+; nested scope is popped before returning a live handle to the caller.
+(defn managed_named_owner_call_rooted ((child :i64) (token :i64) (context :i64)
+                                       (left :i64) (right :i64)) :i64
+    (if (if (< 0 left) (< 0 right) 0)
+        (let ((a (worker_console_heap_roots_add child token left)))
+            (if (< a 0) a
+                (let ((b (worker_console_heap_roots_add child token right)))
+                    (if (< b 0) b
+                        (let ((result (managed_named_owner_enter child context left right)))
+                            (if (< 0 result)
+                                (let ((saved (worker_console_heap_roots_add child token result)))
+                                    (if (< saved 0) saved result))
+                                (if (< result 0) result -53)))))))
+        -42))

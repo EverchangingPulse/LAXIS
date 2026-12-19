@@ -1,0 +1,56 @@
+; Isolated fixture for the owner adapter: the generated native code is tested
+; separately. This fixture makes each root adoption and dispatch observable.
+(defn named_roots_ledger () :i64 (static_word_buffer 8))
+(defn named_roots_get ((slot :i64)) :i64 (word_buffer_get (named_roots_ledger) slot 8))
+(defn named_roots_set ((slot :i64) (value :i64)) :i64
+    (word_buffer_set (named_roots_ledger) slot 8 value))
+
+(defn named_roots_clear ((at :i64)) :i64
+    (if (= at 8) 0
+        (let ((cleared (named_roots_set at 0)))
+            (named_roots_clear (+ at 1)))))
+
+; Roots 0: count; fields 1/2/3: ordered roots; 4: refusal position;
+; 5: dispatch count; 6: dispatch status; 7: caller root scope active.
+(defn worker_console_heap_roots_add ((child :i64) (token :i64) (value :i64)) :i64
+    (if (if (= child 19) (if (= token 23) (= (named_roots_get 7) 1) 0) 0)
+        (let ((slot (+ (named_roots_get 0) 1)))
+            (if (= slot (named_roots_get 4)) -67
+                (let ((saved (named_roots_set slot value)))
+                    (named_roots_set 0 slot))))
+        -52))
+
+(defn managed_named_owner_enter ((child :i64) (context :i64)
+                                 (left :i64) (right :i64)) :i64
+    (let ((observed (named_roots_set 5 (+ (named_roots_get 5) 1))))
+        (if (if (= child 19) (if (= context 29)
+                (if (= (named_roots_get 0) 2)
+                    (if (= (named_roots_get 1) left) (= (named_roots_get 2) right) 0) 0) 0) 0)
+            (named_roots_get 6) -50)))
+
+(defn named_roots_case ((deny :i64) (response :i64) (token :i64) (expected :i64)
+                       (count :i64) (calls :i64)) :i64
+    (let ((cleared (named_roots_clear 0))
+          (a (named_roots_set 4 deny)) (b (named_roots_set 6 response))
+          (c (named_roots_set 7 1)))
+        (let ((returned (managed_named_owner_call_rooted 19 token 29 31 37)))
+            (if (if (= returned expected)
+                    (if (= (named_roots_get 0) count)
+                        (if (= (named_roots_get 5) calls) (= (named_roots_get 7) 1) 0) 0) 0)
+                (if (= count 3) (= (named_roots_get 3) response) 1)
+                0))))
+
+(defn named_roots_unit () :i64
+    (if (= (named_roots_case 0 41 23 41 3 1) 1)
+        (if (= (named_roots_case 1 41 23 -67 0 0) 1)
+            (if (= (named_roots_case 2 41 23 -67 1 0) 1)
+                (if (= (named_roots_case 3 41 23 -67 2 1) 1)
+                    (if (= (named_roots_case 0 -66 23 -66 2 1) 1)
+                        (if (= (named_roots_case 0 0 23 -53 2 1) 1)
+                            (if (= (named_roots_case 0 41 24 -52 0 0) 1) 0 7)
+                            6)
+                        5)
+                    4)
+                3)
+            2)
+        1))
