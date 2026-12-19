@@ -54,6 +54,9 @@
                 "New must use the module class and all declared slots")
             'native-class-module-owner)))
 
+(defn arm64-class-module-binary? (operator)
+    (arm64-control-name-member? operator '(+ - * = < > <= >=)))
+
 (defn arm64-class-module-expression (form locals class generic slots peers depth)
     (arm64-require (< depth 33) "Closed class module expression depth limit")
     (cond
@@ -65,7 +68,7 @@
             (arm64-require (list? form) "Closed class module requires a proper expression")
             (let ((op (car form)) (args (cdr form)))
                 (cond
-                    ((arm64-control-name-member? op '(+ - * = < >))
+                    ((arm64-class-module-binary? op)
                         (arm64-require (= (length args) 2) "Wrong closed class arithmetic arity")
                         (cons op (arm64-class-module-arguments args locals class generic slots peers (+ depth 1))))
                     ((eq? op 'new)
@@ -213,7 +216,7 @@
                         (list 'raw-set-slot receiver key replacement)
                         (arm64-class-module-write-slot receiver key replacement writer)))))
         ((if (list? form) (if (= (length form) 3)
-                (arm64-control-name-member? (car form) '(+ - * = < >)) false) false)
+                (arm64-class-module-binary? (car form)) false) false)
             (list (car form)
                 (arm64-class-module-method-result (at form 1) locals receiver slots policy reserved (+ depth 1))
                 (arm64-class-module-method-result (at form 2) locals receiver slots policy reserved (+ depth 1))))

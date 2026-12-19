@@ -123,6 +123,20 @@
 (defn emit-class-module-lexical-set ()
   (list true (arm64-class-module-assembly (class-module-lexical-set-fixture))))
 
+(defn class-module-inclusive-comparison-fixture ()
+  (with-at (with-at (class-module-read-policy-fixture) 2
+    '(defmethod sum-two ((receiver sum-input))
+       (let ((y (raw-slot receiver 'y)))
+         (if (slot receiver 'x)
+             (if (<= y 23)
+                 (if (>= y 24) 1 (if (<= y 22) 2 143))
+                 3)
+             4)))) 3
+    '(register-slot-policy sum-input (fn (object key value) (>= value 19)) nil)))
+
+(defn emit-class-module-inclusive-comparison ()
+  (list true (arm64-class-module-assembly (class-module-inclusive-comparison-fixture))))
+
 (defn class-module-read-policy-checks ()
   (let ((forms (class-module-read-policy-fixture)))
     (let ((method (car (arm64-class-module-plan forms))))
@@ -233,13 +247,24 @@
                         (let ((x 1)) (set x 2 3)))))
         (class-module-must-refuse
           (with-at forms 2 (list 'defmethod 'sum-two '((receiver sum-input)) body)))))
+    (let ((forms (class-module-inclusive-comparison-fixture)))
+      (assert-equal
+        '(let ((y (raw-slot receiver 'y)))
+           (if (let ((value (raw-slot receiver 'x))) (>= value 19))
+               (if (<= y 23) (if (>= y 24) 1 (if (<= y 22) 2 143)) 3)
+               4))
+        (at (at (car (arm64-class-module-plan forms)) 3) 2))
+      (class-module-must-refuse (with-at forms 2
+        '(defmethod sum-two ((receiver sum-input)) (>= (raw-slot receiver 'x)))))
+      (class-module-must-refuse (with-at forms 3
+        '(register-slot-policy sum-input (fn (object key value) (<= value 19 20)) nil))))
     (list true "PASS: sealed read policy in bindings and return expressions, raw-slot bypass, and invalid slot refusals")))
 
 (defn emit-class-module-read-policy ()
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
 (defn emit-class-module-runner (expected)
-  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242")))
+  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143")))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"
