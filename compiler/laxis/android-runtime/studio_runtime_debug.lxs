@@ -172,24 +172,74 @@
                         (set spans (cdr spans))))
                 site))))
 
+(defn studio-debug-authored-body-site (source line)
+    (let ((bounds (studio-debug-source-line-bounds source line)))
+        (if (null? bounds) nil
+            (let ((parsed (studio-source-forms source)) (site nil))
+                (if (car parsed)
+                    (let ((rows (at parsed 1)))
+                        (loop (if (null? site) (cons? rows) false)
+                            (let ((row (car rows)))
+                                (if (if (< (car row) (car bounds)) (< (car bounds) (at row 1)) false)
+                                    (let ((capture (studio-debug-definition-in-span source
+                                                     (car row) (at row 1) (at row 2))))
+                                        (if (null? capture) unit
+                                            (let ((ranges (at capture 1)) (first (at (car capture) 3)))
+                                                (set site (studio-debug-top-level-site source
+                                                    (if (if (eq? first ':i64) true (if (eq? first ':bool) true (eq? first ':f64))) (cdr ranges) ranges)
+                                                    line)))))
+                                    unit))
+                            (set rows (cdr rows)))
+                        site)
+                    nil)))))
+
 (defn studio-debug-source-point-key? (row project path line)
     (if (eq? (car row) project)
         (if (eq? (at row 1) path) (= (at row 3) line) false) false))
 
 ; Rows preserve the identity of the placed source, not a guessed form number.
 ; Toggling a stale mark replaces it only if the new snapshot has a valid site.
+(defn studio-debug-source-breakpoint-at (rows project path source line site body?)
+    (if (null? site) (list 'unverified rows)
+        (let ((same (filter (fn (row) (studio-debug-source-point-key? row project path line)) rows)))
+            (if (if (null? same) false (eq? (at (car same) 2) source))
+                (list 'removed (filter (fn (row)
+                    (not (studio-debug-source-point-key? row project path line))) rows))
+                (if (if (null? same) (not (< (length rows) 64)) false)
+                    (list 'full rows)
+                    (list 'added
+                        (cons (if body? (list project path source line site 'body)
+                                  (list project path source line site))
+                              (filter (fn (row)
+                                  (not (studio-debug-source-point-key? row project path line))) rows))))))))
+
 (defn studio-debug-source-breakpoint-change (rows project path source spans line)
-    (let ((site (studio-debug-top-level-site source spans line)))
-        (if (null? site) (list 'unverified rows)
-            (let ((same (filter (fn (row) (studio-debug-source-point-key? row project path line)) rows)))
-                (if (if (null? same) false (eq? (at (car same) 2) source))
-                    (list 'removed (filter (fn (row)
-                        (not (studio-debug-source-point-key? row project path line))) rows))
-                    (if (if (null? same) (not (< (length rows) 64)) false)
-                        (list 'full rows)
-                        (list 'added (cons (list project path source line site)
-                            (filter (fn (row)
-                                (not (studio-debug-source-point-key? row project path line))) rows)))))))))
+    (studio-debug-source-breakpoint-at rows project path source line
+        (studio-debug-top-level-site source spans line) false))
+
+(defn studio-debug-place-source-breakpoint (source spans line)
+    (let ((top (studio-debug-top-level-site source spans line)))
+        (let ((picked (if (null? top)
+                           (if (if (null? (studio-debug-current-direct)) false
+                                   (studio-debug-source-current? studio-debug-origin))
+                               (studio-debug-source-breakpoint-at studio-debug-source-points project active
+                                  source line (studio-debug-authored-body-site source line) true)
+                               (list 'unverified studio-debug-source-points))
+                           (studio-debug-source-breakpoint-at studio-debug-source-points project active
+                               source line top false))))
+            (set studio-debug-source-points (at picked 1))
+            (car picked))))
+
+(defn studio-debug-direct-point-inputs ()
+    (let ((origin studio-debug-origin))
+        (if (null? origin) nil
+            (let ((scoped (filter (fn (row)
+                           (if (= (length row) 6)
+                               (if (eq? (car row) (at origin 2))
+                                   (if (eq? (at row 1) (at origin 3))
+                                       (eq? (at row 2) (car origin)) false) false)
+                               false)) studio-debug-source-points)))
+                (if (null? scoped) nil (list origin (map (fn (row) (at row 4)) scoped)))))))
 
 (defn studio-debug-source-breakpoint-hit? (rows origin index)
     (if (if (null? rows) false (if (list? origin) (= (length origin) 4) false))
@@ -239,16 +289,16 @@
                                             (set observer-dirty true)))
                                     (let ((parsed (studio-source-spans edited)))
                                         (if (car parsed)
-                                            (let ((result (studio-debug-source-breakpoint-change studio-debug-source-points
-                                                            project active edited (at parsed 1) line)))
-                                                (set studio-debug-source-points (at result 1))
-                                                (car result))
+                                            (studio-debug-place-source-breakpoint edited (at parsed 1) line)
                                             'unverified)))))
                           (else 'invalid))))
                  (else 'invalid))))
             (let ((note (cond
                             ((eq? status 'stale) "Source changed. Return to the pinned source or restart Debug.")
-                            ((eq? status 'unverified) "No top-level expression starts on this line.")
+                            ((eq? status 'unverified)
+                                (if (null? (studio-debug-current-direct))
+                                    "No top-level expression starts on this line."
+                                    "No original function-body or top-level expression starts on this line."))
                             ((eq? status 'full) "Remove a breakpoint before adding more than 64.")
                             ((eq? status 'invalid) "Not a valid source breakpoint.")
                             (else nil))))
@@ -367,24 +417,13 @@
                                 (if published? unit
                                     (funcall %studio-debug-direct-control owner "close" nil))))))))))
 
-(defn studio-debug-direct-resume ()
-    (let ((owner (studio-debug-current-direct)))
-        (if (null? owner)
-            (studio-debug-direct-note "No paused direct debug call")
-            (let ((idle (list (car studio-debug-session) nil)))
-                (let ((reply (unwind-protect
-                                (funcall %studio-debug-direct-control owner "resume" nil)
-                                (set studio-debug-session idle)
-                                (funcall %studio-debug-direct-control owner "close" nil))))
-                    (studio-debug-direct-note (text+ "Direct call => " (at reply 1))))))))
-
-(defn studio-debug-direct-step-mode (action)
+(defn studio-debug-direct-step-with (action data)
     (let ((owner (studio-debug-current-direct)))
         (if (null? owner)
             (studio-debug-direct-note "No paused direct debug call")
             (let ((idle (list (car studio-debug-session) nil)) (keep? false))
                 (unwind-protect
-                    (let ((reply (funcall %studio-debug-direct-control owner action nil)))
+                    (let ((reply (funcall %studio-debug-direct-control owner action data)))
                         (if (car reply)
                             (if (eq? (at reply 2) true)
                                 (do
@@ -397,8 +436,29 @@
                             (set studio-debug-session idle)
                             (funcall %studio-debug-direct-control owner "close" nil))))))))
 
+(defn studio-debug-direct-resume-plain ()
+    (let ((owner (studio-debug-current-direct)))
+        (if (null? owner)
+            (studio-debug-direct-note "No paused direct debug call")
+            (let ((idle (list (car studio-debug-session) nil)))
+                (let ((reply (unwind-protect
+                                (funcall %studio-debug-direct-control owner "resume" nil)
+                                (set studio-debug-session idle)
+                                (funcall %studio-debug-direct-control owner "close" nil))))
+                    (studio-debug-direct-note (text+ "Direct call => " (at reply 1))))))))
+
+(defn studio-debug-direct-step-mode (action)
+    (studio-debug-direct-step-with action nil))
+
+(defn studio-debug-direct-resume ()
+    (let ((data (studio-debug-direct-point-inputs)))
+        (if (null? data) (studio-debug-direct-resume-plain)
+            (studio-debug-direct-step-with "resume-to" data))))
+
 (defn studio-debug-direct-step ()
-    (studio-debug-direct-step-mode "step-body"))
+    (let ((data (studio-debug-direct-point-inputs)))
+        (if (null? data) (studio-debug-direct-step-mode "step-body")
+            (studio-debug-direct-step-with "step-over-to" data))))
 
 (defn studio-debug-direct-event (event argument)
     (cond

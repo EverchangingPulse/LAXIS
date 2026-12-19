@@ -3562,7 +3562,7 @@ fi
                     '(if (eq? event "debug-continue") (debug-continue debug-paused) unit)
                     '(if (eq? event "debug-continue")
                          (if (null? (studio-debug-current-direct)) (debug-continue debug-paused)
-                             (studio-debug-direct-note "Resume or stop the paused direct call first.")) unit))))
+                             (studio-debug-direct-resume)) unit))))
                 (arm64-require (not (= continued step)) "Stock Debug continue changed")
                 continued))))
 

@@ -205,7 +205,9 @@
                         (fn (key) (laxis-interpreter-debug-session-watch debugger key))))
                 ((if (eq? action "enter") true
                     (if (eq? action "resume") true
-                        (if (eq? action "step-body") true (eq? action "step-into"))))
+                        (if (eq? action "step-body") true
+                            (if (eq? action "step-into") true
+                                (if (eq? action "step-over-to") true (eq? action "resume-to"))))))
                     (let ((read-output (at runtime 2)))
                         (funcall (at runtime 1))
                         (try
@@ -214,12 +216,22 @@
                                     (do
                                         (laxis-interpreter-debug-enter-direct debugger (car data) (at data 1))
                                         (list true (text+ (funcall read-output) "Paused before function body: " (car data)))))
-                                ((if (eq? action "step-body") true (eq? action "step-into"))
-                                    (let ((result (if (eq? action "step-into")
-                                                     (laxis-interpreter-debug-step-into debugger)
-                                                     (laxis-interpreter-debug-step-body debugger))))
+                                ((not (eq? action "resume"))
+                                    (let ((result (cond
+                                                     ((eq? action "step-into")
+                                                        (laxis-interpreter-debug-step-into debugger))
+                                                     ((eq? action "step-body")
+                                                        (laxis-interpreter-debug-step-body debugger))
+                                                     ((eq? action "step-over-to")
+                                                        (laxis-interpreter-debug-step-over-to debugger (car data) (at data 1)))
+                                                     (else
+                                                        (laxis-interpreter-debug-resume-to debugger (car data) (at data 1))))))
                                         (if (eq? (car result) 'paused)
-                                            (list true (text+ (funcall read-output) "Paused before next body form.") true)
+                                            (let ((note (cond
+                                                            ((= result '(paused breakpoint)) "Paused at source breakpoint.")
+                                                            ((= result '(paused budget)) "Paused at Debug step limit. Continue to resume.")
+                                                            (else "Paused before next body form."))))
+                                                (list true (text+ (funcall read-output) note) true))
                                             (list true (text+ (funcall read-output)
                                                 (%native-test-repr (at result 1))) false))))
                                 (else

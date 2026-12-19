@@ -2841,16 +2841,29 @@
 
 ; Returning from a nested call consumes its caller's current form without
 ; replaying it. An operand continuation first completes the caller application.
-(defn %li-debug-step-return (session pending value)
+(defn %li-debug-caller-with (caller continue)
+  (list (car caller) (at caller 1) (at caller 2) (at caller 3)
+        (at caller 4) (at caller 5) continue))
+
+(defn %li-debug-step-return (session pending value scan-continuation?)
   (let ((caller (at pending 4)))
     (set value (%li-debug-return pending value))
     (%li-leave-frame (car pending))
     (raw-set-slot session 'pending-call caller)
     (if (null? caller) (list 'done value)
-        (let ((continue (at caller 6)))
-          (if (null? continue) unit (set value (funcall continue value nil)))
-          (if (null? (at caller 1)) (%li-debug-step-return session caller value)
-              '(paused))))))
+        (let ((continue (at caller 6)) (entered false))
+          (if (null? continue) unit
+              (set value (funcall continue value
+                            (if scan-continuation?
+                                (fn (function arguments remaining)
+                                  (%li-debug-prepare-call session function arguments
+                                    (%li-debug-caller-with caller remaining))
+                                  (set entered true))
+                                nil))))
+          (cond (entered '(paused))
+                ((null? (at caller 1))
+                  (%li-debug-step-return session caller value scan-continuation?))
+                (else '(paused)))))))
 
 ; A pending application keeps its evaluated prefix, remaining operands and
 ; lexical frame. Resuming finishes it in source order without replaying it.
@@ -2881,7 +2894,7 @@
           (if dispatched value (funcall deliver value enter))))
       (funcall deliver (laxis-interpreter-eval form frame) enter)))
 
-(defn %li-debug-step-body (session into)
+(defn %li-debug-step-body (session into scan-continuation?)
   (let ((root (%li-debug-idle-frame session))
         (pending (raw-slot session 'pending-call)))
     (if (null? pending) (error "No paused debug call") unit)
@@ -2896,8 +2909,7 @@
                                 (%li-debug-step-form (car forms) frame
                                   (fn (function arguments continue)
                                     (%li-debug-prepare-call session function arguments
-                                      (list (car next) (at next 1) (at next 2) (at next 3)
-                                            (at next 4) (at next 5) continue))
+                                      (%li-debug-caller-with next continue))
                                     (set entered true))
                                   (fn (function arguments)
                                     (%li-debug-prepare-call session function arguments next)
@@ -2905,7 +2917,7 @@
                                   (fn (value ignored) value))
                                 (laxis-interpreter-eval (car forms) frame)))))
                 (let ((result (cond (entered '(paused))
-                                    ((null? (at next 1)) (%li-debug-step-return session pending value))
+                                    ((null? (at next 1)) (%li-debug-step-return session pending value scan-continuation?))
                                     (else (do (raw-set-slot session 'pending-call next) '(paused))))))
                   (set keep (eq? (car result) 'paused))
                   result)))
@@ -2914,10 +2926,10 @@
           (raw-set-slot session 'running false))))))
 
 (defn laxis-interpreter-debug-step-body (session)
-  (%li-debug-step-body session false))
+  (%li-debug-step-body session false false))
 
 (defn laxis-interpreter-debug-step-into (session)
-  (%li-debug-step-body session true))
+  (%li-debug-step-body session true false))
 
 (defn laxis-interpreter-debug-session-watch (session name)
   (%li-debug-checked-session session)
@@ -2932,3 +2944,58 @@
   (if (raw-slot session 'running) (error "Debug session is already running")
       (do (%li-debug-release-call session (raw-slot session 'pending-call))
           (raw-set-slot session 'frame nil) unit)))
+
+; The saved caller chain, not equal source text, distinguishes recursive
+; invocations. Traverse only while still below the invocation we stepped over.
+(defn %li-debug-descendant? (pending ancestor)
+  (if (null? pending) false
+      (let ((parent (at pending 4)) (found false))
+        (loop (if found false (not (null? parent)))
+          (if (eq? (car parent) ancestor) (set found true)
+              (set parent (at parent 4))))
+        found)))
+
+(defn %li-debug-breakpoint-site? (session origin sites)
+  (let ((range (laxis-interpreter-debug-body-range-in-origin session origin))
+        (hit false))
+    (if (null? range) false
+        (do
+          (loop (if hit false (cons? sites))
+            (if (= range (car sites)) (set hit true) (set sites (cdr sites))))
+          hit))))
+
+; Preserve ordinary stepping when no source points are installed. For a
+; breakpoint scan, finish only verified interpreter checkpoints, retaining
+; pending caller/argument continuations across each bounded segment.
+(defn %li-debug-run-to-source-point (session origin sites caller)
+  (let ((budget 256) (result (%li-debug-step-body session true true))
+        (reason nil))
+    (loop
+      (if (eq? (car result) 'paused)
+          (if (null? reason)
+              (cond
+                ((%li-debug-breakpoint-site? session origin sites)
+                  (do (set reason 'breakpoint) false))
+                ((if (null? caller) false
+                     (not (%li-debug-descendant? (raw-slot session 'pending-call) caller))) false)
+                ((< 0 budget) true)
+                (else (do (set reason 'budget) false)))
+              false)
+          false)
+      (set budget (- budget 1))
+      (set result (%li-debug-step-body session true true)))
+    (if (null? reason) result (list 'paused reason))))
+
+(defn laxis-interpreter-debug-step-over-to (session origin sites)
+  (%li-debug-idle-frame session)
+  (if (if (null? sites) true (null? origin))
+      (laxis-interpreter-debug-step-body session)
+      (let ((pending (raw-slot session 'pending-call)))
+        (if (null? pending) (error "No paused debug call")
+            (%li-debug-run-to-source-point session origin sites (car pending))))))
+
+(defn laxis-interpreter-debug-resume-to (session origin sites)
+  (%li-debug-idle-frame session)
+  (if (if (null? sites) true (null? origin))
+      (list 'done (laxis-interpreter-debug-resume session))
+      (%li-debug-run-to-source-point session origin sites nil)))

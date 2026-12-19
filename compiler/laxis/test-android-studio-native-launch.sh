@@ -1429,6 +1429,35 @@ if [[ ${1:-} == --production-debug-source-breakpoints ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --production-debug-body-breakpoints ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-debug-body-breakpoints QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    source='(def effect 0)
+(defn child (number) :i64
+  (set effect (+ effect 1))
+  (+ number 1))
+(defn outer () :i64
+  (+ (child 19) (child 21)))'
+    timeout 90 "$qemu" "$cli" studio-request "$work" debug-start '' "$source" \
+        debug-step '' "$source" debug-step '' "$source" debug-step '' "$source" \
+        debug-enter-call '(outer ())' "$source" debug-source-breakpoint $'3\nsrc/main.lxs' "$source" \
+        debug-step '' "$source" debug-watch number "$source" debug-watch effect "$source" \
+        debug-continue '' "$source" debug-source-breakpoint $'3\nsrc/main.lxs' "$source" \
+        debug-continue '' "$source" > "$work/replies.lxd"
+    [[ $(wc -l < "$work/replies.lxd") == 12 ]]
+    sed -n '7p' "$work/replies.lxd" | grep -Fq 'Paused at source breakpoint.'
+    sed -n '8p' "$work/replies.lxd" | grep -Fq 'number = 19'
+    sed -n '9p' "$work/replies.lxd" | grep -Fq 'effect = Unavailable in this frame'
+    sed -n '10p' "$work/replies.lxd" | grep -Fq 'number = 21'
+    sed -n '10p' "$work/replies.lxd" | grep -Fq 'effect = Unavailable in this frame'
+    sed -n '12p' "$work/replies.lxd" | grep -Fq 'Direct call => 42'
+    sed -n '12p' "$work/replies.lxd" | grep -Fq 'effect = 2'
+    echo 'PASS: direct Studio Step Over and Continue honor an exact body breakpoint without replay'
+    exit 0
+fi
+
 if [[ ${1:-} == --production-debug-operand-step ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-debug-operand-step QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")

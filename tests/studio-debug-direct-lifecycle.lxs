@@ -244,7 +244,7 @@
             (assert-equal
                 '(if (eq? event "debug-continue")
                      (if (null? (studio-debug-current-direct)) (debug-continue debug-paused)
-                         (studio-debug-direct-note "Resume or stop the paused direct call first.")) unit)
+                         (studio-debug-direct-resume)) unit)
                 (at linked 3))))
     (list true "PASS: native dispatcher routes only paused direct Step to the one-form worker"))
 
