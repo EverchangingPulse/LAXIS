@@ -31,6 +31,8 @@
 (def studio-debug-session nil)
 (def studio-debug-origin nil)
 (def studio-debug-source-points nil)
+(def studio-debug-removed-point nil)
+(def debug-paused false)
 (def debug-active false)
 (def project "app")
 (def active "src/main.lxs")

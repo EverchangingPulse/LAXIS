@@ -2949,7 +2949,7 @@
   (%li-debug-step-body session false false))
 
 (defn laxis-interpreter-debug-step-into (session)
-  (%li-debug-step-body session true false))
+  (%li-debug-step-body session true true))
 
 (defn laxis-interpreter-debug-session-watch (session name)
   (%li-debug-checked-session session)

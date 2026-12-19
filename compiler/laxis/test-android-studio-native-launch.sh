@@ -2358,6 +2358,25 @@ if [[ ${1:-} == --production-debug-nested-step ]]; then
     sed -n '3p' "$work/numbered/replies.lxd" | grep -Fq 'Paused before form #2'
     sed -n '4p' "$work/numbered/replies.lxd" | grep -Fq '=> 42'
     echo 'PASS: numbered top-level Studio breakpoint stopped before form 2, then continued to 42'
+    mkdir -- "$work/siblings"
+    siblings='(def events 0)
+(defn child (tag)
+  (set events (+ (* events 10) (+ tag 1)))
+  events)
+(defn outer ()
+  (+ (child (do (set events (+ (* events 10) 1)) 1))
+     (child (do (set events (+ (* events 10) 3)) 3))))'
+    timeout 90 "$qemu" "$cli" studio-request "$work/siblings" debug-start '' "$siblings" \
+        debug-step '' "$siblings" debug-step '' "$siblings" debug-step '' "$siblings" \
+        debug-enter-call '(outer ())' "$siblings" debug-step-into '' "$siblings" \
+        debug-watch tag "$siblings" debug-step '' "$siblings" debug-step-into '' "$siblings" \
+        debug-watch tag "$siblings" debug-continue '' "$siblings" debug-watch events "$siblings" \
+        > "$work/siblings/replies.lxd"
+    sed -n '7p' "$work/siblings/replies.lxd" | grep -Fq 'tag = 1'
+    sed -n '9p' "$work/siblings/replies.lxd" | grep -Fq 'tag = 3'
+    sed -n '11p' "$work/siblings/replies.lxd" | grep -Fq 'Direct call => 1246'
+    sed -n '12p' "$work/siblings/replies.lxd" | grep -Fq 'events = 1234'
+    echo 'PASS: stock Studio Step Into pauses in sibling calls without repeating effects'
     exit 0
 fi
 
