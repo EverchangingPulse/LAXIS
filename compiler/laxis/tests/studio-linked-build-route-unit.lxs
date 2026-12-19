@@ -167,4 +167,20 @@
         (assert-equal "Reused unchanged result" status)
         (assert-equal warm studio-linked-build-cache)
         (assert-equal (+ before 1) calls))
-    (list true "PASS: retained Linked Build route, capture refusal, staleness, project switch and dependency refresh"))
+    ; Manifest freshness changes while the compiler source rows stay identical.
+    (let ((warm studio-linked-build-cache)
+          (before calls))
+        (set input-revision "manifest-only")
+        (linked-route-build)
+        (assert-equal "Compiled" status)
+        (assert-equal (+ before 1) calls)
+        (assert-equal (at (car warm) 2)
+            (at (car studio-linked-build-cache) 2))
+        (assert-equal false
+            (studio-project-input-datum=?
+                (at (car warm) 3)
+                (at (car studio-linked-build-cache) 3)))
+        (linked-route-build)
+        (assert-equal "Reused unchanged result" status)
+        (assert-equal (+ before 1) calls))
+    (list true "PASS: retained Linked Build handles refusal, staleness, project switches, and source or manifest changes"))
