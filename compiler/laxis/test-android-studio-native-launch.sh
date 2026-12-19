@@ -1590,6 +1590,39 @@ if [[ ${1:-} == --production-debug-body-breakpoints || ${1:-} == --production-de
     exit 0
 fi
 
+if [[ ${1:-} == --production-live-reload-refusal ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-live-reload-refusal QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir -p "$work/present/ide" "$work/missing"
+    printf '(defn candidate-marker () 19)\n' > "$work/candidate.lxs"
+    printf '(defn active-marker () 23)\n' > "$work/active.lxs"
+    printf '(defn previous-marker () 41)\n' > "$work/previous.lxs"
+    cp "$work/candidate.lxs" "$work/present/ide/studio-live.lxs"
+    cp "$work/active.lxs" "$work/present/ide/studio-active-v239.lxs"
+    cp "$work/previous.lxs" "$work/present/ide/studio-previous-v239.lxs"
+    timeout 90 "$qemu" "$cli" studio-request "$work/present" \
+        ide-live-apply '' '' file-command ide-live-rollback '' > "$work/present.lxd"
+    [[ $(wc -l < "$work/present.lxd") == 2 ]]
+    message='Live Reload requires a verified native Studio image. The running image was not changed.'
+    sed -n '1p' "$work/present.lxd" | grep -Fq "$message"
+    sed -n '2p' "$work/present.lxd" | grep -Fq "$message"
+    cmp "$work/candidate.lxs" "$work/present/ide/studio-live.lxs"
+    cmp "$work/active.lxs" "$work/present/ide/studio-active-v239.lxs"
+    cmp "$work/previous.lxs" "$work/present/ide/studio-previous-v239.lxs"
+    timeout 90 "$qemu" "$cli" studio-request "$work/missing" \
+        file-command ide-live-apply '' ide-live-rollback '' '' > "$work/missing.lxd"
+    [[ $(wc -l < "$work/missing.lxd") == 2 ]]
+    message='No saved IDE source or previous version exists.'
+    sed -n '1p' "$work/missing.lxd" | grep -Fq "$message"
+    sed -n '2p' "$work/missing.lxd" | grep -Fq "$message"
+    test ! -e "$work/missing/ide/studio-active-v239.lxs"
+    test ! -e "$work/missing/ide/studio-previous-v239.lxs"
+    echo 'PASS: stock native Live Reload leaves saved images unchanged on apply and rollback refusal'
+    exit 0
+fi
+
 if [[ ${1:-} == --production-debug-live-breakpoints ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-debug-live-breakpoints QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
