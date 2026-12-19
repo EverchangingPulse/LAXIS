@@ -2091,6 +2091,30 @@ fi
                     (list 'defn 'studio-project-read-captured-manifest '(path files captured-source) captured)
                     keys))))))
 
+; Keep the stock path checks; hand only text to the manifest parser.
+(defn launch-project-manifest-status-tree (form)
+    (if (cons? form)
+        (cond
+            ((arm64-source-head? form 'quote) form)
+            ((if (arm64-phase-form? form 'let 3)
+                 (= (at form 1) '((source (host-read path)))) false)
+                (list 'let '((source (studio-workspace-read-status path)))
+                    (list 'cond
+                        '((eq? source -64) (list false (text+ path ": Manifest exceeds the workspace read limit.")))
+                        '((not (string? source)) (list false (text+ path ": Could not read manifest.")))
+                        (list 'else (at form 2)))))
+            (else (cons (launch-project-manifest-status-tree (car form))
+                        (launch-project-manifest-status-tree (cdr form)))))
+        form))
+
+(defn launch-project-manifest-with-status (stock)
+    (let ((body (launch-project-manifest-status-tree (at stock 3))))
+        (arm64-require (if (= (at stock 2) '(path files))
+            (if (arm64-boxed-tree-has? body 'studio-workspace-read-status true)
+                (not (arm64-boxed-tree-has? body 'host-read true)) false) false)
+            "Expected checked stock manifest reader")
+        (list 'defn 'ps-read-in '(path files) body)))
+
 (defn launch-project-picker (forms)
     (let ((key-defs (filter (fn (form)
                 (if (arm64-phase-form? form 'def 3)
@@ -2108,7 +2132,10 @@ fi
                                     name (throw (condition ':error "invalid manifest path"))))
                             (throw (condition ':error "invalid manifest path"))))))
                 (launch-project-path-filter forms)
-                (map (fn (form) (launch-project-picker-bind form keys))
+                (map (fn (form)
+                    (launch-project-picker-bind
+                        (if (eq? (at form 1) 'ps-read-in)
+                            (launch-project-manifest-with-status form) form) keys))
                     (launch-renderer-declarations forms
                         '(ps-field ps-module-name ps-project-paths
                           ps-valid-version? ps-valid-dep? ps-all? ps-profile? ps-key

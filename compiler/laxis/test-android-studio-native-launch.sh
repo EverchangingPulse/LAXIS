@@ -484,8 +484,8 @@ if [[ ${1:-} == --stock-console-managed-load ]]; then
     check stale eval '(load "unit.lxc")' ''
     exit 0
 fi
-if [[ ${1:-} == --stock-project-module-set-cli ]]; then
-    (( $# == 4 )) || { echo "Usage: $0 --stock-project-module-set-cli LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
+if [[ ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-manifest-read-status ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-project-module-set-cli|--stock-project-manifest-read-status LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
@@ -502,6 +502,28 @@ if [[ ${1:-} == --stock-project-module-set-cli ]]; then
     write_fixture transform-module "$project/modules/transform/transform.lxd"
     write_fixture transform "$project/src/transform.lxs"
     write_fixture entry "$project/src/main.lxs"
+    if [[ $1 == --stock-project-manifest-read-status ]]; then
+        write_fixture base "$project/src/math.lxs"
+        edited=$(cat -- "$project/src/main.lxs"; printf .); edited=${edited%.}
+        manifest="$project/modules/math/math.lxd"
+        {
+            printf '\n;'
+            head -c 1048577 /dev/zero | tr '\000' x
+            printf '\n'
+        } >> "$manifest"
+        timeout 120 "$qemu" "$cli" studio-request "$work/workspace" \
+            switch-project cli '' project-menu '' "$edited" \
+            file-command run-project-plan "$edited" panel Console "$edited" > "$work/reply.lxd"
+        [[ $(wc -l < "$work/reply.lxd") == 4 ]]
+        grep -Fq 'projects/cli/modules/math/math.lxd: Manifest exceeds the workspace read limit.' "$work/reply.lxd"
+        write_fixture math-module "$manifest"
+        timeout 120 "$qemu" "$cli" studio-request "$work/workspace" \
+            switch-project cli '' project-menu '' "$edited" \
+            file-command run-project-plan "$edited" panel Console "$edited" > "$work/reply.lxd"
+        "$bootstrap" call-task "$work/verify.lxs" verify-stock-project-module-set "$work/reply.lxd" base
+        echo 'PASS: stock Project Run reports oversized manifests without aborting and permits retry'
+        exit 0
+    fi
     for mode in base updated unimported scalar; do
         case "$mode" in
             base|updated) write_fixture "$mode" "$project/src/math.lxs" ;;

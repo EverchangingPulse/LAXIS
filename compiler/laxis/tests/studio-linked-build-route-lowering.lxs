@@ -46,4 +46,8 @@
             ps-keys ps-valid-version? ps-valid-dep? ps-all? ps-profile? ps-key ps-source-name?
             ps-valid-fields? ps-valid-doc? ps-read-in ps-unique)) false) false)) forms)))
       (list true (apply text+ (map (fn (form) (text+ form "\n"))
-        (append common (launch-project-plan forms))))))))
+        (append
+            (map (fn (form)
+              (if (eq? (at form 1) 'ps-read-in)
+                  (launch-project-manifest-with-status form) form)) common)
+            (launch-project-plan forms))))))))

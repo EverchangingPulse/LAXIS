@@ -56,6 +56,11 @@
         ((eq? path d) (if (if (current?) (eq? change 'changed-source) false) "(+ 1 3)" "(+ 1 2)"))
         ((eq? path e) (text+ "(load \"projects/demo/src/util.lxs\")" "\r\n" "(+ 20 24)"))
         (else -64)))
+(defn studio-workspace-read-status (path)
+    (cond
+        ((if (eq? path m) (eq? change 'manifest-overflow) false) -64)
+        ((if (eq? path p) (eq? change 'manifest-unreadable) false) -61)
+        (else (host-read path))))
 (defn studio-test-explorer-read (path)
     (if (if (eq? path d) (eq? change 'capability-denied) false) -64 (host-read path)))
 (defn receipt-fixture (capture) (do (set captures (+ captures 1)) capture))
@@ -88,6 +93,14 @@
 (assert-equal 0 captures)
 (assert-equal '(false "projects/demo/src/util.lxs: Could not capture Project Run input.") (real-case 'capability-denied))
 (assert-equal 0 captures)
+(assert-equal (list false (text+ m ": Manifest exceeds the workspace read limit."))
+    (real-case 'manifest-overflow))
+(assert-equal 0 captures)
+(assert-equal (list false (text+ p ": Could not read manifest."))
+    (real-case 'manifest-unreadable))
+(assert-equal 0 captures)
+(assert-equal saved (real-case nil))
+(assert-equal 1 captures)
 (print "PASS: real generated Studio planner; exact source and manifest scope; no stale receipt")
 
 ; Give the root the same two sources with or without the module. This

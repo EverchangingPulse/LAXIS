@@ -1357,7 +1357,8 @@ if [[ ${1:-} == --verify-studio-linked-build-menu ]]; then
     echo 'PASS: Linked Build route lowers to a fixed native compiler call'
     for name in launch-rewrite-exact launch-scalar-definition launch-project-branch \
             launch-project-profile-roots launch-project-data-actions launch-project-command launch-renderer-declarations \
-            launch-project-plan-rewrite launch-project-plan; do
+            launch-project-plan-rewrite launch-project-plan launch-project-manifest-status-tree \
+            launch-project-manifest-with-status; do
         awk -v name="$name" '
             /^[(]defn / { taking = ($2 == name); if (taking) found++ }
             taking && /^;/ { taking = 0 }
