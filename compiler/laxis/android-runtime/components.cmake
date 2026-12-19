@@ -750,6 +750,7 @@ function(laxis_generate_workspace_seed target)
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-test-explorer-wire.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../android/app/src/main/assets/docs/editor-test-explorer-native.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_project_export.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_live_source_inputs.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../android/app/src/main/assets/docs/standalone-app-plan.lxs")
         set(reply "${CMAKE_CURRENT_BINARY_DIR}/${target}-reply.S")
         set(reply_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-studio-request-json-assembly.sh")

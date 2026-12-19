@@ -610,6 +610,7 @@ LXS
     cp "$root/android-runtime/studio-test-explorer-wire.lxs" test-explorer-wire.lxs
     cp "$root/../../android/app/src/main/assets/docs/editor-test-explorer-native.lxs" test-explorer-policy.lxs
     cp "$root/android-runtime/studio_project_export.lxs" project-export.lxs
+    cp "$root/android-runtime/studio_live_source_inputs.lxs" live-source-inputs.lxs
     cp "$root/../../android/app/src/main/assets/docs/standalone-app-plan.lxs" standalone-app-plan.lxs
     cp "$root/android-runtime/studio_project_dependency.lxs" project-dependency.lxs
     cp "$root/../../lib/laxon.lxs" laxon.lxs
@@ -4337,7 +4338,8 @@ fi
 
 (defn launch-live-source-guard (forms)
     (append
-        (launch-renderer-declarations forms '(ide-live-sync-editor) "editor live-source synchronization")
+        (launch-renderer-declarations forms '(ide-live-module? ide-live-sync-editor) "editor live-source synchronization")
+        (read (text+ "(" (read-text-file "live-source-inputs.lxs") "\n)"))
         '((defn ide-live-command (operation edited)
             (ide-live-sync-editor edited)
             (set build-action nil)
@@ -4347,7 +4349,9 @@ fi
                         (if (host-file-present? target)
                             (if (if (eq? active target) observer-dirty false)
                                 "Save the edited IDE source before building its native image."
-                                "Live Reload requires a verified native Studio image. The running image was not changed.")
+                                (if (eq? operation "apply")
+                                    (studio-live-source-check)
+                                    "Live Reload requires a verified native Studio image. The running image was not changed."))
                             "No saved IDE source or previous version exists."))
                     "Unknown IDE reload operation.")))
                 (set status reason)

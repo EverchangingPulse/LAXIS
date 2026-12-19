@@ -1933,6 +1933,20 @@ PYTHON
     exit 0
 fi
 
+if [[ ${1:-} == --verify-live-source-snapshot ]]; then
+    (( $# == 2 )) || { echo "Usage: $0 --verify-live-source-snapshot LAXIS_BOOTSTRAP" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    {
+        sed -n '/^(defn member? /p; /^(def ide-live-entry /p; /^(def ide-live-modules /p; /^(defn ide-live-module? /,/^(defn ide-live-candidate /{ /^(defn ide-live-candidate /!p; }' "$studio"
+        cat "$root/android-runtime/studio_live_source_inputs.lxs" \
+            "$root/tests/studio-live-source-inputs-unit.lxs"
+    } > "$work/verify.lxs"
+    "$bootstrap" call-task "$work/verify.lxs" verify-ide-live-source-snapshot ""
+    exit 0
+fi
+
 if [[ ${1:-} == --production-live-reload-refusal ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-live-reload-refusal QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
@@ -1962,6 +1976,20 @@ if [[ ${1:-} == --production-live-reload-refusal ]]; then
     sed -n '2p' "$work/missing.lxd" | grep -Fq "$message"
     test ! -e "$work/missing/ide/studio-active-v239.lxs"
     test ! -e "$work/missing/ide/studio-previous-v239.lxs"
+    printf '%s\n' '(' > "$work/present/ide/live-modules.lisp"
+    cp "$work/present/ide/live-modules.lisp" "$work/malformed.lxd"
+    timeout 90 "$qemu" "$cli" studio-request "$work/present" ide-live-apply '' '' \
+        ide-live-rollback '' '' > "$work/malformed-replies.lxd"
+    sed -n '1p' "$work/malformed-replies.lxd" | grep -Fq 'Malformed Live Reload module manifest.'
+    sed -n '2p' "$work/malformed-replies.lxd" | grep -Fq 'Live Reload requires a verified native Studio image. The running image was not changed.'
+    cmp "$work/malformed.lxd" "$work/present/ide/live-modules.lisp"
+    printf '%s\n' '("src/not-a-live-module.lxs")' > "$work/present/ide/live-modules.lisp"
+    timeout 90 "$qemu" "$cli" studio-request "$work/present" ide-live-apply '' '' > "$work/path-replies.lxd"
+    grep -Fq 'Live Reload manifest names an invalid module path.' "$work/path-replies.lxd"
+    cmp "$work/candidate.lxs" "$work/present/ide/studio-live.lxs"
+    cmp "$work/active.lxs" "$work/present/ide/studio-active-v239.lxs"
+    cmp "$work/previous.lxs" "$work/present/ide/studio-previous-v239.lxs"
+
     echo 'PASS: stock native Live Reload leaves saved images unchanged on apply and rollback refusal'
     exit 0
 fi

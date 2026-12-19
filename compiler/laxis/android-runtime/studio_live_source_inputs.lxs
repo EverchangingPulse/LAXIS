@@ -1,0 +1,97 @@
+(defn studio-live-manifest-paths? (paths)
+    (if (null? paths) true
+        (if (string? (car paths))
+            (studio-live-manifest-paths? (cdr paths))
+            false)))
+(defn studio-live-manifest-parse (present source)
+    (if present
+        (let ((parsed (host-layout-read source)))
+            (if (car parsed)
+                (let ((paths (at parsed 1)))
+                    (if (if (list? paths) (studio-live-manifest-paths? paths) false)
+                        (list true true paths)
+                        (list false "Live Reload module manifest must list module paths.")))
+                (list false "Malformed Live Reload module manifest.")))
+        (list true false nil)))
+
+; Capture the legacy Live Reload source bundle without granting it execution
+; authority. The existing ide-live-module? function owns path safety: it checks
+; host-safe-path?, the ide/modules/ prefix, and host-files membership. Validate
+; every module before reading the entry or any module source.
+(defn studio-live-source-paths-valid? (paths)
+    (if (null? paths) true
+        (if (ide-live-module? (car paths))
+            (studio-live-source-paths-valid? (cdr paths))
+            false)))
+
+(defn studio-live-source-rows (paths total rows)
+    (if (null? paths) (list true (reverse rows) total)
+        (let ((path (car paths)) (source (host-read (car paths))))
+            (if (string? source)
+                (let ((next (+ total (text-length source))))
+                    (if (< 1048576 next)
+                        (list false "Live Reload source snapshot exceeds 1 MiB.")
+                        (studio-live-source-rows (cdr paths) next
+                            (cons (list path source) rows))))
+                (list false "Could not read Live Reload source.")))))
+
+; Result: (true manifest-present? exact-manifest-bytes ordered-source-rows).
+; Rows start with the fixed entry, followed by manifest modules in exact order.
+; The optional manifest is bounded to 64 KiB, source rows to 1 MiB total, and
+; the manifest may name at most 32 modules. No activation or staging occurs.
+(defn studio-live-source-capture-rows (entry present bytes paths)
+    (cond
+        ((< 32 (length paths)) (list false "Live Reload supports at most 32 modules."))
+        ((not (studio-live-source-paths-valid? paths))
+            (list false "Live Reload manifest names an invalid module path."))
+        (else
+            (let ((captured (studio-live-source-rows (cons entry paths)
+                              (if present (text-length bytes) 0) nil)))
+                (if (car captured)
+                    (list true present bytes (at captured 1))
+                    captured)))))
+
+(defn studio-live-source-capture-manifest (entry present bytes)
+    (cond
+        ((if present (not (string? bytes)) false)
+            (list false "Could not read Live Reload module manifest."))
+        ((if present (< 65536 (text-length bytes)) false)
+            (list false "Live Reload module manifest exceeds 64 KiB."))
+        (else
+            (let ((parsed (studio-live-manifest-parse present bytes)))
+                (if (car parsed)
+                    (studio-live-source-capture-rows entry present bytes (at parsed 2))
+                    parsed)))))
+
+(defn studio-live-source-snapshot ()
+    (let ((files (host-files)))
+        (if (member? ide-live-entry files)
+            (let ((present (member? ide-live-modules files)))
+                (studio-live-source-capture-manifest ide-live-entry present
+                    (if present (host-read ide-live-modules) nil)))
+            (list false "Live Reload entry is missing."))))
+
+(defn studio-live-source-data=? (left right)
+    (if (cons? left)
+        (if (cons? right)
+            (if (studio-live-source-data=? (car left) (car right))
+                (studio-live-source-data=? (cdr left) (cdr right)) false)
+            false)
+        (if (cons? right) false (eq? left right))))
+
+; A second observation detects changes during capture. This is a freshness
+; check, not a filesystem lock or activation receipt.
+(defn studio-live-source-snapshot-current? (capture)
+    (if (car capture)
+        (let ((again (studio-live-source-snapshot)))
+            (if (car again) (studio-live-source-data=? capture again) false))
+        false))
+
+; A valid source check never grants activation or starts a compiler.
+(defn studio-live-source-check ()
+    (let ((saved (studio-live-source-snapshot)))
+        (if (car saved)
+            (if (studio-live-source-snapshot-current? saved)
+                "Live Reload requires a verified native Studio image. The running image was not changed."
+                "Saved Live Reload inputs changed during capture. Try again.")
+            (at saved 1))))

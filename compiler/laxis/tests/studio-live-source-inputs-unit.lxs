@@ -1,0 +1,92 @@
+; Isolated host fixture for the private, read-only Live Reload snapshot.
+(def live-files '("ide/studio-live.lxs" "ide/live-modules.lisp"
+                 "ide/modules/a.lisp" "ide/modules/native.lxs"))
+(def live-manifest "(\"ide/modules/a.lisp\" \"ide/modules/native.lxs\")")
+(def live-a-source "(defn a () 1)")
+(def live-native-source "(defn native () 2)")
+(def live-read-log nil)
+(def live-safe-checks nil)
+(def live-race-path nil)
+(def live-race-source nil)
+
+(defn host-files () live-files)
+(defn host-safe-path? (path)
+    (set live-safe-checks (cons path live-safe-checks))
+    (if (eq? path "ide/modules/../outside.lxs") false
+        (if (text-prefix? path "/") false true)))
+
+(defn host-layout-read (source)
+    (try (list true (read source)) (catch error failure (list false nil))))
+
+(defn host-read (path)
+    (let ((source
+            (cond
+                ((eq? path "ide/live-modules.lisp") live-manifest)
+                ((eq? path "ide/studio-live.lxs") "(defn live-entry () 1)")
+                ((eq? path "ide/modules/a.lisp") live-a-source)
+                ((eq? path "ide/modules/native.lxs") live-native-source)
+                (else nil))))
+        (set live-read-log (cons path live-read-log))
+        (if (eq? path live-race-path)
+            (do (set live-native-source live-race-source) (set live-race-path nil)) unit)
+        source))
+
+(defn live-snapshot-reset ()
+    (set live-files '("ide/studio-live.lxs" "ide/live-modules.lisp"
+                      "ide/modules/a.lisp" "ide/modules/native.lxs"))
+    (set live-manifest "(\"ide/modules/a.lisp\" \"ide/modules/native.lxs\")")
+    (set live-a-source "(defn a () 1)")
+    (set live-native-source "(defn native () 2)")
+    (set live-read-log nil)
+    (set live-safe-checks nil)
+    (set live-race-path nil)
+    (set live-race-source nil))
+
+(defn verify-ide-live-source-snapshot (unused)
+    (live-snapshot-reset)
+    (let ((snapshot (studio-live-source-snapshot)))
+        (assert-equal true (car snapshot))
+        (assert-equal true (at snapshot 1))
+        (assert-equal live-manifest (at snapshot 2))
+        (assert-equal '(("ide/studio-live.lxs" "(defn live-entry () 1)")
+                        ("ide/modules/a.lisp" "(defn a () 1)")
+                        ("ide/modules/native.lxs" "(defn native () 2)")) (at snapshot 3))
+        (assert-equal '("ide/modules/a.lisp" "ide/modules/native.lxs")
+            (reverse live-safe-checks))
+        (assert-equal true (studio-live-source-snapshot-current? snapshot)))
+
+    ; Absence and a present empty manifest stay distinct in the snapshot.
+    (live-snapshot-reset)
+    (set live-files '("ide/studio-live.lxs" "ide/modules/a.lisp"))
+    (let ((absent (studio-live-source-snapshot)))
+        (assert-equal '(true false nil) (list (car absent) (at absent 1) (at absent 2))))
+    (live-snapshot-reset)
+    (set live-manifest "()")
+    (set live-files '("ide/studio-live.lxs" "ide/live-modules.lisp" "ide/modules/a.lisp"))
+    (let ((empty (studio-live-source-snapshot)))
+        (assert-equal true (car empty))
+        (assert-equal true (at empty 1))
+        (assert-equal "()" (at empty 2))
+        (assert-equal 1 (length (at empty 3))))
+
+    ; A traversal path is rejected by the stock path gate before entry/module
+    ; sources are read. The manifest read is necessary to discover that path.
+    (live-snapshot-reset)
+    (set live-manifest "(\"ide/modules/../outside.lxs\")")
+    (assert-equal false (car (studio-live-source-snapshot)))
+    (assert-equal '("ide/live-modules.lisp") (reverse live-read-log))
+    (assert-equal '("ide/modules/../outside.lxs") (reverse live-safe-checks))
+
+    ; Rechecking catches source changes and manifest-byte changes.
+    (live-snapshot-reset)
+    (set live-race-path "ide/modules/native.lxs")
+    (set live-race-source "(defn native () 99)")
+    (let ((capture (studio-live-source-snapshot)))
+        (assert-equal true (car capture))
+        (assert-equal false (studio-live-source-snapshot-current? capture)))
+    (live-snapshot-reset)
+    (let ((capture (studio-live-source-snapshot)))
+        (set live-manifest "(\"ide/modules/native.lxs\" \"ide/modules/a.lisp\")")
+        (assert-equal false (studio-live-source-snapshot-current? capture)))
+
+    (list true "PASS: bounded ordered Live Reload saved-source snapshot and recheck"))
