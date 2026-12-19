@@ -36,6 +36,7 @@
         ((eq? kind "sequence") (list (class-module-sequenced-slot-fixture) "\n120\n"))
         ((eq? kind "instance") (list (class-module-instance-fixture) "\n31\n"))
         ((eq? kind "class-identity") (list (class-module-class-identity-fixture) "\n31\n"))
+        ((eq? kind "inherited-nil") (list (class-module-inherited-nil-fixture) "\n77\n"))
         ((eq? kind "invalid-sequence") (list (class-editor-invalid-sequence-fixture)
             "Closed slot access requires the receiver and a declared slot"))
         ((eq? kind "dynamic") (list (class-editor-dynamic-policy-fixture) "Closed slot policy needs an inline function"))

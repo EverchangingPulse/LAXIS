@@ -307,7 +307,7 @@
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
 (defn emit-class-module-runner (expected)
-  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31")))
+  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "77")))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"
@@ -701,3 +701,30 @@
 
 (defn emit-class-module-class-identity ()
   (list true (arm64-class-module-assembly (class-module-class-identity-fixture))))
+
+(defn class-module-inherited-nil-fixture ()
+  '((defclass parent-value () (base))
+    (defclass child-value (parent-value) (local))
+    (defgeneric check-defaults (receiver))
+    (defmethod check-defaults ((receiver child-value))
+      (if (not (raw-slot receiver 'base))
+          (if (not (raw-slot receiver 'local)) 77 78)
+          79))
+    (defn answer () (check-defaults (new child-value)))
+    (answer)))
+
+(defn class-module-inherited-nil-checks ()
+  (let ((forms (class-module-inherited-nil-fixture)))
+    (arm64-restart-canonical-image (arm64-class-module-owned-listing forms))
+    (assert-equal true (try
+        (do (arm64-class-module-assembly
+            (with-at forms 4 '(defn answer () (check-defaults (new child-value 41))))) false)
+        (catch error failure true)))
+    (assert-equal true (try
+        (do (arm64-class-module-assembly
+            (with-at forms 4 '(defn answer () (check-defaults (new unrelated))))) false)
+        (catch error failure true))))
+  (list true "PASS: class-only construction accepts inherited defaults, not partial or unrelated constructors"))
+
+(defn emit-class-module-inherited-nil ()
+  (list true (arm64-class-module-assembly (class-module-inherited-nil-fixture))))

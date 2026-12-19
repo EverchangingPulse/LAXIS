@@ -40,19 +40,20 @@
         (if (eq? name (car (car peers))) (car peers)
             (arm64-class-module-peer name (cdr peers)))))
 
-(defn arm64-class-module-constructor-owner (name arity class slots)
+(defn arm64-class-module-constructor-shape (name class slots)
     (if (cons? class)
         (let ((child (car class)) (parent (at class 1)) (parent-width (at class 2)))
-            (cond ((if (eq? name child) (= arity (+ 1 (length slots))) false)
-                    '(cdr native-class-module-owner))
-                  ((if (eq? name parent) (= arity (+ 1 parent-width)) false)
-                    '(car native-class-module-owner))
+            (cond ((eq? name child) (list '(cdr native-class-module-owner) (length slots)))
+                  ((eq? name parent) (list '(car native-class-module-owner) parent-width))
                   (else (error "New must use a module class and all its declared slots"))))
         (do
-            (arm64-require (if (symbol? class) (if (= arity (+ 1 (length slots)))
-                (eq? name class) false) false)
+            (arm64-require (if (symbol? class) (eq? name class) false)
                 "New must use the module class and all declared slots")
-            'native-class-module-owner)))
+            (list 'native-class-module-owner (length slots)))))
+
+(defn arm64-class-module-nil-slots (width)
+    (if (= width 0) nil
+        (cons nil (arm64-class-module-nil-slots (- width 1)))))
 
 (defn arm64-class-module-binary? (operator)
     (arm64-control-name-member? operator '(+ - * = < > <= >=)))
@@ -80,9 +81,14 @@
                         (list 'not (arm64-class-module-expression (car args)
                             locals class generic slots peers (+ depth 1))))
                     ((eq? op 'new)
-                        (let ((owner (arm64-class-module-constructor-owner (car args) (length args) class slots)))
-                            (cons 'new (cons owner
-                                (arm64-class-module-arguments (cdr args) locals class generic slots peers (+ depth 1))))))
+                        (let ((constructor (arm64-class-module-constructor-shape (car args) class slots))
+                              (initializers (cdr args)))
+                            (let ((width (at constructor 1)))
+                                (arm64-require (if (null? initializers) true (= (length initializers) width))
+                                    "New must use the module class and all declared slots")
+                                (cons 'new (cons (car constructor)
+                                    (if (null? initializers) (arm64-class-module-nil-slots width)
+                                        (arm64-class-module-arguments initializers locals class generic slots peers (+ depth 1))))))))
                     (else
                         (let ((peer (arm64-class-module-peer op peers)))
                             (arm64-require (if (if (symbol? generic) (eq? op generic) false) (= (length args) 1)
