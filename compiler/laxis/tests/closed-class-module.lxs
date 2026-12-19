@@ -307,7 +307,7 @@
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
 (defn emit-class-module-runner (expected)
-  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258" "64")))
+  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31")))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"
@@ -633,3 +633,30 @@
 
 (defn emit-class-module-default-slot ()
   (list true (arm64-class-module-assembly (class-module-default-slot-fixture))))
+
+(defn class-module-instance-fixture ()
+  (let ((forms (class-module-paired-policy-fixture)))
+    (with-at (with-at (with-at forms 3
+      '(defmethod rank-pair ((receiver rank-parent))
+         (if (instance? receiver rank-child) 10 11))) 4
+      '(defmethod rank-pair ((receiver rank-child))
+         (if (instance? receiver rank-parent) 20 21))) 7
+      '(defn answer (x y)
+         (+ (rank-pair (new rank-child x y))
+            (rank-pair (new rank-parent x y)))))))
+
+(defn class-module-instance-checks ()
+  (let ((forms (class-module-instance-fixture)))
+    (assert-equal true (cons? (arm64-class-module-plan forms)))
+    (class-module-must-refuse
+      (with-at forms 4
+        '(defmethod rank-pair ((receiver rank-child))
+           (instance? receiver outsider))))
+    (class-module-must-refuse
+      (with-at forms 4
+        '(defmethod rank-pair ((receiver rank-child))
+           (let ((target 9)) (instance? receiver target))))))
+  (list true "PASS: sealed instance? checks ancestry and refuses dynamic class targets"))
+
+(defn emit-class-module-instance ()
+  (list true (arm64-class-module-assembly (class-module-instance-fixture))))

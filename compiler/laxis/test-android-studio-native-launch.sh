@@ -92,8 +92,8 @@ fi
 if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inheritance ||
       ${1:-} == --compiled-class-write-policy || ${1:-} == --compiled-class-dispatch ||
       ${1:-} == --compiled-class-inherited-policy || ${1:-} == --compiled-class-paired-policy ||
-      ${1:-} == --compiled-class-default-slot ]]; then
-    (( $# == 5 )) || { echo "Usage: $0 --compiled-class-read-policy|--compiled-class-inheritance|--compiled-class-write-policy|--compiled-class-dispatch|--compiled-class-inherited-policy|--compiled-class-paired-policy|--compiled-class-default-slot BOOTSTRAP LLVM_BIN QEMU STUDIO_ARCHIVE_DIR" >&2; exit 2; }
+      ${1:-} == --compiled-class-default-slot || ${1:-} == --compiled-class-instance ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --compiled-class-read-policy|--compiled-class-inheritance|--compiled-class-write-policy|--compiled-class-dispatch|--compiled-class-inherited-policy|--compiled-class-paired-policy|--compiled-class-default-slot|--compiled-class-instance BOOTSTRAP LLVM_BIN QEMU STUDIO_ARCHIVE_DIR" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); llvm=$(realpath -- "$3")
     qemu=$(realpath -- "$4"); build=$(realpath -- "$5")
     work=$(mktemp -d)
@@ -133,6 +133,10 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         verification=class-module-paired-policy-checks
         emission=emit-class-module-paired-policy
         expected=7
+    elif [[ $1 == --compiled-class-instance ]]; then
+        verification=class-module-instance-checks
+        emission=emit-class-module-instance
+        expected=31
     elif [[ $1 == --compiled-class-default-slot ]]; then
         verification=class-module-default-slot-checks
         emission=emit-class-module-default-slot
