@@ -3597,7 +3597,10 @@ fi
                                             '(if (eq? event "debug-stop") (set debug-active false) unit)
                                             '(if (eq? event "debug-stop") (studio-debug-stop-frame) unit))))
                                     (arm64-require (not (= stopped expand)) "Stock Debug stop changed")
-                                    (list (launch-debug-direct-routing stopped) (list 'defn (at base 1) (at base 2) route)
+                                    (list (launch-debug-direct-routing stopped)
+                                        (list 'defn (at base 1) (at base 2)
+                                            (list 'if '(eq? event "debug-source-breakpoint")
+                                                '(studio-debug-source-breakpoint-request argument edited) route))
                                         (launch-production-cold-dispatch (at entries 2))
                                         (at entries 3)))))))))))
 (defn launch-macro-forms ()
@@ -4288,6 +4291,15 @@ fi
                                     '(funcall %studio-owned-console-eval source (fn () (studio-runtime-root-bundle)))))))
                     report)))))
 
+(defn launch-runtime-debug-declarations ()
+    (read (text+ "(" (read-text-file "studio-runtime-debug.lxs") "\n)")))
+
+(defn launch-runtime-debug-editor-request ()
+    ; The launcher only sees earlier ordinary entries during lowering.
+    ; The gutter event uses draft recording and the production view.
+    (launch-renderer-declarations (launch-runtime-debug-declarations)
+        '(studio-debug-source-breakpoint-request) "source breakpoint gutter request"))
+
 (defn launch-runtime-debug (studio)
     (let ((start (launch-scalar-definition studio 'debug-start))
           (step (launch-scalar-definition studio 'debug-step)))
@@ -4301,10 +4313,18 @@ fi
                                 '(do (set debug-active false) (set debug-log (at parsed 1)))
                                 '(do (studio-debug-stop-frame) (set debug-log (at parsed 1))))))
                     (arm64-require (not (= checked start-stage)) "Stock Debug parse failure changed")
-                    (append (read (text+ "(" (read-text-file "studio-runtime-debug.lxs") "\n)"))
+                    (append (filter (fn (decl) (not (eq? (at decl 1) 'studio-debug-source-breakpoint-request)))
+                                (launch-runtime-debug-declarations))
                         (list checked step-stage)
-                        (launch-renderer-declarations studio '(debug-continue debug-break debug-watch)
-                            "Debug navigation")))))))
+                        (let ((navigation (launch-renderer-declarations studio '(debug-continue debug-break debug-watch)
+                                               "Debug navigation")))
+                            (let ((stock (car navigation)))
+                                (let ((linked (launch-rewrite-exact stock
+                                                '(member? (+ debug-index 1) debug-breaks)
+                                                '(if (member? (+ debug-index 1) debug-breaks) true
+                                                    (studio-debug-source-pauses-here? debug-index)))))
+                                    (arm64-require (not (= stock linked)) "Stock Debug breakpoint check changed")
+                                    (cons linked (cdr navigation)))))))))))
 
 (defn launch-live-source-guard (forms)
     (append
@@ -4387,6 +4407,7 @@ fi
         (launch-renderer-declarations forms '(build-module build-project ask-chatgpt)
             "production build and editor actions")
         (if assets? nil (read (text+ "(" (read-text-file "active-membership.lxs") "\n)")))
+        (launch-runtime-debug-editor-request)
         (launch-production-dispatchers forms)
         (read (text+ "(" (read-text-file "refactor-refresh.lxs") "\n)"))
         (launch-refactor-function-declarations)
@@ -5042,6 +5063,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                                       (def studio-console-runtime-roots nil)
                                       (def studio-project-switch-cache nil)) nil)
                         (if production? '((def studio-console-session nil) (def studio-debug-session nil) (def studio-debug-origin nil)
+                                          (def studio-debug-source-points nil)
                                           (def studio-test-explorer-generation 0) (def studio-test-explorer-snapshot nil)) nil)
                         (if (launch-project-linked-build?)
                             '((def studio-linked-build-options nil) (def studio-linked-build-cache-root nil)

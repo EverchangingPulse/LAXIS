@@ -1394,6 +1394,41 @@ if [[ ${1:-} == --console-checkpoint-form ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --production-debug-source-breakpoints ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-debug-source-breakpoints QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    source=$'; é\r\n(def n 41)\n\n(+ n 1)'
+    timeout 90 "$qemu" "$cli" studio-request "$work" \
+        adaptive-editor '' "$source" debug-source-breakpoint $'4\nsrc/main.lxs' "$source" \
+        debug-source-breakpoint $'3\nsrc/main.lxs' "$source" \
+        debug-start '' "$source" debug-continue '' "$source" \
+        debug-source-breakpoint $'4\nsrc/main.lxs' "$source ; edited" \
+        debug-source-breakpoint $'4\nsrc/main.lxs' "$source" debug-continue '' "$source" \
+        adaptive-editor '' "$source" \
+        debug-start '' "$source" debug-continue '' "$source" > "$work/replies.lxd"
+    [[ $(wc -l < "$work/replies.lxd") == 11 ]]
+    sed -n '2p' "$work/replies.lxd" | grep -Fq '"4:B"'
+    sed -n '3p' "$work/replies.lxd" | grep -Fq 'No top-level expression starts on this line.'
+    sed -n '5p' "$work/replies.lxd" | grep -Fq 'Paused before form #2'
+    sed -n '6p' "$work/replies.lxd" | grep -Fq 'Source changed. Return to the pinned source or restart Debug.'
+    sed -n '8p' "$work/replies.lxd" | grep -Fq '=> 42'
+    if sed -n '9p' "$work/replies.lxd" | grep -Fq '"4:B"'; then exit 1; fi
+    if sed -n '11p' "$work/replies.lxd" | grep -Fq 'Paused before form #2'; then exit 1; fi
+    sed -n '11p' "$work/replies.lxd" | grep -Fq '=> 42'
+    mkdir -- "$work/already-paused"
+    timeout 90 "$qemu" "$cli" studio-request "$work/already-paused" \
+        debug-start '' "$source" debug-break '2' "$source" debug-continue '' "$source" \
+        debug-source-breakpoint $'4\nsrc/main.lxs' "$source" debug-break '2' "$source" \
+        debug-continue '' "$source" adaptive-editor '' "$source" > "$work/already-paused/replies.lxd"
+    sed -n '3p' "$work/already-paused/replies.lxd" | grep -Fq 'Paused before form #2'
+    sed -n '6p' "$work/already-paused/replies.lxd" | grep -Fq '=> 42'
+    sed -n '7p' "$work/already-paused/replies.lxd" | grep -Fq '"4:B"'
+    echo 'PASS: stock Editor places an exact top-level breakpoint before Start and adds/removes while paused'
+    exit 0
+fi
+
 if [[ ${1:-} == --production-debug-operand-step ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-debug-operand-step QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")

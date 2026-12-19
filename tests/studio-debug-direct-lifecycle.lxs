@@ -2,6 +2,7 @@
 ; adapter. Each control object may be closed exactly once.
 (def studio-debug-session nil)
 (def studio-debug-origin nil)
+(def studio-debug-source-points nil)
 (def debug-active false)
 (def debug-paused false)
 (def debug-log "")

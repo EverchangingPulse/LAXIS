@@ -400,19 +400,7 @@ public final class StudioActivity extends Activity {
 
     private void toggleSourceBreakpoint(CodeEditor edit,int line){
         if(!requiresNativeStartup()||editor!=edit||!edit.isEnabled()||!activeFile.endsWith(".lxs")||line<1)return;
-        final String path=activeFile,source=edit.getText().toString();
-        if(sourceDebugger==null)sourceDebugger=new EditorSourceDebugger(this);
-        EditorSourceDebugger debugger=sourceDebugger;
-        worker.execute(()->{
-            try{
-                EditorSourceDebugger.Marker marker=debugger.toggle(path,source,line);
-                runOnUiThread(()->{
-                    if(!refactorSourceCurrent(edit,path,source))return;
-                    edit.refresh();
-                    refactorNotice(marker.enabled?"Breakpoint on line "+marker.boundLine:marker.detail);
-                });
-            }catch(Exception|LinkageError failure){runOnUiThread(()->refactorNotice(refactorFailure(failure)));}
-        });
+        request("debug-source-breakpoint",line+"\n"+activeFile);
     }
 
     private void openSourceDebugger(){
@@ -1571,6 +1559,7 @@ public final class StudioActivity extends Activity {
                 editor.requestFocus();editor.setSelection(new String(bytes,0,start,StandardCharsets.UTF_8).length(),new String(bytes,0,end,StandardCharsets.UTF_8).length());return;
             }
             case "memory-status": showMemoryStatus(action.getString(1));return;
+            case "debug-breakpoint-notice": refactorNotice(action.getString(1));return;
             case "layout-designer": layoutDesigner(action);return;
             case "agent-flow": agentFlow(action);return;
             case "chat-composer-clear": composerDraft="";if(composerInput!=null)composerInput.setText("");return;
@@ -3179,20 +3168,17 @@ public final class StudioActivity extends Activity {
             boolean valid=annotationSource.contentEquals(current);
             SpannableStringBuilder numbers=new SpannableStringBuilder();
             StringBuilder authors=new StringBuilder();
-            Map<Integer,Boolean> points=sourceDebugger==null?Collections.emptyMap():
-                sourceDebugger.markers(activeFile,current.toString());
             for(int i=1;i<=lines;i++){
                 if(i>1){numbers.append('\n');authors.append('\n');}
                 int from=numbers.length();
                 String marker=valid?lineMarkers.get(i):null;
-                if("P".equals(marker)){
-                    numbers.append(points.containsKey(i)?"▶● ":"▶ ").append(Integer.toString(i));
+                if("P".equals(marker)||"Q".equals(marker)){
+                    numbers.append("Q".equals(marker)?"▶● ":"▶ ").append(Integer.toString(i));
                     numbers.setSpan(new ForegroundColorSpan(accent),from,numbers.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                }else if(points.containsKey(i)){
-                    boolean bound=Boolean.TRUE.equals(points.get(i));
-                    numbers.append(bound?"● ":"○ ").append(Integer.toString(i));
-                    numbers.setSpan(new ForegroundColorSpan(bound?(dark?0xfffca5a5:0xffb91c1c):
-                        (dark?0xfffbbf24:0xff92400e)),from,numbers.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }else if("B".equals(marker)){
+                    numbers.append("● ").append(Integer.toString(i));
+                    numbers.setSpan(new ForegroundColorSpan(dark?0xfffca5a5:0xffb91c1c),
+                        from,numbers.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 }else if(marker!=null){
                     int highlight=marker.equals("A")?(dark?0xff86efac:0xff166534):marker.equals("D")?(dark?0xfffca5a5:0xff991b1b):accent;
                     numbers.append("│ ").append(Integer.toString(i));

@@ -127,10 +127,134 @@
                     (catch condition failure nil))
                 nil))))
 
+(defn studio-debug-add-marker (markers line kind)
+    (text+ (if (eq? markers "") "" (text+ markers "\n")) line ":" kind))
+
 (defn studio-debug-editor-markers (markers)
-    (let ((line (studio-debug-current-source-line)))
-        (if (null? line) markers
-            (text+ (if (eq? markers "") "" (text+ markers "\n")) line ":P"))))
+    (let ((paused (studio-debug-current-source-line)) (same false))
+        (for/list ((row studio-debug-source-points))
+            (if (if (eq? (car row) project)
+                    (if (eq? (at row 1) active) (eq? (at row 2) buffer) false)
+                    false)
+                (let ((line (at row 3)))
+                    (if (if (null? paused) false (= line paused)) (set same true)
+                        (set markers (studio-debug-add-marker markers line "B"))))
+                unit))
+        (if (null? paused) markers
+            (studio-debug-add-marker markers paused (if same "Q" "P")))))
+
+; Only actual entry checkpoints are eligible for this first source lane.
+; Interior lines of a top-level form never slide to the form's start.
+(defn studio-debug-source-line-bounds (source line)
+    (if (if (integer? line) (if (< 0 line) (not (< 65536 line)) false) false)
+        (let ((chars (text->codepoints source)) (row 1) (offset 0) (first 0) (last nil))
+            (loop (if (null? last) (cons? chars) false)
+                (let ((cp (car chars)))
+                    (if (= cp 10)
+                        (if (= row line) (set last offset)
+                            (do (set row (+ row 1)) (set first (+ offset 1))))
+                        unit)
+                    (set offset (+ offset (cond ((< cp 128) 1) ((< cp 2048) 2)
+                                                ((< cp 65536) 3) (else 4))))
+                    (set chars (cdr chars))))
+            (if (= row line) (list first (if (null? last) offset last)) nil))
+        nil))
+
+(defn studio-debug-top-level-site (source spans line)
+    (let ((bounds (studio-debug-source-line-bounds source line)) (site nil))
+        (if (null? bounds) nil
+            (do
+                (loop (if (null? site) (cons? spans) false)
+                    (let ((span (car spans)))
+                        (if (if (not (< (car span) (car bounds))) (< (car span) (at bounds 1)) false)
+                            (if (studio-debug-source-range-valid? source span) (set site span) unit)
+                            unit)
+                        (set spans (cdr spans))))
+                site))))
+
+(defn studio-debug-source-point-key? (row project path line)
+    (if (eq? (car row) project)
+        (if (eq? (at row 1) path) (= (at row 3) line) false) false))
+
+; Rows preserve the identity of the placed source, not a guessed form number.
+; Toggling a stale mark replaces it only if the new snapshot has a valid site.
+(defn studio-debug-source-breakpoint-change (rows project path source spans line)
+    (let ((site (studio-debug-top-level-site source spans line)))
+        (if (null? site) (list 'unverified rows)
+            (let ((same (filter (fn (row) (studio-debug-source-point-key? row project path line)) rows)))
+                (if (if (null? same) false (eq? (at (car same) 2) source))
+                    (list 'removed (filter (fn (row)
+                        (not (studio-debug-source-point-key? row project path line))) rows))
+                    (if (if (null? same) (not (< (length rows) 64)) false)
+                        (list 'full rows)
+                        (list 'added (cons (list project path source line site)
+                            (filter (fn (row)
+                                (not (studio-debug-source-point-key? row project path line))) rows)))))))))
+
+(defn studio-debug-source-breakpoint-hit? (rows origin index)
+    (if (if (null? rows) false (if (list? origin) (= (length origin) 4) false))
+        (let ((spans (at origin 1)) (hit false))
+            (if (if (< index 0) false (< index (length spans)))
+                (let ((site (at spans index)))
+                    (loop (if hit false (cons? rows))
+                        (let ((row (car rows)))
+                            (if (if (eq? (car row) (at origin 2))
+                                    (if (eq? (at row 1) (at origin 3))
+                                        (if (eq? (at row 2) (car origin)) (= (at row 4) site) false)
+                                        false) false)
+                                (set hit true) unit))
+                        (set rows (cdr rows)))
+                    hit)
+                false))
+        false))
+
+(defn studio-debug-source-pauses-here? (index)
+    (studio-debug-source-breakpoint-hit? studio-debug-source-points studio-debug-origin index))
+
+(defn studio-debug-source-breakpoint-request (argument edited)
+    (set build-action nil)
+    (let ((split (text-find argument "\n")))
+        (let ((status
+               (cond
+                 ((if (< 0 split) (not (< 5 split)) false)
+                    (let ((path (text-slice argument (+ split 1) (text-length argument)))
+                          (line (host-debug-index (text-slice argument 0 split)))
+                          (origin studio-debug-origin))
+                        (cond
+                          ((not (eq? active path)) 'stale)
+                          ((if line (if (if (< 3 (text-length path)) (eq? (text-slice path (- (text-length path) 4) (text-length path)) ".lxs") false) (< (text-length edited) 65537) false) false)
+                            (if (if (if debug-active true (not (null? (studio-debug-current-direct))))
+                                    (if (null? origin) false
+                                        (if (eq? project (at origin 2))
+                                            (if (eq? active (at origin 3))
+                                                (not (eq? edited (car origin))) false) false))
+                                    false)
+                                'stale
+                                (do
+                                    ; Adopt the exact editor snapshot, never re-read or save
+                                    ; the file while turning a gutter pixel into a source site.
+                                    (if (eq? buffer edited) unit
+                                        (do (editor-record active buffer edited)
+                                            (set buffer edited)
+                                            (set observer-dirty true)))
+                                    (let ((parsed (studio-source-spans edited)))
+                                        (if (car parsed)
+                                            (let ((result (studio-debug-source-breakpoint-change studio-debug-source-points
+                                                            project active edited (at parsed 1) line)))
+                                                (set studio-debug-source-points (at result 1))
+                                                (car result))
+                                            'unverified)))))
+                          (else 'invalid))))
+                 (else 'invalid))))
+            (let ((note (cond
+                            ((eq? status 'stale) "Source changed. Return to the pinned source or restart Debug.")
+                            ((eq? status 'unverified) "No top-level expression starts on this line.")
+                            ((eq? status 'full) "Remove a breakpoint before adding more than 64.")
+                            ((eq? status 'invalid) "Not a valid source breakpoint.")
+                            (else nil))))
+                (if (null? note) unit
+                    (set build-action (list "debug-breakpoint-notice" note))))
+            (view))))
 
 (defn studio-debug-failure-location (index)
     (if (null? studio-debug-origin) ""
