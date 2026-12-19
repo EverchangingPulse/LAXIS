@@ -1055,6 +1055,23 @@ if [[ ${1:-} == --verify-scalar-parity ]]; then
     echo 'PASS: compiled and interpreted signed i64 multiplication preserve the same overflow semantics'
     exit
 fi
+if [[ ${1:-} == --verify-managed-console-named-unit ]]; then
+    (( $# == 2 )) || { echo 'Usage: --verify-managed-console-named-unit LAXIS_BOOTSTRAP' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    {
+        while IFS= read -r unit; do
+            cat -- "$root/integrated/${unit%.lxc}.lxs"; printf '\n'
+        done < <(sed -nE 's/^\(load "([^"]+)"\)$/\1/p' "$root/integrated/load-compiler.lxs")
+        cat -- "$root/integrated/artifact-writer.lxs" \
+            "$root/integrated/managed/arm64-studio-managed-console-named-compile.lxs" \
+            "$root/tests/managed-console-named-compile-unit.lxs"
+    } > "$work/compiler.lxs"
+    "$bootstrap" call-task "$work/compiler.lxs" verify-managed-console-named-compile ""
+    exit
+fi
 if [[ ${1:-} == --verify-managed-console-prelinked-unit ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-managed-console-prelinked-unit LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)

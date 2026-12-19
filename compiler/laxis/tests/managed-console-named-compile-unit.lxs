@@ -1,0 +1,28 @@
+; The scanner stub supplies the same ordered span shape as Studio's reader.
+(defn studio-source-forms (source)
+    (let ((size (text-length source)))
+        (if (eq? source "(defn combine ((left :i64) (right :i64)) :i64 (+ left right)) 0")
+            '(true ((0 59 (defn combine ((left :i64) (right :i64)) :i64 (+ left right))) (60 61 0)))
+            (list true (list (list 0
+                (if (eq? (text-slice source (- size 1) size) "\n") (- size 1) size)
+                (read source)))))))
+
+(defn verify-managed-console-named-compile (unused)
+    (for/list ((row '(("(defn combine ((left :i64) (right :i64)) :i64 (+ left right))" (+ left right))
+                      ("(defn combine ((left :i64) (right :i64)) :i64 (- right left))\n" (- right left))
+                      ("(defn combine ((left :i64) (right :i64)) :i64 (* left left))" (* left left)))))
+        (let ((source (car row)) (body (at row 1)))
+            (let ((program (arm64-compile-scoped-body (list body) '(left right))))
+                (assert-equal (list (arm64-artifact source program true) 2)
+                    (studio-managed-console-compile-named-binary source)))))
+    (for/list ((source '("(defn combine ((left :i64) (right :i64)) :i64 (+ caller-local right))"
+                        "(defn combine ((left :i64) (right :i64)) :i64 (+ left (work right)))"
+                        "(defn combine ((left :i64) (left :i64)) :i64 (+ left left))"
+                        "(defn combine ((left :i64) (right :bool)) :i64 (+ left right))"
+                        "(defn combine ((left :i64) . (right :i64)) :i64 (+ left right))"
+                        "(defn combine ((left :i64) (right :i64) (extra :i64)) :i64 (+ left right))"
+                        "(defn combine ((left :i64) (right :i64)) :bool (+ left right))"
+                        "(defn combine ((left :i64) (right :i64)) :i64 (+ left right)) 0"
+                        "(+ 20 22)" "")))
+        (assert-equal nil (studio-managed-console-compile-named-binary source)))
+    (list true "PASS: named ARM64 artifacts resolve only declared incoming operands"))
