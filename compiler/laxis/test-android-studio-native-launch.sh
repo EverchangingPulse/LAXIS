@@ -632,7 +632,7 @@ main:
     mov x0,x19
     adrp x1,buf
     add x1,x1,:lo12:buf
-    mov x2,#256
+    mov x2,#4096
     bl laxis_reader_studio_owner_preview_frame
     cmn x0,#50
     cset w20,ne
@@ -656,13 +656,57 @@ main:
     mov x0,x19
     adrp x1,buf
     add x1,x1,:lo12:buf
-    mov x2,#256
+    mov x2,#4096
     bl laxis_reader_studio_owner_preview_frame
     cmp x0,#0
     cset w10,ne
     orr w20,w20,w10
     bl check_canaries
     orr w20,w20,w0
+    mov x0,x19
+    adrp x1,eval_event
+    add x1,x1,:lo12:eval_event
+    mov x2,#4
+    adrp x3,source
+    add x3,x3,:lo12:source
+    mov x4,#(source_end-source)
+    adrp x5,empty
+    add x5,x5,:lo12:empty
+    mov x6,#0
+    adr x7,consume
+    sub sp,sp,#16
+    str xzr,[sp]
+    bl laxis_studio_owner_request
+    add sp,sp,#16
+    cbnz x0,5f
+    mov x0,x19
+    adrp x1,buf
+    add x1,x1,:lo12:buf
+    mov x2,#4096
+    bl laxis_reader_studio_owner_preview_frame
+    cmp x0,#56
+    b.ne 6f
+    adrp x9,buf
+    add x9,x9,:lo12:buf
+    adrp x10,expected
+    add x10,x10,:lo12:expected
+    mov x11,#56
+.Lcompare:
+    ldrb w12,[x9],#1
+    ldrb w13,[x10],#1
+    cmp w12,w13
+    cset w12,ne
+    orr w20,w20,w12
+    subs x11,x11,#1
+    b.ne .Lcompare
+    mov x11,#505
+.Ltail:
+    ldr x10,[x9],#8
+    cmp x10,#123
+    cset w10,ne
+    orr w20,w20,w10
+    subs x11,x11,#1
+    b.ne .Ltail
     mov x0,x19
     bl laxis_studio_owner_destroy
     cbnz x0,3f
@@ -675,13 +719,15 @@ main:
 3:  mov w0,#13
     b 4f
 5:  mov w0,#14
+    b 4f
+6:  mov w0,#15
 4:  ldr x30,[sp,#16]
     ldp x19,x20,[sp],#96
     ret
 check_canaries:
     adrp x9,buf
     add x9,x9,:lo12:buf
-    mov x11,#32
+    mov x11,#512
     mov w0,#0
 .Lcanary:
     ldr x10,[x9],#8
@@ -698,9 +744,16 @@ consume:
 dir: .asciz "."
 editor_event: .ascii "adaptive-editor"
 empty: .asciz ""
+eval_event: .ascii "eval"
+source: .ascii "(let ((surface (canvas 2 1 1122867))) (let ((preview (window \"Frame probe\" surface))) (window-size preview)))"
+source_end:
+.p2align 3
+expected:
+    .quad 1,1,1,4,0
+    .word 2,1,0xff112233,0xff112233
 .data
 .p2align 3
-buf: .fill 32,8,123
+buf: .fill 512,8,123
 ASM
     "$llvm/aarch64-linux-android26-clang" -static \
         -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384 \
@@ -710,7 +763,7 @@ ASM
         -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/frame-probe.lxc"
     mkdir -- "$work/workspace"
     (cd -- "$work/workspace"; timeout 30 "$qemu" "$work/frame-probe.lxc")
-    echo 'PASS: Preview distinguishes no attachment from no active Window without writing output'
+    echo 'PASS: Preview owner refusal, empty window, and exact 2x1 frame from normal Console'
     exit 0
 fi
 
