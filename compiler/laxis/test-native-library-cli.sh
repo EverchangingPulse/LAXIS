@@ -1056,7 +1056,7 @@ if [[ ${1:-} == --verify-scalar-parity ]]; then
     exit
 fi
 if [[ ${1:-} == --verify-managed-console-named-unit ]]; then
-    (( $# == 2 )) || { echo 'Usage: --verify-managed-console-named-unit LAXIS_BOOTSTRAP' >&2; exit 2; }
+    (( $# == 2 || $# == 4 )) || { echo 'Usage: --verify-managed-console-named-unit LAXIS_BOOTSTRAP [SDK_LLVM_BIN QEMU_AARCH64]' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)
     bootstrap=$(realpath -- "$2")
     work=$(mktemp -d)
@@ -1072,6 +1072,24 @@ if [[ ${1:-} == --verify-managed-console-named-unit ]]; then
     } > "$work/compiler.lxs"
     "$bootstrap" call-task "$work/compiler.lxs" verify-managed-console-named-compile ""
     "$bootstrap" call-task "$work/compiler.lxs" verify-managed-console-named-image ""
+    if (( $# == 4 )); then
+        llvm=$(realpath -- "$3")
+        qemu=$(realpath -- "$4")
+        {
+            for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+                closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
+                cat -- "$root/integrated/managed/arm64-$unit.lxs"; printf '\n'
+            done
+            cat -- "$root/tests/native-managed-console-verify-emitter.lxs"
+        } > "$work/frame-compiler.lxs"
+        "$bootstrap" call-task "$work/compiler.lxs" emit-managed-console-named-leaf "" > "$work/leaf.lxd"
+        "$bootstrap" call-task "$work/frame-compiler.lxs" emit-managed-console-named-frame-unit \
+            "$root/tests/managed-console-named-frame-unit.lxs" > "$work/frame.lxd"
+        "$llvm/aarch64-linux-android26-clang" -nostdlib -static -Wl,--no-undefined,-e,_start,-z,max-page-size=16384 \
+            -x assembler "$work/leaf.lxd" "$work/frame.lxd" -o "$work/named-frame.lxc"
+        timeout 12 "$qemu" "$work/named-frame.lxc"
+        echo 'PASS: real named ARM64 code reads incoming operands in order; isolated frame refuses wrong arity'
+    fi
     exit
 fi
 if [[ ${1:-} == --verify-managed-console-prelinked-unit ]]; then

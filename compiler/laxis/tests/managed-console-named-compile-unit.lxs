@@ -51,3 +51,11 @@
                 (assert-equal false (studio-managed-console-verify-named-image? source 2 tail-edit)))
             (assert-equal true (studio-managed-console-verify-named-image? source 2 artifact))))
     (list true "PASS: named ARM64 verification admits exact bytes and arity only"))
+
+(defn emit-managed-console-named-leaf (unused)
+    (let ((source "(defn combine ((left :i64) (right :i64)) :i64 (- left right))"))
+        (let ((compiled (studio-managed-console-compile-named-binary source))
+              (program (arm64-compile-scoped-body '((- left right)) '(left right))))
+            (assert-equal (list (arm64-artifact source program true) 2) compiled)
+            (list true (text+ ".text\n.global named_probe\nnamed_probe:\n"
+                (apply text+ (map (fn (word) (text+ ".long " word "\n")) (car program))))))))
