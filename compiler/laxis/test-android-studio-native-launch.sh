@@ -2,6 +2,18 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
+if [[ ${1:-} == --worker-retained-cleanup ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --worker-retained-cleanup BOOTSTRAP LLVM_BIN QEMU" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); llvm=$(realpath -- "$3"); qemu=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    bash "$root/build-native-callables-assembly.sh" --retained-worker-fixture "$bootstrap" "$work/test.S"
+    "$llvm/aarch64-linux-android35-clang" -static "$work/test.S" \
+        "$root/standalone-proof/bionic-test-tls.S" -o "$work/test"
+    timeout 60 "$qemu" "$work/test"
+    echo "PASS: retained workers, reservations, joins, disposal and cleanup"
+    exit 0
+fi
 if [[ ${1:-} == --worker-refused-start ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --worker-refused-start BOOTSTRAP LLVM_BIN QEMU" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); llvm=$(realpath -- "$3"); qemu=$(realpath -- "$4")

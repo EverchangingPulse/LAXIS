@@ -243,7 +243,7 @@ fixture_reservation_race:
                       worker_child_arena_slots worker_child_arena_text_bytes worker_child_arena_bytes
                       worker_child_frames worker_child_rows worker_child_arena worker_services_session_bytes
                       worker_services_timers_bytes worker_services_events_bytes worker_services_bytes
-                      worker_child_span_bytes))
+                      worker_child_checkpoint_grant worker_child_span_bytes))
                 (retained-fixture-select (read batch)
                     '(worker_batch_words worker_batch_memo_words worker_batch_private_sidecar_words
                       worker_batch_span_bytes worker_batch_memo worker_batch_private_sidecar worker_batch_job worker_batch_record))
