@@ -1,0 +1,28 @@
+(defn named_selector_check ((i :i64) (previous :i64)) :i64
+    (if (= i 12) 0
+        (let ((tag (if (< i 4) 1 (if (< i 8) 2 3)))
+              (left (if (= (bit-and i 2) 0) 0 1))
+              (right (bit-and i 1)))
+            (let ((descriptor (managed_named_fixed_descriptor tag left right)))
+                (if (if (= (managed_named_fixed_index tag left right) i)
+                        (if (< 0 descriptor)
+                            (if (< descriptor previous) 0 (word_buffer_valid descriptor 3)) 0) 0)
+                    (let ((entry (word_buffer_get descriptor 0 3))
+                          (mirror (word_buffer_get descriptor 1 3))
+                          (size (word_buffer_get descriptor 2 3)))
+                        (if (if (< 0 entry) (if (< 0 mirror)
+                                (if (= entry mirror) 0 (if (< 0 size) (< size 1025) 0)) 0) 0)
+                            (named_selector_check (+ i 1) (+ descriptor 24))
+                            2))
+                    1)))))
+
+(defn named_selector_unit () :i64
+    (if (= (managed_named_fixed_descriptor 0 0 0) 0)
+        (if (= (managed_named_fixed_descriptor 4 0 0) 0)
+            (if (= (managed_named_fixed_descriptor 2 -1 0) 0)
+                (if (= (managed_named_fixed_descriptor 3 0 2) 0)
+                    (named_selector_check 0 0)
+                    6)
+                5)
+            4)
+        3))

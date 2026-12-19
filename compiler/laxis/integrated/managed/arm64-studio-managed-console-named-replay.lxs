@@ -11,13 +11,34 @@
                     (text+ ".text\n.p2align 2\n.global " label "\n.hidden " label "\n"
                            label ":\n" body
                            ".pushsection .rodata\n.p2align 2\n.global " label "_mirror\n.hidden "
-                           label "_mirror\n" label "_mirror:\n" body ".popsection\n"))))))
+                           label "_mirror\n" label "_mirror:\n" body label "_mirror_end:\n.popsection\n"))))))
+
+(defn managed-console-named-descriptor-row (tag left right)
+    (let ((label (text+ "laxis_managed_named_code_" tag "_" left "_" right)))
+        (text+ ".quad " label "\n.quad " label "_mirror\n.quad "
+            label "_mirror_end-" label "_mirror\n")))
+
+(defn managed-console-named-fixed-table ()
+    (text+
+        ".text\n.p2align 2\n.global laxis_managed_named_linked_descriptor\n"
+        ".hidden laxis_managed_named_linked_descriptor\nlaxis_managed_named_linked_descriptor:\n"
+        "    cmp x0,#12\n    b.hs 1f\n    add x0,x0,x0,lsl #1\n"
+        "    adrp x1,.Lmanaged_named_descriptors\n"
+        "    add x1,x1,:lo12:.Lmanaged_named_descriptors\n"
+        "    add x0,x1,x0,lsl #3\n    ret\n1:  mov x0,#0\n    ret\n"
+        ".pushsection .data.rel.ro.local,\"aw\",%progbits\n.p2align 3\n.Lmanaged_named_descriptors:\n"
+        (apply text+ (for/list ((tag '(1 2 3)))
+            (apply text+ (for/list ((pair '((0 0) (0 1) (1 0) (1 1))))
+                (managed-console-named-descriptor-row tag (car pair) (at pair 1))))))
+        ".popsection\n"))
 
 (defn emit-managed-console-named-fixed-entries (unused)
     (list true
-        (apply text+
-            (for/list ((operator '((1 +) (2 -) (3 *))))
-                (apply text+
-                    (for/list ((pair '((0 0) (0 1) (1 0) (1 1))))
-                        (managed-console-named-fixed-entry (car operator) (at operator 1)
-                            (car pair) (at pair 1))))))))
+        (text+
+            (apply text+
+                (for/list ((operator '((1 +) (2 -) (3 *))))
+                    (apply text+
+                        (for/list ((pair '((0 0) (0 1) (1 0) (1 1))))
+                            (managed-console-named-fixed-entry (car operator) (at operator 1)
+                                (car pair) (at pair 1))))))
+            (managed-console-named-fixed-table))))

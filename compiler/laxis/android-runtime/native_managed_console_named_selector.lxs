@@ -1,0 +1,14 @@
+; The verified plan supplies data, never an address. The index is meaningful
+; only against the private link-time table for this exact compiler profile.
+(defn managed_named_fixed_index ((operation :i64) (left :i64) (right :i64)) :i64
+    (if (if (< 0 operation) (< operation 4) 0)
+        (if (if (= left 0) 1 (= left 1))
+            (if (if (= right 0) 1 (= right 1))
+                (+ (* 4 (- operation 1)) (+ (* 2 left) right))
+                -1)
+            -1)
+        -1))
+
+(defn managed_named_fixed_descriptor ((operation :i64) (left :i64) (right :i64)) :i64
+    (let ((index (managed_named_fixed_index operation left right)))
+        (if (< index 0) 0 (managed_named_linked_descriptor index))))

@@ -1106,6 +1106,13 @@ if [[ ${1:-} == --verify-managed-console-named-unit ]]; then
             -x assembler "$work/leaf.lxd" "$work/boxed.lxd" -o "$work/named-boxed.lxc"
         timeout 12 "$qemu" "$work/named-boxed.lxc"
         echo 'PASS: actual named frame checks canonical binding and boxed operands and preserves first refusal'
+        "$bootstrap" call-task "$work/frame-compiler.lxs" emit-managed-console-named-selector-unit \
+            "$root/android-runtime/native_managed_console_named_selector.lxs" \
+            "$root/tests/managed-console-named-selector-unit.lxs" > "$work/selector.lxd"
+        "$llvm/aarch64-linux-android26-clang" -nostdlib -static -Wl,--no-undefined,-e,_start,-z,max-page-size=16384 \
+            -x assembler "$work/leaf.lxd" "$work/selector.lxd" -o "$work/named-selector.lxc"
+        timeout 12 "$qemu" "$work/named-selector.lxc"
+        echo 'PASS: immutable ARM64 descriptors select all twelve named entries and refuse invalid plans'
     fi
     exit
 fi

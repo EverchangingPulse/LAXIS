@@ -81,3 +81,12 @@
         ".section .data.rel.ro,\"aw\",%progbits\n.p2align 3\nnamed_boxed_thunks:\n"
         "    .zero 248\n    .quad laxis_reader_managed_named_frame_sub\n"
         "    .zero 32\n    .quad laxis_reader_managed_named_frame_guard\n")))
+
+(defn emit-managed-console-named-selector-unit (source fixture)
+    (list true (text+
+        (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file source) "\n" (read-text-file fixture) "\n)"))
+            '((native_buffer_capability 0 "")
+              (managed_named_linked_descriptor 1 "laxis_managed_named_linked_descriptor")))
+        ".text\n.global _start\n_start:\n"
+        "    bl laxis_reader_named_selector_unit\n    mov x8,#93\n    svc #0\n")))
