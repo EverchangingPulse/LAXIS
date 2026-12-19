@@ -596,7 +596,7 @@ if [[ ${1:-} == --unattached-preview-frame ]]; then
         archives[$i]="$build/${archives[$i]}"
         [[ -s ${archives[$i]} ]] || { echo "Missing native archive: ${archives[$i]}" >&2; exit 1; }
     done
-    # Open a real owner, but do not make a request that creates a Preview attachment.
+    # Prove the owner distinguishes no attachment from an attached, empty Preview.
     cat > "$work/frame-probe.lxd" <<'ASM'
 .text
 .global main
@@ -636,16 +636,33 @@ main:
     bl laxis_reader_studio_owner_preview_frame
     cmn x0,#50
     cset w20,ne
-    adrp x9,buf
-    add x9,x9,:lo12:buf
-    mov x11,#32
-.Lcanary:
-    ldr x10,[x9],#8
-    cmp x10,#123
+    bl check_canaries
+    orr w20,w20,w0
+    mov x0,x19
+    adrp x1,editor_event
+    add x1,x1,:lo12:editor_event
+    mov x2,#15
+    adrp x3,empty
+    add x3,x3,:lo12:empty
+    mov x4,#0
+    mov x5,x3
+    mov x6,#0
+    adr x7,consume
+    sub sp,sp,#16
+    str xzr,[sp]
+    bl laxis_studio_owner_request
+    add sp,sp,#16
+    cbnz x0,5f
+    mov x0,x19
+    adrp x1,buf
+    add x1,x1,:lo12:buf
+    mov x2,#256
+    bl laxis_reader_studio_owner_preview_frame
+    cmp x0,#0
     cset w10,ne
     orr w20,w20,w10
-    subs x11,x11,#1
-    b.ne .Lcanary
+    bl check_canaries
+    orr w20,w20,w0
     mov x0,x19
     bl laxis_studio_owner_destroy
     cbnz x0,3f
@@ -656,14 +673,31 @@ main:
 2:  mov w0,#12
     b 4f
 3:  mov w0,#13
+    b 4f
+5:  mov w0,#14
 4:  ldr x30,[sp,#16]
     ldp x19,x20,[sp],#96
+    ret
+check_canaries:
+    adrp x9,buf
+    add x9,x9,:lo12:buf
+    mov x11,#32
+    mov w0,#0
+.Lcanary:
+    ldr x10,[x9],#8
+    cmp x10,#123
+    cset w10,ne
+    orr w0,w0,w10
+    subs x11,x11,#1
+    b.ne .Lcanary
     ret
 consume:
     mov x0,#0
     ret
 .section .rodata
 dir: .asciz "."
+editor_event: .ascii "adaptive-editor"
+empty: .asciz ""
 .data
 .p2align 3
 buf: .fill 32,8,123
@@ -676,7 +710,7 @@ ASM
         -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/frame-probe.lxc"
     mkdir -- "$work/workspace"
     (cd -- "$work/workspace"; timeout 30 "$qemu" "$work/frame-probe.lxc")
-    echo 'PASS: unattached Preview frame refused without writing any output; owner teardown succeeded'
+    echo 'PASS: Preview distinguishes no attachment from no active Window without writing output'
     exit 0
 fi
 
