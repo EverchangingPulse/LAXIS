@@ -49,7 +49,17 @@
                 (assert-equal false (studio-managed-console-verify-named-image? source 2 dotted)))
             (let ((tail-edit (reverse (cons (+ 1 (car (reverse artifact))) (cdr (reverse artifact))))))
                 (assert-equal false (studio-managed-console-verify-named-image? source 2 tail-edit)))
-            (assert-equal true (studio-managed-console-verify-named-image? source 2 artifact))))
+            (assert-equal true (studio-managed-console-verify-named-image? source 2 artifact))
+            (assert-equal '(1 0 1) (studio-managed-console-verify-named-plan source 2 artifact))
+            (assert-equal nil (studio-managed-console-verify-named-plan different 2 artifact))
+            (assert-equal nil (studio-managed-console-verify-named-plan source 1 artifact))))
+    (for/list ((row '(("(defn combine ((left :i64) (right :i64)) :i64 (- right left))" (2 1 0))
+                      ("(defn combine ((left :i64) (right :i64)) :i64 (* left left))" (3 0 0))
+                      ("(defn combine ((left :i64) (right :i64)) :i64 (- right right))" (2 1 1)))))
+        (let ((source (car row)))
+            (assert-equal (at row 1)
+                (studio-managed-console-verify-named-plan source 2
+                    (car (studio-managed-console-compile-named-binary source))))))
     (list true "PASS: named ARM64 verification admits exact bytes and arity only"))
 
 (defn emit-managed-console-named-leaf (unused)

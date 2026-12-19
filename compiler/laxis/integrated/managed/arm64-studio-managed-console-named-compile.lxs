@@ -39,7 +39,13 @@
                             nil)))))
         nil))
 
-(defn studio-managed-console-compile-named-binary (source)
+; This plan comes from the admitted syntax, not the submitted artifact.
+(defn managed-console-named-lowering-plan (body params)
+    (list (cond ((eq? (car body) '+) 1) ((eq? (car body) '-) 2) (true 3))
+          (if (eq? (at body 1) (car params)) 0 1)
+          (if (eq? (at body 2) (car params)) 0 1)))
+
+(defn studio-managed-console-compile-named-plan (source)
     (if (string? source)
         (let ((size (text-length source)))
             (if (if (< 0 size) (< size 1025) false)
@@ -55,21 +61,32 @@
                                                         (eq? (text-slice source end size) "\n") false)) false)
                                             (let ((params (managed-console-named-parameters definition)))
                                                 (if (null? params) nil
-                                                    (let ((program (arm64-compile-scoped-body (list (at definition 4)) params)))
-                                                        (list (arm64-artifact source program true) (at program 1)))))
+                                                    (let ((body (at definition 4)))
+                                                        (let ((program (arm64-compile-scoped-body (list body) params)))
+                                                            (list (arm64-artifact source program true) (at program 1)
+                                                                  (managed-console-named-lowering-plan body params))))))
                                             nil)))
                                 nil))
                         nil))
                 nil))
         nil))
 
-; The caller supplies source captured from its own saved project. This
-; comparison is not a loader, executable address, or authorization to call.
-(defn studio-managed-console-verify-named-image? (saved-source arity candidate)
+(defn studio-managed-console-compile-named-binary (source)
+    (let ((compiled (studio-managed-console-compile-named-plan source)))
+        (if (null? compiled) nil (list (car compiled) (at compiled 1)))))
+
+; Accept only the exact captured saved source and arity. The returned plan
+; contains no executable address: an owner must still choose and bind a
+; matching entry under its own lifetime, rooting, and primitive rules.
+(defn studio-managed-console-verify-named-plan (saved-source arity candidate)
     (if (if (integer? arity) (= arity 2) false)
-        (let ((canonical (studio-managed-console-compile-named-binary saved-source)))
-            (if (null? canonical) false
+        (let ((canonical (studio-managed-console-compile-named-plan saved-source)))
+            (if (null? canonical) nil
                 (if (= (at canonical 1) arity)
-                    (arm64-aot-owned-same-octets? candidate (car canonical))
-                    false)))
-        false))
+                    (if (arm64-aot-owned-same-octets? candidate (car canonical))
+                        (at canonical 2) nil)
+                    nil)))
+        nil))
+
+(defn studio-managed-console-verify-named-image? (saved-source arity candidate)
+    (not (null? (studio-managed-console-verify-named-plan saved-source arity candidate))))
