@@ -2723,7 +2723,7 @@
 ; Host-only. The host supplies the exact parsed literal definition and
 ; matching original source ranges, not a name or independently parsed form.
 ; Ordinary definition evaluation and macro expansion never install ranges.
-(defn laxis-interpreter-debug-step-definition (session form ranges)
+(defn laxis-interpreter-debug-step-definition-in-origin (session form ranges origin)
   (%li-debug-idle-frame session)
   (%li-debug-unpaused session)
   (if (not (if (list? form)
@@ -2737,15 +2737,22 @@
     ; Match %li-make-procedure's optional type marker; it is not a body step.
     (let ((body-ranges (if (%li-type? (car body)) (cdr ranges) ranges)))
       (let ((procedure (laxis-interpreter-debug-step session form)))
-        (raw-set-slot procedure 'debug-body-ranges body-ranges)
+        (raw-set-slot procedure 'debug-body-ranges (list body-ranges origin))
         procedure))))
 
-(defn laxis-interpreter-debug-body-range (session)
+(defn laxis-interpreter-debug-step-definition (session form ranges)
+  (laxis-interpreter-debug-step-definition-in-origin session form ranges nil))
+
+(defn laxis-interpreter-debug-body-range-in-origin (session origin)
   (%li-debug-idle-frame session)
   (let ((pending (raw-slot session 'pending-call)))
     (if (null? pending) nil
         (let ((ranges (at pending 3)))
-          (if (null? ranges) nil (car ranges))))))
+          (if (if (null? ranges) false (eq? origin (at pending 5)))
+              (car ranges) nil)))))
+
+(defn laxis-interpreter-debug-body-range (session)
+  (laxis-interpreter-debug-body-range-in-origin session nil))
 
 ; This is explicit invocation by name, not evaluation of an arbitrary call
 ; form. The target must be an ordinary closure before any operand is run.
@@ -2761,15 +2768,18 @@
   (let ((effective (%li-resolve-procedure original)))
     (let ((parameters (raw-slot effective 'parameters))
           (frame (%li-enter-frame (raw-slot effective 'frame)))
+          (capture (raw-slot effective 'debug-body-ranges))
           (published false))
       (unwind-protect
         (do (%li-arity arguments (length parameters))
             (%li-bind-parameters parameters arguments frame)
             (raw-set-slot session 'pending-call
               (list frame (raw-slot effective 'body) (raw-slot effective 'result)
-                          ; A nested callee does not inherit the editor's source snapshot.
-                          (if (null? caller) (raw-slot effective 'debug-body-ranges) nil)
-                          caller))
+                          ; Untagged captures never supply a nested location.
+                          (if (null? capture) nil
+                              (if (if (null? caller) true (not (null? (at capture 1))))
+                                  (car capture) nil))
+                          caller (if (null? capture) nil (at capture 1))))
             (set published true)
             'paused)
         (if published unit (%li-leave-frame frame))))))
@@ -2822,7 +2832,7 @@
 (defn %li-debug-next (pending)
   (let ((forms (at pending 1)) (ranges (at pending 3)))
     (list (car pending) (if (null? forms) nil (cdr forms)) (at pending 2)
-          (if (null? ranges) nil (cdr ranges)) (at pending 4))))
+          (if (null? ranges) nil (cdr ranges)) (at pending 4) (at pending 5))))
 
 ; Returning from a nested call consumes its caller's current form without
 ; replaying it. Only tail callers permit the callee result to pass through.

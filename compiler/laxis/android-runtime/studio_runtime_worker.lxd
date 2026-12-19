@@ -54,7 +54,8 @@
  %li-parallel-callback %li-parallel %li-parallel-with-checkpoint %li-eval-list %li-eval
  laxis-interpreter-eval
  laxis-interpreter-debug-open-frame %li-debug-checked-session %li-debug-idle-frame %li-debug-unpaused
- laxis-interpreter-debug-step %li-debug-ranges-valid? laxis-interpreter-debug-step-definition laxis-interpreter-debug-body-range
+ laxis-interpreter-debug-step %li-debug-ranges-valid? laxis-interpreter-debug-step-definition-in-origin laxis-interpreter-debug-step-definition
+ laxis-interpreter-debug-body-range-in-origin laxis-interpreter-debug-body-range
  %li-debug-direct-target %li-debug-prepare-call laxis-interpreter-debug-enter-direct
  %li-debug-release-call %li-debug-return %li-debug-resume-chain laxis-interpreter-debug-resume
  %li-debug-next %li-debug-step-return %li-debug-step-form %li-debug-step-body laxis-interpreter-debug-step-body laxis-interpreter-debug-step-into laxis-interpreter-debug-session-watch laxis-interpreter-debug-close

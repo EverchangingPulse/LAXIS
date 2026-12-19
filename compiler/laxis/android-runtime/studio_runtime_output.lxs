@@ -43,17 +43,20 @@
 (defn studio-runtime-evaluate-buffer (source frame observe)
     (studio-runtime-evaluate-buffer-select source frame observe nil))
 
-; Only the host may supply (exact source slice, captured literal, ranges).
+; Only the host may supply (exact slice, captured literal, ranges, snapshot).
 ; The actual guest reader must consume the entire slice without dispatch.
 ; A mismatch evaluates the reader result once without adding provenance.
 (defn studio-runtime-debug-evaluate-capture (session source capture)
     (let ((frame (%li-debug-idle-frame session)))
         (%li-debug-unpaused session)
-        (let ((selected (if (if (list? capture) (= (length capture) 3) false)
+        (let ((selected (if (if (list? capture) (if (= (length capture) 3) true (= (length capture) 4)) false)
                            (if (eq? source (car capture))
                                (fn (actual)
                                    (if (%li-compiler-syntax=? actual (at capture 1) 0)
-                                       (laxis-interpreter-debug-step-definition session actual (at capture 2))
+                                       (if (= (length capture) 4)
+                                           (laxis-interpreter-debug-step-definition-in-origin
+                                               session actual (at capture 2) (at capture 3))
+                                           (laxis-interpreter-debug-step-definition session actual (at capture 2)))
                                        (laxis-interpreter-eval actual frame)))
                                nil)
                            nil)))

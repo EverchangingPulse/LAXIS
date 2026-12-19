@@ -195,6 +195,11 @@
                         (try (list true (laxis-interpreter-debug-body-range debugger))
                             (catch condition failure (list false (ex-message failure))))
                         (list false "Debug range takes no arguments")))
+                ((eq? action "range-in-origin")
+                    (if (if (list? data) (= (length data) 4) false)
+                        (try (list true (laxis-interpreter-debug-body-range-in-origin debugger data))
+                            (catch condition failure (list false (ex-message failure))))
+                        (list false "Debug range requires a snapshot")))
                 ((eq? action "watch")
                     (studio-runtime-watch-key data
                         (fn (key) (laxis-interpreter-debug-session-watch debugger key))))

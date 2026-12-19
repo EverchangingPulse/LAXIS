@@ -104,7 +104,7 @@
     (let ((owner (studio-debug-current-direct)) (snapshot studio-debug-origin))
         (if (if (null? owner) false (studio-debug-source-current? snapshot))
             (try
-                (let ((reply (funcall %studio-debug-direct-control owner "range" nil)))
+                (let ((reply (funcall %studio-debug-direct-control owner "range-in-origin" snapshot)))
                     (if (if (eq? owner (studio-debug-current-direct))
                             (if (eq? snapshot studio-debug-origin)
                                 (studio-debug-source-current? snapshot) false)
@@ -144,7 +144,8 @@
 (defn studio-debug-step-capture (source index)
     (if (if (null? studio-debug-origin) false
             (if (integer? index) (not (< index 0)) false))
-        (let ((snapshot (car studio-debug-origin)) (spans (at studio-debug-origin 1)))
+        (let ((origin studio-debug-origin)
+              (snapshot (car studio-debug-origin)) (spans (at studio-debug-origin 1)))
             (if (< index (length spans))
                 (let ((span (at spans index)))
                     (if (eq? source (text-slice snapshot (car span) (at span 1)))
@@ -161,7 +162,7 @@
                                                     (let ((capture (studio-debug-definition-in-span
                                                         snapshot (car span) (at span 1) (at row 2))))
                                                         (if capture
-                                                            (list source (list source (car capture) (at capture 1)))
+                                                            (list source (list source (car capture) (at capture 1) origin))
                                                             nil))
                                                     nil))
                                             nil))
