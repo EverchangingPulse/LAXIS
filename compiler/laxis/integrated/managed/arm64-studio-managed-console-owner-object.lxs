@@ -4,10 +4,16 @@
         (read-text-file (text+ root "/native_managed_console_verify.lxs")) "\n"
         (read-text-file (text+ root "/native_managed_console_replay.lxs")) "\n"
         (read-text-file (text+ root "/native_managed_console_project.lxs")) "\n"
-        (read-text-file (text+ root "/native_managed_console_publish.lxs")) "\n)")))
+        (read-text-file (text+ root "/native_managed_console_publish.lxs")) "\n"
+        (read-text-file (text+ root "/native_managed_console_named_selector.lxs")) "\n"
+        (read-text-file (text+ root "/native_managed_console_named_roots.lxs")) "\n"
+        (read-text-file (text+ root "/native_managed_console_named_owner.lxs")) "\n)")))
 
 (defn managed-console-owner-native-imports ()
     '((native_buffer_capability 0 "")
+      (worker_console_heap_roots_add 3 "laxis_reader_worker_console_heap_roots_add")
+      (managed_named_linked_descriptor 1 "laxis_managed_named_linked_descriptor")
+      (managed_named_linked_invoke 2 "laxis_managed_named_linked_invoke")
       (worker_program_bare_open 0 "laxis_reader_worker_program_bare_open")
       (worker_program_close 1 "laxis_reader_worker_program_close")
       (worker_program_session 1 "laxis_reader_worker_program_session")
@@ -55,9 +61,12 @@
             (arm64-standalone-reader-unit (managed-console-owner-sources root)
                 (managed-console-owner-native-imports))
             (arm64-managed-aot-add-frame
-                (read (text+ "(" (read-text-file (text+ root "/native_managed_aot_frame.lxs")) "\n)")))
+                (read (text+ "(" (read-text-file (text+ root "/native_managed_aot_frame.lxs")) "\n"
+                    (read-text-file (text+ root "/native_managed_console_named_frame.lxs")) "\n)")))
             (at (emit-managed-console-prelinked-code nil) 1)
             (managed-console-prelinked-multiply)
+            (at (emit-managed-console-named-fixed-entries nil) 1)
+            (managed-console-named-linked-invoker)
             ".text\n.p2align 2\nlaxis_managed_publish_put:\n"
             "    strb w2,[x0,x1]\n    mov x0,#0\n    ret\n"
             "laxis_managed_publish_dot:\n    adrp x0,.Lmanaged_publish_dot\n    add x0,x0,:lo12:.Lmanaged_publish_dot\n    ret\n"

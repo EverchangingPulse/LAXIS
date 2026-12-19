@@ -260,6 +260,7 @@ if [[ ${1:-} == --managed-console-owner-assembly ]]; then
             printf '\n'
         done < <(sed -nE 's/^\(load "([^"]+)"\)$/\1/p' "$root/integrated/load-compiler.lxs")
         for unit in standalone-reader-backend managed-aot-frame-emitter studio-managed-console-replay \
+                    studio-managed-console-named-replay \
                     studio-managed-console-owner-object; do
             cat -- "$managed/arm64-$unit.lxs"; printf '\n'
         done

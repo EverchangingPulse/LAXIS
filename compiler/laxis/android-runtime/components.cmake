@@ -604,6 +604,10 @@ function(laxis_generate_workspace_seed target)
                 DEPENDS "${driver}" "${seed_BOOTSTRAP}" ${module_set_compiler_inputs}
                     "${module_set_root}/integrated/load-compiler.lxs"
                     "${managed_console_runtime}/native_managed_aot_frame.lxs"
+                    "${managed_console_runtime}/native_managed_console_named_frame.lxs"
+                    "${managed_console_runtime}/native_managed_console_named_owner.lxs"
+                    "${managed_console_runtime}/native_managed_console_named_roots.lxs"
+                    "${managed_console_runtime}/native_managed_console_named_selector.lxs"
                     "${managed_console_runtime}/native_managed_console_verify.lxs"
                     "${managed_console_runtime}/native_managed_console_replay.lxs"
                     "${managed_console_runtime}/native_managed_console_project.lxs"
