@@ -26,3 +26,28 @@
                         "(+ 20 22)" "")))
         (assert-equal nil (studio-managed-console-compile-named-binary source)))
     (list true "PASS: named ARM64 artifacts resolve only declared incoming operands"))
+
+(defn verify-managed-console-named-image (unused)
+    (let ((source "(defn combine ((left :i64) (right :i64)) :i64 (+ left right))")
+          (different "(defn combine ((left :i64) (right :i64)) :i64 (- left right))")
+          (global "(defn combine ((left :i64) (right :i64)) :i64 (+ other right))"))
+        (let ((artifact (car (studio-managed-console-compile-named-binary source))))
+            (assert-equal true (studio-managed-console-verify-named-image? source 2 artifact))
+            (assert-equal false (studio-managed-console-verify-named-image? source 1 artifact))
+            (assert-equal false (studio-managed-console-verify-named-image? source 2.0 artifact))
+            (assert-equal false (studio-managed-console-verify-named-image? different 2 artifact))
+            (assert-equal false (studio-managed-console-verify-named-image? global 2 artifact))
+            (assert-equal false (studio-managed-console-verify-named-image? source 2 (cdr artifact)))
+            (assert-equal false (studio-managed-console-verify-named-image? source 2 nil))
+            (assert-equal false (studio-managed-console-verify-named-image? source 2
+                (cons (+ 1 (car artifact)) (cdr artifact))))
+            (assert-equal false (studio-managed-console-verify-named-image? source 2
+                (cons "not an octet" (cdr artifact))))
+            (assert-equal false (studio-managed-console-verify-named-image? source 2
+                (append artifact '(0))))
+            (let ((dotted (reduce (fn (tail octet) (cons octet tail)) (reverse artifact) 0)))
+                (assert-equal false (studio-managed-console-verify-named-image? source 2 dotted)))
+            (let ((tail-edit (reverse (cons (+ 1 (car (reverse artifact))) (cdr (reverse artifact))))))
+                (assert-equal false (studio-managed-console-verify-named-image? source 2 tail-edit)))
+            (assert-equal true (studio-managed-console-verify-named-image? source 2 artifact))))
+    (list true "PASS: named ARM64 verification admits exact bytes and arity only"))

@@ -62,3 +62,14 @@
                         nil))
                 nil))
         nil))
+
+; The caller supplies source captured from its own saved project. This
+; comparison is not a loader, executable address, or authorization to call.
+(defn studio-managed-console-verify-named-image? (saved-source arity candidate)
+    (if (if (integer? arity) (= arity 2) false)
+        (let ((canonical (studio-managed-console-compile-named-binary saved-source)))
+            (if (null? canonical) false
+                (if (= (at canonical 1) arity)
+                    (arm64-aot-owned-same-octets? candidate (car canonical))
+                    false)))
+        false))

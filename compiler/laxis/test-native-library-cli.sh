@@ -1066,10 +1066,12 @@ if [[ ${1:-} == --verify-managed-console-named-unit ]]; then
             cat -- "$root/integrated/${unit%.lxc}.lxs"; printf '\n'
         done < <(sed -nE 's/^\(load "([^"]+)"\)$/\1/p' "$root/integrated/load-compiler.lxs")
         cat -- "$root/integrated/artifact-writer.lxs" \
+            "$root/integrated/managed/arm64-aot-owned-catalog.lxs" \
             "$root/integrated/managed/arm64-studio-managed-console-named-compile.lxs" \
             "$root/tests/managed-console-named-compile-unit.lxs"
     } > "$work/compiler.lxs"
     "$bootstrap" call-task "$work/compiler.lxs" verify-managed-console-named-compile ""
+    "$bootstrap" call-task "$work/compiler.lxs" verify-managed-console-named-image ""
     exit
 fi
 if [[ ${1:-} == --verify-managed-console-prelinked-unit ]]; then
