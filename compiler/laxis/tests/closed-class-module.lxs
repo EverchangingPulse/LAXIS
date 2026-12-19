@@ -307,7 +307,7 @@
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
 (defn emit-class-module-runner (expected)
-  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "77")))
+  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "77" "41")))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"
@@ -728,3 +728,30 @@
 
 (defn emit-class-module-inherited-nil ()
   (list true (arm64-class-module-assembly (class-module-inherited-nil-fixture))))
+
+(defn class-module-constructor-parent-child-fixture ()
+  '((defclass parent-value () (base))
+    (defclass child-value (parent-value) (local))
+    (defgeneric check-defaults (receiver))
+    (defmethod check-defaults ((receiver child-value))
+      (if (not (raw-slot receiver 'base))
+          (if (not (raw-slot receiver 'local)) 77 78)
+          79))
+    (defmethod check-defaults ((receiver parent-value))
+      (if (not (raw-slot receiver 'base)) 80 (raw-slot receiver 'base)))
+    (defn answer ()
+      (if (= (check-defaults (new child-value)) 77)
+          (if (= (check-defaults (new parent-value)) 80)
+              (check-defaults (new parent-value 41))
+              -2)
+          -1))
+    (answer)))
+
+(defn class-module-constructor-parent-child-checks ()
+  (arm64-restart-canonical-image
+    (arm64-class-module-owned-listing (class-module-constructor-parent-child-fixture)))
+  (list true "PASS: distinct parent and child constructors lower to native class dispatch"))
+
+(defn emit-class-module-constructor-parent-child ()
+  (list true (arm64-class-module-assembly
+    (class-module-constructor-parent-child-fixture))))
