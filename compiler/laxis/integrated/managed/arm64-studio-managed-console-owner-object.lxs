@@ -7,7 +7,8 @@
         (read-text-file (text+ root "/native_managed_console_publish.lxs")) "\n"
         (read-text-file (text+ root "/native_managed_console_named_selector.lxs")) "\n"
         (read-text-file (text+ root "/native_managed_console_named_roots.lxs")) "\n"
-        (read-text-file (text+ root "/native_managed_console_named_owner.lxs")) "\n)")))
+        (read-text-file (text+ root "/native_managed_console_named_owner.lxs")) "\n"
+        (read-text-file (text+ root "/native_managed_console_named_verify.lxs")) "\n)")))
 
 (defn managed-console-owner-native-imports ()
     '((native_buffer_capability 0 "")
@@ -20,6 +21,7 @@
       (managed_verify_private_services 6 "laxis_reader_studio_worker_private_services")
       (managed_console_compiler 3 "laxis_managed_console_compile")
       (managed_console_operation_compiler 3 "laxis_managed_console_compile_operation")
+      (managed_console_named_compiler 3 "laxis_managed_console_compile_named_plan")
       (managed_console_code_size 0 "laxis_managed_console_code_size")
       (managed_console_code_begin 0 "laxis_managed_console_code_begin")
       (managed_console_sub_code_size 0 "laxis_managed_console_sub_code_size")

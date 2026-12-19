@@ -1,0 +1,55 @@
+; The private compiler returns (canonical-octets arity (op left right)).
+; Only the exact saved image may produce a plan. The caller owns capture
+; lifetime, compiler retirement, and the locked execution context.
+(defn managed_verify_named_word ((arena :i64) (words :i64) (cell :i64)) :i64
+    (let ((value (cc_field arena words cell 1)))
+        (if (= (cc_kind arena words value) 3)
+            (cc_field arena words value 1) -53)))
+
+(defn managed_verify_named_plan ((arena :i64) (words :i64) (capture :i64)
+                                 (output :i64) (result :i64)) :i64
+    (if (= (cc_count_list arena words result 0) 3)
+        (let ((rest (cc_field arena words result 2)))
+            (let ((plan (cc_field arena words (cc_field arena words rest 2) 1)))
+                (if (if (= (managed_verify_named_word arena words rest) 2)
+                        (= (cc_count_list arena words plan 0) 3) 0)
+                    (let ((left_cell (cc_field arena words plan 2)))
+                        (let ((op (managed_verify_named_word arena words plan))
+                              (left (managed_verify_named_word arena words left_cell))
+                              (right (managed_verify_named_word arena words (cc_field arena words left_cell 2))))
+                            (if (< -1 (managed_named_fixed_index op left right))
+                                (if (managed_verify_octets arena words (cc_field arena words result 1)
+                                        (managed_capture_image capture) (managed_capture_image_size capture) 0)
+                                    (let ((a (word_buffer_set output 0 3 op))
+                                          (b (word_buffer_set output 1 3 left))
+                                          (c (word_buffer_set output 2 3 right)))
+                                        (if (= (+ (+ a b) c) 0) 0 -53))
+                                    -65)
+                                -66)))
+                    -66)))
+        -66))
+
+(defn managed_verify_named_output ((env :i64) (capture :i64) (output :i64) (result :i64)) :i64
+    (if (word_buffer_valid output 3)
+        (if (< 0 result)
+            (let ((arena (circular_session_arena env)))
+                (managed_verify_named_plan arena (circular_session_words arena) capture output result))
+            -66)
+        -52))
+
+(defn managed_verify_named_compile ((env :i64) (capture :i64) (output :i64) (args :i64)) :i64
+    (let ((size (managed_capture_source_size capture))
+          (image_size (managed_capture_image_size capture)))
+        (if (if (word_buffer_valid output 3)
+                (if (word_buffer_valid args 1)
+                    (if (if (< 0 image_size) (< image_size 16385) 0)
+                        (if (< 0 size) (< size 1025) 0) 0) 0) 0)
+            (let ((source (managed_verify_text env (managed_capture_source capture) size)))
+                (if (< 0 source)
+                    (if (= (word_buffer_set args 0 1 source) 0)
+                        (let ((compiled (managed_console_named_compiler env args 1)))
+                            (let ((cleared (word_buffer_set args 0 1 0)))
+                                (managed_verify_named_output env capture output compiled)))
+                        -53)
+                    -53))
+            -52)))

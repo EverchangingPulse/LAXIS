@@ -984,6 +984,56 @@ LAXIS
     printf 'PASS exact %s larger native LAXAOT2 octets match host at unchanged 16384 slots\n' "$(wc -l < "$work/native-large-set-result.lxd")"
     exit 0
 fi
+if [[ ${1:-} == --production-managed-named-verify ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --production-managed-named-verify STUDIO_BUILD LLVM_BIN QEMU_AARCH64 LAXIS_BOOTSTRAP" >&2; exit 2; }
+    build=$(realpath -- "$2"); llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4"); bootstrap=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    managed="$root/integrated/managed"
+    {
+        while IFS= read -r unit; do
+            cat -- "$root/integrated/${unit%.lxc}.lxs"
+            printf '\n'
+        done < <(sed -nE 's/^\(load "([^"]+)"\)$/\1/p' "$root/integrated/load-compiler.lxs")
+        cat -- "$root/integrated/artifact-writer.lxs" \
+            "$managed/arm64-studio-managed-console-named-compile.lxs" \
+            "$root/tests/managed-console-named-compile-unit.lxs"
+    } > "$work/compiler.lxs"
+    "$bootstrap" call-task "$work/compiler.lxs" emit-staged-named-saved-images "" > "$work/images.lxd"
+    "$llvm/aarch64-linux-android26-clang" -c -x assembler "$work/images.lxd" -o "$work/images.lxc"
+    "$llvm/llvm-objcopy" \
+        --dump-section ".laxis_test_named_source=$work/named.lxs" \
+        --dump-section ".laxis_test_named_image=$work/named.lxc" \
+        --dump-section ".laxis_test_stale_image=$work/stale.lxc" "$work/images.lxc" "$work/images-copy.lxc"
+    cp "$work/named.lxs" "$work/stale.lxs"
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$root/tests/managed-console-named-saved-emitter.lxs"
+    } > "$work/emitter.lxs"
+    "$bootstrap" call-task "$work/emitter.lxs" emit-staged-named-saved-unit \
+        "$root/tests/managed-console-named-saved-unit.lxs" > "$work/runner.lxd"
+    archives=(liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a
+        liblaxis_studio_seed_joint_run.a liblaxis_android_data_activation.a
+        liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a
+        liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a
+        liblaxis_studio_seed_boxed_restart_abi_relocations.a liblaxis_android_loader_frames.a)
+    for i in "${!archives[@]}"; do
+        archives[$i]="$build/${archives[$i]}"
+        [[ -s ${archives[$i]} ]] || { echo "Missing native archive: ${archives[$i]}" >&2; exit 1; }
+    done
+    "$llvm/aarch64-linux-android26-clang" -static \
+        -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64,--wrap=laxis_studio_launch_services \
+        -x assembler "$work/runner.lxd" -x none "$root/standalone-proof/bionic-test-tls.S" \
+        -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/verify.lxc"
+    (cd "$work"; timeout 15 "$qemu" "$work/verify.lxc")
+    echo 'PASS: real saved-artifact capture verifies the named native plan and refuses stale bytes without writing output'
+    exit 0
+fi
+
 if [[ ${1:-} == --production-managed-replay ]]; then
     (( $# == 5 )) || { echo "Usage: $0 --production-managed-replay STUDIO_BUILD LLVM_BIN QEMU_AARCH64 LAXIS_BOOTSTRAP" >&2; exit 2; }
     build=$(realpath -- "$2"); llvm=$(realpath -- "$3")

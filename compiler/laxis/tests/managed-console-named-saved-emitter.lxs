@@ -1,0 +1,24 @@
+; Uses the production saved-file capture and private staged compiler.
+(defn emit-staged-named-saved-unit (src)
+    (list true (text+
+        (arm64-standalone-reader-unit (read (text+ "(" (read-text-file src) "\n)"))
+            '((native_buffer_capability 0 "")
+              (named_compiler_open 0 "laxis_reader_worker_program_bare_open")
+              (named_compiler_prepare 1 "laxis_reader_managed_verify_prepare_env")
+              (named_compiler_close 1 "laxis_reader_worker_program_close")
+              (named_verify_capture 4 "laxis_reader_managed_capture_pair")
+              (named_verify_plan 4 "laxis_reader_managed_verify_named_compile")
+              (named_fixture_path 1 "named_fixture_path")))
+        ".text\n.global main\nmain:\n"
+        "    stp x29,x30,[sp,#-64]!\n    stp x19,x20,[sp,#16]\n    mov x29,sp\n"
+        "    adrp x0,.Lcwd\n    add x0,x0,:lo12:.Lcwd\n    ldr x1,=573440\n    mov x2,#0\n"
+        "    bl open\n    tbnz w0,#31,1f\n    mov x19,x0\n"
+        "    adrp x1,.Lcapture\n    add x1,x1,:lo12:.Lcapture\n    add x2,sp,#32\n    add x3,sp,#56\n"
+        "    bl laxis_reader_check_named_saved\n    mov x20,x0\n    mov x0,x19\n"
+        "    bl close\n    mov x0,x20\n    b 2f\n1:  mov x0,#10\n"
+        "2:  ldp x19,x20,[sp,#16]\n    ldp x29,x30,[sp],#64\n    ret\n"
+        ".global named_fixture_path\nnamed_fixture_path:\n"
+        "    cbnz x0,1f\n    adrp x0,.Lgood\n    add x0,x0,:lo12:.Lgood\n    ret\n"
+        "1:  adrp x0,.Lbad\n    add x0,x0,:lo12:.Lbad\n    ret\n"
+        ".section .rodata\n.Lcwd: .asciz \".\"\n.Lgood: .asciz \"named.lxc\"\n"
+        ".Lbad: .asciz \"stale.lxc\"\n.bss\n.p2align 3\n.Lcapture: .skip 82400\n")))

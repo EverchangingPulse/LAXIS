@@ -608,6 +608,7 @@ function(laxis_generate_workspace_seed target)
                     "${managed_console_runtime}/native_managed_console_named_owner.lxs"
                     "${managed_console_runtime}/native_managed_console_named_roots.lxs"
                     "${managed_console_runtime}/native_managed_console_named_selector.lxs"
+                    "${managed_console_runtime}/native_managed_console_named_verify.lxs"
                     "${managed_console_runtime}/native_managed_console_verify.lxs"
                     "${managed_console_runtime}/native_managed_console_replay.lxs"
                     "${managed_console_runtime}/native_managed_console_project.lxs"

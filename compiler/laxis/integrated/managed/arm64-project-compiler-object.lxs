@@ -41,11 +41,25 @@
             (map (fn (row) (compact-owner-definition row files root)) rows)
             'arm64-aot-owned-compile-compact-set "laxis_project_compile_linked_catalogue")))
 
+(defn managed-console-named-compiler-definitions (root)
+    (let ((file "managed/arm64-studio-managed-console-named-compile.lxs")
+          (files (array-list (sorted-dictionary))))
+        (map (fn (row) (compact-owner-definition row files root))
+            (append '((arm64-independent-ir-typed-name? "managed/arm64-independent-ir-program.lxs" 1))
+              (map (fn (row) (list (car row) file (at row 1)))
+                '((managed-console-named-i64-parameter 1)
+                  (managed-console-named-declared? 2)
+                  (managed-console-named-parameters 1)
+                  (managed-console-named-lowering-plan 2)
+                  (studio-managed-console-compile-named-plan 1)))))))
+
 (defn emit-managed-console-compiler-object (catalogue root packets callback)
     (project-compiler-object-assembly-with-exports
-        (project-compiler-object-definitions catalogue root packets callback)
+        (append (project-compiler-object-definitions catalogue root packets callback)
+                (managed-console-named-compiler-definitions root))
         '((studio-managed-console-compile "laxis_managed_console_compile")
-          (studio-managed-console-compile-operation "laxis_managed_console_compile_operation"))))
+          (studio-managed-console-compile-operation "laxis_managed_console_compile_operation")
+          (studio-managed-console-compile-named-plan "laxis_managed_console_compile_named_plan"))))
 
 ; Build the named compiler owner separately from the scalar owner. Both use
 ; the same (env, raw argument words, argc) ABI and named exports remain
