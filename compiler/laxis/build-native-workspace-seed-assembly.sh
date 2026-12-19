@@ -4335,9 +4335,21 @@ fi
                             '(studio-scan-symbols-into (host-read (car files)) symbols))))
                 (arm64-require (not (= linked collector)) "Stock project symbol collector changed")
                 (list linked (launch-scalar-definition forms 'project-symbols))))
-        (launch-renderer-declarations forms
-            '(git-editor-valid-snapshot? git-editor-watch-label git-editor-node)
-            "production editor annotations")
+        (let ((annotations (launch-renderer-declarations forms
+                '(git-editor-valid-snapshot? git-editor-watch-label git-editor-node)
+                "production editor annotations")))
+            (let ((editor (at annotations 2)))
+                (let ((decorated (launch-rewrite-exact editor
+                            '(if (git-editor-valid-snapshot?) git-editor-markers "")
+                            '(studio-debug-editor-markers
+                                (if (git-editor-valid-snapshot?) git-editor-markers "")))))
+                    (let ((fallback (launch-rewrite-exact decorated
+                                '(node "editor" size "editor" buffer "" "" (project-symbols))
+                                '(node "editor" size "editor" buffer
+                                    (studio-debug-editor-markers "") "" (project-symbols)))))
+                        (arm64-require (not (= decorated editor)) "Stock Git editor marker seam changed")
+                        (arm64-require (not (= fallback decorated)) "Stock plain editor marker seam changed")
+                        (list (car annotations) (at annotations 1) fallback)))))
         (launch-renderer-declarations forms '(chat-text) "production chat status")
         (list (launch-rewrite-exact (launch-scalar-definition forms 'debug-report)
                     '(host-debug-watch w) '(studio-debug-watch-value w)))

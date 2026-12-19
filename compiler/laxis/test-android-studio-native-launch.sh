@@ -1413,12 +1413,26 @@ if [[ ${1:-} == --production-debug-nested-step ]]; then
         > "$work/replies.lxd"
     [[ $(wc -l < "$work/replies.lxd") == 15 ]]
     sed -n '7p' "$work/replies.lxd" | grep -Fq 'Paused before function body: outer'
+    sed -n '7p' "$work/replies.lxd" | grep -Fq '"5:P"'
+    sed -n '8p' "$work/replies.lxd" | grep -Fq '"4:P"'
+    if sed -n '12p' "$work/replies.lxd" | grep -Eq '"[0-9]+:P"'; then
+        echo 'Stale current-line annotation after direct call completed' >&2
+        exit 1
+    fi
     sed -n '9p' "$work/replies.lxd" | grep -Fq 'value = 7'
     sed -n '12p' "$work/replies.lxd" | grep -Fq 'Direct call → 42'
     sed -n '13p' "$work/replies.lxd" | grep -Fq 'operand-count = 1'
     sed -n '14p' "$work/replies.lxd" | grep -Fq 'nested-count = 1'
     sed -n '15p' "$work/replies.lxd" | grep -Fq 'outer-after = true'
-    echo 'PASS: stock Studio nested Step Into, Watch, no operand replay, returned to caller'
+    echo 'PASS: stock Studio nested Step Into, Watch, no operand replay, and current-line annotation'
+    mkdir -- "$work/numbered"
+    numbered=$'(def a 41)\n(+ a 1)'
+    timeout 25 "$qemu" "$cli" studio-request "$work/numbered" debug-start '' "$numbered" \
+        debug-break '2' "$numbered" debug-continue '' "$numbered" debug-continue '' "$numbered" \
+        > "$work/numbered/replies.lxd"
+    sed -n '3p' "$work/numbered/replies.lxd" | grep -Fq 'Paused before form #2'
+    sed -n '4p' "$work/numbered/replies.lxd" | grep -Fq '=> 42'
+    echo 'PASS: numbered top-level Studio breakpoint stopped before form 2, then continued to 42'
     exit 0
 fi
 

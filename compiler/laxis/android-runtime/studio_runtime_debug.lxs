@@ -127,6 +127,11 @@
                     (catch condition failure nil))
                 nil))))
 
+(defn studio-debug-editor-markers (markers)
+    (let ((line (studio-debug-current-source-line)))
+        (if (null? line) markers
+            (text+ (if (eq? markers "") "" (text+ markers "\n")) line ":P"))))
+
 (defn studio-debug-failure-location (index)
     (if (null? studio-debug-origin) ""
         (let ((spans (at studio-debug-origin 1)))
