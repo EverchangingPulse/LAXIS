@@ -307,7 +307,7 @@
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
 (defn emit-class-module-runner (expected)
-  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "77" "41")))
+  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "77" "41" "17")))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"
@@ -811,3 +811,31 @@
       (class-module-must-refuse
         (with-at forms 2 (list 'defmethod 'sum-two '((receiver sum-input)) invalid)))))
   (list true "PASS: native sealed cond normalizes and refuses malformed or implicit fallback clauses"))
+
+(defn class-module-value-equality-fixture ()
+  '((defclass eq-box () (left right))
+    (defgeneric equal-slots (receiver))
+    (defmethod equal-slots ((receiver eq-box))
+      (let ((left (raw-slot receiver 'left)) (right (raw-slot receiver 'right)))
+        (eq? left right)))
+    (defn answer ()
+      (if (equal-slots (new eq-box true true))
+          (if (equal-slots (new eq-box true false)) 0
+              (if (equal-slots (new eq-box 0 false)) 0
+                  (if (equal-slots (new eq-box -19 -19)) 17 0)))
+          0))
+    (answer)))
+
+(defn class-module-value-equality-checks ()
+  (let ((forms (class-module-value-equality-fixture)))
+    (arm64-restart-canonical-image (arm64-class-module-owned-listing forms))
+    (for/list ((invalid '((eq? (raw-slot receiver 'left))
+                           (eq? (raw-slot receiver 'left) false true)
+                           (eq? (raw-slot receiver 'left) missing)
+                           (eq? (class-of receiver) false))))
+      (class-module-must-refuse
+        (with-at forms 2 (list 'defmethod 'equal-slots '((receiver eq-box)) invalid)))))
+  (list true "PASS: value eq? keeps arity, lexical binding and class-identity guards"))
+
+(defn emit-class-module-value-equality ()
+  (list true (arm64-class-module-assembly (class-module-value-equality-fixture))))

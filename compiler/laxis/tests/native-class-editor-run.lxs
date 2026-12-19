@@ -22,6 +22,7 @@
   (cond ((eq? kind "read") (list (class-module-read-policy-fixture) "\n142\n"))
         ((eq? kind "cond-selected") (list (class-module-cond-result-fixture 19) "\n41\n"))
         ((eq? kind "cond-default") (list (class-module-cond-result-fixture 20) "\n7\n"))
+        ((eq? kind "value-equality") (list (class-module-value-equality-fixture) "\n17\n"))
         ((eq? kind "lexical-let") (list (class-module-lexical-let-fixture) "\n138\n"))
         ((eq? kind "lexical-set") (list (class-module-lexical-set-fixture) "\n242\n"))
         ((eq? kind "conditional-write-policy") (list (class-module-conditional-write-policy-fixture) "\n258\n"))
