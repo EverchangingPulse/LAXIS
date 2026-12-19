@@ -582,6 +582,104 @@ if [[ ${1:-} == --condition-product-run ]]; then
     printf 'PASS: Real retained Conditions run returns committed 42, refuses staged 99 and returns 42 after rollback\n'
     exit 0
 fi
+if [[ ${1:-} == --unattached-preview-frame ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --unattached-preview-frame LLVM_BIN QEMU_AARCH64 PREVIEW_STUDIO_ARCHIVE_DIR" >&2; exit 2; }
+    llvm=$(realpath -- "$2"); qemu=$(realpath -- "$3"); build=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    archives=(liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a
+        liblaxis_studio_seed_joint_run.a liblaxis_android_data_activation.a
+        liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a
+        liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a
+        liblaxis_studio_seed_boxed_restart_abi_relocations.a liblaxis_android_loader_frames.a)
+    for i in "${!archives[@]}"; do
+        archives[$i]="$build/${archives[$i]}"
+        [[ -s ${archives[$i]} ]] || { echo "Missing native archive: ${archives[$i]}" >&2; exit 1; }
+    done
+    # Open a real owner, but do not make a request that creates a Preview attachment.
+    cat > "$work/frame-probe.lxd" <<'ASM'
+.text
+.global main
+.type main,%function
+main:
+    stp x19,x20,[sp,#-96]!
+    str x30,[sp,#16]
+    adrp x0,dir
+    add x0,x0,:lo12:dir
+    mov x1,#0
+    mov x2,#0
+    bl open
+    tbnz w0,#31,1f
+    mov w19,w0
+    mov x1,#0
+    mov x2,#0
+    mov x3,#0
+    mov x4,#0
+    adr x5,consume
+    mov x6,#0
+    add x7,sp,#32
+    add x9,sp,#40
+    sub sp,sp,#16
+    str x9,[sp]
+    bl laxis_studio_owner_start
+    add sp,sp,#16
+    mov x20,x0
+    mov w0,w19
+    bl close
+    cbnz x20,2f
+    ldr x19,[sp,#32]
+    cbz x19,2f
+    mov x0,x19
+    adrp x1,buf
+    add x1,x1,:lo12:buf
+    mov x2,#256
+    bl laxis_reader_studio_owner_preview_frame
+    cmn x0,#50
+    cset w20,ne
+    adrp x9,buf
+    add x9,x9,:lo12:buf
+    mov x11,#32
+.Lcanary:
+    ldr x10,[x9],#8
+    cmp x10,#123
+    cset w10,ne
+    orr w20,w20,w10
+    subs x11,x11,#1
+    b.ne .Lcanary
+    mov x0,x19
+    bl laxis_studio_owner_destroy
+    cbnz x0,3f
+    mov w0,w20
+    b 4f
+1:  mov w0,#11
+    b 4f
+2:  mov w0,#12
+    b 4f
+3:  mov w0,#13
+4:  ldr x30,[sp,#16]
+    ldp x19,x20,[sp],#96
+    ret
+consume:
+    mov x0,#0
+    ret
+.section .rodata
+dir: .asciz "."
+.data
+.p2align 3
+buf: .fill 32,8,123
+ASM
+    "$llvm/aarch64-linux-android26-clang" -static \
+        -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384 \
+        -Wl,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64,--wrap=laxis_studio_launch_services \
+        -x assembler "$work/frame-probe.lxd" \
+        -x none "$root/standalone-proof/bionic-test-tls.S" \
+        -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/frame-probe.lxc"
+    mkdir -- "$work/workspace"
+    (cd -- "$work/workspace"; timeout 30 "$qemu" "$work/frame-probe.lxc")
+    echo 'PASS: unattached Preview frame refused without writing any output; owner teardown succeeded'
+    exit 0
+fi
+
 if [[ ${1:-} == --condition-selected-owner ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --condition-selected-owner LLVM_BIN LAXIS_BOOTSTRAP" >&2; exit 2; }
     llvm=$(realpath -- "$2"); bootstrap=$(realpath -- "$3")
