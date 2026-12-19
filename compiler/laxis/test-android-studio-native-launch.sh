@@ -298,7 +298,9 @@ if [[ ${1:-} == --stock-compact-build-cli ]]; then
         sed 's@src/main.lxs@src/lib/unit.lxs@g' > "$project/cli.lxp"
     source=$'(+ 20 22)\n'
     printf '%s' "$source" > "$project/src/lib/unit.lxs"
-    printf '(* 6 7)\n' > "$project/src/lib/assembly-only.lxs"
+    # Multiplication now has a compact image. A bitwise operation remains
+    # supported by the assembly preview but not by the compact loader.
+    printf '(bit-xor 63 21)\n' > "$project/src/lib/assembly-only.lxs"
     timeout 75 "$qemu" "$cli" studio-request "$work/workspace" switch-project cli '' \
         build-selected projects/cli/src/lib/assembly-only.lxs "$source" \
         build-selected projects/cli/src/lib/unit.lxs "$source" panel Console "$source" \
