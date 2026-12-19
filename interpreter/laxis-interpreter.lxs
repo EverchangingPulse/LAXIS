@@ -2999,3 +2999,13 @@
   (if (if (null? sites) true (null? origin))
       (list 'done (laxis-interpreter-debug-resume session))
       (%li-debug-run-to-source-point session origin sites nil)))
+
+; Check the entry checkpoint once after arguments have been bound.
+; Continuing an already reported pause uses debug-resume-to, which must
+; execute that checkpoint before considering a new stop.
+(defn laxis-interpreter-debug-start-to (session origin sites)
+  (%li-debug-idle-frame session)
+  (if (if (null? origin) false
+          (if (null? sites) false (%li-debug-breakpoint-site? session origin sites)))
+      '(paused breakpoint)
+      (laxis-interpreter-debug-resume-to session origin sites)))

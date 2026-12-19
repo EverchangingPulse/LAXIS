@@ -207,7 +207,8 @@
                     (if (eq? action "resume") true
                         (if (eq? action "step-body") true
                             (if (eq? action "step-into") true
-                                (if (eq? action "step-over-to") true (eq? action "resume-to"))))))
+                                (if (eq? action "step-over-to") true
+                                    (if (eq? action "start-to") true (eq? action "resume-to")))))))
                     (let ((read-output (at runtime 2)))
                         (funcall (at runtime 1))
                         (try
@@ -224,6 +225,8 @@
                                                         (laxis-interpreter-debug-step-body debugger))
                                                      ((eq? action "step-over-to")
                                                         (laxis-interpreter-debug-step-over-to debugger (car data) (at data 1)))
+                                                     ((eq? action "start-to")
+                                                        (laxis-interpreter-debug-start-to debugger (car data) (at data 1)))
                                                      (else
                                                         (laxis-interpreter-debug-resume-to debugger (car data) (at data 1))))))
                                         (if (eq? (car result) 'paused)
