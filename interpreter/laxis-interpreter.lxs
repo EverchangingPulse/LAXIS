@@ -1709,12 +1709,32 @@
                 (if (null? (cdr clauses)) body (error "cond else must be the final clause"))
                 (list 'if (car clause) body (%li-cond-expand (cdr clauses)))))))))
 
-(defn %li-cond (clauses frame)
+(defn %li-cond-choice (clauses frame)
   (if (null? clauses) nil
     (let ((clause (car clauses)))
       (if (if (%li-cond-else? (car clause)) true (laxis-interpreter-eval (car clause) frame))
-          (%li-sequence (cdr clause) frame)
-          (%li-cond (cdr clauses) frame)))))
+          (cdr clause)
+          (%li-cond-choice (cdr clauses) frame)))))
+
+(defn %li-cond-selected (clauses frame)
+  (let ((remaining clauses))
+    (for/list ((clause clauses))
+      (%li-list clause)
+      (if (< (length clause) 2) (error "cond requires clauses with a test and body") unit)
+      (set remaining (cdr remaining))
+      (if (if (eq? 'else (car clause)) remaining false)
+          (error "cond else must be the final clause") unit)))
+  (%li-cond-choice clauses frame))
+
+(defn %li-cond (clauses frame)
+  (let ((selected (%li-cond-selected clauses frame)))
+    (if (null? selected) nil (%li-sequence selected frame))))
+
+; Keep the ordinary selector and validation for both interpreter modes.
+(defn %li-debug-cond-selected-form (clauses frame)
+  (let ((selected (%li-cond-selected clauses frame)))
+    (if (null? selected) nil
+        (if (null? (cdr selected)) (car selected) (cons 'do selected)))))
 
 (defn %li-loop (test body frame result)
   (if (laxis-interpreter-eval test frame)
@@ -2586,15 +2606,7 @@
         (%li-make-transformer (%li-list (car args)) (cdr args) frame nil (dictionary)))
       ((eq? operator 'if)
         (laxis-interpreter-eval (%li-if-selected args frame) frame))
-      ((eq? operator 'cond)
-        (let ((remaining args))
-          (for/list ((clause args))
-            (%li-list clause)
-            (if (< (length clause) 2) (error "cond requires clauses with a test and body") unit)
-            (set remaining (cdr remaining))
-            (if (if (eq? 'else (car clause)) remaining false)
-                (error "cond else must be the final clause") unit)))
-        (%li-cond args frame))
+      ((eq? operator 'cond) (%li-cond args frame))
       ((eq? operator 'try) (%li-try args frame false))
       ((eq? operator 'handler-case) (%li-try args frame true))
       ((eq? operator 'unwind-protect)
@@ -2910,17 +2922,22 @@
       (do
         (%li-expansion-charge frame)
         (let ((form (%li-list form)))
-          ; The condition stays on the ordinary evaluator. Once selected,
-          ; only the chosen arm participates in the pending debug call.
-          (if (eq? (car form) 'if)
+          ; Evaluate tests once using the same selectors as ordinary evaluation.
+          ; The selected arm keeps the pending debug continuation.
+          (cond
+            ((eq? (car form) 'if)
               (%li-debug-step-form (%li-if-selected (cdr form) frame)
-                frame enter rooted-enter deliver)
+                frame enter rooted-enter deliver))
+            ((eq? (car form) 'cond)
+              (%li-debug-step-form (%li-debug-cond-selected-form (cdr form) frame)
+                frame enter rooted-enter deliver))
+            (else
               (let ((dispatched false))
                 (let ((value (%li-eval-list form frame 0 rooted-enter
                                (fn (function args)
                                  (set dispatched true)
                                  (%li-debug-application function args frame nil false enter deliver)))))
-                  (if dispatched value (funcall deliver value enter)))))))
+                  (if dispatched value (funcall deliver value enter))))))))
       (funcall deliver (laxis-interpreter-eval form frame) enter)))
 
 (defn %li-debug-step-body (session into scan-continuation?)
@@ -3053,9 +3070,14 @@
                          ; Keep the source breakpoint hook while traversing
                          ; only the selected branch of a normal conditional.
                          (let ((selected form))
-                           (loop (if (cons? selected) (eq? (car selected) 'if) false)
+                           (loop (if (cons? selected)
+                                     (if (eq? (car selected) 'if) true
+                                         (eq? (car selected) 'cond)) false)
                              (%li-expansion-charge frame)
-                             (set selected (%li-if-selected (cdr (%li-list selected)) frame)))
+                             (let ((form (%li-list selected)))
+                               (set selected (if (eq? (car form) 'cond)
+                                   (%li-debug-cond-selected-form (cdr form) frame)
+                                   (%li-if-selected (cdr form) frame)))))
                            (if (cons? selected)
                                (do (%li-expansion-charge frame)
                                    (%li-eval-list (%li-list selected) frame 0

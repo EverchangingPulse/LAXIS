@@ -2026,6 +2026,27 @@ if [[ ${1:-} == --production-debug-source-breakpoints ]]; then
     sed -n '8p' "$work/if-top/replies.lxd" | grep -Fq 'conditions = 1'
     sed -n '8p' "$work/if-top/replies.lxd" | grep -Fq 'calls = 1'
     echo 'PASS: a stock top-level if honors only its selected branch breakpoint and resumes once'
+    mkdir -- "$work/cond-top"
+    cond_top='(def conditions 0)
+(def calls 0)
+(defn child (amount)
+  (set calls (+ calls 1))
+  (+ amount 1))
+(cond
+  ((do (set conditions (+ conditions 1)) false) (child 90))
+  ((do (set conditions (+ conditions 1)) true) (child 41))
+  (else (child 70)))'
+    timeout 90 "$qemu" "$cli" studio-request "$work/cond-top" \
+        adaptive-editor '' "$cond_top" debug-source-breakpoint $'4\nsrc/main.lxs' "$cond_top" \
+        debug-start '' "$cond_top" debug-continue '' "$cond_top" debug-watch amount "$cond_top" \
+        debug-continue '' "$cond_top" debug-watch conditions "$cond_top" debug-watch calls "$cond_top" \
+        > "$work/cond-top/replies.lxd"
+    sed -n '2p' "$work/cond-top/replies.lxd" | grep -Fq '"4:B"'
+    sed -n '5p' "$work/cond-top/replies.lxd" | grep -Fq 'amount = 41'
+    sed -n '6p' "$work/cond-top/replies.lxd" | grep -Fq '=> 42'
+    sed -n '8p' "$work/cond-top/replies.lxd" | grep -Fq 'conditions = 2'
+    sed -n '8p' "$work/cond-top/replies.lxd" | grep -Fq 'calls = 1'
+    echo 'PASS: a stock top-level cond reaches the selected clause breakpoint without replay'
     exit 0
 fi
 
