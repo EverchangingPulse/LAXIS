@@ -1522,6 +1522,35 @@ if [[ ${1:-} == --production-debug-body-breakpoints || ${1:-} == --production-de
     exit 0
 fi
 
+if [[ ${1:-} == --production-debug-top-level-call-breakpoint ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-debug-top-level-call-breakpoint QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    source='(def args-ran 0)
+(def body-ran 0)
+(defn child (amount) :i64
+  (set body-ran (+ body-ran 1))
+  (+ amount 1))
+(child (do (set args-ran (+ args-ran 1)) 41))
+123'
+    timeout 90 "$qemu" "$cli" studio-request "$work" debug-source-breakpoint $'4\nsrc/main.lxs' "$source" \
+        debug-start '' "$source" debug-step '' "$source" debug-step '' "$source" debug-step '' "$source" \
+        debug-step '' "$source" debug-watch amount "$source" debug-continue '' "$source" \
+        debug-watch args-ran "$source" debug-watch body-ran "$source" debug-step '' "$source" > "$work/replies.lxd"
+    [[ $(wc -l < "$work/replies.lxd") == 11 ]]
+    sed -n '6p' "$work/replies.lxd" | grep -Fq 'Paused at source breakpoint.'
+    sed -n '6p' "$work/replies.lxd" | grep -Fq 'Next: 4 / 5'
+    sed -n '7p' "$work/replies.lxd" | grep -Fq 'amount = 41'
+    sed -n '8p' "$work/replies.lxd" | grep -Fq 'Next: 5 / 5'
+    sed -n '8p' "$work/replies.lxd" | grep -Fq '=> 42'
+    sed -n '10p' "$work/replies.lxd" | grep -Fq 'args-ran = 1'
+    sed -n '10p' "$work/replies.lxd" | grep -Fq 'body-ran = 1'
+    sed -n '11p' "$work/replies.lxd" | grep -Fq '=> 123'
+    echo 'PASS: ordinary Studio Debug retains the paused top-level call, then advances once without replay'
+    exit 0
+fi
+
 if [[ ${1:-} == --production-debug-operand-step ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-debug-operand-step QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")

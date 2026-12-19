@@ -31,6 +31,7 @@ cat "$root/laxis-interpreter.lxs" \
 cat "$root/../compiler/laxis/android-runtime/studio_runtime_debug.lxs" \
     "$root/../tests/studio-debug-direct-lifecycle.lxs" > "$w/debug-lifecycle.lxs"
 "$bootstrap" call-task "$w/debug-lifecycle.lxs" verify-studio-debug-direct-lifecycle ""
+"$bootstrap" call-task "$w/debug-lifecycle.lxs" verify-studio-debug-top-call-lifecycle ""
 cat "$root/../compiler/laxis/android-runtime/studio_runtime_debug.lxs" \
     "$root/../tests/studio-debug-source-breakpoints.lxs" > "$w/debug-source-breakpoints.lxs"
 "$bootstrap" call-task "$w/debug-source-breakpoints.lxs" verify-studio-debug-source-breakpoints ""

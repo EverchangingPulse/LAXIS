@@ -416,6 +416,88 @@
                                 (if published? unit
                                     (funcall %studio-debug-direct-control owner "close" nil))))))))))
 
+; Session slot 2 exists only for an ordinary top-level form owned by the
+; direct worker. Explicit direct calls keep their existing two-slot shape.
+(defn studio-debug-pending-top ()
+    (if (if (null? studio-debug-session) false (= (length studio-debug-session) 3))
+        (at studio-debug-session 2) nil))
+
+(defn studio-debug-top-result (source reply)
+    (set debug-index (+ debug-index 1))
+    (set debug-timings (append debug-timings (list (list debug-index (at reply 2)))))
+    (set debug-log (text+ debug-log "\n#" debug-index " " source "\n=> " (at reply 1)))
+    (set debug-active (if (car reply) (< debug-index (length debug-forms)) false)))
+
+(defn studio-debug-owned-top-action (action data)
+    (let ((pending (studio-debug-pending-top)) (owner (studio-debug-current-direct))
+          (idle (list (car studio-debug-session) nil)) (keep? false) (completed? false))
+        (unwind-protect
+            (if (if (eq? (car pending) studio-debug-origin)
+                    (= (at pending 1) debug-index) false)
+                (let ((reply (funcall %studio-debug-direct-control owner action data)))
+                    (if (car reply)
+                        (if (eq? (at reply 2) true)
+                            (do (studio-debug-direct-note (at reply 1))
+                                (set debug-paused true)
+                                (set keep? true))
+                            (do
+                                (set debug-paused false)
+                                (studio-debug-top-result (at pending 2)
+                                    (list true (at reply 1)
+                                        (* 1000 (- (%timer-monotonic-ms) (at pending 3)))))
+                                (set completed? true)))
+                        (studio-debug-direct-note (at reply 1))))
+                (studio-debug-direct-note "Debug source changed. Restart Debug."))
+            (if keep? unit
+                (do
+                    (set studio-debug-session idle)
+                    (set debug-paused false)
+                    (if completed? unit (set debug-active false))
+                    (funcall %studio-debug-direct-control owner "close" nil))))))
+
+(defn studio-debug-top-call-source (source index)
+    (let ((origin studio-debug-origin))
+        (if (if (studio-debug-source-current? origin)
+                (if (< -1 index) (< index (length (at origin 1))) false) false)
+            (let ((span (at (at origin 1) index)))
+                (if (eq? source (text-slice (car origin) (car span) (at span 1)))
+                    (let ((parsed (studio-source-forms source)))
+                        (if (car parsed)
+                            (let ((rows (at parsed 1)))
+                                (if (if (cons? rows) (null? (cdr rows)) false)
+                                    (let ((row (car rows)))
+                                        (if (if (= (car row) 0)
+                                                (= (at row 1) (text-length source)) false)
+                                            (let ((form (at row 2)))
+                                                (if (if (cons? form) (symbol? (car form)) false)
+                                                    (if (eq? (car form) 'defn) nil form) nil))
+                                            nil))
+                                    nil))
+                            nil))
+                    nil))
+            nil)))
+
+(defn studio-debug-try-owned-top (source index)
+    (let ((points (studio-debug-direct-point-inputs)))
+        (if (null? points) false
+            (let ((form (studio-debug-top-call-source source index)))
+                (if (null? form) false
+                    (let ((root (car studio-debug-session))
+                          (pending (list studio-debug-origin index source (%timer-monotonic-ms))))
+                        (let ((owner (funcall %studio-debug-direct-control root "open" nil)))
+                            (set studio-debug-session (list root owner pending))
+                            (studio-debug-owned-top-action "step-top-to"
+                                (list form (car points) (at points 1)))
+                            true)))))))
+
+(defn studio-debug-top-step ()
+    (set debug-paused false)
+    (if debug-active
+        (let ((source (at debug-forms debug-index)))
+            (if (studio-debug-try-owned-top source debug-index) unit
+                (studio-debug-top-result source (studio-debug-step-form source debug-index))))
+        unit))
+
 (defn studio-debug-direct-step-with (action data)
     (let ((owner (studio-debug-current-direct)))
         (if (null? owner)
@@ -447,17 +529,24 @@
                     (studio-debug-direct-note (text+ "Direct call => " (at reply 1))))))))
 
 (defn studio-debug-direct-step-mode (action)
-    (studio-debug-direct-step-with action nil))
+    (if (null? (studio-debug-pending-top))
+        (studio-debug-direct-step-with action nil)
+        (studio-debug-owned-top-action action nil)))
 
 (defn studio-debug-direct-resume ()
     (let ((data (studio-debug-direct-point-inputs)))
-        (if (null? data) (studio-debug-direct-resume-plain)
-            (studio-debug-direct-step-with "resume-to" data))))
+        (if (null? (studio-debug-pending-top))
+            (if (null? data) (studio-debug-direct-resume-plain)
+                (studio-debug-direct-step-with "resume-to" data))
+            (studio-debug-owned-top-action "resume-to"
+                (if (null? data) (list studio-debug-origin nil) data)))))
 
 (defn studio-debug-direct-step ()
     (let ((data (studio-debug-direct-point-inputs)))
         (if (null? data) (studio-debug-direct-step-mode "step-body")
-            (studio-debug-direct-step-with "step-over-to" data))))
+            (if (null? (studio-debug-pending-top))
+                (studio-debug-direct-step-with "step-over-to" data)
+                (studio-debug-owned-top-action "step-over-to" data)))))
 
 (defn studio-debug-direct-event (event argument)
     (cond

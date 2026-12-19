@@ -4316,7 +4316,7 @@ fi
                     (arm64-require (not (= checked start-stage)) "Stock Debug parse failure changed")
                     (append (filter (fn (decl) (not (eq? (at decl 1) 'studio-debug-source-breakpoint-request)))
                                 (launch-runtime-debug-declarations))
-                        (list checked step-stage)
+                        (list checked '(defn debug-step () (studio-debug-top-step)))
                         (let ((navigation (launch-renderer-declarations studio '(debug-continue debug-break debug-watch)
                                                "Debug navigation")))
                             (let ((stock (car navigation)))
@@ -4325,7 +4325,13 @@ fi
                                                 '(if (member? (+ debug-index 1) debug-breaks) true
                                                     (studio-debug-source-pauses-here? debug-index)))))
                                     (arm64-require (not (= stock linked)) "Stock Debug breakpoint check changed")
-                                    (cons linked (cdr navigation)))))))))))
+                                    (let ((owned (launch-rewrite-exact linked
+                                                    '(do (debug-step) (debug-continue false))
+                                                    '(do (debug-step)
+                                                         (if (null? (studio-debug-pending-top))
+                                                             (debug-continue false) unit)))))
+                                        (arm64-require (not (= linked owned)) "Stock Debug continuation changed")
+                                        (cons owned (cdr navigation))))))))))))
 
 (defn launch-live-source-guard (forms)
     (append
