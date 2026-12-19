@@ -284,6 +284,19 @@
     (defn answer (x y) (sum-two (new sum-input x y)))
     (answer 19 23)))
 
+(defn class-module-raw-write-fixture ()
+  (let ((forms (class-module-write-policy-fixture)))
+    (with-at (with-at forms 2
+      '(defmethod sum-two ((receiver sum-input))
+         (if (= (raw-set-slot receiver 'y 60) 60)
+             (if (= (raw-slot receiver 'y) 60) 120 0)
+             0)))
+      3 '(register-slot-policy sum-input nil
+           (fn (object key previous next) (+ next 100))))))
+
+(defn emit-class-module-raw-write ()
+  (list true (arm64-class-module-assembly (class-module-raw-write-fixture))))
+
 (defn class-module-write-policy-checks ()
   (let ((forms (class-module-write-policy-fixture)))
     (let ((method (car (arm64-class-module-plan forms))))
@@ -302,6 +315,18 @@
         (list (list 'defmethod 'sum-two '((receiver sum-input))
                (list 'let '((x (raw-slot receiver 'x)) (y (raw-slot receiver 'y))) expression)))
         (cdr (cdr (cdr forms)))))))
+  (let ((forms (class-module-raw-write-fixture)))
+    (assert-equal
+      '(if (= (raw-set-slot receiver 'y 60) 60)
+             (if (= (raw-slot receiver 'y) 60) 120 0)
+             0)
+      (at (at (car (arm64-class-module-plan forms)) 3) 2))
+    (for/list ((expression '((raw-set-slot receiver 'missing 60)
+                             (raw-set-slot other 'y 60)
+                             (raw-set-slot receiver y 60)
+                             (raw-set-slot receiver 'y))))
+      (class-module-must-refuse
+        (with-at forms 2 (list 'defmethod 'sum-two '((receiver sum-input)) expression)))))
   (list true "PASS: replacement before policy; exactly one old read and store"))
 
 (defn emit-class-module-write-policy ()

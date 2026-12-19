@@ -21,6 +21,7 @@
 (defn class-editor-expectation (kind)
   (cond ((eq? kind "read") (list (class-module-read-policy-fixture) "\n142\n"))
         ((eq? kind "inherit") (list (class-module-inheritance-fixture) "\n39\n"))
+        ((eq? kind "raw-write") (list (class-module-raw-write-fixture) "\n120\n"))
         ((eq? kind "write") (list (class-module-nested-write-policy-fixture) "\n244\n"))
         ((eq? kind "dispatch") (list (class-module-compiled-dispatch-fixture) "\n100\n"))
         ((eq? kind "inherit-read") (list (class-module-inherited-read-fixture) "\n160\n"))

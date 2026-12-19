@@ -11,7 +11,7 @@
                         (if (arm64-control-syntax-name? name) false
                             (if (arm64-boxed-primitive-name? name) false
                                 (not (arm64-control-name-member? name
-                                    '(class new generic add-method raw-slot slot set-slot register-slot-policy instance? values error
+                                    '(class new generic add-method raw-slot raw-set-slot slot set-slot register-slot-policy instance? values error
                                       native-class-module-owner native-class-module-parent native-class-module-entry native-class-write-value native-class-dispatch-receiver)))))
                         false)
                     false)
@@ -175,6 +175,10 @@
                 (at (arm64-class-module-method-slot
                         (list (at key 1) form) receiver slots
                         (if (null? policy) nil (car policy))) 1)))
+        ((arm64-class-module-form? form 'raw-set-slot 4)
+            (arm64-require (not (null? policy)) "Raw slot write requires a sealed executable")
+            (list 'raw-set-slot receiver (arm64-class-module-slot-key form receiver slots)
+                (arm64-class-module-method-result (at form 3) locals receiver slots policy (+ depth 1))))
         ((arm64-class-module-form? form 'set-slot 4)
             (let ((writer (if (null? policy) nil (at policy 1))))
                 (arm64-require (not (null? writer)) "Closed slot write needs an inline write policy")
