@@ -9,6 +9,7 @@
         (set debug-active false)
         (set debug-paused false)
         (set studio-debug-origin nil)
+        (set studio-debug-removed-point nil)
         (set studio-debug-session nil)
         (if (null? direct) unit (funcall %studio-debug-direct-control direct "close" nil))
         nil))
@@ -262,23 +263,40 @@
 (defn studio-debug-source-pauses-here? (index)
     (studio-debug-source-breakpoint-hit? studio-debug-source-points studio-debug-origin index))
 
-; A current row was already verified by placement. Remove it using its
-; exact editor snapshot; stale rows still require ordinary placement checks.
-(defn studio-debug-remove-current-point (source line)
-    (let ((rows studio-debug-source-points) (found false))
-        (loop (if found false (cons? rows))
+(defn studio-debug-current-point? (row source line)
+    (if (studio-debug-source-point-key? row project active line)
+        (eq? (at row 2) source)
+        false))
+
+; A removed row can be restored without re-reading the exact same paused
+; source. The candidate is one-shot and is cleared when the frame retires.
+(defn studio-debug-toggle-verified-point (source line)
+    (let ((rows studio-debug-source-points) (found nil)
+          (removed studio-debug-removed-point)
+          (current (if debug-paused
+                       (studio-debug-source-current? studio-debug-origin) false)))
+        (set studio-debug-removed-point nil)
+        (loop (if (null? found) (cons? rows) false)
             (let ((row (car rows)))
-                (if (studio-debug-source-point-key? row project active line)
-                    (if (eq? (at row 2) source) (set found true) unit)
-                    unit))
+                (if (studio-debug-current-point? row source line)
+                    (set found row) unit))
             (set rows (cdr rows)))
-        (if found
+        (if (null? found)
+            (if (if current
+                    (if (null? removed) false
+                        (studio-debug-current-point? removed source line))
+                    false)
+                (if (< (length studio-debug-source-points) 64)
+                    (do (set studio-debug-source-points (cons removed studio-debug-source-points))
+                        'added)
+                    'full)
+                nil)
             (do (set studio-debug-source-points
                     (filter (fn (row)
                         (not (studio-debug-source-point-key? row project active line)))
                         studio-debug-source-points))
-                true)
-            false)))
+                (if current (set studio-debug-removed-point found) unit)
+                'removed))))
 
 (defn studio-debug-source-breakpoint-request (argument edited)
     (set build-action nil)
@@ -306,12 +324,13 @@
                                         (do (editor-record active buffer edited)
                                             (set buffer edited)
                                             (set observer-dirty true)))
-                                    (if (studio-debug-remove-current-point edited line)
-                                        'removed
-                                        (let ((parsed (studio-source-spans edited)))
-                                            (if (car parsed)
-                                                (studio-debug-place-source-breakpoint edited (at parsed 1) line)
-                                                'unverified))))))
+                                    (let ((toggled (studio-debug-toggle-verified-point edited line)))
+                                        (if (null? toggled)
+                                            (let ((parsed (studio-source-spans edited)))
+                                                (if (car parsed)
+                                                    (studio-debug-place-source-breakpoint edited (at parsed 1) line)
+                                                    'unverified))
+                                            toggled)))))
                           (else 'invalid))))
                  (else 'invalid))))
             (let ((note (cond

@@ -2092,6 +2092,52 @@ if [[ ${1:-} == --production-editor-console-render ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --verify-debug-breakpoint-restore ]]; then
+    (( $# == 2 )) || { echo "Usage: $0 --verify-debug-breakpoint-restore LAXIS_BOOTSTRAP" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    sed -n '/^(defn studio-debug-source-current? /,/^$/p; /^(defn studio-debug-source-point-key? /,/^$/p; /^(defn studio-debug-current-point? /,/^(defn studio-debug-source-breakpoint-request /{ /^(defn studio-debug-source-breakpoint-request /!p; }' \
+        "$root/android-runtime/studio_runtime_debug.lxs" > "$work/restore.lxs"
+    cat "$root/tests/studio-debug-breakpoint-restore-unit.lxs" >> "$work/restore.lxs"
+    "$bootstrap" call-task "$work/restore.lxs" check-restore
+    exit 0
+fi
+
+if [[ ${1:-} == --production-debug-breakpoint-remove-restore ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-debug-breakpoint-remove-restore QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    source='(def body-effects 0)
+(defn child (amount) :i64
+  (set body-effects (+ body-effects 1))
+  (set body-effects (+ body-effects 1))
+  (+ amount 1))
+(child 41)
+123'
+    timeout 90 "$qemu" "$cli" studio-request "$work" \
+        debug-source-breakpoint $'3\nsrc/main.lxs' "$source" debug-start '' "$source" \
+        debug-step '' "$source" debug-step '' "$source" debug-step '' "$source" \
+        debug-source-breakpoint $'4\nsrc/main.lxs' "$source" debug-step '' "$source" \
+        debug-source-breakpoint $'4\nsrc/main.lxs' "$source" \
+        debug-source-breakpoint $'4\nsrc/main.lxs' "$source" debug-continue '' "$source" \
+        debug-watch body-effects "$source" > "$work/replies.lxd"
+    [[ $(wc -l < "$work/replies.lxd") == 11 ]]
+    sed -n '5p' "$work/replies.lxd" | grep -Fq 'Next: 3 / 4'
+    sed -n '5p' "$work/replies.lxd" | grep -Fq 'Paused at source breakpoint.'
+    sed -n '7p' "$work/replies.lxd" | grep -Fq 'Next: 3 / 4'
+    sed -n '7p' "$work/replies.lxd" | grep -Fq 'Paused at source breakpoint.\u000aPaused at source breakpoint.'
+    sed -n "10p" "$work/replies.lxd" | grep -Fq 'Next: 4 / 4'
+    sed -n "10p" "$work/replies.lxd" | grep -Fq '=> 42'
+    sed -n "11p" "$work/replies.lxd" | grep -Fq 'body-effects = 2'
+    before=$(sed -n '7p' "$work/replies.lxd" | grep -o 'Paused at source breakpoint' | wc -l)
+    after=$(sed -n '10p' "$work/replies.lxd" | grep -o 'Paused at source breakpoint' | wc -l)
+    [[ $before == 2 && $after == "$before" ]]
+    echo 'PASS: restoring an already hit child breakpoint continues once'
+    exit 0
+fi
+
 if [[ ${1:-} == --production-debug-live-breakpoints || ${1:-} == --production-debug-editor-navigation ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-debug-live-breakpoints QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")

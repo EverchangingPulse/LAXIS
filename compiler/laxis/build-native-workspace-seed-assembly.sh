@@ -5088,7 +5088,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                                       (def studio-console-runtime-roots nil)
                                       (def studio-project-switch-cache nil)) nil)
                         (if production? '((def studio-console-session nil) (def studio-debug-session nil) (def studio-debug-origin nil)
-                                          (def studio-debug-source-points nil)
+                                          (def studio-debug-source-points nil) (def studio-debug-removed-point nil)
                                           (def studio-test-explorer-generation 0) (def studio-test-explorer-snapshot nil)) nil)
                         (if (launch-project-linked-build?)
                             '((def studio-linked-build-options nil) (def studio-linked-build-cache-root nil)
