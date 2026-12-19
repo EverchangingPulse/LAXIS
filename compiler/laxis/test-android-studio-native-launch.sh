@@ -1596,6 +1596,21 @@ if [[ ${1:-} == --production-debug-source-breakpoints ]]; then
     sed -n '3p' "$work/already-paused/replies.lxd" | grep -Fq 'Paused before form #2'
     sed -n '6p' "$work/already-paused/replies.lxd" | grep -Fq '=> 42'
     sed -n '7p' "$work/already-paused/replies.lxd" | grep -Fq '"4:B"'
+    # When two forms start on the same line, the marker belongs to the first.
+    mkdir -- "$work/same-line"
+    same_line=$'(def left 0)\n(def right 0)\n(do (set left (+ left 1)) 17) (do (set right (+ right 1)) 29)\n(+ (* left 10) right)'
+    timeout 90 "$qemu" "$cli" studio-request "$work/same-line" \
+        debug-source-breakpoint $'3\nsrc/main.lxs' "$same_line" \
+        debug-start '' "$same_line" debug-continue '' "$same_line" \
+        debug-watch left "$same_line" debug-watch right "$same_line" \
+        debug-continue '' "$same_line" > "$work/same-line/replies.lxd"
+    [[ $(wc -l < "$work/same-line/replies.lxd") == 6 ]]
+    sed -n '3p' "$work/same-line/replies.lxd" | grep -Fq 'Paused before form #3'
+    sed -n '5p' "$work/same-line/replies.lxd" | grep -Fq 'left = 0'
+    sed -n '5p' "$work/same-line/replies.lxd" | grep -Fq 'right = 0'
+    sed -n '6p' "$work/same-line/replies.lxd" | grep -Fq '=> 11'
+    sed -n '6p' "$work/same-line/replies.lxd" | grep -Fq 'left = 1'
+    sed -n '6p' "$work/same-line/replies.lxd" | grep -Fq 'right = 1'
     echo 'PASS: stock Editor places an exact top-level breakpoint before Start and adds/removes while paused'
     exit 0
 fi
