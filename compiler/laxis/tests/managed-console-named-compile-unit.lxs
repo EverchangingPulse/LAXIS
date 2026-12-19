@@ -62,10 +62,18 @@
                     (car (studio-managed-console-compile-named-binary source))))))
     (list true "PASS: named ARM64 verification admits exact bytes and arity only"))
 
-(defn emit-managed-console-named-leaf (unused)
-    (let ((source "(defn combine ((left :i64) (right :i64)) :i64 (- left right))"))
-        (let ((compiled (studio-managed-console-compile-named-binary source))
-              (program (arm64-compile-scoped-body '((- left right)) '(left right))))
-            (assert-equal (list (arm64-artifact source program true) 2) compiled)
-            (list true (text+ ".text\n.global named_probe\nnamed_probe:\n"
-                (apply text+ (map (fn (word) (text+ ".long " word "\n")) (car program))))))))
+(defn verify-managed-console-named-shapes (unused)
+    (let ((entries nil))
+        (for/list ((op '(+ - *)))
+            (for/list ((slots '((left left x x) (left right x y)
+                                (right left y x) (right right y y))))
+                (let ((a (arm64-compile-scoped-body
+                            (list (list op (car slots) (at slots 1))) '(left right)))
+                      (b (arm64-compile-scoped-body
+                            (list (list op (at slots 2) (at slots 3))) '(x y))))
+                    (assert-equal a b)
+                    (assert-equal '(2 6 5 0) (cdr a))
+                    (assert-equal nil (filter (fn (words) (= (car a) words)) entries))
+                    (set entries (cons (car a) entries)))))
+        (assert-equal 12 (length entries)))
+    (list true "PASS: twelve exact named ARM64 shapes preserve slots and ignore parameter spelling"))

@@ -1,0 +1,23 @@
+; Candidate-independent, immutable copies of the admitted named binary shapes.
+; No executable input or dispatch authorization enters this generator.
+(defn managed-console-named-fixed-entry (tag operator left right)
+    (let ((form (list operator (if (= left 0) 'left 'right)
+                               (if (= right 0) 'left 'right))))
+        (let ((program (arm64-compile-scoped-body (list form) '(left right))))
+            (arm64-require (= (cdr program) '(2 6 5 0)) "Unexpected named Managed Frame layout")
+            (let ((label (text+ "laxis_managed_named_code_" tag "_" left "_" right))
+                  (words (car program)))
+                (let ((body (apply text+ (map (fn (word) (text+ ".long " word "\n")) words))))
+                    (text+ ".text\n.p2align 2\n.global " label "\n.hidden " label "\n"
+                           label ":\n" body
+                           ".pushsection .rodata\n.p2align 2\n.global " label "_mirror\n.hidden "
+                           label "_mirror\n" label "_mirror:\n" body ".popsection\n"))))))
+
+(defn emit-managed-console-named-fixed-entries (unused)
+    (list true
+        (apply text+
+            (for/list ((operator '((1 +) (2 -) (3 *))))
+                (apply text+
+                    (for/list ((pair '((0 0) (0 1) (1 0) (1 1))))
+                        (managed-console-named-fixed-entry (car operator) (at operator 1)
+                            (car pair) (at pair 1))))))))

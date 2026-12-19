@@ -50,7 +50,7 @@
     (list true (text+
         (arm64-standalone-reader-unit
             (read (text+ "(" (read-text-file fixture) ")"))
-            '((native_buffer_capability 0 "") (named_fixture_enter 2 "named_probe")))
+            '((native_buffer_capability 0 "") (named_fixture_enter 2 "laxis_managed_named_code_2_0_1")))
         ".text\n.global _start\n_start:\n"
         "    sub sp,sp,#32\n    mov x0,sp\n    adrp x1, named_test_thunks\n"
         "    add x1,x1,:lo12:named_test_thunks\n    bl laxis_reader_named_fixture_test\n"

@@ -1068,10 +1068,12 @@ if [[ ${1:-} == --verify-managed-console-named-unit ]]; then
         cat -- "$root/integrated/artifact-writer.lxs" \
             "$root/integrated/managed/arm64-aot-owned-catalog.lxs" \
             "$root/integrated/managed/arm64-studio-managed-console-named-compile.lxs" \
+            "$root/integrated/managed/arm64-studio-managed-console-named-replay.lxs" \
             "$root/tests/managed-console-named-compile-unit.lxs"
     } > "$work/compiler.lxs"
     "$bootstrap" call-task "$work/compiler.lxs" verify-managed-console-named-compile ""
     "$bootstrap" call-task "$work/compiler.lxs" verify-managed-console-named-image ""
+    "$bootstrap" call-task "$work/compiler.lxs" verify-managed-console-named-shapes ""
     if (( $# == 4 )); then
         llvm=$(realpath -- "$3")
         qemu=$(realpath -- "$4")
@@ -1082,7 +1084,7 @@ if [[ ${1:-} == --verify-managed-console-named-unit ]]; then
             done
             cat -- "$root/tests/native-managed-console-verify-emitter.lxs"
         } > "$work/frame-compiler.lxs"
-        "$bootstrap" call-task "$work/compiler.lxs" emit-managed-console-named-leaf "" > "$work/leaf.lxd"
+        "$bootstrap" call-task "$work/compiler.lxs" emit-managed-console-named-fixed-entries "" > "$work/leaf.lxd"
         "$bootstrap" call-task "$work/frame-compiler.lxs" emit-managed-console-named-frame-unit \
             "$root/tests/managed-console-named-frame-unit.lxs" > "$work/frame.lxd"
         "$llvm/aarch64-linux-android26-clang" -nostdlib -static -Wl,--no-undefined,-e,_start,-z,max-page-size=16384 \
