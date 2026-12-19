@@ -287,7 +287,7 @@
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
 (defn emit-class-module-runner (expected)
-  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143")))
+  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258")))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"
@@ -439,6 +439,19 @@
 
 (defn emit-class-module-nested-write-policy ()
   (list true (arm64-class-module-assembly (class-module-nested-write-policy-fixture))))
+
+(defn class-module-conditional-write-policy-fixture ()
+  (with-at (class-module-nested-write-policy-fixture) 3
+    '(register-slot-policy sum-input nil
+       (fn (object key old desired)
+         (if (= old 19) (+ old desired) (+ 7 (+ old desired)))))))
+
+; Inner write sees 19 and stores 61; outer write sees 61 and stores 129.
+; The expression adds the outer write result to the raw stored value.
+(defn emit-class-module-conditional-write-policy ()
+  (let ((forms (class-module-conditional-write-policy-fixture)))
+    (arm64-restart-canonical-image (arm64-class-module-owned-listing forms))
+    (list true (arm64-class-module-assembly forms))))
 
 (defn class-module-write-policy-imports ()
   (let ((listing (arm64-class-module-owned-listing (class-module-write-policy-fixture))))

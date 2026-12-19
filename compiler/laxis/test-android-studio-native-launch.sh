@@ -166,6 +166,7 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
     elif [[ $1 == --compiled-class-write-policy ]]; then
         "$bootstrap" call-task "$work/compiler.lxs" class-module-write-policy-imports
         class_run emit-class-module-nested-write-policy 244
+        class_run emit-class-module-conditional-write-policy 258
         class_run emit-class-module-raw-write 120
     elif [[ $1 == --compiled-class-dispatch ]]; then
         class_run emit-class-module-reverse-paired-dispatch 100
@@ -187,7 +188,7 @@ if [[ ${1:-} == --stock-class-editor-run ]]; then
         "$root/tests/native-named-project-workspace-unit.lxs" \
         "$root/tests/native-condition-editor-run.lxs" "$root/tests/closed-class-module.lxs" \
         "$root/tests/native-class-editor-run.lxs" > "$work/verify.lxs"
-    for variant in read lexical-let lexical-set inclusive-comparison conditional-policy inherit write raw-write dispatch inherit-read inherit-write clear-policy default-slot sequence invalid-sequence dynamic duplicate; do
+    for variant in read lexical-let lexical-set inclusive-comparison conditional-policy conditional-write-policy inherit write raw-write dispatch inherit-read inherit-write clear-policy default-slot sequence invalid-sequence dynamic duplicate; do
         source=$("$bootstrap" call-task "$work/verify.lxs" class-editor-source "$variant")
         mkdir -- "$work/$variant"
         requests=(run-mode '' "$source")

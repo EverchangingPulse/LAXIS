@@ -22,6 +22,7 @@
   (cond ((eq? kind "read") (list (class-module-read-policy-fixture) "\n142\n"))
         ((eq? kind "lexical-let") (list (class-module-lexical-let-fixture) "\n138\n"))
         ((eq? kind "lexical-set") (list (class-module-lexical-set-fixture) "\n242\n"))
+        ((eq? kind "conditional-write-policy") (list (class-module-conditional-write-policy-fixture) "\n258\n"))
         ((eq? kind "conditional-policy") (list (class-module-conditional-result-fixture) "\n142\n"))
         ((eq? kind "inclusive-comparison") (list (class-module-inclusive-comparison-fixture) "\n143\n"))
         ((eq? kind "inherit") (list (class-module-inheritance-fixture) "\n39\n"))
