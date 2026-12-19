@@ -1671,6 +1671,29 @@ if [[ ${1:-} == --production-debug-body-breakpoints || ${1:-} == --production-de
     sed -n '10p' "$work/replies.lxd" | grep -Fq 'effect = Unavailable in this frame'
     sed -n '12p' "$work/replies.lxd" | grep -Fq 'Direct call => 42'
     sed -n '12p' "$work/replies.lxd" | grep -Fq 'effect = 2'
+    if [[ $1 == --production-debug-body-preplacement ]]; then
+        mkdir -- "$work/step-over-operand"
+        operand_source='(def operand-count 0)
+(def body-count 0)
+(defn child (value) :i64
+  (set body-count (+ body-count 1))
+  (+ (* body-count 100) (+ (* operand-count 10) value)))
+(defn outer () :i64
+  (child (do (set operand-count (+ operand-count 1)) operand-count)))'
+        timeout 90 "$qemu" "$cli" studio-request "$work/step-over-operand" \
+            debug-source-breakpoint $'4\nsrc/main.lxs' "$operand_source" \
+            debug-start '' "$operand_source" \
+            debug-step '' "$operand_source" debug-step '' "$operand_source" \
+            debug-step '' "$operand_source" debug-step '' "$operand_source" \
+            debug-enter-call '(outer ())' "$operand_source" \
+            debug-step '' "$operand_source" debug-watch value "$operand_source" \
+            debug-continue '' "$operand_source" > "$work/step-over-operand/replies.lxd"
+        [[ $(wc -l < "$work/step-over-operand/replies.lxd") == 10 ]]
+        sed -n '8p' "$work/step-over-operand/replies.lxd" | grep -Fq 'Paused at source breakpoint.'
+        sed -n '9p' "$work/step-over-operand/replies.lxd" | grep -Fq 'value = 1'
+        # Hundreds count body effects, tens count operand effects, units are the passed argument.
+        sed -n '10p' "$work/step-over-operand/replies.lxd" | grep -Fq 'Direct call → 111'
+    fi
     echo "PASS: $1 stops inside a direct call without replay"
     exit 0
 fi
