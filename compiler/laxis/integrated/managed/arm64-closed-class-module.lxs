@@ -173,6 +173,14 @@
                                 locals receiver slots policy reserved (+ depth 1)))) bindings)
                         (arm64-class-module-method-result (at form 2)
                             (append names locals) receiver slots policy reserved (+ depth 1))))))
+        ((arm64-class-module-form? form 'set 3)
+            (arm64-require (not (null? policy)) "Lexical closed method assignment requires a sealed executable")
+            (let ((name (at form 1)))
+                (arm64-require (arm64-control-name-member? name locals)
+                    "Closed method assignment needs a declared lexical local")
+                (list 'set name
+                    (arm64-class-module-method-result (at form 2)
+                        locals receiver slots policy reserved (+ depth 1)))))
         ((arm64-class-module-form? form 'if 4)
             (arm64-require (not (null? policy)) "Conditional closed method requires a sealed executable")
             (list 'if
