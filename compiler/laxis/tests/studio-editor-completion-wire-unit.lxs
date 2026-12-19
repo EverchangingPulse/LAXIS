@@ -1,0 +1,64 @@
+; The render-only context owns source handles. The writer must preserve
+; names without allocating model cells.
+(defn completion_wire_accent ((out :i64)) :i64
+    (if (wire_put out 195) -1 (wire_put out 169)))
+
+(defn completion_wire_text ((arena :i64) (input :i64) (scratch :i64) (which :i64)) :i64
+    (if (= (completion_wire_init input scratch 128) 0)
+        (let ((status (if (= which 0) (wire_ascii input "builtin")
+                        (if (= which 1)
+                            (wire_ascii input "(defn alpha () 1)\n(defn shared () 2)\n(defn unfinished")
+                            (if (wire_ascii input "(defn shared () 3)\n(defn caf") -1
+                                (if (completion_wire_accent input) -1 (wire_ascii input " () 4)")))))))
+            (if (= status 0)
+                (completion_text arena scratch (word_buffer_get input 2 3))
+                -1))
+        -1))
+
+(defn completion_wire_exact ((wire :i64) (out :i64) (input :i64) (scratch :i64)) :i64
+    (if (= (completion_wire_init input scratch 128) 0)
+        (if (= (if (wire_ascii input "[\"builtin\",\"alpha\",\"shared\",\"shared\",\"caf") -1
+                (if (completion_wire_accent input) -1 (wire_ascii input "\"]"))) 0)
+            (let ((expected (word_buffer_get input 2 3)))
+                (if (= expected (word_buffer_get out 2 3))
+                    (= (completion_memcmp wire scratch expected) 0) 0))
+            0)
+        0))
+
+(defn completion_wire_refuse_bad_source ((arena :i64) (context :i64) (out :i64) (handle :i64)) :i64
+    (let ((invalid (arena_cons arena 0 0)))
+        (if (if (< 0 invalid) (= (word_buffer_set context 5 9 invalid) 0) 0)
+            (if (< (completion_encode arena context handle out) 0) 0 10)
+            9)))
+
+(defn completion_wire_check ((arena :i64) (context :i64) (out :i64) (wire :i64)) :i64
+    (let ((scratch (static_word_buffer 16)) (input (static_word_buffer 3)))
+        (let ((builtin (completion_wire_text arena input scratch 0))
+              (first (completion_wire_text arena input scratch 1))
+              (second (completion_wire_text arena input scratch 2)))
+            (if (if (< 0 builtin) (if (< 0 first) (< 0 second) 0) 0)
+                (let ((builtins (arena_cons arena builtin 0)) (tail (arena_cons arena second 0)))
+                    (let ((all (arena_cons arena first tail)) (handle 17))
+                        (let ((a (word_buffer_set context 3 9 handle))
+                              (b (word_buffer_set context 4 9 builtins))
+                              (c (word_buffer_set context 5 9 all))
+                              (used (word_buffer_get arena 0 4)))
+                            (if (if (= (+ (+ a b) c) 0) (< 0 all) 0)
+                                (if (< (completion_encode arena context (+ handle 1) out) 0)
+                                    (if (= (completion_encode arena context handle out) 0)
+                                        (if (if (= used (word_buffer_get arena 0 4))
+                                                (completion_wire_exact wire out input scratch) 0)
+                                            (completion_wire_refuse_bad_source arena context out handle) 8)
+                                        7)
+                                    6)
+                                5))))
+                4))))
+
+(defn completion_wire_main () :i64
+    (let ((arena (static_word_buffer 1024)) (context (static_word_buffer 9))
+          (out (static_word_buffer 3)) (wire (static_word_buffer 128)))
+        (let ((a (completion_init arena 8192 32 4096))
+              (b (completion_wire_init out wire 1024)))
+            (if (= (+ a b) 0)
+                (completion_wire_check arena context out wire)
+                3))))

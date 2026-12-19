@@ -2,6 +2,44 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
+if [[ ${1:-} == --editor-completion-wire ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --editor-completion-wire LAXIS_BOOTSTRAP NDK_LLVM_BIN QEMU STUDIO_ARCHIVE_DIR" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4"); build=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    managed="$root/integrated/managed"
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+             closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat <<'LXS'
+(defn emit-completion-wire-test (source)
+    (list true (text+ (arm64-standalone-reader-unit (read source)
+        '((native_buffer_capability 0 "")
+          (completion_init 4 "laxis_app_arena_init")
+          (completion_text 3 "laxis_arena_text")
+          (completion_encode 4 "laxis_reader_completion_render_marker")
+          (completion_wire_init 3 "laxis_studio_wire_init")
+          (completion_memcmp 3 "memcmp")))
+        "\n.text\n.global main\n.set main,laxis_reader_completion_wire_main\n")))
+LXS
+    } > "$work/compiler.lxs"
+    "$bootstrap" call-task "$work/compiler.lxs" emit-completion-wire-test \
+        "($(cat "$root/tests/studio-editor-completion-wire-unit.lxs"))" > "$work/probe.lxd"
+    bash "$root/build-studio-request-json-assembly.sh" "$bootstrap" "$work/reply.S"
+    bash "$root/build-studio-source-reader-assembly.sh" "$bootstrap" "$work/source-reader.S"
+    (cd "$build"
+        "$llvm/aarch64-linux-android26-clang" -static \
+            -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384 \
+            -Wl,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64,--wrap=laxis_studio_launch_services \
+            -x assembler "$work/probe.lxd" -x none "$root/standalone-proof/bionic-test-tls.S" "$work/reply.S" "$work/source-reader.S" \
+            -Wl,--start-group liblaxis_*.a -Wl,--end-group -lz -lm -o "$work/probe.lxc")
+    timeout 30 "$qemu" "$work/probe.lxc"
+    echo 'PASS: completion wire preserves ordered text and duplicates without allocating model cells; non-text items refused'
+    exit 0
+fi
 if [[ ${1:-} == --standalone-export-freshness ]]; then
     (( $# == 2 )) || { echo "Usage: $0 --standalone-export-freshness LAXIS_BOOTSTRAP" >&2; exit 2; }
     bootstrap=$(realpath -- "$2")
@@ -1630,7 +1668,24 @@ if [[ ${1:-} == --production-live-reload-refusal ]]; then
     exit 0
 fi
 
-if [[ ${1:-} == --production-debug-live-breakpoints ]]; then
+if [[ ${1:-} == --production-editor-console-render ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-editor-console-render QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    source=$'; é\r\n(def n 41)\n\n(+ n 1)'
+    timeout 90 "$qemu" "$cli" studio-request "$work" \
+        adaptive-editor '' "$source" panel Console '' \
+        eval '(do (print 17) 29)' '' eval '(* 6 7)' '' > "$work/replies.lxd"
+    [[ $(wc -l < "$work/replies.lxd") == 4 ]]
+    sed -n '1p' "$work/replies.lxd" | grep -Fq '["editor",'
+    sed -n '1p' "$work/replies.lxd" | grep -Fq '["device-capabilities","device-call","def","defn","fn"'
+    sed -n '4p' "$work/replies.lxd" | grep -Fq '> (do (print 17) 29)\u000a17\u000a29\u000a\u000a> (* 6 7)\u000a42\u000a'
+    echo 'PASS: Editor completions and the subsequent Console transcript share one Studio owner'
+    exit 0
+fi
+
+if [[ ${1:-} == --production-debug-live-breakpoints || ${1:-} == --production-debug-editor-navigation ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-debug-live-breakpoints QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
     work=$(mktemp -d)
@@ -1642,20 +1697,29 @@ if [[ ${1:-} == --production-debug-live-breakpoints ]]; then
   (+ amount 1))
 (child 41)
 123'
+    navigation=()
+    if [[ $1 == --production-debug-editor-navigation ]]; then
+        navigation=(adaptive-editor '' "$source" show-debug '' "$source")
+    fi
+    extra=$(("${#navigation[@]}" / 3))
     timeout 90 "$qemu" "$cli" studio-request "$work" \
         debug-source-breakpoint $'3\nsrc/main.lxs' "$source" debug-start '' "$source" \
         debug-step '' "$source" debug-step '' "$source" debug-step '' "$source" \
         debug-source-breakpoint $'4\nsrc/main.lxs' "$source" debug-step '' "$source" \
-        debug-source-breakpoint $'4\nsrc/main.lxs' "$source" debug-continue '' "$source" \
+        "${navigation[@]}" debug-source-breakpoint $'4\nsrc/main.lxs' "$source" debug-continue '' "$source" \
         debug-watch body-effects "$source" > "$work/replies.lxd"
-    [[ $(wc -l < "$work/replies.lxd") == 10 ]]
+    [[ $(wc -l < "$work/replies.lxd") == $((10 + extra)) ]]
     sed -n '5p' "$work/replies.lxd" | grep -Fq 'Next: 3 / 4'
     sed -n '5p' "$work/replies.lxd" | grep -Fq 'Paused at source breakpoint.'
     sed -n '7p' "$work/replies.lxd" | grep -Fq 'Next: 3 / 4'
     sed -n '7p' "$work/replies.lxd" | grep -Fq 'Paused at source breakpoint.\u000aPaused at source breakpoint.'
-    sed -n '9p' "$work/replies.lxd" | grep -Fq 'Next: 4 / 4'
-    sed -n '9p' "$work/replies.lxd" | grep -Fq '=> 42'
-    sed -n '10p' "$work/replies.lxd" | grep -Fq 'body-effects = 2'
+    sed -n "$((9 + extra))p" "$work/replies.lxd" | grep -Fq 'Next: 4 / 4'
+    sed -n "$((9 + extra))p" "$work/replies.lxd" | grep -Fq '=> 42'
+    sed -n "$((10 + extra))p" "$work/replies.lxd" | grep -Fq 'body-effects = 2'
+    if (( extra )); then
+        sed -n '8p' "$work/replies.lxd" | grep -Fq '["device-capabilities","device-call","def","defn","fn"'
+        sed -n '8p' "$work/replies.lxd" | grep -Fq '"parallel-filter","curry2","uncurry2"'
+    fi
     echo 'PASS: adding and removing body breakpoints on the paused ordinary Studio call preserves effects'
     exit 0
 fi

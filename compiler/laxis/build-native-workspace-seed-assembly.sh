@@ -4378,7 +4378,18 @@ fi
                                     (studio-debug-editor-markers "") "" (project-symbols)))))
                         (arm64-require (not (= decorated editor)) "Stock Git editor marker seam changed")
                         (arm64-require (not (= fallback decorated)) "Stock plain editor marker seam changed")
-                        (list (car annotations) (at annotations 1) fallback)))))
+                        (let ((wire (launch-rewrite-exact fallback
+                                        '(project-symbols) '(studio-editor-completions))))
+                            (arm64-require (not (= wire fallback)) "Stock Editor symbols seam changed")
+                            ; Ordinary native helpers only see earlier entries.
+                            (list
+                                '(defn studio-editor-completion-sources (files)
+                                    (if (null? files) nil
+                                        (cons (host-read (car files)) (studio-editor-completion-sources (cdr files)))))
+                                '(defn studio-editor-completions ()
+                                    (studio-render-completion-marker builtins
+                                        (studio-editor-completion-sources (project-files))))
+                                (car annotations) (at annotations 1) wire))))))
         (launch-renderer-declarations forms '(chat-text) "production chat status")
         (list (launch-rewrite-exact (launch-scalar-definition forms 'debug-report)
                     '(host-debug-watch w) '(studio-debug-watch-value w)))

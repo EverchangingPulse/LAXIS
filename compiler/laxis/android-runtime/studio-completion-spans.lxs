@@ -1,0 +1,41 @@
+; Both boxed completion names and render spans use the same declaration
+; rule after the caller scanned the whole top-level form.
+(defn ss_name_start ((arena :i64) (source :i64) (begin :i64)) :i64
+    (if (ss_open (native_text_byte arena source begin))
+        (let ((head (ss_skip arena source (+ begin 1))))
+            (if (ss_declaration arena source head)
+                (let ((second (ss_second arena source (ss_atom_end arena source head))))
+                    (if (< second 0) -1
+                        (let ((end (ss_atom_end arena source second)))
+                            (if (if (ss_symbol arena source second end)
+                                    (ss_proper_tail arena source end 1) 0)
+                                second -1))))
+                -1))
+        -1))
+
+; The three-word result holds the next cursor and half-open byte span.
+; Return 0 for EOF or incomplete source; leave the result untouched.
+(defn ss_next_span ((arena :i64) (source :i64) (pos :i64) (length :i64) (row :i64)) :i64
+    (if (= pos length) 0
+        (let ((begin (ss_skip arena source pos)))
+            (let ((next (ss_form arena source begin 0)))
+                (if (< next 0) 0
+                    (if (if (< pos next) (= (< length next) 0) 0)
+                        (let ((start (ss_name_start arena source begin)))
+                            (if (< start 0) (ss_next_span arena source next length row)
+                                (let ((end (ss_atom_end arena source start)))
+                                    (if (if (< start end) (= (< next end) 0) 0)
+                                        (let ((cursor (word_buffer_set row 0 3 next))
+                                              (first (word_buffer_set row 1 3 start))
+                                              (past (word_buffer_set row 2 3 end)))
+                                            (if (if (= cursor 0) (if (= first 0) (= past 0) 0) 0) 1 -53))
+                                        -53))))
+                        -53))))))
+
+(defn native_studio_completion_next ((arena :i64) (source :i64) (pos :i64) (row :i64)) :i64
+    (if (if (< -1 pos) (word_buffer_valid row 3) 0)
+        (let ((length (native_text_size arena source)))
+            (if (< length 0) length
+                (if (if (< 8388608 length) 1 (< length pos)) -53
+                    (ss_next_span arena source pos length row))))
+        -52))

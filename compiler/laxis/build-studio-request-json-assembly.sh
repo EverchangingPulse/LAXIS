@@ -337,6 +337,7 @@ cd "$work"
           (transcript_wire_bind 5 "laxis_reader_transcript_wire_bind")
           (transcript_wire_rewind 2 "laxis_reader_transcript_wire_rewind")
           (transcript_wire_matches 5 "laxis_reader_transcript_wire_matches")
+          (completion_next 4 "laxis_reader_native_studio_completion_next")
           (transcript_model_box 3 "laxis_arena_text")
           (transcript_model_load 1 "laxis_render_transcript_load")
           (text_writer_load 1 "laxis_render_transcript_load")

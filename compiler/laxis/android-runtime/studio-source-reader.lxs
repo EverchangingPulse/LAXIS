@@ -339,26 +339,14 @@
                             (ss_second arena source (+ tail 1)) -1))
                     begin)))))
 
-; Scan each top-level form before publishing any name from it. Prepending
-; into the arena and reversing once preserves source order and duplicates.
-; Studio can instead append straight into its unshared completion array.
 (defn ss_maybe_add ((env :i64) (arena :i64) (source :i64) (begin :i64) (out :i64) (sink :i64)) :i64
-    (if (ss_open (native_text_byte arena source begin))
-        (let ((head (ss_skip arena source (+ begin 1))))
-            (if (ss_declaration arena source head)
-                (let ((second (ss_second arena source (ss_atom_end arena source head))))
-                    (if (< second 0) out
-                        (let ((end (ss_atom_end arena source second)))
-                            (if (if (ss_symbol arena source second end)
-                                    (ss_proper_tail arena source end 1) 0)
-                                (let ((name (native_text_copy_slice env source second end)))
-                                    (if (< name 0) name
-                                        (if (= sink 0) (native_pair env name out)
-                                            (let ((added (native_array_list_add env sink name)))
-                                                (if (< added 0) added out)))))
-                                out))))
-                out))
-        out))
+    (let ((start (ss_name_start arena source begin)))
+        (if (< start 0) out
+            (let ((name (native_text_copy_slice env source start (ss_atom_end arena source start))))
+                (if (< name 0) name
+                    (if (= sink 0) (native_pair env name out)
+                        (let ((added (native_array_list_add env sink name)))
+                            (if (< added 0) added out))))))))
 
 (defn ss_names ((env :i64) (arena :i64) (source :i64) (pos :i64) (out :i64) (sink :i64)) :i64
     (let ((begin (ss_skip arena source pos)))

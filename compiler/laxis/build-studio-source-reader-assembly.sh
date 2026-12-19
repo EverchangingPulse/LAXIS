@@ -1070,6 +1070,20 @@ cd "$work"
           (native_layout_identity 5 "laxis_reader_native_identity_equal")
           (native_box_bool 2 "laxis_reader_scalar_cache_bool")))))
 
+(defn emit-completion-spans (src)
+    (list true (arm64-standalone-reader-unit (read src)
+        '((native_buffer_capability 0 "")
+          (native_text_byte 3 "laxis_native_text_byte")
+          (native_text_size 2 "laxis_native_text_size")
+          (ss_skip 3 "laxis_reader_ss_skip")
+          (ss_open 1 "laxis_reader_ss_open")
+          (ss_declaration 3 "laxis_reader_ss_declaration")
+          (ss_second 3 "laxis_reader_ss_second")
+          (ss_atom_end 3 "laxis_reader_ss_atom_end")
+          (ss_symbol 4 "laxis_reader_ss_symbol")
+          (ss_proper_tail 4 "laxis_reader_ss_proper_tail")
+          (ss_form 4 "laxis_reader_ss_form")))))
+
 (defn emit (src memory)
     (list true (text+
         (emit-guest-reader-descriptor "phase" -2)
@@ -1137,6 +1151,7 @@ cd "$work"
           (native_utf8_valid_tail 4 "laxis_reader_native_utf8_valid_tail")
           (native_utf8_scalar 5 "laxis_reader_native_utf8_scalar")
           (native_array_list_add 3 "laxis_reader_array_list_add_value")
+          (ss_name_start 3 "laxis_reader_ss_name_start")
           (native_reverse_tail 4 "laxis_reader_native_reverse_tail"))))))
 LXS
     cat "$root/integrated/managed/arm64-studio-scalar-owner-emitter.lxs"
@@ -1477,6 +1492,8 @@ else
     "$bootstrap" call-task "$work/compiler.lxs" emit "($(cat "$root/android-runtime/studio-source-reader.lxs" "$root/android-runtime/studio-memory-policy.lxs" "$root/../../lib/laxon-strings.lxs" "$root/../../lib/laxon-numbers.lxs")
 )" "($(cat "$root/android-runtime/studio-memory-owner.lxs")
 )" > generated.S
+    "$bootstrap" call-task "$work/compiler.lxs" emit-completion-spans "($(cat "$root/android-runtime/studio-completion-spans.lxs")
+)" >> generated.S
     "$bootstrap" call-task "$work/compiler.lxs" emit-native-decimal-reader "($(cat "$root/android-runtime/native-decimal-reader.lxs")
 )" >> generated.S
     "$bootstrap" call-task "$work/compiler.lxs" emit-layout-adaptive-count "($(cat "$root/android-runtime/studio-layout-adaptive-count.lxs")

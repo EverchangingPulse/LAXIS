@@ -11,7 +11,9 @@
 (defn studio_render_arena_offset () :i64 (+ (studio_render_rows_offset) 262144))
 (defn studio_render_arena_bytes () :i64 (+ (+ 32 524288) 1048576))
 (defn studio_render_transcript_offset () :i64 (+ (studio_render_arena_offset) (studio_render_arena_bytes)))
-(defn studio_render_scope_bytes () :i64 (+ (studio_render_transcript_offset) 24))
+; Preserve the three transcript lease words, then retain the editor marker,
+; the two ordered lists, and one three-word scanner cursor.
+(defn studio_render_scope_bytes () :i64 (+ (studio_render_transcript_offset) 72))
 (defn studio_render_transcript_context ((copy :i64)) :i64 (+ copy (studio_render_transcript_offset)))
 
 (defn studio_render_seed_transcript ((owner :i64) (copy :i64)) :i64
@@ -106,6 +108,29 @@
     (let ((status (render_munmap copy (studio_render_scope_bytes))))
         (if (< status 0) -53 result)))
 
+(defn studio_render_completion_marker ((env :i64) (builtins :i64) (sources :i64)) :i64
+    (let ((words (studio_render_env_words))
+          (shadow (+ env (studio_render_arena_offset))))
+        (if (if (word_buffer_valid env words)
+                (if (= (word_buffer_get env 0 words) shadow)
+                    (if (= (word_buffer_get env 1 words) (+ env (studio_render_frames_offset)))
+                        (= (word_buffer_get env 2 words) (+ env (studio_render_rows_offset))) 0) 0) 0)
+            (let ((context (studio_render_transcript_context env)))
+                (if (= (word_buffer_get context 3 9) 0)
+                    (let ((slot (+ 1 (word_buffer_get shadow 0 4)))
+                          (arena_words (studio_render_slot_words shadow)))
+                        (if (< slot (word_buffer_get shadow 1 4))
+                            (let ((tag (word_buffer_set shadow (* 4 slot) arena_words 252))
+                                  (a (word_buffer_set context 4 9 builtins))
+                                  (b (word_buffer_set context 5 9 sources)))
+                                (if (if (= tag 0) (if (= a 0) (= b 0) 0) 0)
+                                    (if (= (word_buffer_set shadow 0 arena_words slot) 0)
+                                        (if (= (word_buffer_set context 3 9 slot) 0) slot -53) -53)
+                                    -53))
+                            -53))
+                    (word_buffer_get context 3 9)))
+            -52)))
+
 (defn studio_render_transfer ((source :i64) (dest :i64) (result :i64)) :i64
     (let ((words (+ 1 (word_buffer_get source 0 4))))
         (let ((memo (render_mmap 0 (* 8 words) 3 34 -1 0)))
@@ -196,7 +221,8 @@
                       (value (word_buffer_get arena (+ i 2) words)))
                     (let ((context (studio_render_transcript_context copy))
                           (shadow (+ copy (studio_render_arena_offset))))
-                        (let ((serialized (if (< 0 (word_buffer_get context 2 3))
+                        (let ((serialized (if (if (< 0 (word_buffer_get context 2 3)) 1
+                                                  (< 0 (word_buffer_get context 3 9)))
                                               (transcript_model_reply shadow value out context)
                                               (studio_json_write_reply shadow value out))))
                         (let ((released (word_buffer_set arena 0 words (- token 1))))

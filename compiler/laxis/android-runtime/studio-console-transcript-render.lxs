@@ -55,6 +55,52 @@
                 -52))
         -52))
 
+; Only a marker bound to this disposable render may emit completions.
+; The reusable three-word row stores byte spans, never boxed names.
+(defn completion_render_names ((arena :i64) (source :i64) (cursor :i64) (row :i64)
+                               (out :i64) (first :i64)) :i64
+    (let ((found (completion_next arena source cursor row)))
+        (if (= found 0) first
+            (if (= found 1)
+                (let ((next (word_buffer_get row 0 3))
+                      (start (word_buffer_get row 1 3))
+                      (end (word_buffer_get row 2 3)))
+                    (if (if (< cursor next) (if (< start end) (= (< next end) 0) 0) 0)
+                        (if (if (= first 1) 0 (wire_put out 44)) -1
+                            (if (wire_put out 34) -1
+                                (if (studio_json_text_walk arena source out start end) -1
+                                    (completion_render_names arena source next row out 0))))
+                        -1))
+                -1))))
+
+(defn completion_render_sources ((arena :i64) (sources :i64) (row :i64)
+                                 (out :i64) (first :i64) (left :i64)) :i64
+    (if (= sources 0) (wire_put out 93)
+        (if (if (< 0 left) (= (arena_kind arena sources) 2) 0)
+            (let ((first_after_file (completion_render_names arena (arena_car arena sources) 0 row out first)))
+                (if (< first_after_file 0) -1
+                    (completion_render_sources arena (arena_cdr arena sources) row out first_after_file (- left 1))))
+            -1)))
+
+(defn completion_render_builtins ((arena :i64) (names :i64) (sources :i64) (row :i64)
+                                  (out :i64) (first :i64) (left :i64)) :i64
+    (if (= names 0) (completion_render_sources arena sources row out first 16384)
+        (if (if (< 0 left) (= (arena_kind arena names) 2) 0)
+            (let ((item (arena_car arena names)))
+                (if (= (arena_kind arena item) 1)
+                    (if (if (= first 1) 0 (wire_put out 44)) -1
+                        (if (studio_json_text arena item out) -1
+                            (completion_render_builtins arena (arena_cdr arena names) sources row out 0 (- left 1))))
+                    -1))
+            -1)))
+
+(defn completion_render_marker ((arena :i64) (context :i64) (marker :i64) (out :i64)) :i64
+    (if (= (word_buffer_get context 3 9) marker)
+        (if (wire_put out 91) -1
+            (completion_render_builtins arena (word_buffer_get context 4 9) (word_buffer_get context 5 9)
+                (+ context 48) out 1 16384))
+        -1))
+
 ; Standard scalar encoding is reused, including JSON text escaping. Only
 ; private render scopes may dispatch marker values at a model field.
 (defn transcript_model_items ((arena :i64) (items :i64) (out :i64)
@@ -74,7 +120,8 @@
                 (if (= kind 2)
                     (if (wire_put out 91) -1
                         (transcript_model_items arena value out (+ depth 1) 1 context))
-                    (studio_json_value arena value out depth))))))
+                    (if (= kind 252) (completion_render_marker arena context value out)
+                        (studio_json_value arena value out depth)))))))
 
 (defn transcript_model_reply ((arena :i64) (model :i64) (out :i64) (context :i64)) :i64
     (if (= (arena_kind arena model) 2)
