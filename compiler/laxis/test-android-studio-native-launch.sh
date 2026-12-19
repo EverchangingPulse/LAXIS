@@ -155,11 +155,15 @@ if [[ ${1:-} == --stock-class-editor-run ]]; then
         "$root/tests/native-named-project-workspace-unit.lxs" \
         "$root/tests/native-condition-editor-run.lxs" "$root/tests/closed-class-module.lxs" \
         "$root/tests/native-class-editor-run.lxs" > "$work/verify.lxs"
-    for variant in read inherit write dispatch inherit-read inherit-write clear-policy default-slot dynamic duplicate; do
+    for variant in read inherit write dispatch inherit-read inherit-write clear-policy default-slot sequence invalid-sequence dynamic duplicate; do
         source=$("$bootstrap" call-task "$work/verify.lxs" class-editor-source "$variant")
         mkdir -- "$work/$variant"
-        timeout 55 "$qemu" "$cli" studio-request "$work/$variant" \
-            run-mode '' "$source" > "$work/reply.lxd"
+        requests=(run-mode '' "$source")
+        if [[ $variant == sequence ]]; then
+            # Reuse the same transcript allocation on the second Run.
+            requests+=(run-mode '' "$source")
+        fi
+        timeout 55 "$qemu" "$cli" studio-request "$work/$variant"             "${requests[@]}" > "$work/reply.lxd"
         "$bootstrap" call-task "$work/verify.lxs" verify-class-editor-run "$work/reply.lxd" "$variant"
     done
     exit 0

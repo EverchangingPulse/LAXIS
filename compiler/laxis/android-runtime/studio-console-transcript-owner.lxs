@@ -10,21 +10,23 @@
 (defn transcript_owner_new ((owner :i64)) :i64
     (if (< 0 owner)
         (let ((state (text_writer_calloc 1 40)))
-            (if (= state 0) -53
+            (if (= state 0) 0
                 (let ((bound (text_writer_store (+ state 24) owner))) state)))
-        -50))
+        0))
 
 (defn transcript_owner_span ((state :i64) (span :i64) (size :i64)) :i64
     (if (if (< size 0) 1 (< 1048576 size)) 0
         (if (= size 0) 1
-            (if (< 0 span)
-                (let ((end (+ span size)) (base (text_writer_load state))
-                      (cap (text_writer_load (+ state 16))))
-                    (if (< span end)
+            ; Compare address bits only for overlap. Preserve the original
+            ; pointer, including its Bionic tag, for all reads and frees.
+            (let ((first (bit-and span #x00ffffffffffffff))
+                  (base (bit-and (text_writer_load state) #x00ffffffffffffff))
+                  (cap (text_writer_load (+ state 16))))
+                (let ((end (+ first size)))
+                    (if (if (= first 0) 0 (< (- end 1) #x0100000000000000))
                         (if (= base 0) 1
-                            (if (< (- end 1) base) 1 (< (- (+ base cap) 1) span)))
-                        0))
-                0))))
+                            (if (< (- end 1) base) 1 (< (- (+ base cap) 1) first)))
+                        0))))))
 
 (defn transcript_owner_copy ((destination :i64) (source :i64) (size :i64)) :i64
     (if (= size 0) 0

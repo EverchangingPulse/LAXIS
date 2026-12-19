@@ -11,6 +11,13 @@
     (cons (car forms)
       (cons '(defclass child-value (parent-value) (base)) (cdr (cdr forms))))))
 
+; The condition is true, so interpretation could return 120 without
+; resolving the other arm. Native Run must reject it before execution.
+(defn class-editor-invalid-sequence-fixture ()
+  (with-at (class-module-sequenced-slot-fixture) 2
+    '(defmethod sum-two ((receiver sum-input))
+       (do (if true 1 (raw-slot receiver 'missing)) 120))))
+
 (defn class-editor-expectation (kind)
   (cond ((eq? kind "read") (list (class-module-read-policy-fixture) "\n142\n"))
         ((eq? kind "inherit") (list (class-module-inheritance-fixture) "\n39\n"))
@@ -20,6 +27,9 @@
         ((eq? kind "inherit-write") (list (class-module-inherited-write-fixture) "\n145\n"))
         ((eq? kind "clear-policy") (list (class-module-cleared-policy-fixture) "\n238\n"))
         ((eq? kind "default-slot") (list (class-module-default-slot-fixture) "\n111\n"))
+        ((eq? kind "sequence") (list (class-module-sequenced-slot-fixture) "\n120\n"))
+        ((eq? kind "invalid-sequence") (list (class-editor-invalid-sequence-fixture)
+            "Closed slot access requires the receiver and a declared slot"))
         ((eq? kind "dynamic") (list (class-editor-dynamic-policy-fixture) "Closed slot policy needs an inline function"))
         ((eq? kind "duplicate") (list (class-editor-duplicate-slot-fixture) "Duplicate or shadowing class slot"))
         (else (error "Unknown native class Editor Run fixture"))))
@@ -30,10 +40,11 @@
 
 (defn verify-class-editor-run (reply kind)
   (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
-    (assert-equal 1 (length rows))
-    (let ((out (condition-editor-console (car rows)))
-          (expected (at (class-editor-expectation kind) 1)))
-      (assert-equal true (if (if (eq? kind "dynamic") true (eq? kind "duplicate"))
-          (eq? out expected)
-          (condition-editor-ends-with? out expected)))))
+    (assert-equal (if (eq? kind "sequence") 2 1) (length rows))
+    (for/list ((row rows))
+      (let ((out (condition-editor-console row))
+            (expected (at (class-editor-expectation kind) 1)))
+        (assert-equal true (if (sequence-any? (fn (item) (eq? kind item)) '("dynamic" "duplicate" "invalid-sequence"))
+            (eq? out expected)
+            (condition-editor-ends-with? out expected))))))
   (list true (text+ "PASS: stock native class Editor Run " kind)))

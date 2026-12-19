@@ -58,5 +58,5 @@
             ; the marker. The enclosing request still holds the owner lock.
             (let ((retired (transcript_wire_rewind lease owner)))
                 (if (< retired 0) retired
-                    (if (< 0 state) (transcript_owner_json state owner out) -50))))
+                    (if (if (= state 0) 0 (= (= state -50) 0)) (transcript_owner_json state owner out) -50))))
         -52))

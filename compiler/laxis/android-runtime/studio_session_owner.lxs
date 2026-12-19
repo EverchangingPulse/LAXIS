@@ -84,6 +84,8 @@
                         -53))))))
 (defn session_owner_mixed_gate ((owner :i64)) :i64
     (if (< 0 (session_owner_console_gate owner)) (session_owner_mixed_slot owner) 0))
+; This private accessor returns a pointer, null, or exactly -50 when
+; the owner's lock is unavailable. Tagged Bionic pointers may compare negative.
 (defn session_owner_transcript_get ((owner :i64)) :i64
     (if (< 0 (session_owner_console_gate owner))
         (word_buffer_get (session_owner_transcript_slot owner) 0 1)
@@ -100,7 +102,7 @@
 (defn session_owner_transcript_write_fresh ((owner :i64) (replace :i64)
          (a :i64) (na :i64) (b :i64) (nb :i64)) :i64
     (let ((state (transcript_owner_new owner)))
-        (if (< state 0) state
+        (if (= state 0) -53
             (let ((written (transcript_owner_write state owner replace a na b nb)))
                 (if (< written 0)
                     (let ((released (transcript_owner_destroy state owner))) written)
@@ -112,16 +114,16 @@
 (defn session_owner_transcript_write ((owner :i64) (replace :i64)
          (a :i64) (na :i64) (b :i64) (nb :i64)) :i64
     (let ((state (session_owner_transcript_get owner)))
-        (if (< state 0) state
+        (if (= state -50) -50
             (if (= state 0) (session_owner_transcript_write_fresh owner replace a na b nb)
                 (transcript_owner_write state owner replace a na b nb)))))
 
 (defn session_owner_transcript_append_record ((owner :i64) (parts :i64) (count :i64)) :i64
     (let ((state (session_owner_transcript_get owner)))
-        (if (< state 0) state
+        (if (= state -50) -50
             (if (= state 0)
                 (let ((fresh (transcript_owner_new owner)))
-                    (if (< fresh 0) fresh
+                    (if (= fresh 0) -53
                         (let ((written (transcript_owner_append_record fresh owner parts count)))
                             (if (< written 0)
                                 (let ((released (transcript_owner_destroy fresh owner))) written)
@@ -135,7 +137,7 @@
 ; Never lend the owner buffer to the model API or its arbitrary consumers.
 (defn session_owner_transcript_materialize ((owner :i64)) :i64
     (let ((state (session_owner_transcript_get owner)))
-        (if (< state 0) state
+        (if (= state -50) -50
             (if (= state 0) (session_owner_transcript_box owner 0 0)
                 (if (transcript_owner_valid state owner)
                     (session_owner_transcript_box owner

@@ -34,7 +34,7 @@
               (generation (word_buffer_get context 2 3)))
             (if (= owner 0) fallback
                 (let ((state (session_owner_transcript_get owner)))
-                    (if (< state 0) state
+                    (if (= state -50) -50
                         (if (= state 0) fallback
                             (if (< 0 generation)
                                 (let ((lease (session_owner_wire_lease owner)))
