@@ -1969,6 +1969,24 @@ if [[ ${1:-} == --production-debug-source-breakpoints ]]; then
     sed -n '6p' "$work/same-line/replies.lxd" | grep -Fq 'left = 1'
     sed -n '6p' "$work/same-line/replies.lxd" | grep -Fq 'right = 1'
     echo 'PASS: stock Editor places an exact top-level breakpoint before Start and adds/removes while paused'
+    mkdir -- "$work/if-top"
+    if_top='(def conditions 0)
+(def calls 0)
+(defn child (amount)
+  (set calls (+ calls 1))
+  (+ amount 1))
+(if (do (set conditions (+ conditions 1)) true) (child 41) (child 90))'
+    timeout 90 "$qemu" "$cli" studio-request "$work/if-top" \
+        adaptive-editor '' "$if_top" debug-source-breakpoint $'4\nsrc/main.lxs' "$if_top" \
+        debug-start '' "$if_top" debug-continue '' "$if_top" debug-watch amount "$if_top" \
+        debug-continue '' "$if_top" debug-watch conditions "$if_top" debug-watch calls "$if_top" \
+        > "$work/if-top/replies.lxd"
+    sed -n '2p' "$work/if-top/replies.lxd" | grep -Fq '"4:B"'
+    sed -n '5p' "$work/if-top/replies.lxd" | grep -Fq 'amount = 41'
+    sed -n '6p' "$work/if-top/replies.lxd" | grep -Fq '=> 42'
+    sed -n '8p' "$work/if-top/replies.lxd" | grep -Fq 'conditions = 1'
+    sed -n '8p' "$work/if-top/replies.lxd" | grep -Fq 'calls = 1'
+    echo 'PASS: a stock top-level if honors only its selected branch breakpoint and resumes once'
     exit 0
 fi
 

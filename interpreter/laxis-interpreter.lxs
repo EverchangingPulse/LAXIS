@@ -3050,17 +3050,25 @@
         (let ((value (unwind-protect
                        (do
                          (raw-set-slot session 'running true)
-                         (%li-expansion-charge frame)
-                         (%li-eval-list (%li-list form) frame 0
-                           (fn (function arguments)
-                             (let ((capture
-                                     (raw-slot (%li-resolve-procedure function) 'debug-body-ranges)))
-                               (if (if (null? capture) false (eq? (at capture 1) origin))
-                                   (do (%li-debug-prepare-call session function arguments nil)
-                                       (set entered true)
-                                       unit)
-                                   (%li-call function arguments frame))))
-                           nil))
+                         ; Keep the source breakpoint hook while traversing
+                         ; only the selected branch of a normal conditional.
+                         (let ((selected form))
+                           (loop (if (cons? selected) (eq? (car selected) 'if) false)
+                             (%li-expansion-charge frame)
+                             (set selected (%li-if-selected (cdr (%li-list selected)) frame)))
+                           (if (cons? selected)
+                               (do (%li-expansion-charge frame)
+                                   (%li-eval-list (%li-list selected) frame 0
+                                     (fn (function arguments)
+                                       (let ((capture
+                                               (raw-slot (%li-resolve-procedure function) 'debug-body-ranges)))
+                                         (if (if (null? capture) false (eq? (at capture 1) origin))
+                                             (do (%li-debug-prepare-call session function arguments nil)
+                                                 (set entered true)
+                                                 unit)
+                                             (%li-call function arguments frame))))
+                                     nil))
+                               (laxis-interpreter-eval selected frame))))
                        (raw-set-slot session 'running false))))
           (if entered
               (laxis-interpreter-debug-start-to session origin sites)
