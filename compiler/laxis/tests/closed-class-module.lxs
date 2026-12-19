@@ -307,7 +307,7 @@
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
 (defn emit-class-module-runner (expected)
-  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "77" "41" "17")))
+  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "77" "41" "17" "ready-symbol")))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"
@@ -340,8 +340,12 @@
     "    b.le .Lresult\n"
     "    mov x1,x0\n"
     "    base x0,.LA\n"
-    "    bl laxis_arena_scalar_payload\n"
-    "    cmp x0,#" expected "\n"
+    (if (eq? expected "ready-symbol")
+        (text+ "    bl laxis_arena_symbol_view\n"
+               "    cmp x1,#5\n    b.ne .Lresult\n"
+               "    base x1,.Lsymbol_expected\n    mov x2,#5\n    bl memcmp\n"
+               "    cmp x0,#0\n")
+        (text+ "    bl laxis_arena_scalar_payload\n    cmp x0,#" expected "\n"))
     "    cset x0,ne\n"
     "    b .Lreturn\n"
     ".Lsetup:\n"
@@ -353,6 +357,7 @@
     "    ldp x19,x30,[sp],#16\n"
     "    ret\n"
     ".ltorg\n"
+    (if (eq? expected "ready-symbol") ".section .rodata\n.Lsymbol_expected: .ascii \"ready\"\n" "")
     ".bss\n"
     ".p2align 4\n"
     ".LA: .skip 1310752\n"
@@ -839,3 +844,22 @@
 
 (defn emit-class-module-value-equality ()
   (list true (arm64-class-module-assembly (class-module-value-equality-fixture))))
+
+(defn class-module-quoted-symbol-fixture ()
+  '((defclass quote-input () (x y))
+    (defgeneric classify (receiver))
+    (defmethod classify ((receiver quote-input)) 'ready)
+    (register-slot-policy quote-input (fn (object key value) value) nil)
+    (defn answer () (classify (new quote-input 1 2)))
+    (answer)))
+
+(defn class-module-quoted-symbol-checks ()
+  (let ((forms (class-module-quoted-symbol-fixture)))
+    (arm64-restart-canonical-image (arm64-class-module-owned-listing forms))
+    (for/list ((invalid '((quote (ready)) (quote 1) (quote) (quote ready other))))
+      (class-module-must-refuse
+        (with-at forms 2 (list 'defmethod 'classify '((receiver quote-input)) invalid)))))
+  (list true "PASS: sealed quote only admits a single plain symbol datum"))
+
+(defn emit-class-module-quoted-symbol ()
+  (list true (arm64-class-module-assembly (class-module-quoted-symbol-fixture))))

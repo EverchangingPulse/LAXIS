@@ -241,6 +241,8 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         class_run emit-class-module-cond-default 7
         "$bootstrap" call-task "$work/compiler.lxs" class-module-value-equality-checks
         class_run emit-class-module-value-equality 17
+        "$bootstrap" call-task "$work/compiler.lxs" class-module-quoted-symbol-checks
+        class_run emit-class-module-quoted-symbol ready-symbol
         class_run emit-class-module-inclusive-comparison 143
     elif [[ $1 == --compiled-class-write-policy ]]; then
         "$bootstrap" call-task "$work/compiler.lxs" class-module-write-policy-imports
@@ -261,8 +263,8 @@ if [[ ${1:-} == --stock-class-editor-run || ${1:-} == --stock-class-editor-insta
       ${1:-} == --stock-class-editor-identity || ${1:-} == --stock-class-editor-inherited-nil ||
       ${1:-} == --stock-class-editor-constructor-parent-child ||
       ${1:-} == --stock-class-editor-reversed-identity || ${1:-} == --stock-class-editor-cond ||
-      ${1:-} == --stock-class-editor-value-equality ]]; then
-    (( $# == 4 )) || { echo "Usage: $0 --stock-class-editor-run|--stock-class-editor-instance|--stock-class-editor-identity|--stock-class-editor-inherited-nil|--stock-class-editor-constructor-parent-child|--stock-class-editor-reversed-identity|--stock-class-editor-cond|--stock-class-editor-value-equality LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
+      ${1:-} == --stock-class-editor-value-equality || ${1:-} == --stock-class-editor-quoted-symbol ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-class-editor-run|--stock-class-editor-instance|--stock-class-editor-identity|--stock-class-editor-inherited-nil|--stock-class-editor-constructor-parent-child|--stock-class-editor-reversed-identity|--stock-class-editor-cond|--stock-class-editor-value-equality|--stock-class-editor-quoted-symbol LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
@@ -279,6 +281,7 @@ if [[ ${1:-} == --stock-class-editor-run || ${1:-} == --stock-class-editor-insta
     if [[ $1 == --stock-class-editor-reversed-identity ]]; then variants=(reversed-class-identity); fi
     if [[ $1 == --stock-class-editor-cond ]]; then variants=(cond-selected cond-default); fi
     if [[ $1 == --stock-class-editor-value-equality ]]; then variants=(value-equality); fi
+    if [[ $1 == --stock-class-editor-quoted-symbol ]]; then variants=(quoted-symbol); fi
     if [[ $1 == --stock-class-editor-inherited-nil ]]; then variants=(inherited-nil); fi
     if [[ $1 == --stock-class-editor-constructor-parent-child ]]; then variants=(constructor-parent-child); fi
     for variant in "${variants[@]}"; do

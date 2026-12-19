@@ -231,6 +231,12 @@
             (cons 'do (map (fn (part)
                 (arm64-class-module-method-result part locals receiver slots policy reserved classes (+ depth 1)))
                 (cdr form))))
+        ((arm64-class-module-form? form 'quote 2)
+            (let ((datum (at form 1)))
+                (arm64-require (if (null? policy) false
+                    (if (symbol? datum) (not (syntax-contextual? datum)) false))
+                    "Closed method quote requires a plain symbol and a sealed executable")
+                form))
         ((arm64-class-module-form? form 'not 2)
             (list 'not (arm64-class-module-method-result (at form 1)
                 locals receiver slots policy reserved classes (+ depth 1))))
