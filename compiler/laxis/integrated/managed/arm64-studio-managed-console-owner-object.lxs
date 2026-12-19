@@ -8,7 +8,8 @@
         (read-text-file (text+ root "/native_managed_console_named_selector.lxs")) "\n"
         (read-text-file (text+ root "/native_managed_console_named_roots.lxs")) "\n"
         (read-text-file (text+ root "/native_managed_console_named_owner.lxs")) "\n"
-        (read-text-file (text+ root "/native_managed_console_named_verify.lxs")) "\n)")))
+        (read-text-file (text+ root "/native_managed_console_named_verify.lxs")) "\n"
+        (read-text-file (text+ root "/native_managed_console_named_saved.lxs")) "\n)")))
 
 (defn managed-console-owner-native-imports ()
     '((native_buffer_capability 0 "")

@@ -1031,6 +1031,13 @@ if [[ ${1:-} == --production-managed-named-verify ]]; then
         -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/verify.lxc"
     (cd "$work"; timeout 15 "$qemu" "$work/verify.lxc")
     echo 'PASS: real saved-artifact capture verifies the named native plan and refuses stale bytes without writing output'
+    "$bootstrap" call-task "$work/emitter.lxs" emit-staged-named-saved-call-unit "" > "$work/call.lxd"
+    "$llvm/aarch64-linux-android26-clang" -static \
+        -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64,--wrap=laxis_studio_launch_services,--wrap=laxis_reader_worker_console_heap_roots_add \
+        -x assembler "$work/call.lxd" -x none "$root/standalone-proof/bionic-test-tls.S" \
+        -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/call.lxc"
+    (cd "$work"; timeout 15 "$qemu" "$work/call.lxc")
+    echo 'PASS: saved artifact compiles, verifies, dispatches through the named owner and roots the result'
     exit 0
 fi
 

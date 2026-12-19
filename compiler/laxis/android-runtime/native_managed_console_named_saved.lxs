@@ -1,0 +1,48 @@
+; Request belongs to a locked Studio owner. Caller keeps the saved capture
+; and its existing root token live and clears/unmaps this scratch afterward.
+; The request buffer is [capture, lexical scope, canonical operator handle,
+; arity, argument 0 boxed handle, argument 1 boxed handle]. Caller-supplied
+; native addresses never select code: the plan is copied from the verifier.
+;
+; Scratch has 25 words: plan[0..2], compiler args[3], owner context[4..13],
+; and the named frame[14..24].
+(defn managed_named_saved_context ((owner :i64) (request :i64) (scratch :i64)) :i64
+    (let ((context (+ scratch 32)) (capture (word_buffer_get request 0 6)))
+        (let ((a (word_buffer_set context 0 10 owner))
+              (b (word_buffer_set context 1 10 (+ scratch 112)))
+              (c (word_buffer_set context 2 10 (word_buffer_get request 1 6)))
+              (d (word_buffer_set context 3 10 (word_buffer_get request 2 6)))
+              (e (word_buffer_set context 4 10 2))
+              (f (word_buffer_set context 5 10 (word_buffer_get scratch 0 25)))
+              (g (word_buffer_set context 6 10 (word_buffer_get scratch 1 25)))
+              (h (word_buffer_set context 7 10 (word_buffer_get scratch 2 25)))
+              (i (word_buffer_set context 8 10 (managed_capture_image capture)))
+              (j (word_buffer_set context 9 10 (managed_capture_image_size capture))))
+            (if (= (+ (+ (+ a b) (+ c d)) (+ (+ e f) (+ (+ g h) (+ i j)))) 0)
+                context -52))))
+
+(defn managed_named_saved_verify ((capture :i64) (scratch :i64)) :i64
+    (let ((compiler (worker_program_bare_open)))
+        (if (< 0 compiler)
+            (let ((ready (managed_verify_prepare_env compiler)))
+                (let ((verified (if (< ready 0) ready
+                                    (managed_verify_named_compile compiler capture scratch (+ scratch 24)))))
+                    (let ((retired (worker_program_close compiler)))
+                        (if (= retired 0) verified -53))))
+            (if (< compiler 0) compiler -53))))
+
+(defn managed_named_saved_call ((owner :i64) (token :i64) (request :i64)
+                                 (scratch :i64)) :i64
+    (if (if (word_buffer_valid request 6) (word_buffer_valid scratch 25) 0)
+        (if (if (= (word_buffer_get request 3 6) 2)
+                (< 0 (word_buffer_get request 0 6)) 0)
+            (let ((verified (managed_named_saved_verify (word_buffer_get request 0 6) scratch)))
+                (if (= verified 0)
+                    (let ((context (managed_named_saved_context owner request scratch)))
+                        (if (< 0 context)
+                            (managed_named_owner_call_rooted owner token context
+                                (word_buffer_get request 4 6) (word_buffer_get request 5 6))
+                            context))
+                    verified))
+            -52)
+        -52))
