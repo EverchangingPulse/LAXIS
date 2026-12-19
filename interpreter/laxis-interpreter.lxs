@@ -2480,10 +2480,13 @@
 
 (defn %li-parallel-callback (frame branch-kind)
   (fn (form)
-    ; Inherited restarts cannot unwind across the scheduler boundary.
-    (raw-set-slot (%li-phase-space frame) 'restarts nil)
-    (raw-set-slot (%li-phase-space frame) 'parallel-branch branch-kind)
-    (laxis-interpreter-eval form frame)))
+    (let ((state (%li-phase-space frame)))
+      ; The scheduler copied this frame. Neither restarts nor the
+      ; retained Console's root ledger belong to the isolated child.
+      (raw-set-slot state 'restarts nil)
+      (raw-set-slot state 'root-scopes nil)
+      (raw-set-slot state 'parallel-branch branch-kind)
+      (laxis-interpreter-eval form frame))))
 
 (defn %li-parallel (forms frame)
   (let ((state (%li-phase-space frame)))

@@ -16,3 +16,21 @@
             (assert-equal "parallel-with-checkpoint requires the retained Studio Console" nested)
             (assert-equal 1 seen))
         (list true "PASS: selected expression executes once; missing driver and nested branch do not evaluate it")))
+
+(defn checkpoint-branch-root-scope-probe ()
+    (for/list ((branch (list true 'checkpoint-branch)))
+        (let ((child (%li-frame nil)) (seen 0))
+            (%li-frame-access child 'define 'branch-value
+                (fn (value) (set seen (+ seen 1)) value))
+            ; Model the copied phase state with hooks that cannot run in
+            ; another owner. A literal would not exercise operand rooting.
+            (let ((scopes (list (fn () (error "parent root scope used by branch"))
+                               (fn (token value) (error "parent root published by branch"))
+                               (fn (token) (error "parent root scope closed by branch")))))
+                (raw-set-slot (%li-phase-space child) 'root-scopes scopes)
+                (assert-equal 17 (funcall (%li-parallel-callback child branch)
+                    '(branch-value 17)))
+                (assert-equal 1 seen)
+                (assert-equal nil (raw-slot (%li-phase-space child) 'root-scopes))
+                (assert-equal branch (raw-slot (%li-phase-space child) 'parallel-branch)))))
+    (list true "PASS: branch callbacks never use the copied Console root scopes"))

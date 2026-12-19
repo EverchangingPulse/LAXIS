@@ -1387,6 +1387,7 @@ if [[ ${1:-} == --console-checkpoint-form ]]; then
     cat "$root/../../interpreter/laxis-interpreter.lxs" \
         "$root/tests/native-console-checkpoint-form-unit.lxs" > "$work/frontend.lxs"
     "$bootstrap" call-task "$work/frontend.lxs" checkpoint-frontend-probe
+    "$bootstrap" call-task "$work/frontend.lxs" checkpoint-branch-root-scope-probe
     exit 0
 fi
 
