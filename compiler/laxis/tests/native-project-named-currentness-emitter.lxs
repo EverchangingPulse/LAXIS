@@ -1,0 +1,51 @@
+(defn named-fixture-member (x xs) (if (null? xs) false (if (eq? x (car xs)) true (named-fixture-member x (cdr xs)))))
+(defn named-fixture-symbols (node)
+    (if (cons? node)
+        (append (named-fixture-symbols (car node)) (named-fixture-symbols (cdr node)))
+        (if (symbol? node) (list node) nil)))
+(defn named-fixture-closure (forms todo seen)
+    (if (null? todo) seen
+        (let ((key (car todo)) (rest (cdr todo)))
+            (if (named-fixture-member key seen) (named-fixture-closure forms rest seen)
+                (let ((definitions (filter (fn (form) (eq? (at form 1) key)) forms)))
+                    (named-fixture-closure forms
+                        (if (null? definitions) rest
+                            (append (named-fixture-symbols (car definitions)) rest))
+                        (cons key seen)))))))
+(defn emit-named-currentness (src)
+    (let ((forms (read src)))
+        (let ((keys (named-fixture-closure forms '(fixture_named_main) nil)))
+            (list true (text+
+                (arm64-standalone-reader-unit
+                    (apply append
+                        (map (fn (key)
+                            (let ((matches (filter (fn (form) (eq? (at form 1) key)) forms)))
+                                (if (null? matches) nil
+                                    (let ()
+                                        ; The joint owner intentionally supersedes the
+                                        ; ordinary allocation-size declaration only.
+                                        (arm64-require (if (null? (cdr matches)) true
+                                            (eq? key 'session_owner_bytes))
+                                            "Duplicate definition in retained named fixture")
+                                        (list (car matches))))))
+                            keys))
+                    '((native_buffer_capability 0 "")
+                      (fixture_map 6 "mmap") (fixture_unmap 2 "munmap")
+                      (fixture_open 3 "open") (fixture_close 1 "close")
+                      (fixture_protect 3 "mprotect")
+                      (fixture_claim 1 "laxis_worker_reservation_claim")
+                      (fixture_unlock 1 "laxis_worker_reservation_unlock")
+                      (fixture_path 0 ".Lnamed_currentness_path")
+                      (project_compiler_map 6 "mmap") (project_compiler_unmap 2 "munmap")
+                      (pco_unmap 2 "munmap")
+                      (launch_request_fstat 2 "fstat")
+                      (launch_request_word 2 ".Lnamed_currentness_word")
+                      (launch_request_fd 1 ".Lnamed_currentness_fd")
+                      (launch_request_stat_mode 1 ".Lnamed_currentness_stat_mode")))
+                (arm64-worker-reservation-lock-abi)
+                "\n.text\n.global main\n.set main,laxis_reader_fixture_named_main\n"
+                ".Lnamed_currentness_fd:\n    ldr w0,[x0,#120]\n    ret\n"
+                ".Lnamed_currentness_word:\n    ldr x0,[x0,x1]\n    ret\n"
+                ".Lnamed_currentness_stat_mode:\n    ldr w0,[x0,#16]\n    ret\n"
+                ".Lnamed_currentness_path:\n    adr x0,1f\n    ret\n1: .asciz \".\"\n"
+                ".section .note.GNU-stack,\"\",%progbits\n")))))
