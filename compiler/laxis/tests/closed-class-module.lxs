@@ -967,3 +967,33 @@
     (list true (arm64-class-module-assembly (class-module-three-level-policy-fixture true false))))
 (defn emit-class-module-three-level-cleared-write ()
     (list true (arm64-class-module-assembly (class-module-three-level-policy-fixture true true))))
+
+(defn class-module-chain-declarations (names parent)
+    (if (null? names) nil
+        (cons (list 'defclass (car names) (if (null? parent) nil (list parent))
+                    (if (null? parent) '(x y) nil))
+            (class-module-chain-declarations (cdr names) (car names)))))
+
+(defn class-module-chain-depth-fixture (nine?)
+    (append (class-module-chain-declarations
+                (if nine? '(c1 c2 c3 c4 c5 c6 c7 c8 c9) '(c1 c2 c3 c4 c5 c6 c7 c8)) nil)
+        '((defgeneric deep-value (receiver))
+          (defmethod deep-value ((receiver c1))
+              (if (eq? (class-of receiver) c8)
+                  (if (instance? receiver c1) (raw-slot receiver 'x) 0) 0))
+          (defn answer () (deep-value (new c8 31 1)))
+          (answer))))
+
+(defn class-module-chain-boundary-checks ()
+    (assert-equal "Closed class chain permits at most eight classes"
+        (try (do (arm64-class-module-plan (class-module-chain-depth-fixture true)) "accepted")
+            (catch error failure (ex-message failure))))
+    (assert-equal "Each sealed class must extend the immediately preceding class"
+        (try (do (arm64-class-module-plan
+                      (with-at (class-module-chain-depth-fixture false) 2 '(defclass c3 (c1) ())))
+                 "accepted")
+            (catch error failure (ex-message failure))))
+    (list true "PASS: ninth class and nonlinear inheritance refused by the sealed compiler"))
+
+(defn emit-class-module-chain-depth ()
+    (list true (arm64-class-module-assembly (class-module-chain-depth-fixture false))))

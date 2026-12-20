@@ -476,9 +476,9 @@
         (if (eq? (car class) 'sealed-chain) (= (length class) 2) false)
         false))
 
+; A single checked access keeps the lowering depth independent of class depth.
 (defn arm64-class-chain-projection (index expression)
-    (if (= index 0) (list 'car expression)
-        (arm64-class-chain-projection (- index 1) (list 'cdr expression))))
+    (list 'at expression index))
 
 (defn arm64-class-chain-prefix (forms parent inherited names rows)
     (if (arm64-class-module-form? (car forms) 'defclass 4)
@@ -549,27 +549,42 @@
             (if (null? found) (arm64-class-chain-nearest-method (cdr rows) methods)
                 (list (car rows) (at found 1))))))
 
-(defn arm64-class-chain-method-body (rows methods generic known policies classes)
-    (if (null? rows) '(error "no applicable method")
-        (let ((receiver (car rows))
-              (nearest (arm64-class-chain-nearest-method rows methods)))
-            (if (null? nearest)
-                (arm64-class-chain-method-body (cdr rows) methods generic known policies classes)
-                (let ((specializer (car nearest))
-                      (policy (at (arm64-class-module-peer (car receiver) policies) 1)))
-                    ; The method's declared slots are lexical. The policy
-                    ; belongs to the actual receiver, even on inheritance.
-                    (let ((body (arm64-class-module-method-body (at nearest 1) (car specializer)
-                                generic (at specializer 2) known policy classes)))
-                        (list 'if (list 'instance? 'native-class-dispatch-receiver (at receiver 3))
-                            (list 'let (list (list (car body) 'native-class-dispatch-receiver)) (at body 1))
-                            (arm64-class-chain-method-body (cdr rows) methods generic known policies classes))))))))
+(defn arm64-class-chain-method-body (rows methods generic known policies classes names)
+    (let ((parameters '(native-class-module-owner native-class-dispatch-receiver))
+          (name (car names)))
+        (if (null? rows)
+            (list (list 'defn name parameters '(error "no applicable method")))
+            (let ((receiver (car rows))
+                  (nearest (arm64-class-chain-nearest-method rows methods)))
+                (if (null? nearest)
+                    (list (list 'defn name parameters '(error "no applicable method")))
+                    (let ((specializer (car nearest))
+                          (policy (at (arm64-class-module-peer (car receiver) policies) 1)))
+                        ; The method's declared slots are lexical. The policy
+                        ; belongs to the actual receiver, even on inheritance.
+                        (let ((body (arm64-class-module-method-body (at nearest 1) (car specializer)
+                                    generic (at specializer 2) known policy classes))
+                              (next (at names 1)))
+                            (append (arm64-class-chain-method-body (cdr rows) methods generic known
+                                        policies classes (cdr names))
+                                (list (list 'defn name parameters
+                                    (list 'if (list 'instance? 'native-class-dispatch-receiver (at receiver 3))
+                                        (list 'let (list (list (car body) 'native-class-dispatch-receiver))
+                                            (at body 1))
+                                        (cons next parameters))))))))))))
 
 (defn arm64-class-chain-method (rows methods generic known policies)
     (let ((classes (map (fn (row) (list (car row) (at row 3))) rows))
-          (resolved (arm64-class-chain-policy-rows (reverse rows) policies nil nil)))
-        (list 'defn generic '(native-class-module-owner native-class-dispatch-receiver)
-            (arm64-class-chain-method-body rows methods generic known resolved classes))))
+          (resolved (arm64-class-chain-policy-rows (reverse rows) policies nil nil))
+          (steps '(native-class-chain-step-1 native-class-chain-step-2 native-class-chain-step-3
+                   native-class-chain-step-4 native-class-chain-step-5 native-class-chain-step-6
+                   native-class-chain-step-7 native-class-chain-step-8)))
+        (arm64-require (arm64-class-module-names? steps known)
+            "Class chain dispatch helper conflicts with a module name")
+        ; Emit callees first. Each guarded body has constant dispatch nesting
+        ; and forwards the same owner and receiver to the next guard.
+        (arm64-class-chain-method-body rows methods generic (append steps known)
+            resolved classes (cons generic steps))))
 
 (defn arm64-class-chain-checked (forms)
     (let ((prefix (arm64-class-chain-prefix forms nil nil nil nil)))
@@ -629,7 +644,10 @@
                         (arm64-class-module-method method-form class generic slots known (if unit? nil (car policies)))
                         (arm64-class-module-exact-and-default (car method-form) (at method-form 1)
                             class generic slots known (car policies)))))))
-                  (list (cons method (reverse decls)) (reverse peers) (arm64-class-module-environment shape)
+                  (list (if (arm64-class-chain-shape? class)
+                            (append method (reverse decls))
+                            (cons method (reverse decls)))
+                    (reverse peers) (arm64-class-module-environment shape)
                     (if unit? nil
                         (arm64-class-module-expression (car program) nil class generic slots peers 0))))))))
 

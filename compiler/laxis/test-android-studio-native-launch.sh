@@ -269,6 +269,8 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         class_run emit-class-module-three-level-cleared-read 21
         class_run emit-class-module-three-level-write 66
         class_run emit-class-module-three-level-cleared-write 46
+        "$bootstrap" call-task "$work/compiler.lxs" class-module-chain-boundary-checks
+        class_run emit-class-module-chain-depth 31
     elif [[ $1 == --compiled-class-inherited-policy ]]; then
         class_run emit-class-module-inherited-write 145
         class_run emit-class-module-cleared-policy 238
