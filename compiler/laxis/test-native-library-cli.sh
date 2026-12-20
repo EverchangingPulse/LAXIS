@@ -1448,6 +1448,7 @@ if [[ ${1:-} == --verify-studio-linked-build-menu ]]; then
             "$root/tests/studio-linked-build-source-limit-unit.lxs"
     } > "$work/source-limit.lxs"
     "$bootstrap" call-task "$work/source-limit.lxs" verify-studio-linked-build-source-limit ""
+    "$bootstrap" call-task "$work/source-limit.lxs" verify-studio-linked-build-saved-dependency ""
     {
         for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
             closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
