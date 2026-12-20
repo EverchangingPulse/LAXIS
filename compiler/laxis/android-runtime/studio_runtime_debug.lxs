@@ -4,14 +4,17 @@
     (if (null? studio-debug-session) nil (at studio-debug-session 1)))
 
 (defn studio-debug-stop-frame ()
-    (let ((direct (studio-debug-current-direct)))
+    (let ((direct (studio-debug-current-direct))
+          (root (if (null? studio-debug-session) nil (car studio-debug-session))))
         ; Retire the public pause even if closing the worker reports failure.
         (set debug-active false)
         (set debug-paused false)
         (set studio-debug-origin nil)
         (set studio-debug-removed-point nil)
         (set studio-debug-session nil)
-        (if (null? direct) unit (funcall %studio-debug-direct-control direct "close" nil))
+        (unwind-protect
+            (if (null? direct) unit (funcall %studio-debug-direct-control direct "close" nil))
+            (if (null? root) unit (funcall %studio-debug-direct-control root "close-root" nil)))
         nil))
 
 (defn studio-debug-source-forms (source)

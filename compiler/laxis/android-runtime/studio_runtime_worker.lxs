@@ -284,6 +284,13 @@
 (defn %studio-debug-stop-native-backend (backend)
     (funcall (car backend) 'stop nil))
 
+; The retained host, not a Debug request, may supply the backend.
+(defn %studio-debug-runtime-with-native-backend (runtime backend)
+    (list (car runtime) (at runtime 1) (at runtime 2) (at runtime 3) backend))
+
+(defn %studio-debug-runtime-native-backend (runtime)
+    (if (= (length runtime) 5) (at runtime 4) nil))
+
 (defn %studio-debug-open-direct (runtime backend)
     (let ((debugger (laxis-interpreter-debug-open-frame (car runtime))))
         (if (null? backend) (list debugger runtime)
@@ -310,7 +317,10 @@
 (defn studio-runtime-debug-direct-control (session action data)
     (cond
         ((eq? action "open")
-            (%studio-debug-open-direct session nil))
+            (%studio-debug-open-direct session (%studio-debug-runtime-native-backend session)))
+        ((eq? action "close-root")
+            (let ((backend (%studio-debug-runtime-native-backend session)))
+                (if (null? backend) unit (%studio-debug-stop-native-backend backend))))
         ((eq? action "definition") (studio-runtime-debug-definition-session session data))
         (else
         (let ((debugger (car session)) (runtime (at session 1)))

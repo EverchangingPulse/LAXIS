@@ -18,6 +18,7 @@
 (def lifecycle-open? false)
 (def lifecycle-fail-root? false)
 (def lifecycle-close "ok")
+(def lifecycle-root-closes 0)
 (def lifecycle-step "paused")
 (def lifecycle-step-inputs nil)
 (def project "app")
@@ -47,8 +48,13 @@
     '(true "stock reply" nil))
 
 (defn %studio-debug-direct-control (session action data)
-    (set lifecycle-events (cons action lifecycle-events))
+    (if (eq? action "close-root") unit
+        (set lifecycle-events (cons action lifecycle-events)))
     (cond
+        ((eq? action "close-root")
+            (assert-equal 'root session)
+            (assert-equal nil studio-debug-session)
+            (set lifecycle-root-closes (+ lifecycle-root-closes 1)))
         ((eq? action "definition")
             (assert-equal 'root session)
             (set debug-definition-request data)
@@ -386,3 +392,25 @@
     (studio-debug-stop-frame)
     (lifecycle-check-closed '("open" "enter" "close") nil)
     (list true "PASS: failed Debug reset retires the previous pause before opening"))
+
+(defn verify-studio-debug-root-retirement (unused)
+    (lifecycle-reset)
+    (set lifecycle-root-closes 0)
+    (studio-debug-direct-enter "(f ())")
+    (studio-debug-direct-resume-plain)
+    (assert-equal 0 lifecycle-root-closes)
+    (studio-debug-direct-enter "(f ())")
+    (set lifecycle-close "throw")
+    (assert-equal "close transport failed"
+        (try (do (studio-debug-stop-frame) "unexpected success")
+            (catch condition failure (ex-message failure))))
+    (assert-equal 1 lifecycle-root-closes)
+    (studio-debug-stop-frame)
+    (assert-equal 1 lifecycle-root-closes)
+    (lifecycle-reset)
+    (set lifecycle-fail-root? true)
+    (assert-equal "root open failed"
+        (try (do (studio-debug-reset-frame (list "(f ())" '((0 6)))) "unexpected success")
+            (catch condition failure (ex-message failure))))
+    (assert-equal 2 lifecycle-root-closes)
+    (list true "PASS: root retires on Stop and failed Restart, not on completion"))
