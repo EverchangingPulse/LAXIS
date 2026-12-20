@@ -2952,8 +2952,12 @@
           ; The selected arm keeps the pending debug continuation.
           (cond
             ((eq? (car form) 'if)
-              (%li-debug-step-form (%li-if-selected (cdr form) frame)
-                frame enter rooted-enter deliver))
+              (let ((args (cdr form)))
+                (%li-arity args 3)
+                (%li-debug-step-form (car args) frame enter nil
+                  (fn (test mode)
+                    (%li-debug-step-form (if test (at args 1) (at args 2))
+                      frame mode rooted-enter deliver)))))
             ((eq? (car form) 'cond)
               (%li-debug-step-form (%li-debug-cond-selected-form (cdr form) frame)
                 frame enter rooted-enter deliver))
@@ -3290,11 +3294,13 @@
         (let ((value (unwind-protect
                        (do
                          (raw-set-slot session 'running true)
-                         ; Keep the source breakpoint hook while traversing
-                         ; only the selected branch of a normal conditional.
+                         ; With marks in ordinary Debug, keep if tests in the
+                         ; pending interpreter chain. The trusted finish path
+                         ; retains its exact compiled-leaf selection below.
                          (let ((selected form))
                            (loop (if (cons? selected)
-                                     (if (eq? (car selected) 'if) true
+                                     (if (eq? (car selected) 'if)
+                                         (if (null? sites) true (not (null? finish)))
                                          (eq? (car selected) 'cond)) false)
                              (%li-expansion-charge frame)
                              (let ((form (%li-list selected)))
@@ -3303,7 +3309,10 @@
                                    (%li-if-selected (cdr form) frame)))))
                            (cond
                              ((if (null? sites) false
-                                  (if (cons? selected) (eq? (car selected) 'let) false))
+                                  (if (cons? selected)
+                                      (if (eq? (car selected) 'let) true
+                                          (if (null? finish) (eq? (car selected) 'if) false))
+                                      false))
                                ; This checkpoint borrows the session frame.
                                (raw-set-slot session 'pending-call
                                  (list frame (list selected) nil nil nil nil nil nil))

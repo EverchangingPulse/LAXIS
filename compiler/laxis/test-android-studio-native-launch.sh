@@ -2090,6 +2090,26 @@ if [[ ${1:-} == --production-debug-source-breakpoints ]]; then
     sed -n '8p' "$work/let-top/replies.lxd" | grep -Fq 'inits = 1'
     sed -n '8p' "$work/let-top/replies.lxd" | grep -Fq 'calls = 1'
     echo 'PASS: stock Debug pauses inside a let initializer, preserving parallel scope and effects'
+    mkdir -- "$work/if-predicate"
+    if_predicate='(def inits 0)
+(def called 0)
+(defn predicate (arg)
+  (set called (+ called 1))
+  (= arg 7))
+(if (predicate (do (set inits (+ inits 1)) 7))
+  42
+  (do (set called 99) 17))'
+    timeout 90 "$qemu" "$cli" studio-request "$work/if-predicate" \
+        adaptive-editor '' "$if_predicate" debug-source-breakpoint $'4\nsrc/main.lxs' "$if_predicate" \
+        debug-start '' "$if_predicate" debug-continue '' "$if_predicate" debug-watch arg "$if_predicate" \
+        debug-continue '' "$if_predicate" debug-watch inits "$if_predicate" debug-watch called "$if_predicate" \
+        > "$work/if-predicate/replies.lxd"
+    sed -n '2p' "$work/if-predicate/replies.lxd" | grep -Fq '"4:B"'
+    sed -n '5p' "$work/if-predicate/replies.lxd" | grep -Fq 'arg = 7'
+    sed -n '6p' "$work/if-predicate/replies.lxd" | grep -Fq '=> 42'
+    sed -n '8p' "$work/if-predicate/replies.lxd" | grep -Fq 'inits = 1'
+    sed -n '8p' "$work/if-predicate/replies.lxd" | grep -Fq 'called = 1'
+    echo 'PASS: stock Debug pauses in an if predicate before running either arm'
     exit 0
 fi
 

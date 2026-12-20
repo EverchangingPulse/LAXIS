@@ -25,6 +25,9 @@ cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-debug-breakpoint-s
 for mode in top nested removed stop body; do
     "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-let-breakpoint "$mode"
 done
+for mode in top nested stop; do
+    "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-if-predicate-breakpoint "$mode"
+done
 cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-rooted-operands.lxs" > "$w/rooted.lxs"
 "$bootstrap" call-task "$w/rooted.lxs" check-rooted-operands ""
 cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-rooted-lexical.lxs" > "$w/lexical.lxs"
