@@ -932,10 +932,13 @@ fi
     (text+ ".text\n.p2align 2\n.hidden laxis_graph_error_type\n"
         (launch-trie-literal "laxis_graph_error_type" ":error" "laxis_native_intern_build_symbol")
         ".p2align 2\n.hidden laxis_graph_vertex_error_text\nlaxis_graph_vertex_error_text:\n"
-        "    cmp x1, #0\n    b.eq .Lgraph_vertex_receiver\n    cmp x1, #1\n    b.eq .Lgraph_vertex_key\n    mov x0, #-52\n    ret\n"
+        "    cmp x1, #0\n    b.eq .Lgraph_vertex_receiver\n    cmp x1, #1\n    b.eq .Lgraph_vertex_key\n    cmp x1, #2\n    b.eq .Lgraph_vertex_mutable\n    mov x0, #-52\n    ret\n"
         (launch-trie-literal ".Lgraph_vertex_receiver" "expected graph" "laxis_native_startup_literal_text")
         (launch-trie-literal ".Lgraph_vertex_key"
             "graph vertex must be a plain symbol, string, i64 or Boolean"
+            "laxis_native_startup_literal_text")
+        (launch-trie-literal ".Lgraph_vertex_mutable"
+            "collection values must contain only immutable data"
             "laxis_native_startup_literal_text")))
 
 (defn launch-graph-vertex-unit (forms)

@@ -334,7 +334,7 @@ if [[ ${1:-} == --stock-graph-key-errors ]]; then
         "$root/tests/native-named-project-workspace-unit.lxs" \
         "$root/tests/native-condition-editor-run.lxs" "$root/tests/native-stock-graph-key-errors.lxs" \
         > "$work/verify.lxs"
-    for variant in float-key key-before-receiver wrong-receiver first-class; do
+    for variant in float-key key-before-receiver wrong-receiver first-class nested-mutable immutable-pair; do
         source=$("$bootstrap" call-task "$work/verify.lxs" graph-key-error-source "$variant")
         mkdir -- "$work/$variant"
         timeout 55 "$qemu" "$cli" studio-request "$work/$variant" panel Console '' \
@@ -349,6 +349,14 @@ if [[ ${1:-} == --stock-graph-key-errors ]]; then
     [[ $rc == 1 ]]
     grep -Fq 'Compiled Studio request failed (phase 0, status -52)' "$work/error.lxd"
     printf '%s\n' 'PASS: unsupported nil keys retain the raw refusal'
+    mkdir -- "$work/unsupported-leaf"
+    rc=0
+    timeout 55 "$qemu" "$cli" studio-request "$work/unsupported-leaf" panel Console '' \
+        eval "(try (graph-add-vertex (graph) (cons (graph) 'a)) (catch error c (ex-message c)))" '' \
+        > "$work/reply.lxd" 2>"$work/error.lxd" || rc=$?
+    [[ $rc == 1 ]]
+    grep -Fq 'Compiled Studio request failed (phase 0, status -52)' "$work/error.lxd"
+    printf '%s\n' 'PASS: unknown nested key leaves retain the raw refusal'
     exit 0
 fi
 if [[ ${1:-} == --stock-slot-policy ]]; then

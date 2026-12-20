@@ -116,6 +116,31 @@
             (let ((message (graph_vertex_error_text env reason)))
                 (if (< message 0) message (graph_raise env message type))))))
 
+; Only classify ordinary pairs with known leaves. Other tags still take
+; the raw refusal. Depth/work exhaustion remains a distinct raw failure.
+(defn graph_pair_key_immutable ((arena :i64) (words :i64) (value :i64) (depth :i64) (budget :i64)) :i64
+    (if (if (< 128 depth) 1 (< budget 1)) -53
+        (let ((kind (cc_kind arena words value)))
+            (if (= kind 2)
+                (let ((left (graph_pair_key_immutable arena words (cc_field arena words value 1)
+                                (+ depth 1) (- budget 1))))
+                    (if (< left 0) left
+                        (graph_pair_key_immutable arena words (cc_field arena words value 2) depth left)))
+                (if (= kind 24) -54
+                    (if (if (= kind 0) 1 (if (= kind 9) 1
+                            (= (< (pairs_key_hash arena words value) 0) 0)))
+                        (- budget 1) -52))))))
+
+(defn graph_rejected_vertex_key ((env :i64) (arena :i64) (words :i64) (key :i64) (status :i64)) :i64
+    (let ((kind (cc_kind arena words key)))
+        (if (= kind 9) (graph_vertex_condition env 1)
+            (if (= kind 2)
+                (let ((checked (graph_pair_key_immutable arena words key 0 524288)))
+                    (if (< checked 0)
+                        (if (= checked -54) (graph_vertex_condition env 2) checked)
+                        (graph_vertex_condition env 1)))
+                status))))
+
 (defn graph_session_add_vertex ((env :i64) (args :i64) (count :i64)) :i64
     (if (= count 2)
         (if (circular_arguments_ok args count)
@@ -126,11 +151,7 @@
                               (key (word_buffer_get args 1 count)))
                             (let ((valid (pairs_key_hash arena words key)))
                                 (if (< valid 0)
-                                    ; Report rejected floats. Other invalid-key
-                                    ; kinds retain the existing raw status until
-                                    ; immutable-data validation is connected.
-                                    (if (= (cc_kind arena words key) 9)
-                                        (graph_vertex_condition env 1) valid)
+                                    (graph_rejected_vertex_key env arena words key valid)
                                     (if (= (cc_kind arena words graph) 31)
                                         (graph_insert_vertex arena words graph key)
                                         (graph_vertex_condition env 0)))))
