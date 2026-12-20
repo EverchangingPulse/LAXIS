@@ -556,8 +556,8 @@ if [[ ${1:-} == --stock-console-managed-load ]]; then
     check stale eval '(load "unit.lxc")' ''
     exit 0
 fi
-if [[ ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-manifest-read-status || ${1:-} == --stock-project-repeat-cli ]]; then
-    (( $# == 4 )) || { echo "Usage: $0 --stock-project-module-set-cli|--stock-project-manifest-read-status|--stock-project-repeat-cli LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
+if [[ ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-manifest-read-status || ${1:-} == --stock-project-repeat-cli || ${1:-} == --stock-project-edit-between-runs-cli ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-project-module-set-cli|--stock-project-manifest-read-status|--stock-project-repeat-cli|--stock-project-edit-between-runs-cli LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
@@ -584,6 +584,25 @@ if [[ ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-mani
             file-command run-project-plan "$edited" panel Console "$edited" \
             file-command run-project-plan "$edited" panel Console "$edited" > "$work/reply.lxd"
         "$bootstrap" call-task "$work/verify.lxs" verify-stock-project-repeat "$work/reply.lxd"
+        exit 0
+    fi
+    if [[ $1 == --stock-project-edit-between-runs-cli ]]; then
+        printf '%s\n' '(defn f () 60)' > "$project/src/math.lxs"
+        printf '%s\n' '(load "projects/cli/src/math.lxs")' '(defn g () (f))' > "$project/src/transform.lxs"
+        printf '%s\n' '(load "projects/cli/src/transform.lxs")' '(defn main () (g))' > "$project/src/main.lxs"
+        edited=$(cat -- "$project/src/main.lxs"; printf .); edited=${edited%.}
+        updated=$'(defn f () 61)\n'
+        timeout 120 "$qemu" "$cli" studio-request "$work/workspace" \
+            switch-project cli '' project-menu '' "$edited" \
+            file-command run-project-plan "$edited" panel Console "$edited" \
+            open projects/cli/src/math.lxs "$edited" save-all '' "$updated" \
+            file-command run-project-plan "$updated" panel Console "$updated" > "$work/reply.lxd"
+        "$bootstrap" call-task "$work/verify.lxs" verify-stock-project-edit-between-runs "$work/reply.lxd"
+        printf '%s' "$updated" > "$work/expected-math.lxs"
+        cmp -- "$work/expected-math.lxs" "$project/src/math.lxs"
+        printf '%s' "$edited" > "$work/expected-main.lxs"
+        cmp -- "$work/expected-main.lxs" "$project/src/main.lxs"
+        echo 'PASS: dependency file retained exact updated bytes'
         exit 0
     fi
     if [[ $1 == --stock-project-manifest-read-status ]]; then
