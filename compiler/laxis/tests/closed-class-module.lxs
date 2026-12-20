@@ -428,12 +428,18 @@
   (let ((forms (class-module-write-policy-fixture)))
     (let ((method (car (arm64-class-module-plan forms))))
       (assert-equal
-        '(+ (let ((native-class-write-value (+ x y)))
-               (raw-set-slot receiver 'x
-                 (let ((old (raw-slot receiver 'x)) (desired native-class-write-value))
-                   (+ old desired))))
+        '(+ (let ((desired (+ x y)) (old (raw-slot receiver 'x)))
+               (raw-set-slot receiver 'x (+ old desired)))
              (raw-slot receiver 'x))
         (at (at (at method 3) 2) 2))))
+  ; The writer may use the method receiver's spelling for an unrelated
+  ; scalar parameter; the actual store must still target the instance.
+  (assert-equal
+    '(let ((native-class-write-value 2))
+       (raw-set-slot receiver 'x
+          (let ((old (raw-slot receiver 'x)) (receiver native-class-write-value))
+            (+ old receiver))))
+    (arm64-class-module-write-slot 'receiver '(quote x) 2 '((old receiver) (+ old receiver))))
   (let ((forms (class-module-write-policy-fixture)))
     (for/list ((expression '((set-slot receiver 'missing 1)
                              (set-slot another 'x 1)

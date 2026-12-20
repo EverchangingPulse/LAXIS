@@ -166,16 +166,21 @@
             "Closed slot access requires the receiver and a declared slot")
         key))
 
-; User expressions have no access to the private binding. The replacement
-; is evaluated before the previous value is read and the policy runs.
+; Parallel let initializers run left to right in the outer scope. Bind the
+; replacement first, then read the current slot, which a replacement can mutate.
+; A hook parameter named like the receiver needs the original separated scopes.
 (defn arm64-class-module-write-slot (receiver key replacement writer)
-    (let ((parameters (car writer)))
-        (list 'let (list (list 'native-class-write-value replacement))
-            (list 'raw-set-slot receiver key
-                (list 'let (list
-                        (list (car parameters) (list 'raw-slot receiver key))
-                        (list (at parameters 1) 'native-class-write-value))
-                    (at writer 1))))))
+    (let ((old (car (car writer))) (desired (at (car writer) 1)))
+        (if (if (eq? old receiver) true (eq? desired receiver))
+            (list 'let (list (list 'native-class-write-value replacement))
+                (list 'raw-set-slot receiver key
+                    (list 'let (list
+                            (list old (list 'raw-slot receiver key))
+                            (list desired 'native-class-write-value))
+                        (at writer 1))))
+            (list 'let (list (list desired replacement)
+                             (list old (list 'raw-slot receiver key)))
+                (list 'raw-set-slot receiver key (at writer 1))))))
 
 ; Expand only the sealed subset with an explicit value on every path.
 ; Reuse the method validator for all tests, branches and lexical effects.
