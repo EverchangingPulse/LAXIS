@@ -43,24 +43,47 @@
 (defn studio-runtime-evaluate-buffer (source frame observe)
     (studio-runtime-evaluate-buffer-select source frame observe nil))
 
-; Only the host may supply (exact slice, captured literal, ranges, snapshot).
-; The actual guest reader must consume the entire slice without dispatch.
-; A mismatch evaluates the reader result once without adding provenance.
+(defn studio-runtime-debug-definition-span? (source ranges span)
+    (if (%li-debug-ranges-valid? (list span))
+        (let ((first (car span)) (after (at span 1)))
+            (if (= (- after first) (text-length source))
+                (let ((valid true))
+                    (loop (if valid (cons? ranges) false)
+                        (let ((range (car ranges)))
+                            (set valid (if (< first (car range)) (< (at range 1) after) false)))
+                        (set ranges (cdr ranges)))
+                    valid)
+                false))
+        false))
+
+; Only the host may supply the exact slice, literal, ranges and origin.
+; A definition-wide span is required for native admission, not for stepping.
 (defn studio-runtime-debug-evaluate-capture (session source capture)
     (let ((frame (%li-debug-idle-frame session)))
         (%li-debug-unpaused session)
-        (let ((selected (if (if (list? capture) (if (= (length capture) 3) true (= (length capture) 4)) false)
-                           (if (eq? source (car capture))
-                               (fn (actual)
-                                   (if (%li-compiler-syntax=? actual (at capture 1) 0)
-                                       (if (= (length capture) 4)
-                                           (laxis-interpreter-debug-step-definition-in-origin
-                                               session actual (at capture 2) (at capture 3))
-                                           (laxis-interpreter-debug-step-definition session actual (at capture 2)))
-                                       (laxis-interpreter-eval actual frame)))
-                               nil)
-                           nil)))
-            (studio-runtime-evaluate-buffer-select source frame nil selected))))
+        (let ((count (if (list? capture) (length capture) 0)))
+            (let ((selected (if (if (< 2 count) (< count 6) false)
+                               (if (eq? source (car capture))
+                                   (fn (actual)
+                                       (if (%li-compiler-syntax=? actual (at capture 1) 0)
+                                           (if (= count 3)
+                                               (laxis-interpreter-debug-step-definition session actual (at capture 2))
+                                               (let ((procedure
+                                                       (laxis-interpreter-debug-step-definition-in-origin
+                                                           session actual (at capture 2) (at capture 3))))
+                                                   (if (= count 5)
+                                                       (let ((located (raw-slot procedure 'debug-body-ranges))
+                                                             (span (at capture 4)))
+                                                           (if (studio-runtime-debug-definition-span? source (car located) span)
+                                                               (raw-set-slot procedure 'debug-body-ranges
+                                                                   (list (car located) (at located 1) source span))
+                                                               unit))
+                                                       unit)
+                                                   procedure))
+                                           (laxis-interpreter-eval actual frame)))
+                                   nil)
+                               nil)))
+                (studio-runtime-evaluate-buffer-select source frame nil selected)))))
 
 ; Test plans pass a list of source buffers instead of concatenating them.
 ; A prelude and test share bindings, but each file must parse on its own.

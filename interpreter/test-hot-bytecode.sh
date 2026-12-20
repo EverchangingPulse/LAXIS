@@ -12,6 +12,7 @@ cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-debug-operands.lxs
 "$bootstrap" call-task "$w/debug-operands.lxs" check-debug-operand-pause ""
 "$bootstrap" call-task "$w/debug-operands.lxs" check-debug-sibling-operands ""
 "$bootstrap" call-task "$w/debug-operands.lxs" check-debug-selected-if-arm ""
+"$bootstrap" call-task "$w/debug-operands.lxs" check-debug-exact-pending-procedure ""
 cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-debug-breakpoint-step-over.lxs" > "$w/debug-body-breakpoints.lxs"
 "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-breakpoint-step-over ""
 "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-breakpoint-in-later-argument ""
@@ -34,6 +35,8 @@ cat "$root/laxis-interpreter.lxs" \
     "$root/../compiler/laxis/android-runtime/studio_runtime_worker.lxs" \
     "$root/../tests/studio-debug-direct-worker.lxs" > "$w/debug-worker.lxs"
 "$bootstrap" call-task "$w/debug-worker.lxs" verify-studio-debug-direct-worker ""
+"$bootstrap" call-task "$w/debug-worker.lxs" verify-studio-debug-binding-source ""
+"$bootstrap" call-task "$w/debug-worker.lxs" emit-studio-debug-native-source
 cat "$root/../compiler/laxis/android-runtime/studio_runtime_debug.lxs" \
     "$root/../tests/studio-debug-direct-lifecycle.lxs" > "$w/debug-lifecycle.lxs"
 "$bootstrap" call-task "$w/debug-lifecycle.lxs" verify-studio-debug-direct-lifecycle ""

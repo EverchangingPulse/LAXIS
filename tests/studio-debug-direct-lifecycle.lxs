@@ -292,7 +292,7 @@
             (set debug-fixture-slice-read (list true (list (list 0 (text-length slice) datum))))
             (set studio-debug-origin (list debug-fixture-source '((6 50))))
             (assert-equal '(true "definition reply" 0) (studio-debug-step-form slice 0))
-            (assert-equal (list slice (list slice datum '((25 29) (32 39) (42 49)) studio-debug-origin)) debug-definition-request)
+            (assert-equal (list slice (list slice datum '((25 29) (32 39) (42 49)) studio-debug-origin '(6 50))) debug-definition-request)
             (assert-equal '(true "stock reply" 0) (studio-debug-step-form (text+ slice " ") 0))
             (set studio-debug-origin (list debug-fixture-source '((6 49))))
             (assert-equal '(true "stock reply" 0) (studio-debug-step-form slice 0))

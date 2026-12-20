@@ -379,7 +379,7 @@
                                                     (let ((capture (studio-debug-definition-in-span
                                                         snapshot (car span) (at span 1) (at row 2))))
                                                         (if capture
-                                                            (list source (list source (car capture) (at capture 1) origin))
+                                                            (list source (list source (car capture) (at capture 1) origin (at capture 2)))
                                                             nil))
                                                     nil))
                                             nil))

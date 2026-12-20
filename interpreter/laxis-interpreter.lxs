@@ -2815,7 +2815,10 @@
                           (if (null? capture) nil
                               (if (if (null? caller) true (not (null? (at capture 1))))
                                   (car capture) nil))
-                          caller (if (null? capture) nil (at capture 1)) nil))
+                          caller (if (null? capture) nil (at capture 1)) nil
+                          ; Keep the exact binding even if the name changes
+                          ; while the current invocation remains paused.
+                          effective))
             (set published true)
             'paused)
         (if published unit (%li-leave-frame frame))))))
@@ -2871,13 +2874,14 @@
 (defn %li-debug-next (pending)
   (let ((forms (at pending 1)) (ranges (at pending 3)))
     (list (car pending) (if (null? forms) nil (cdr forms)) (at pending 2)
-          (if (null? ranges) nil (cdr ranges)) (at pending 4) (at pending 5) nil)))
+          (if (null? ranges) nil (cdr ranges)) (at pending 4) (at pending 5) nil
+          (at pending 7))))
 
 ; Returning from a nested call consumes its caller's current form without
 ; replaying it. An operand continuation first completes the caller application.
 (defn %li-debug-caller-with (caller continue)
   (list (car caller) (at caller 1) (at caller 2) (at caller 3)
-        (at caller 4) (at caller 5) continue))
+        (at caller 4) (at caller 5) continue (at caller 7)))
 
 (defn %li-debug-step-return (session pending value scan-continuation?)
   (let ((caller (at pending 4)))
@@ -3001,6 +3005,41 @@
               (set parent (at parent 4))))
         found)))
 
+; Use the complete authored span for the native gate. The interpreter's
+; executable body ranges remain the distinct stepping checkpoints.
+(defn %li-debug-procedure-breakpoint? (procedure origin sites)
+    (let ((capture (raw-slot procedure 'debug-body-ranges)))
+        (if (if (list? capture) (= (length capture) 4) false)
+            (if (eq? origin (at capture 1))
+                (let ((span (at capture 3)) (hit false))
+                    (loop (if hit false (cons? sites))
+                        (let ((site (car sites)))
+                            (set hit
+                                (if (%li-debug-ranges-valid? (list site))
+                                    (if (< (car site) (at span 1))
+                                        (< (car span) (at site 1)) false)
+                                    true)))
+                        (set sites (cdr sites)))
+                    (if hit true (not (null? sites))))
+                false)
+            true)))
+
+; Snapshot data for the owning compiler, not authority to load an artifact.
+; Only the exact retained procedure may lend its authored source.
+(defn %li-debug-native-source (session origin sites)
+  (%li-debug-idle-frame session)
+  (let ((pending (raw-slot session 'pending-call)))
+    (if (if (null? pending) false (if (null? origin) false (eq? origin (at pending 5))))
+        (let ((procedure (at pending 7)))
+          (if (if (eq? procedure (%li-resolve-procedure procedure))
+                  (not (%li-debug-procedure-breakpoint? procedure origin sites)) false)
+              (let ((capture (raw-slot procedure 'debug-body-ranges)))
+                (if (if (list? capture) (= (length capture) 4) false)
+                    (if (if (eq? origin (at capture 1)) (string? (at capture 2)) false)
+                        (list procedure origin (at capture 2)) nil)
+                    nil))
+              nil))
+        nil)))
 (defn %li-debug-breakpoint-site? (session origin sites)
   (let ((range (laxis-interpreter-debug-body-range-in-origin session origin))
         (hit false))
