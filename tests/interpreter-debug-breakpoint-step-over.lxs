@@ -381,3 +381,72 @@
             (if (eq? kind "stop")
                 (assert-equal 0 (laxis-interpreter-eval 'callee-ran root)) unit)))
     (list true (text+ "PASS: top-level marked operands retain caller evaluation: " kind)))
+
+(defn check-debug-marked-assignment (kind)
+    (let ((root (%li-frame nil)) (origin (list "assignment-source-snapshot")))
+        (laxis-interpreter-bind! root '+ +)
+        (laxis-interpreter-eval '(def result 0) root)
+        (laxis-interpreter-eval '(def calls 0) root)
+        (let ((session (laxis-interpreter-debug-open-frame root)))
+            (laxis-interpreter-debug-step-definition-in-origin session
+                '(defn marked (arg) (set calls (+ calls 1)) arg)
+                '((10 40) (43 47)) origin)
+            (if (eq? kind "setter")
+                (do
+                    (laxis-interpreter-debug-step session
+                        '(defsetter ignored (place value) (quote (set result 7))))
+                    (assert-equal '(done 7)
+                        (laxis-interpreter-debug-step-top-to session
+                            '(set (ignored (marked 99)) (marked 42))
+                            origin '((10 40))))
+                    (laxis-interpreter-debug-close session)
+                    (assert-equal 7 (laxis-interpreter-eval 'result root))
+                    (assert-equal 0 (laxis-interpreter-eval 'calls root)))
+                (let ((form (list (if (eq? kind "def") 'def 'set) 'result '(marked 42))))
+                    (assert-equal '(paused breakpoint)
+                        (laxis-interpreter-debug-step-top-to session form origin '((10 40))))
+                    (assert-equal '(true 42) (laxis-interpreter-debug-session-watch session 'arg))
+                    (assert-equal 0 (laxis-interpreter-eval 'result root))
+                    (assert-equal 0 (laxis-interpreter-eval 'calls root))
+                    (if (eq? kind "stop") unit
+                        (do
+                            (assert-equal '(done 42)
+                                (laxis-interpreter-debug-resume-to session origin
+                                    (if (eq? kind "remove") nil '((10 40)))))
+                            (assert-equal 42 (laxis-interpreter-eval 'result root))
+                            (assert-equal 1 (laxis-interpreter-eval 'calls root))))
+                    (laxis-interpreter-debug-close session)
+                    (if (eq? kind "stop")
+                        (do (assert-equal 0 (laxis-interpreter-eval 'result root))
+                            (assert-equal 0 (laxis-interpreter-eval 'calls root))) unit)))))
+    (list true (text+ "PASS: assignment preserves evaluation and mutation order: " kind)))
+
+(defn check-debug-assignment-contract (unused)
+    (let ((root (%li-frame nil)) (origin (list "assignment-contract")))
+        (laxis-interpreter-bind! root 'list list)
+        (laxis-interpreter-bind! root '+ +)
+        (laxis-interpreter-eval '(def calls 0) root)
+        (laxis-interpreter-eval '(def result 0) root)
+        (let ((session (laxis-interpreter-debug-open-frame root)))
+            (laxis-interpreter-debug-step-definition-in-origin session
+                '(defn marked (arg) (set calls (+ calls 1)) arg)
+                '((10 40) (43 47)) origin)
+            (laxis-interpreter-debug-step session
+                '(defsetter destination (place value) (list 'set 'result value)))
+            (assert-equal '(done 41)
+                (laxis-interpreter-debug-step-top-to session
+                    '(set (destination nil) (marked 41)) origin '((100 102))))
+            (assert-equal 1 (laxis-interpreter-eval 'calls root))
+            (assert-equal 41 (laxis-interpreter-eval 'result root))
+            (assert-equal '(paused breakpoint)
+                (laxis-interpreter-debug-step-top-to session
+                    '(set missing (marked 42)) origin '((10 40))))
+            (assert-equal 1 (laxis-interpreter-eval 'calls root))
+            (assert-equal true (try
+                (do (laxis-interpreter-debug-resume-to session origin '((10 40))) false)
+                (catch condition failure (text-contains? (ex-message failure) "missing"))))
+            (assert-equal 2 (laxis-interpreter-eval 'calls root))
+            (assert-equal '(done 41)
+                (laxis-interpreter-debug-step-top-to session 'result origin '((10 40))))
+            (laxis-interpreter-debug-close session)))
+    (list true "PASS: setter expansion runs once and an unknown target fails only after its RHS"))

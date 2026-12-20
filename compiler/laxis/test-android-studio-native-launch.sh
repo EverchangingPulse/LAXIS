@@ -2171,6 +2171,27 @@ if [[ ${1:-} == --production-debug-source-breakpoints ]]; then
     sed -n '8p' "$work/root-operands/replies.lxd" | grep -Fq 'inits = 1'
     sed -n '8p' "$work/root-operands/replies.lxd" | grep -Fq 'called = 1'
     echo 'PASS: stock Debug resumes a top-level operand without repeating earlier operands'
+    for assignment in def set; do
+        dir="$work/assignment-$assignment"
+        mkdir -- "$dir"
+        source='(def calls 0)
+(def result 0)
+(defn marked (arg)
+  (set calls (+ calls 1))
+  arg)'
+        source+=$'\n'"($assignment result (marked 42))"$'\nresult'
+        timeout 90 "$qemu" "$cli" studio-request "$dir" \
+            adaptive-editor '' "$source" debug-source-breakpoint $'4\nsrc/main.lxs' "$source" \
+            debug-start '' "$source" debug-continue '' "$source" debug-watch arg "$source" \
+            debug-continue '' "$source" debug-watch result "$source" debug-watch calls "$source" \
+            > "$dir/replies.lxd"
+        sed -n '2p' "$dir/replies.lxd" | grep -Fq '"4:B"'
+        sed -n '5p' "$dir/replies.lxd" | grep -Fq 'arg = 42'
+        sed -n '6p' "$dir/replies.lxd" | grep -Fq '=> 42'
+        sed -n '8p' "$dir/replies.lxd" | grep -Fq 'result = 42'
+        sed -n '8p' "$dir/replies.lxd" | grep -Fq 'calls = 1'
+        echo "PASS: stock Debug resumes a plain $assignment RHS and mutates once"
+    done
     exit 0
 fi
 
