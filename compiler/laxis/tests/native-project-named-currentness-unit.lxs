@@ -44,6 +44,24 @@
             82)
         88))
 
+(defn fixture_named_retired_reply ((owner :i64) (context :i64) (status :i64)) :i64
+    (if (= status 0)
+        ; Put a live witness back after the explicit revocation check.
+        ; The real retained owner must retire it before returning the refusal.
+        (let ((published (project_named_publish_admission context 12))
+              (base (word_buffer_get (project_compiler_receipt context) 4 7)))
+            (if (= (fixture_expect_named_current owner context base) 1)
+                (let ((reply (project_retained_before_reply owner -51)))
+                    (if (= reply -51)
+                        (if (= (project_named_ready_code context owner 12 23) 0)
+                            (if (= (project_compiler_discoverable context owner 12) 0)
+                                (if (= (pair_empty (project_compiler_receipt context) 0) 1) 0 101)
+                                100)
+                            99)
+                        98))
+                102))
+        (project_retained_before_reply owner status)))
+
 (defn fixture_named_owner_run ((owner :i64) (fd :i64)) :i64
     (let ((root (fixture_root owner fd (fixture_stat)))
           (lock (session_owner_lock owner)))
@@ -57,7 +75,7 @@
                                                   (fixture_named_currentness owner context) 92))
                                           91)
                                       90)))
-                        (let ((retired (project_retained_before_reply owner status))
+                        (let ((retired (fixture_named_retired_reply owner context status))
                               (closed (project_retained_before_destroy owner))
                               (unlocked (fixture_unlock lock)))
                             (if (= closed 0) retired 93)))))
