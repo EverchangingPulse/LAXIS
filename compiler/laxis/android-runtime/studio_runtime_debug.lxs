@@ -601,11 +601,16 @@
                 (if (null? data) (list studio-debug-origin nil) data)))))
 
 (defn studio-debug-direct-step ()
-    (let ((data (studio-debug-direct-step-inputs)))
-        (if (null? data) (studio-debug-direct-step-mode "step-body")
-            (if (null? (studio-debug-pending-top))
-                (studio-debug-direct-step-with "step-over-to" data)
-                (studio-debug-owned-top-action "step-over-to" data)))))
+    (let ((origin studio-debug-origin))
+        (cond
+            ((null? origin) (studio-debug-direct-step-mode "step-body"))
+            ((not (studio-debug-source-current? origin))
+                (studio-debug-direct-note "Debug source changed. Return to the pinned source or restart Debug."))
+            (else
+                (let ((data (studio-debug-direct-step-inputs)))
+                    (if (null? (studio-debug-pending-top))
+                        (studio-debug-direct-step-with "step-over-to" data)
+                        (studio-debug-owned-top-action "step-over-to" data)))))))
 
 (defn studio-debug-direct-event (event argument)
     (cond
