@@ -3173,6 +3173,36 @@
         (if (null? pending) (error "No paused debug call")
             (%li-debug-run-to-source-point session origin sites (car pending))))))
 
+; Prepare a native entry only after a complete ordinary top-level return.
+; The owner supplies the compiler and current all-breakpoint snapshot. A
+; prepared receipt stays private until the owner adopts it under the same
+; serialized Debug session; this helper does not publish or execute it.
+(defn %li-debug-step-over-and-prepare-leaf
+    (session name origin body-sites read-sites prepare retire)
+    (%li-debug-idle-frame session)
+    (let ((pending (raw-slot session 'pending-call)) (key nil))
+        (if (if (null? pending) false (null? (at pending 4)))
+            (let ((request (%li-debug-native-leaf-request session origin (funcall read-sites))))
+                (if (null? request) unit (set key (car request))))
+            unit)
+        (let ((result (laxis-interpreter-debug-step-over-to session origin body-sites))
+              (offer nil))
+            (if (if (eq? (car result) 'done) (not (null? key)) false)
+                (if (%li-debug-native-binding-current? session name key origin (funcall read-sites))
+                    (let ((receipt (try (funcall prepare key)
+                                       (catch condition failure nil))))
+                        (if (null? receipt) unit
+                            (if (if (null? (raw-slot session 'frame)) false
+                                    (if (raw-slot session 'running) false
+                                        (if (raw-slot session 'pending-call) false
+                                            (%li-debug-native-binding-current?
+                                                session name key origin (funcall read-sites)))))
+                                (set offer (list key receipt))
+                                (funcall retire receipt))))
+                    unit)
+                unit)
+            (list result offer))))
+
 (defn laxis-interpreter-debug-resume-to (session origin sites)
   (%li-debug-idle-frame session)
   (if (if (null? sites) true (null? origin))
