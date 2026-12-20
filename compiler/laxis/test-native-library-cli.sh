@@ -345,7 +345,7 @@ LXS
         "$bootstrap" "$work/oracle.S" "$output/pkg_entry.lxs" "$output/pkg_base.lxs" "$output/pkg_helper.lxs"
     "$llvm/aarch64-linux-android26-clang" -c "$work/oracle.S" -o "$work/oracle.o"
     "$llvm/llvm-objcopy" --dump-section ".rodata.laxlib=$output/oracle.lxc" "$work/oracle.o"
-    printf '%s\n' '(defn mark () :i64 42)' > "$output/debug_entry.lxs"
+    printf '%s\n' '(defn mark ((value :i64)) :i64 value)' > "$output/debug_entry.lxs"
     bash "$root/build-closed-source-assembly.sh" --closed-library-envelope-fixture debug_entry.lxs \
         "$bootstrap" "$work/debug-oracle.S" "$output/debug_entry.lxs"
     "$llvm/aarch64-linux-android26-clang" -c "$work/debug-oracle.S" -o "$work/debug-oracle.o"
@@ -368,6 +368,7 @@ raw entry_name,pkg_entry.lxs
 raw base_name,pkg_base.lxs
 raw helper_name,pkg_helper.lxs
 raw export_name,calc
+raw debug_export_name,mark
 raw dest,fresh.lxc
 raw existing,symlink.lxc
 raw rejected,nope.lxs
@@ -413,6 +414,8 @@ debug_alias_wire:
     .quad debug_arena,8,0
 publish_args:
     .quad 1,0,10,0,0,0,0,0,0,0
+debug_args:
+    .quad 1,0,0,0,0,0,0,0,0,0
 .bss
 .p2align 3
 first:
@@ -551,6 +554,28 @@ open_dir:
     mov x2,x12
     bl memcmp
     expect 0,22
+    // Exercise the real compiled Debug leaf in this fixture only. The
+    // ordinary Android route must never use raw in-process activation.
+    .irp boundary,0x8000000000000000,0x7fffffffffffffff
+        address x11,debug_args
+        ldr x10,=\boundary
+        str x10,[x11,#16]
+        address x0,debug_out
+        ldr x1,=debug_expected_end-debug_expected
+        address x2,debug_expected
+        mov x3,x1
+        address x4,debug_export_name
+        mov x5,#4
+        address x6,debug_args
+        address x7,check_state
+        bl laxis_reader_closed_library_owner_activate
+        expect 0,29
+        address x11,debug_args
+        ldr x0,[x11,#8]
+        ldr x10,=\boundary
+        sub x0,x0,x10
+        expect 0,30
+    .endr
     address x0,debug_arena
     mov x1,#2
     address x2,short_wire
@@ -637,7 +662,7 @@ if [[ ${1:-} == --verify-closed-library-package-probe ]]; then
     [[ ( $a == 0 && $b == 1 ) || ( $a == 1 && $b == 0 ) ]]
     cmp "$work/race/fresh.lxc" "$expected"
     [[ -z $(find "$work" -name '.laxis-lib-*' -print) ]]
-    echo 'PASS: production native owner produces independent exact LAXLIB1 artifacts, encodes unaligned boxed Debug text, executes the verified root export, and publishes without clobbering'
+    echo 'PASS: production native owner produces independent exact LAXLIB1 artifacts, executes both signed i64 extrema through the Debug leaf compiled from unaligned boxed text, and publishes without clobbering'
     exit
 fi
 if [[ ${1:-} == --emit-closed-library-lowering-fixture ]]; then
