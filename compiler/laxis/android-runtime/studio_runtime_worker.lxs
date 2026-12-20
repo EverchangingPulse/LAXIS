@@ -276,11 +276,41 @@
                       (if (null? offer) unit (funcall cache 'adopt offer))
                       (car reply)))))))
 
+; Only a trusted host can construct a backend. The live reader returns
+; exact current marks for an origin, or false if that origin is not live.
+(defn %studio-debug-native-backend (read-sites prepare retire invoke)
+    (list (%studio-debug-native-entry-cache retire) read-sites prepare retire invoke))
+
+(defn %studio-debug-stop-native-backend (backend)
+    (funcall (car backend) 'stop nil))
+
+(defn %studio-debug-open-direct (runtime backend)
+    (let ((debugger (laxis-interpreter-debug-open-frame (car runtime))))
+        (if (null? backend) (list debugger runtime)
+            (let ((name nil))
+                (list debugger runtime backend
+                      (fn (remember value)
+                          (if remember (set name value) name)))))))
+
+(defn %studio-debug-remember-direct-name (session name)
+    (if (= (length session) 4) (funcall (at session 3) true name) unit))
+
+(defn %studio-debug-direct-step-over (session data)
+    (let ((debugger (car session)) (origin (car data)) (body-sites (at data 1)))
+        (if (if (= (length session) 4) (= (length data) 3) false)
+            (let ((backend (at session 2)) (name (funcall (at session 3) false nil)))
+                (if (null? name)
+                    (laxis-interpreter-debug-step-over-to debugger origin body-sites)
+                    (%studio-debug-step-with-native-cache debugger name origin body-sites
+                        (fn () (funcall (at backend 1) origin))
+                        (car backend) (at backend 2) (at backend 3) (at backend 4))))
+            (laxis-interpreter-debug-step-over-to debugger origin body-sites))))
+
 ; Wrap the existing retained Debug root, never the ordinary Console session.
 (defn studio-runtime-debug-direct-control (session action data)
     (cond
         ((eq? action "open")
-            (list (laxis-interpreter-debug-open-frame (car session)) session))
+            (%studio-debug-open-direct session nil))
         ((eq? action "definition") (studio-runtime-debug-definition-session session data))
         (else
         (let ((debugger (car session)) (runtime (at session 1)))
@@ -313,6 +343,7 @@
                                 ((eq? action "enter")
                                     (do
                                         (laxis-interpreter-debug-enter-direct debugger (car data) (at data 1))
+                                        (%studio-debug-remember-direct-name session (car data))
                                         (list true (text+ (funcall read-output) "Paused before function body: " (car data)))))
                                 ((not (eq? action "resume"))
                                     (let ((result (cond
@@ -321,7 +352,7 @@
                                                      ((eq? action "step-body")
                                                         (laxis-interpreter-debug-step-body debugger))
                                                      ((eq? action "step-over-to")
-                                                        (laxis-interpreter-debug-step-over-to debugger (car data) (at data 1)))
+                                                        (%studio-debug-direct-step-over session data))
                                                      ((eq? action "start-to")
                                                         (laxis-interpreter-debug-start-to debugger (car data) (at data 1)))
                                                      ((eq? action "step-top-to")
