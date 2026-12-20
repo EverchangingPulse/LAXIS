@@ -66,3 +66,20 @@
                 (arm64-startup-source-rows '((def a 41) (def b a)) nil 0 nil)
                 0 nil ".Lfixture_alias_row_")
             ".section .note.GNU-stack,\"\",%progbits\n")))
+(defn emit-initializer-probe (path)
+    (list true (text+ (arm64-standalone-reader-unit
+        (read (text+ "(" (read-text-file path) "\n)"))
+        '((native_buffer_capability 0 "")
+          (init_probe_arena_init 4 "laxis_arena_init")
+          (init_probe_env_init 6 "laxis_environment_init")
+          (init_probe_startup 2 "laxis_aot_activate_startup")
+          (init_probe_native 2 "laxis_native_initializer")
+          (init_probe_lookup 5 "laxis_environment_lookup")
+          (init_probe_kind 2 "laxis_arena_kind")
+          (init_probe_payload 2 "laxis_arena_scalar_payload")
+          (init_probe_name 0 "laxis_test_initializer_name")))
+        ".text\n.global main\n.set main,laxis_reader_init_probe_main\n"
+        ".hidden laxis_test_initializer_name\nlaxis_test_initializer_name:\n"
+        "    adrp x0,.Ltest_init_answer\n    add x0,x0,:lo12:.Ltest_init_answer\n    ret\n"
+        ".pushsection .rodata\n.Ltest_init_answer:\n.ascii \"answer\"\n.popsection\n"
+        ".section .note.GNU-stack,\"\",%progbits\n")))

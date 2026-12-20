@@ -1,0 +1,17 @@
+(defn init_probe_check ((env :i64) (arena :i64)) :i64
+    (let ((handle (init_probe_lookup env 0 (init_probe_name) 6 0)))
+        (if (< 0 handle)
+            (if (= (init_probe_kind arena handle) 3)
+                (if (= (init_probe_payload arena handle) 42) 0 14) 13) 12)))
+
+(defn init_probe_main () :i64
+    (let ((arena (static_word_buffer 324))
+          (env (static_word_buffer 2311))
+          (frames (static_word_buffer 8))
+          (table (static_word_buffer 32))
+          (status (static_word_buffer 2)))
+        (if (= (init_probe_arena_init arena 2592 64 512) 0)
+            (if (= (init_probe_env_init env arena frames 4 table 8) 0)
+                (if (= (init_probe_startup env status) 0)
+                    (if (= (init_probe_native env 0) -50)
+                        (init_probe_check env arena) 15) 16) 17) 18)))

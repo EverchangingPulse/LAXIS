@@ -1702,6 +1702,38 @@ LXS
     fi
     exit 0
 fi
+if [[ ${1:-} == --verify-native-startup-initializer-unit ]]; then
+    (( $# == 5 )) || { echo 'Usage: --verify-native-startup-initializer-unit LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64 STUDIO_BUILD_DIR' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4")
+    build=$(realpath -- "$5")
+    managed="$root/integrated/managed"
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
+            cat -- "$managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$root/tests/native-activation-transaction-emitter.lxs"
+    } > "$work/fixture-compiler.lxs"
+    bash "$root/build-closed-source-assembly.sh" --startup-data - "$bootstrap" \
+        "$work/startup.lxd" "$root/tests/native_startup_initializer_source.lxs"
+    "$bootstrap" call-task "$work/fixture-compiler.lxs" emit-initializer-probe \
+        "$root/tests/native-startup-initializer-unit.lxs" > "$work/probe.lxd"
+    "$llvm/aarch64-linux-android26-clang" -static -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384 \
+        -x assembler "$work/probe.lxd" "$work/startup.lxd" "$root/standalone-proof/bionic-test-tls.S" \
+        -x none -Wl,--start-group "$build/liblaxis_android_native_callables.a" \
+        "$build/liblaxis_android_runtime_bindings.a" "$build/liblaxis_android_data_activation.a" \
+        "$build/liblaxis_android_linked_calls.a" -Wl,--end-group -o "$work/probe.lxc"
+    code=0
+    timeout 15 "$qemu" "$work/probe.lxc" || code=$?
+    if (( code != 0 )); then echo "FAIL: compiled startup initializer unit (exit $code)" >&2; exit "$code"; fi
+    echo 'PASS: compiled initializer reads staged binding, publishes 42, and refuses use outside activation'
+    exit 0
+fi
 if [[ ${1:-} == --verify-native-activation-transaction-unit ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-native-activation-transaction-unit LAXIS_BOOTSTRAP SDK_LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)

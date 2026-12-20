@@ -1,0 +1,2 @@
+(def base 40)
+(def answer (+ base 2))
