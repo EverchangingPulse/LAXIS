@@ -2230,6 +2230,36 @@ if [[ ${1:-} == --production-debug-source-breakpoints ]]; then
         sed -n '9p' "$dir/replies.lxd" | grep -Fq 'called = 2'
         echo "PASS: stock Debug steps both $primitive callbacks once"
     done
+    for mode in protected handler raised-after-pause; do
+        dir="$work/try-$mode"
+        mkdir -- "$dir"
+        body=arg
+        case "$mode" in
+            protected)
+                tail_source='(try (marked 41) (finally (set cleaned (+ cleaned 1))))'
+                watched=41; expected=41 ;;
+            handler)
+                tail_source='(try (error "raise") (catch condition failure (marked 42)) (finally (set cleaned (+ cleaned 1))))'
+                watched=42; expected=42 ;;
+            raised-after-pause)
+                body='(error "inside")'
+                tail_source='(try (marked 43) (catch condition failure 44) (finally (set cleaned (+ cleaned 1))))'
+                watched=43; expected=44 ;;
+        esac
+        source=$'(def called 0)\n(def cleaned 0)\n(defn marked (arg)\n  (set called (+ called 1))\n  '"$body"$')\n'"$tail_source"
+        timeout 90 "$qemu" "$cli" studio-request "$dir" \
+            adaptive-editor '' "$source" debug-source-breakpoint $'4\nsrc/main.lxs' "$source" \
+            debug-start '' "$source" debug-continue '' "$source" debug-watch arg "$source" \
+            debug-watch cleaned "$source" debug-continue '' "$source" debug-watch called "$source" > "$dir/replies.lxd"
+        sed -n '2p' "$dir/replies.lxd" | grep -Fq '"4:B"'
+        sed -n '5p' "$dir/replies.lxd" | grep -Fq "arg = $watched"
+        # The child watch must not fall through to Studio's root globals.
+        sed -n '6p' "$dir/replies.lxd" | grep -Fq 'cleaned = Unavailable in this frame'
+        sed -n '7p' "$dir/replies.lxd" | grep -Fq "=> $expected"
+        sed -n '7p' "$dir/replies.lxd" | grep -Fq 'cleaned = 1'
+        sed -n '8p' "$dir/replies.lxd" | grep -Fq 'called = 1'
+        echo "PASS: stock Debug resumes protected condition path $mode once"
+    done
     exit 0
 fi
 

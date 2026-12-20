@@ -63,6 +63,8 @@
 (def %li-file-entry (class '%li-file-entry nil '(kind)))
 (def %li-host-service (class '%li-host-service nil '(entry)))
 (def %li-debug-session (class '%li-debug-session nil '(frame running pending-call)))
+(def %li-debug-region-class
+    (class '%li-debug-region nil '(state frame handler deliver)))
 (def %li-frame-class (class '%li-frame nil '(parent bindings classes slot-policies syntax-override expansion-contexts events timers readers phases compiler-macros compiler-expansion hot-bytecode expansion-budget heap-scope)))
 
 ; Closures retain the frame and share its mutable cells. The dictionary
@@ -165,6 +167,7 @@
         ((eq? candidate %li-host-service) true)
         ((eq? candidate %li-frame-class) true)
         ((eq? candidate %li-debug-session) true)
+        ((eq? candidate %li-debug-region-class) true)
         (else false))
       false))
 
@@ -2851,13 +2854,49 @@
   (let ((tag (at pending 2)))
     (if (null? tag) value (%li-check tag value))))
 
+; Private pending slot 6 may carry a CPS continuation and a protected
+; region stack. Nearest region first. Tags are never guest values.
+(defn %li-debug-kont? (value)
+    (if (cons? value) (eq? (car value) 'debug-kont) false))
+
+(defn %li-debug-kont-call (value result scanner)
+    (let ((resume (if (%li-debug-kont? value) (at value 1) value)))
+        (if (null? resume) result (funcall resume result scanner))))
+
+(defn %li-debug-kont-regions (value)
+    (if (%li-debug-kont? value) (at value 2) nil))
+
+(defn %li-debug-region-present? (region regions)
+    (if (null? regions) false
+        (if (eq? region (car regions)) true
+            (%li-debug-region-present? region (cdr regions)))))
+(defn %li-debug-regions-append (regions older)
+    (if (null? older) regions
+        (let ((scope (car older)))
+            (%li-debug-regions-append
+                (if (%li-debug-region-present? scope regions)
+                    regions (append regions (list scope)))
+                (cdr older)))))
+
+(defn %li-debug-kont-wrap (value region)
+    (list 'debug-kont
+        (if (%li-debug-kont? value) (at value 1) value)
+        (%li-debug-regions-append (%li-debug-kont-regions value) (list region))))
+
+(defn %li-debug-kont-inherit (replacement old)
+    (let ((regions (%li-debug-kont-regions old)))
+        (if (null? regions) replacement
+            (list 'debug-kont
+                (if (%li-debug-kont? replacement) (at replacement 1) replacement)
+                (%li-debug-regions-append (%li-debug-kont-regions replacement) regions)))))
+
 (defn %li-debug-resume-chain (pending)
   (let ((value unit) (first true))
     (loop (not (null? pending))
       (let ((forms (at pending 1)))
         (if first unit
             (let ((continue (at pending 6)))
-              (if (null? continue) unit (set value (funcall continue value nil)))))
+              (if (null? continue) unit (set value (%li-debug-kont-call continue value nil)))))
         (if (if first true (not (null? forms)))
             (set value (%li-sequence forms (car pending))) unit)
         (set value (%li-debug-return pending value))
@@ -2865,7 +2904,19 @@
         (set pending (at pending 4))))
     value))
 
+(defn %li-debug-resume-protected (session)
+    (let ((result (%li-debug-step-body session false false)))
+        (loop (eq? (car result) 'paused)
+            (set result (%li-debug-step-body session false false)))
+        (at result 1)))
+
 (defn laxis-interpreter-debug-resume (session)
+    (%li-debug-idle-frame session)
+    (if (%li-debug-find-protected-caller (raw-slot session 'pending-call))
+        (%li-debug-resume-protected session)
+        (%li-debug-resume-plain session)))
+
+(defn %li-debug-resume-plain (session)
   (let ((root (%li-debug-idle-frame session))
         (pending (raw-slot session 'pending-call)))
     (if (null? pending) (error "No paused debug call") unit)
@@ -2889,7 +2940,7 @@
 ; replaying it. An operand continuation first completes the caller application.
 (defn %li-debug-caller-with (caller continue)
   (list (car caller) (at caller 1) (at caller 2) (at caller 3)
-        (at caller 4) (at caller 5) continue (at caller 7)))
+        (at caller 4) (at caller 5) (%li-debug-kont-inherit continue (at caller 6)) (at caller 7)))
 
 (defn %li-debug-step-return (session pending value scan-continuation?)
   (let ((caller (at pending 4)))
@@ -2900,7 +2951,7 @@
     (if (null? caller) (list 'done value)
         (let ((continue (at caller 6)) (entered false))
           (if (null? continue) unit
-              (set value (funcall continue value
+              (set value (%li-debug-kont-call continue value
                             (if scan-continuation?
                                 (fn (function arguments remaining)
                                   (%li-debug-prepare-call session function arguments
@@ -3037,6 +3088,136 @@
             (fn (ignored mode)
               (%li-debug-sequence (cdr forms) frame mode rooted-enter deliver))))))
 
+; A condition matcher shared with the ordinary interpreter. Selection does
+; not evaluate a handler or allocate a handler frame.
+(defn %li-catch-select (clauses failure)
+    (if (null? clauses) nil
+        (if (%li-condition-matches? (car (car clauses)) failure)
+            (car clauses)
+            (%li-catch-select (cdr clauses) failure))))
+
+; An entered region is separate from debugger frame state. No host stack
+; survives pause. Its parent owns scope transitions and evaluates the action.
+(defn %li-debug-region-open (plan)
+    (list 'body (at plan 1) (at plan 2) nil))
+
+(defn %li-debug-region-finish (region result)
+    (let ((cleanup (at region 2)))
+        (if (null? cleanup)
+            (list 'leave '(closed nil nil nil) result)
+            ; Advance the phase and drop original catches before starting cleanup.
+            (list 'cleanup (list 'cleanup nil nil result) cleanup))))
+
+(defn %li-debug-region-next (region result)
+    (cond
+        ((eq? (car region) 'body)
+            (let ((chosen (if (eq? (car result) 'failure)
+                              (%li-catch-select (at region 1) (at result 1)) nil)))
+                (if (null? chosen)
+                    (%li-debug-region-finish region result)
+                    (list 'catch (list 'catch nil (at region 2) nil) chosen))))
+        ((eq? (car region) 'catch)
+            (%li-debug-region-finish region result))
+        ((eq? (car region) 'cleanup)
+            ; A failing cleanup replaces the result it was meant to release.
+            (list 'leave '(closed nil nil nil)
+                (if (eq? (car result) 'failure) result (at region 3))))
+        (else (list 'inactive region nil))))
+
+; Only debugger-owned continuations may hold a region. The interpreter
+; language itself still uses its existing condition machinery.
+
+(defn %li-debug-scope-open? (scope)
+    (not (eq? (car (raw-slot scope 'state)) 'closed)))
+
+(defn %li-debug-scope-enter (scope enter)
+    (if (null? enter) nil
+        (fn (function arguments remainder)
+            (funcall enter function arguments
+                (%li-debug-kont-wrap remainder scope)))))
+
+(defn %li-debug-scope-close-handler (scope)
+    (let ((child (raw-slot scope 'handler)))
+        (if (null? child) unit
+            (do (raw-set-slot scope 'handler nil) (%li-leave-frame child)))))
+
+(defn %li-debug-scope-outcome (scope outcome enter)
+    (if (not (%li-debug-scope-open? scope))
+        (if (eq? (car outcome) 'failure) (throw (at outcome 1))
+            (error "Debug protected scope already completed"))
+        (let ((action (%li-debug-region-next (raw-slot scope 'state) outcome))
+              (frame (raw-slot scope 'frame)))
+            (raw-set-slot scope 'state (at action 1))
+            (cond
+                ((eq? (car action) 'catch)
+                    (let ((clause (at action 2)) (child (%li-enter-frame frame)))
+                        (raw-set-slot scope 'handler child)
+                        (let ((binding (at clause 1)))
+                            (if (null? binding) unit
+                                (%li-frame-access child 'define binding (at outcome 1))))
+                        (%li-debug-scope-forms scope (at clause 2) child enter)))
+                ((eq? (car action) 'cleanup)
+                    (%li-debug-scope-close-handler scope)
+                    (%li-debug-scope-forms scope (at action 2) frame enter))
+                (else
+                    (%li-debug-scope-close-handler scope)
+                    (let ((result (at action 2)))
+                        (if (eq? (car result) 'failure) (throw (at result 1))
+                            (funcall (raw-slot scope 'deliver) (at result 1) enter))))))))
+
+(defn %li-debug-scope-forms (scope forms frame enter)
+    (handler-case
+        (%li-debug-sequence forms frame (%li-debug-scope-enter scope enter) nil
+            (fn (value mode)
+                (%li-debug-scope-outcome scope (list 'value value) mode)))
+        (default (failure)
+            (%li-debug-scope-outcome scope (list 'failure failure) enter))))
+
+(defn %li-debug-try (args frame handler-case? enter deliver)
+    (let ((plan (%li-try-plan args handler-case?)))
+        (let ((scope (new %li-debug-region-class
+                          (%li-debug-region-open plan) frame nil deliver)))
+            (%li-debug-scope-forms scope (car plan) frame enter))))
+
+(defn %li-debug-first-open-scope (regions)
+    (if (null? regions) nil
+        (if (%li-debug-scope-open? (car regions)) (car regions)
+            (%li-debug-first-open-scope (cdr regions)))))
+
+(defn %li-debug-find-protected-caller (pending)
+    (if (null? pending) nil
+        (let ((scope (%li-debug-first-open-scope
+                          (%li-debug-kont-regions (at pending 6)))))
+            (if scope (list pending scope)
+                (%li-debug-find-protected-caller (at pending 4))))))
+
+(defn %li-debug-drop-until (session pending target)
+    (if (eq? pending target) (raw-set-slot session 'pending-call pending)
+        (do
+            (if (eq? (car pending) (raw-slot session 'frame)) unit
+                (%li-leave-frame (car pending)))
+            (%li-debug-drop-until session (at pending 4) target))))
+
+(defn %li-debug-recover-failure (session failure scan?)
+    (let ((pending (raw-slot session 'pending-call)))
+        (let ((match (%li-debug-find-protected-caller pending)))
+            (if (null? match) (throw failure)
+                (let ((caller (car match)) (scope (at match 1)) (entered false))
+                    (%li-debug-drop-until session pending caller)
+                    (handler-case
+                        (let ((value (%li-debug-scope-outcome scope (list 'failure failure)
+                                  (if scan?
+                                      (fn (function arguments remaining)
+                                          (%li-debug-prepare-call session function arguments
+                                              (%li-debug-caller-with caller remaining))
+                                          (set entered true)) nil))))
+                            (cond (entered '(paused))
+                                  ((null? (at caller 1))
+                                      (%li-debug-step-return session caller value scan?))
+                                  (else '(paused))))
+                        (default (escaped)
+                            (%li-debug-recover-failure session escaped scan?))))))))
+
 (defn %li-debug-step-form (form frame enter rooted-enter deliver)
   (if (if (null? enter) false (cons? form))
       (do
@@ -3055,6 +3236,10 @@
             ((eq? (car form) 'cond)
               (%li-cond-validate (cdr form))
               (%li-debug-cond-clauses (cdr form) frame enter rooted-enter deliver))
+            ((eq? (car form) 'try)
+              (%li-debug-try (cdr form) frame false enter deliver))
+            ((eq? (car form) 'handler-case)
+              (%li-debug-try (cdr form) frame true enter deliver))
             ((eq? (car form) 'do)
               (%li-debug-sequence (cdr form) frame enter rooted-enter deliver))
             ((eq? (car form) 'def)
@@ -3088,36 +3273,47 @@
                   (if dispatched value (funcall deliver value enter))))))))
       (funcall deliver (laxis-interpreter-eval form frame) enter)))
 
-(defn %li-debug-step-body (session into scan-continuation?)
-  (let ((root (%li-debug-idle-frame session))
-        (pending (raw-slot session 'pending-call)))
-    (if (null? pending) (error "No paused debug call") unit)
-    (let ((frame (car pending)) (forms (at pending 1)) (root (%li-session-frame root))
-          (next (%li-debug-next pending)) (entered false) (keep false))
-      (let ((hot (raw-slot root 'hot-bytecode)))
-        (raw-set-slot session 'running true)
-        (unwind-protect
-          (do (raw-set-slot root 'hot-bytecode false)
-              (let ((value (if (null? forms) unit
-                            (if into
-                                (%li-debug-step-form (car forms) frame
-                                  (fn (function arguments continue)
+(defn %li-debug-evaluate-pending (session pending into scan?)
+    (let ((frame (car pending)) (forms (at pending 1))
+          (next (%li-debug-next pending)) (entered false))
+        (let ((value (if (null? forms) unit
+                        (if into
+                            (%li-debug-step-form (car forms) frame
+                                (fn (function arguments continue)
                                     (%li-debug-prepare-call session function arguments
-                                      (%li-debug-caller-with next continue))
+                                        (%li-debug-caller-with next continue))
                                     (set entered true))
-                                  (fn (function arguments)
+                                (fn (function arguments)
                                     (%li-debug-prepare-call session function arguments next)
                                     (set entered true))
-                                  (fn (value ignored) value))
-                                (laxis-interpreter-eval (car forms) frame)))))
-                (let ((result (cond (entered '(paused))
-                                    ((null? (at next 1)) (%li-debug-step-return session pending value scan-continuation?))
-                                    (else (do (raw-set-slot session 'pending-call next) '(paused))))))
-                  (set keep (eq? (car result) 'paused))
-                  result)))
-          (raw-set-slot root 'hot-bytecode hot)
-          (if keep unit (%li-debug-release-call session (raw-slot session 'pending-call)))
-          (raw-set-slot session 'running false))))))
+                                (fn (value ignored) value))
+                            (laxis-interpreter-eval (car forms) frame)))))
+            (cond
+                (entered '(paused))
+                ((null? (at next 1)) (%li-debug-step-return session pending value scan?))
+                (else (do (raw-set-slot session 'pending-call next) '(paused)))))))
+
+(defn %li-debug-step-result (session pending into scan?)
+    (handler-case
+        (%li-debug-evaluate-pending session pending into scan?)
+        (default (failure) (%li-debug-recover-failure session failure scan?))))
+
+(defn %li-debug-step-body (session into scan-continuation?)
+    (let ((root (%li-session-frame (%li-debug-idle-frame session)))
+          (pending (raw-slot session 'pending-call)) (keep false))
+        (if (null? pending) (error "No paused debug call") unit)
+        (let ((hot (raw-slot root 'hot-bytecode)))
+            (raw-set-slot session 'running true)
+            (unwind-protect
+                (do
+                    (raw-set-slot root 'hot-bytecode false)
+                    (let ((outcome (%li-debug-step-result session pending into scan-continuation?)))
+                        (set keep (eq? (car outcome) 'paused))
+                        outcome))
+                (raw-set-slot root 'hot-bytecode hot)
+                (if keep unit (%li-debug-release-call session (raw-slot session 'pending-call)))
+                (raw-set-slot session 'running false)))))
+
 
 (defn laxis-interpreter-debug-step-body (session)
   (%li-debug-step-body session false false))
@@ -3133,11 +3329,38 @@
             ((null? pending) (raw-slot session 'frame))
             (else (car pending))) name)))
 
+(defn %li-debug-abandon-scope (scope)
+    (let ((state (raw-slot scope 'state)))
+        (if (eq? (car state) 'closed) unit
+            (do
+                (raw-set-slot scope 'state '(closed nil nil nil))
+                (%li-debug-scope-close-handler scope)
+                ; An already-started cleanup is not restarted on Stop.
+                (if (eq? (car state) 'cleanup) unit
+                    (%li-sequence (at state 2) (raw-slot scope 'frame)))))))
+
+(defn %li-debug-abandon-regions (regions)
+    (if (null? regions) unit
+        (unwind-protect
+            (%li-debug-abandon-scope (car regions))
+            (%li-debug-abandon-regions (cdr regions)))))
+
+(defn %li-debug-abandon-chain (pending)
+    (if (null? pending) unit
+        (unwind-protect
+            (%li-debug-abandon-regions (%li-debug-kont-regions (at pending 6)))
+            (%li-debug-abandon-chain (at pending 4)))))
+
 (defn laxis-interpreter-debug-close (session)
   (%li-debug-checked-session session)
   (if (raw-slot session 'running) (error "Debug session is already running")
-      (do (%li-debug-release-call session (raw-slot session 'pending-call))
-          (raw-set-slot session 'frame nil) unit)))
+      (let ((pending (raw-slot session 'pending-call)))
+          (raw-set-slot session 'running true)
+          (unwind-protect
+              (do (%li-debug-abandon-chain pending) unit)
+              (%li-debug-release-call session pending)
+              (raw-set-slot session 'frame nil)
+              (raw-set-slot session 'running false)))))
 
 ; The saved caller chain, not equal source text, distinguishes recursive
 ; invocations. Traverse only while still below the invocation we stepped over.

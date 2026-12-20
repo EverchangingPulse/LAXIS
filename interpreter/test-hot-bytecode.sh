@@ -49,6 +49,16 @@ for mode in filter reduce reduce-no-initial stop filter-remove reduce-remove; do
     "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-fold-callback "$mode"
 done
 "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-reduce-empty-callback ""
+for mode in protected handler raised-after-pause; do
+    "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-protected-resume "$mode"
+done
+for mode in marked unmark stop; do
+    "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-protected-nested "$mode"
+done
+"$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-protected-finally-pause
+for case in check-debug-protected-outside check-debug-protected-stop-failure; do
+    "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" "$case"
+done
 cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-rooted-operands.lxs" > "$w/rooted.lxs"
 "$bootstrap" call-task "$w/rooted.lxs" check-rooted-operands ""
 cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-rooted-lexical.lxs" > "$w/lexical.lxs"
