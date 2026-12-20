@@ -691,6 +691,7 @@ if [[ ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-mani
         timeout 120 "$qemu" "$cli" studio-request "$work/workspace" \
             switch-project cli '' project-menu '' "$edited" \
             file-command run-project-plan "$edited" panel Console "$edited" \
+            file-command run-project-plan "$edited" panel Console "$edited" \
             file-command run-project-plan "$edited" panel Console "$edited" > "$work/reply.lxd"
         "$bootstrap" call-task "$work/verify.lxs" verify-stock-project-repeat "$work/reply.lxd"
         exit 0

@@ -1596,6 +1596,20 @@ fi
             false)
         false))
 
+; These exact compiler-only helpers use fixed direct labels. Include them
+; without shifting the linked startup entries or the normal helper budget.
+(defn launch-scoped-compiler-helper-index (form start limit)
+    (if (if (= start 2) (= limit 2048) false)
+        (if (if (cons? form) (cons? (cdr form)) false)
+            (let ((name (at form 1)))
+                (cond ((eq? name 'arm64-boxed-direct-entry) 4160)
+                      ((eq? name 'arm64-boxed-standalone-graph-entry) 4161)
+                      ((eq? name 'ps-field-scan) 4162)
+                      ((eq? name 'ps-manifest-key-once?) 4163)
+                      (else -1)))
+            -1)
+        -1))
+
 (defn launch-helper-plan-lane (definitions bindings private start limit first-slot slot-limit)
     ; Helper labels 2..2047 are distinct from the fixed startup labels.
     ; Direct calls never reserve runtime slots. A function used as a value
@@ -1603,7 +1617,8 @@ fi
     (arm64-require (if (list? definitions)
         (< (length (filter (fn (form)
                 (if (launch-class-chain-helper? form start limit) false
-                    (not (launch-debug-admission-helper? form start limit)))) definitions))
+                    (if (launch-debug-admission-helper? form start limit) false
+                        (< (launch-scoped-compiler-helper-index form start limit) 0)))) definitions))
             (+ (- limit start) 1)) false)
         "Native launch unit overlaps the reserved startup label range")
     (let ((plan nil) (seen nil) (index start) (chain-index 4096) (debug-index 4128) (next-callable first-slot))
@@ -1625,9 +1640,11 @@ fi
                 (set seen (cons (list name) seen))
                 (if (if (eq? name 'studio-entry) false (not (eq? name 'studio-dispatch)))
                     (let ((slot nil) (chain? (launch-class-chain-helper? form start limit))
-                          (debug? (launch-debug-admission-helper? form start limit)))
+                          (debug? (launch-debug-admission-helper? form start limit))
+                          (scoped (launch-scoped-compiler-helper-index form start limit)))
                         (arm64-require (cond (chain? (< chain-index 4128))
                                             (debug? (< debug-index 4160))
+                                            ((< 0 scoped) true)
                                             (else (< index limit)))
                             "Native helper overlaps a reserved startup label")
                         (let ((assign (fn ()
@@ -1640,10 +1657,12 @@ fi
                                 unit)
                             slot)))
                             (set plan (cons (list (list name (length params)
-                                (cond (chain? chain-index) (debug? debug-index) (else index))
+                                (cond (chain? chain-index) (debug? debug-index)
+                                      ((< 0 scoped) scoped) (else index))
                                 assign) form) plan))
                             (cond (chain? (set chain-index (+ chain-index 1)))
                                   (debug? (set debug-index (+ debug-index 1)))
+                                  ((< 0 scoped) unit)
                                   (else (set index (+ index 1))))))
                     unit)))
         (reverse plan)))
@@ -2230,6 +2249,43 @@ fi
             "Expected checked stock manifest reader")
         (list 'defn 'ps-read-in '(path files) body)))
 
+(defn launch-project-manifest-scan-forms ()
+    '((defn ps-field-scan (fields key fallback seen found)
+        (if (null? fields)
+            (if seen (if (= (length found) 2) (at found 1) fallback) fallback)
+            (let ((field (car fields)) (rest (cdr fields)))
+                (if (if (list? field) (if (null? field) false (eq? (car field) key)) false)
+                    (if seen fallback (ps-field-scan rest key fallback true field))
+                    (ps-field-scan rest key fallback seen found)))))
+      (defn ps-manifest-key-once? (keys wanted seen)
+        (if (null? keys) seen
+            (if (eq? (car keys) wanted)
+                (if seen false (ps-manifest-key-once? (cdr keys) wanted true))
+                (ps-manifest-key-once? (cdr keys) wanted seen))))))
+
+(defn launch-project-manifest-with-field-scan (stock)
+    (arm64-require (= stock
+        '(defn ps-field (doc key fallback)
+            (let ((matches (filter (fn (x) (if (list? x)
+                                (if (null? x) false (eq? (car x) key)) false)) (cdr doc))))
+                (if (= (length matches) 1)
+                    (if (= (length (car matches)) 2) (at (car matches) 1) fallback)
+                    fallback))))
+        "Unexpected project manifest field lookup")
+    (list 'defn 'ps-field (at stock 2)
+        (list 'let '((fields (cdr doc)))
+            (list 'if '(list? fields)
+                '(ps-field-scan fields key fallback false nil)
+                (launch-rewrite-exact (at stock 3) '(cdr doc) 'fields)))))
+
+(defn launch-project-manifest-with-key-scan (stock)
+    (let ((prior '(= (length (filter (fn (v) (eq? v k)) keys)) 1))
+          (body (at stock 3)))
+        (let ((updated (launch-rewrite-exact body prior '(ps-manifest-key-once? keys k false))))
+            (arm64-require (if (= (at stock 2) '(doc)) (not (= body updated)) false)
+                "Expected checked stock manifest key validation")
+            (list 'defn 'ps-valid-doc? '(doc) updated))))
+
 (defn launch-project-picker (forms)
     (let ((key-defs (filter (fn (form)
                 (if (arm64-phase-form? form 'def 3)
@@ -2247,10 +2303,13 @@ fi
                                     name (throw (condition ':error "invalid manifest path"))))
                             (throw (condition ':error "invalid manifest path"))))))
                 (launch-project-path-filter forms)
+                (launch-project-manifest-scan-forms)
                 (map (fn (form)
                     (launch-project-picker-bind
-                        (if (eq? (at form 1) 'ps-read-in)
-                            (launch-project-manifest-with-status form) form) keys))
+                        (cond ((eq? (at form 1) 'ps-read-in) (launch-project-manifest-with-status form))
+                              ((eq? (at form 1) 'ps-field) (launch-project-manifest-with-field-scan form))
+                              ((eq? (at form 1) 'ps-valid-doc?) (launch-project-manifest-with-key-scan form))
+                              (else form)) keys))
                     (launch-renderer-declarations forms
                         '(ps-field ps-module-name ps-project-paths
                           ps-valid-version? ps-valid-dep? ps-all? ps-profile? ps-key

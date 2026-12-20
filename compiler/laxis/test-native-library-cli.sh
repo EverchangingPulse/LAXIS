@@ -1623,7 +1623,11 @@ if [[ ${1:-} == --verify-studio-linked-build-menu ]]; then
     for name in launch-rewrite-exact launch-scalar-definition launch-project-branch \
             launch-project-profile-roots launch-project-data-actions launch-project-command launch-renderer-declarations \
             launch-project-plan-rewrite launch-project-plan launch-project-manifest-status-tree \
-            launch-project-manifest-with-status; do
+            launch-project-manifest-with-status launch-project-manifest-scan-forms \
+            launch-project-manifest-with-field-scan launch-project-manifest-with-key-scan \
+            launch-helper-name? launch-private-helper-name? launch-class-chain-helper-names \
+            launch-class-chain-helper? launch-debug-admission-helper? \
+            launch-scoped-compiler-helper-index launch-helper-plan-lane; do
         awk -v name="$name" '
             /^[(]defn / { taking = ($2 == name); if (taking) found++ }
             taking && /^;/ { taking = 0 }
@@ -1635,12 +1639,19 @@ if [[ ${1:-} == --verify-studio-linked-build-menu ]]; then
     cp "$root/android-runtime/studio_project_linked_build_route.lxs" "$work/linked-build-route.lxs"
     (cd "$work"; "$bootstrap" call-task lower.lxs check-linked-selection \
         "$root/../../android/app/src/main/assets/studio.lxs")
+    "$bootstrap" call-task "$work/lower.lxs" verify-studio-helper-label-ranges
     "$bootstrap" call-task "$work/lower.lxs" real-plan-projection \
         "$root/../../android/app/src/main/assets/studio.lxs" > "$work/planner.lxs"
     cat "$work/planner.lxs" "$root/android-runtime/studio_project_run_inputs.lxs" \
         "$root/android-runtime/studio_scalar_run.lxs" "$root/android-runtime/studio_project_linked_build_route.lxs" \
         "$root/../../tests/studio_project_run_receipt_real_plan.lxs" > "$work/receipt.lxs"
     "$bootstrap" run "$work/receipt.lxs"
+    "$bootstrap" call-task "$work/lower.lxs" emit-project-scan-units \
+        "$root/../../android/app/src/main/assets/studio.lxs" > "$work/manifest-scan.lxs"
+    "$bootstrap" run "$root/../../lib/sequence.lxs" "$root/../../ide/project-system.lxs" \
+        "$work/manifest-scan.lxs" "$root/../../tests/project_manifest_w10.lxs" \
+        "$root/tests/studio-project-manifest-scan-unit.lxs"
+    echo 'PASS: projected manifest lookup and validation preserve data and shape checks'
     exit 0
 fi
 if [[ ${1:-} == --verify-project-linked-child-unit || ${1:-} == --verify-project-linked-stage-unit ||
