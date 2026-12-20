@@ -2863,6 +2863,37 @@ if [[ ${1:-} == --production-debug-operand-step ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --production-debug-nested-argument-live-remove ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-debug-nested-argument-live-remove QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    # Distinct digits count the left argument, child body and right argument.
+    source='(def effects 0)
+(defn child (amount) :i64
+  (set effects (+ effects 100))
+  amount)
+(defn outer (a b) :i64 (+ a b))
+(outer (do (set effects (+ effects 1)) (child 20))
+       (do (set effects (+ effects 10)) 22))'
+    breakpoint=$'3\nsrc/main.lxs'
+    timeout 90 "$qemu" "$cli" studio-request "$work" \
+        debug-source-breakpoint "$breakpoint" "$source" debug-start '' "$source" \
+        debug-continue '' "$source" debug-watch amount "$source" \
+        debug-source-breakpoint "$breakpoint" "$source" debug-continue '' "$source" \
+        debug-watch effects "$source" > "$work/replies.lxd"
+    [[ $(wc -l < "$work/replies.lxd") == 7 ]]
+    sed -n '3p' "$work/replies.lxd" | grep -Fq 'Paused at source breakpoint.'
+    sed -n '4p' "$work/replies.lxd" | grep -Fq 'amount = 20'
+    sed -n '6p' "$work/replies.lxd" | grep -Fq '=> 42'
+    sed -n '7p' "$work/replies.lxd" | grep -Fq 'effects = 111'
+    before=$(sed -n '3p' "$work/replies.lxd" | grep -o 'Paused at source breakpoint' | wc -l)
+    after=$(sed -n '6p' "$work/replies.lxd" | grep -o 'Paused at source breakpoint' | wc -l)
+    [[ $before == 1 && $after == "$before" ]]
+    echo 'PASS: removing a nested argument breakpoint resumes with each side effect once'
+    exit 0
+fi
+
 if [[ ${1:-} == --production-debug-nested-step ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-debug-nested-step QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
