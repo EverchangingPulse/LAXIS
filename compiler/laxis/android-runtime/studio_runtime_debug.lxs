@@ -232,16 +232,30 @@
             (set studio-debug-source-points (at picked 1))
             (car picked))))
 
+(defn studio-debug-origin-point-rows (origin)
+    (filter (fn (row)
+        (if (eq? (car row) (at origin 2))
+            (if (eq? (at row 1) (at origin 3))
+                (eq? (at row 2) (car origin)) false) false))
+        studio-debug-source-points))
+
+(defn studio-debug-body-point-sites (rows)
+    (map (fn (row) (at row 4))
+        (filter (fn (row) (= (length row) 6)) rows)))
+
 (defn studio-debug-direct-point-inputs ()
     (let ((origin studio-debug-origin))
         (if (null? origin) nil
-            (let ((scoped (filter (fn (row)
-                           (if (= (length row) 6)
-                               (if (eq? (car row) (at origin 2))
-                                   (if (eq? (at row 1) (at origin 3))
-                                       (eq? (at row 2) (car origin)) false) false)
-                               false)) studio-debug-source-points)))
-                (if (null? scoped) nil (list origin (map (fn (row) (at row 4)) scoped)))))))
+            (let ((body (studio-debug-body-point-sites (studio-debug-origin-point-rows origin))))
+                (if (null? body) nil (list origin body))))))
+
+; A header mark blocks native entry but is not an executable body checkpoint.
+(defn studio-debug-direct-step-inputs ()
+    (let ((origin studio-debug-origin))
+        (if (null? origin) nil
+            (let ((rows (studio-debug-origin-point-rows origin)))
+                (list origin (studio-debug-body-point-sites rows)
+                    (map (fn (row) (at row 4)) rows))))))
 
 (defn studio-debug-source-breakpoint-hit? (rows origin index)
     (if (if (null? rows) false (if (list? origin) (= (length origin) 4) false))
@@ -581,7 +595,7 @@
                 (if (null? data) (list studio-debug-origin nil) data)))))
 
 (defn studio-debug-direct-step ()
-    (let ((data (studio-debug-direct-point-inputs)))
+    (let ((data (studio-debug-direct-step-inputs)))
         (if (null? data) (studio-debug-direct-step-mode "step-body")
             (if (null? (studio-debug-pending-top))
                 (studio-debug-direct-step-with "step-over-to" data)
