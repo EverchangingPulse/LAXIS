@@ -1716,14 +1716,17 @@
           (cdr clause)
           (%li-cond-choice (cdr clauses) frame)))))
 
-(defn %li-cond-selected (clauses frame)
+(defn %li-cond-validate (clauses)
   (let ((remaining clauses))
     (for/list ((clause clauses))
       (%li-list clause)
       (if (< (length clause) 2) (error "cond requires clauses with a test and body") unit)
       (set remaining (cdr remaining))
       (if (if (eq? 'else (car clause)) remaining false)
-          (error "cond else must be the final clause") unit)))
+          (error "cond else must be the final clause") unit))))
+
+(defn %li-cond-selected (clauses frame)
+  (%li-cond-validate clauses)
   (%li-cond-choice clauses frame))
 
 (defn %li-cond (clauses frame)
@@ -2943,6 +2946,26 @@
               (%li-debug-let (cdr bindings) body frame
                 (cons (cons name value) pairs) mode deliver)))))))
 
+(defn %li-debug-cond-clauses (clauses frame enter rooted-enter deliver)
+  (if (null? clauses) (funcall deliver nil enter)
+      (let ((clause (car clauses)))
+        (let ((body (if (null? (cdr (cdr clause))) (at clause 1) (cons 'do (cdr clause)))))
+          (if (%li-cond-else? (car clause))
+              (%li-debug-step-form body frame enter rooted-enter deliver)
+              (%li-debug-step-form (car clause) frame enter nil
+                (fn (test mode)
+                  (if test
+                      (%li-debug-step-form body frame mode rooted-enter deliver)
+                      (%li-debug-cond-clauses (cdr clauses) frame mode rooted-enter deliver)))))))))
+
+(defn %li-debug-sequence (forms frame enter rooted-enter deliver)
+  (if (null? forms) (funcall deliver unit enter)
+      (if (null? (cdr forms))
+          (%li-debug-step-form (car forms) frame enter rooted-enter deliver)
+          (%li-debug-step-form (car forms) frame enter nil
+            (fn (ignored mode)
+              (%li-debug-sequence (cdr forms) frame mode rooted-enter deliver))))))
+
 (defn %li-debug-step-form (form frame enter rooted-enter deliver)
   (if (if (null? enter) false (cons? form))
       (do
@@ -2959,8 +2982,10 @@
                     (%li-debug-step-form (if test (at args 1) (at args 2))
                       frame mode rooted-enter deliver)))))
             ((eq? (car form) 'cond)
-              (%li-debug-step-form (%li-debug-cond-selected-form (cdr form) frame)
-                frame enter rooted-enter deliver))
+              (%li-cond-validate (cdr form))
+              (%li-debug-cond-clauses (cdr form) frame enter rooted-enter deliver))
+            ((eq? (car form) 'do)
+              (%li-debug-sequence (cdr form) frame enter rooted-enter deliver))
             ((eq? (car form) 'let)
               (%li-minimum (cdr form) 2)
               (%li-debug-let (%li-list (at form 1)) (cdr (cdr form)) frame nil enter deliver))
@@ -3294,14 +3319,14 @@
         (let ((value (unwind-protect
                        (do
                          (raw-set-slot session 'running true)
-                         ; With marks in ordinary Debug, keep if tests in the
-                         ; pending interpreter chain. The trusted finish path
-                         ; retains its exact compiled-leaf selection below.
+                         ; Keep marked ordinary control forms in the pending
+                         ; interpreter chain. The trusted finish path retains
+                         ; its exact compiled-leaf selection below.
                          (let ((selected form))
                            (loop (if (cons? selected)
-                                     (if (eq? (car selected) 'if)
-                                         (if (null? sites) true (not (null? finish)))
-                                         (eq? (car selected) 'cond)) false)
+                                     (if (if (eq? (car selected) 'if) true
+                                             (eq? (car selected) 'cond))
+                                         (if (null? sites) true (not (null? finish))) false) false)
                              (%li-expansion-charge frame)
                              (let ((form (%li-list selected)))
                                (set selected (if (eq? (car form) 'cond)
@@ -3311,7 +3336,10 @@
                              ((if (null? sites) false
                                   (if (cons? selected)
                                       (if (eq? (car selected) 'let) true
-                                          (if (null? finish) (eq? (car selected) 'if) false))
+                                          (if (null? finish)
+                                              (if (eq? (car selected) 'if) true
+                                                  (if (eq? (car selected) 'cond) true
+                                                      (eq? (car selected) 'do))) false))
                                       false))
                                ; This checkpoint borrows the session frame.
                                (raw-set-slot session 'pending-call

@@ -2110,6 +2110,45 @@ if [[ ${1:-} == --production-debug-source-breakpoints ]]; then
     sed -n '8p' "$work/if-predicate/replies.lxd" | grep -Fq 'inits = 1'
     sed -n '8p' "$work/if-predicate/replies.lxd" | grep -Fq 'called = 1'
     echo 'PASS: stock Debug pauses in an if predicate before running either arm'
+    mkdir -- "$work/cond-predicate"
+    cond_predicate='(def inits 0)
+(def called 0)
+(defn predicate (arg)
+  (set called (+ called 1))
+  (= arg 9))
+(cond
+  ((do (set inits (+ inits 1)) false) 17)
+  ((predicate 7) (do (set called 99) 18))
+  (else 42))'
+    timeout 90 "$qemu" "$cli" studio-request "$work/cond-predicate" \
+        adaptive-editor '' "$cond_predicate" debug-source-breakpoint $'4\nsrc/main.lxs' "$cond_predicate" \
+        debug-start '' "$cond_predicate" debug-continue '' "$cond_predicate" debug-watch arg "$cond_predicate" \
+        debug-continue '' "$cond_predicate" debug-watch inits "$cond_predicate" debug-watch called "$cond_predicate" \
+        > "$work/cond-predicate/replies.lxd"
+    sed -n '2p' "$work/cond-predicate/replies.lxd" | grep -Fq '"4:B"'
+    sed -n '5p' "$work/cond-predicate/replies.lxd" | grep -Fq 'arg = 7'
+    sed -n '6p' "$work/cond-predicate/replies.lxd" | grep -Fq '=> 42'
+    sed -n '8p' "$work/cond-predicate/replies.lxd" | grep -Fq 'inits = 1'
+    sed -n '8p' "$work/cond-predicate/replies.lxd" | grep -Fq 'called = 1'
+    echo 'PASS: stock Debug pauses in a nonfinal cond predicate and continues once'
+    mkdir -- "$work/do-later"
+    do_later='(def inits 0)
+(def called 0)
+(defn marked (arg)
+  (set called (+ called 1))
+  (+ arg 1))
+(do (set inits (+ inits 1)) (marked 41))'
+    timeout 90 "$qemu" "$cli" studio-request "$work/do-later" \
+        adaptive-editor '' "$do_later" debug-source-breakpoint $'4\nsrc/main.lxs' "$do_later" \
+        debug-start '' "$do_later" debug-continue '' "$do_later" debug-watch arg "$do_later" \
+        debug-continue '' "$do_later" debug-watch inits "$do_later" debug-watch called "$do_later" \
+        > "$work/do-later/replies.lxd"
+    sed -n '2p' "$work/do-later/replies.lxd" | grep -Fq '"4:B"'
+    sed -n '5p' "$work/do-later/replies.lxd" | grep -Fq 'arg = 41'
+    sed -n '6p' "$work/do-later/replies.lxd" | grep -Fq '=> 42'
+    sed -n '8p' "$work/do-later/replies.lxd" | grep -Fq 'inits = 1'
+    sed -n '8p' "$work/do-later/replies.lxd" | grep -Fq 'called = 1'
+    echo 'PASS: stock Debug pauses in a later do form without repeating the prefix'
     exit 0
 fi
 
