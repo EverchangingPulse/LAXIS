@@ -443,21 +443,13 @@ if [[ ${1:-} == --stock-graph-key-errors ]]; then
         > "$work/verify.lxs"
     for variant in float-key key-before-receiver wrong-receiver first-class nested-mutable immutable-pair \
             edge-source-first edge-target-before-receiver edge-wrong-receiver \
-            neighbors-key-before-receiver neighbors-wrong-receiver edge-order; do
+            neighbors-key-before-receiver neighbors-wrong-receiver edge-order nil-key mutable-edge-target mutable-neighbors-key; do
         source=$("$bootstrap" call-task "$work/verify.lxs" graph-key-error-source "$variant")
         mkdir -- "$work/$variant"
         timeout 55 "$qemu" "$cli" studio-request "$work/$variant" panel Console '' \
             eval "$source" '' > "$work/reply.lxd"
         "$bootstrap" call-task "$work/verify.lxs" verify-graph-key-error "$work/reply.lxd" "$variant"
     done
-    mkdir -- "$work/unsupported-key"
-    rc=0
-    timeout 55 "$qemu" "$cli" studio-request "$work/unsupported-key" panel Console '' \
-        eval '(try (graph-add-vertex 7 ()) (catch error c (ex-message c)))' '' \
-        > "$work/reply.lxd" 2>"$work/error.lxd" || rc=$?
-    [[ $rc == 1 ]]
-    grep -Fq 'Compiled Studio request failed (phase 0, status -52)' "$work/error.lxd"
-    printf '%s\n' 'PASS: unsupported nil keys retain the raw refusal'
     mkdir -- "$work/unsupported-leaf"
     rc=0
     timeout 55 "$qemu" "$cli" studio-request "$work/unsupported-leaf" panel Console '' \

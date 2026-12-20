@@ -140,13 +140,14 @@
 
 (defn graph_rejected_vertex_key ((env :i64) (arena :i64) (words :i64) (key :i64) (status :i64)) :i64
     (let ((kind (cc_kind arena words key)))
-        (if (= kind 9) (graph_vertex_condition env 1)
-            (if (= kind 2)
-                (let ((checked (graph_pair_key_immutable arena words key 0 524288)))
-                    (if (< checked 0)
-                        (if (= checked -54) (graph_vertex_condition env 2) checked)
-                        (graph_vertex_condition env 1)))
-                status))))
+        (if (if (= key 0) 1 (= kind 9)) (graph_vertex_condition env 1)
+            (if (= kind 24) (graph_vertex_condition env 2)
+                (if (= kind 2)
+                    (let ((checked (graph_pair_key_immutable arena words key 0 524288)))
+                        (if (< checked 0)
+                            (if (= checked -54) (graph_vertex_condition env 2) checked)
+                            (graph_vertex_condition env 1)))
+                    status)))))
 
 (defn graph_session_add_vertex ((env :i64) (args :i64) (count :i64)) :i64
     (if (= count 2)
