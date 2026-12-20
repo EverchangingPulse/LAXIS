@@ -378,6 +378,9 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         class_run emit-class-module-three-level-cleared-write 46
         "$bootstrap" call-task "$work/compiler.lxs" class-module-chain-boundary-checks
         class_run emit-class-module-chain-depth 31
+        "$bootstrap" call-task "$work/compiler.lxs" class-module-local-class-alias-checks
+        class_run emit-class-module-local-class-alias 31
+        class_run emit-class-module-local-class-alias-shadow 71
     elif [[ $1 == --compiled-class-inherited-policy ]]; then
         class_run emit-class-module-inherited-write 145
         class_run emit-class-module-cleared-policy 238
@@ -406,7 +409,7 @@ if [[ ${1:-} == --stock-class-editor-run || ${1:-} == --stock-class-editor-insta
         inherit write raw-write dispatch fallback reverse-fallback inherit-read inherit-write clear-policy default-slot sequence
         instance class-identity reversed-class-identity inherited-nil constructor-parent-child invalid-sequence dynamic duplicate)
     if [[ $1 == --stock-class-editor-chain ]]; then
-        variants=(chain-nearest chain-inherited chain-read chain-cleared-read chain-write chain-cleared-write)
+        variants=(chain-nearest chain-inherited chain-read chain-cleared-read chain-write chain-cleared-write chain-local-alias chain-alias-shadow)
     fi
     if [[ $1 == --stock-class-editor-instance ]]; then variants=(instance); fi
     if [[ $1 == --stock-class-editor-identity ]]; then variants=(class-identity); fi

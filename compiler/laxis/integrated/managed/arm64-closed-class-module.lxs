@@ -197,6 +197,51 @@
                 (list 'if (car clause) body
                     (arm64-class-module-cond-result (cdr clauses) (+ depth 1)))))))
 
+; The sealed owner is fixed for the method. An immutable alias of one
+; of its class projections needs no boxed binding and cannot escape.
+(defn arm64-class-module-class-alias? (name classes)
+    (let ((row (arm64-class-module-peer name classes)))
+        (if (cons? row)
+            (let ((entry (at row 1)))
+                (if (cons? entry) (eq? (car entry) 'sealed-class-alias) false))
+            false)))
+
+; A scalar shadow masks an outer alias without copying the class table.
+(defn arm64-class-module-class-reference (name locals classes)
+    (if (if (symbol? name) (not (syntax-contextual? name)) false)
+        (let ((row (arm64-class-module-peer name classes)))
+            (if (null? row) nil
+                (let ((entry (at row 1)))
+                    (cond
+                        ((eq? entry 'sealed-class-scalar) nil)
+                        ((if (cons? entry) (eq? (car entry) 'sealed-class-alias) false)
+                            (at entry 1))
+                        (else (if (arm64-control-name-member? name locals) nil entry))))))
+        nil))
+
+; Lower and extend scope in a single pass. RHS expressions use the original
+; locals and classes; only the body can observe the accumulated declarations.
+(defn arm64-class-module-let-rows (bindings locals receiver slots policy reserved scopes depth)
+    (if (null? bindings) (list nil (cdr scopes))
+        (let ((binding (car bindings)))
+            (let ((name (car binding))
+                  (init (at binding 1))
+                  (classes (car scopes)) (next-classes (cdr scopes)))
+                (let ((reference (arm64-class-module-class-reference init locals classes)))
+                    (if (null? reference)
+                        (let ((value (arm64-class-module-method-result init
+                                       locals receiver slots policy reserved classes depth))
+                              (scope (if (arm64-class-module-class-alias? name classes)
+                                         (cons (list name 'sealed-class-scalar) next-classes)
+                                         next-classes)))
+                            (let ((tail (arm64-class-module-let-rows (cdr bindings) locals receiver slots
+                                            policy reserved (cons classes scope) depth)))
+                                (list (cons (list name value) (car tail)) (at tail 1))))
+                        (arm64-class-module-let-rows (cdr bindings) locals receiver slots
+                            policy reserved
+                            (cons classes (cons (list name (list 'sealed-class-alias reference)) next-classes))
+                            depth)))))))
+
 (defn arm64-class-module-method-result (form locals receiver slots policy reserved classes depth)
     (arm64-require (< depth 33) "Closed method result depth limit")
     (cond
@@ -210,16 +255,17 @@
                 (let ((names (map car bindings)))
                     (arm64-require (arm64-class-module-names? names (cons receiver reserved))
                         "Closed method let names are duplicate or shadow a reserved name")
-                    ; Every initializer sees only the outer scope.
-                    (list 'let
-                        (map (fn (binding) (list (car binding)
-                            (arm64-class-module-method-result (at binding 1)
-                                locals receiver slots policy reserved classes (+ depth 1)))) bindings)
-                        (arm64-class-module-method-result (at form 2)
-                            (append names locals) receiver slots policy reserved classes (+ depth 1))))))
+                    (let ((rows (arm64-class-module-let-rows bindings locals receiver slots
+                                    policy reserved (cons classes classes) (+ depth 1))))
+                        (let ((body (arm64-class-module-method-result (at form 2)
+                                      (append (map car (car rows)) locals) receiver slots policy reserved
+                                      (at rows 1) (+ depth 1))))
+                            (if (null? (car rows)) body (list 'let (car rows) body)))))))
         ((arm64-class-module-form? form 'set 3)
             (arm64-require (not (null? policy)) "Lexical closed method assignment requires a sealed executable")
             (let ((name (at form 1)))
+                (arm64-require (not (arm64-class-module-class-alias? name classes))
+                    "Closed local class aliases are immutable")
                 (arm64-require (arm64-control-name-member? name locals)
                     "Closed method assignment needs a declared lexical local")
                 (list 'set name
@@ -261,17 +307,13 @@
             (let ((left-class-of? (arm64-class-module-form? (at form 1) 'class-of 2)))
                 (let ((query (at form (if left-class-of? 1 2)))
                       (name (at form (if left-class-of? 2 1))))
-                    (let ((target (arm64-class-module-peer name classes)))
+                    (let ((target (arm64-class-module-class-reference name locals classes)))
                         (arm64-require (if (not (null? policy))
-                                (if (eq? (at query 1) receiver)
-                                    (if (cons? target)
-                                        (not (arm64-control-name-member? name locals)) false)
-                                    false)
+                                (if (eq? (at query 1) receiver) (not (null? target)) false)
                                 false)
-                            "Closed class identity needs the sealed method receiver and a statically declared class")
-                        ; The class name is a static owner, so normalization
-                        ; cannot reorder evaluation of two guest expressions.
-                        (list 'eq? (list 'class-of receiver) (at target 1))))))
+                            "Closed class identity needs the sealed method receiver and a declared class or local alias")
+                        ; Neither a static projection nor a lexical read reorders effects.
+                        (list 'eq? (list 'class-of receiver) target)))))
         ((arm64-class-module-form? form 'eq? 3)
             (arm64-require (not (null? policy)) "Closed value equality requires a sealed executable")
             (list 'eq?
@@ -280,10 +322,10 @@
                 (arm64-class-module-method-result (at form 2)
                     locals receiver slots policy reserved classes (+ depth 1))))
         ((arm64-class-module-form? form 'instance? 3)
-            (let ((target (arm64-class-module-peer (at form 2) classes)))
-                (arm64-require (if (eq? (at form 1) receiver) (cons? target) false)
-                    "Closed instance? needs the method receiver and a statically declared class")
-                (list 'instance? receiver (at target 1))))
+            (let ((target (arm64-class-module-class-reference (at form 2) locals classes)))
+                (arm64-require (if (eq? (at form 1) receiver) (not (null? target)) false)
+                    "Closed instance? needs the method receiver and a declared class or local alias")
+                (list 'instance? receiver target)))
         ((arm64-class-module-form? form 'raw-slot 3)
             (list 'raw-slot receiver (arm64-class-module-slot-key form receiver slots)))
         ((arm64-class-module-form? form 'slot 3)
@@ -308,7 +350,11 @@
             (list (car form)
                 (arm64-class-module-method-result (at form 1) locals receiver slots policy reserved classes (+ depth 1))
                 (arm64-class-module-method-result (at form 2) locals receiver slots policy reserved classes (+ depth 1))))
-        (else (arm64-class-module-expression form locals nil nil nil nil depth))))
+        (else
+            (arm64-require (if (symbol? form)
+                (not (arm64-class-module-class-alias? form classes)) true)
+                "Closed local class alias may only be copied or used in a nominal test")
+            (arm64-class-module-expression form locals nil nil nil nil depth))))
 
 (defn arm64-class-module-method-slot (binding receiver slots policy)
     (arm64-require (if (list? binding) (= (length binding) 2) false)
@@ -554,6 +600,16 @@
             (if (null? found) (arm64-class-chain-nearest-method (cdr rows) methods)
                 (list (car rows) (at found 1))))))
 
+; A parent instance guard includes its descendants. If the nearest
+; declaration and resolved hooks agree, the narrower guard adds no behavior.
+(defn arm64-class-chain-shares-parent-method? (parents nearest policy methods policies)
+    (if (null? parents) false
+        (let ((parent (car parents)) (parent-method (arm64-class-chain-nearest-method parents methods)))
+            (if (null? parent-method) false
+                (if (eq? (at nearest 1) (at parent-method 1))
+                    (= policy (at (arm64-class-module-peer (car parent) policies) 1))
+                    false)))))
+
 (defn arm64-class-chain-method-body (rows methods generic known policies classes names)
     (let ((parameters '(native-class-module-owner native-class-dispatch-receiver))
           (name (car names)))
@@ -565,18 +621,20 @@
                     (list (list 'defn name parameters '(error "no applicable method")))
                     (let ((specializer (car nearest))
                           (policy (at (arm64-class-module-peer (car receiver) policies) 1)))
-                        ; The method's declared slots are lexical. The policy
-                        ; belongs to the actual receiver, even on inheritance.
-                        (let ((body (arm64-class-module-method-body (at nearest 1) (car specializer)
-                                    generic (at specializer 2) known policy classes))
-                              (next (at names 1)))
-                            (append (arm64-class-chain-method-body (cdr rows) methods generic known
-                                        policies classes (cdr names))
-                                (list (list 'defn name parameters
-                                    (list 'if (list 'instance? 'native-class-dispatch-receiver (at receiver 3))
-                                        (list 'let (list (list (car body) 'native-class-dispatch-receiver))
-                                            (at body 1))
-                                        (cons next parameters))))))))))))
+                        (if (arm64-class-chain-shares-parent-method? (cdr rows) nearest policy methods policies)
+                            (arm64-class-chain-method-body (cdr rows) methods generic known policies classes names)
+                            ; Lexical slots come from the declaration; hooks come
+                            ; from the actual receiver, even on inheritance.
+                            (let ((body (arm64-class-module-method-body (at nearest 1) (car specializer)
+                                        generic (at specializer 2) known policy classes))
+                                  (next (at names 1)))
+                                (append (arm64-class-chain-method-body (cdr rows) methods generic known
+                                            policies classes (cdr names))
+                                    (list (list 'defn name parameters
+                                        (list 'if (list 'instance? 'native-class-dispatch-receiver (at receiver 3))
+                                            (list 'let (list (list (car body) 'native-class-dispatch-receiver))
+                                                (at body 1))
+                                            (cons next parameters)))))))))))))
 
 (defn arm64-class-chain-method (rows methods generic known policies)
     (let ((classes (map (fn (row) (list (car row) (at row 3))) rows))

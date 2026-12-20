@@ -1617,7 +1617,7 @@ fi
 (defn launch-class-chain-helper-names ()
     '(arm64-class-chain-shape? arm64-class-chain-projection arm64-class-chain-prefix
       arm64-class-chain-rows arm64-class-chain-environment arm64-class-chain-method-prefix
-      arm64-class-chain-policy-prefix arm64-class-chain-policy-rows arm64-class-chain-nearest-method
+      arm64-class-chain-policy-prefix arm64-class-chain-policy-rows arm64-class-chain-nearest-method arm64-class-chain-shares-parent-method?
       arm64-class-chain-method-body arm64-class-chain-method arm64-class-chain-checked))
 
 (defn launch-class-chain-helper? (form start limit)
@@ -4050,12 +4050,13 @@ fi
           arm64-class-module-pair-shape arm64-class-module-environment arm64-class-module-dispatch-plan
           arm64-class-module-policy-hook arm64-class-module-slot-policy arm64-class-module-slot-key
           arm64-class-module-policy-side arm64-class-module-policy-prefix
-          arm64-class-module-write-slot arm64-class-module-method-result
+          arm64-class-module-write-slot arm64-class-module-class-alias?
+          arm64-class-module-class-reference arm64-class-module-let-rows arm64-class-module-method-result
           arm64-class-module-method-slot arm64-class-module-method arm64-class-module-budget
           arm64-class-module-class-constructor arm64-class-module-class-shape arm64-class-module-program
           arm64-class-chain-shape? arm64-class-chain-projection arm64-class-chain-prefix
           arm64-class-chain-rows arm64-class-chain-environment arm64-class-chain-method-prefix
-          arm64-class-chain-policy-prefix arm64-class-chain-policy-rows arm64-class-chain-nearest-method
+          arm64-class-chain-policy-prefix arm64-class-chain-policy-rows arm64-class-chain-nearest-method arm64-class-chain-shares-parent-method?
           arm64-class-chain-method-body arm64-class-chain-method arm64-class-chain-checked
           arm64-class-module-checked arm64-class-module-plan arm64-class-module-listing-body arm64-class-module-owned-listing
           studio-class-module-candidate? studio-class-module-preview studio-native-run-class

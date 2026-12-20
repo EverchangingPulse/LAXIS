@@ -307,7 +307,7 @@
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
 (defn emit-class-module-runner (expected)
-  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "21" "66" "46" "77" "41" "17" "ready-symbol" "quoted-nil" "quoted-true" "quoted-false" "quoted-i64")))
+  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "71" "21" "66" "46" "77" "41" "17" "ready-symbol" "quoted-nil" "quoted-true" "quoted-false" "quoted-i64")))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"
@@ -991,6 +991,9 @@
           (answer))))
 
 (defn class-module-chain-boundary-checks ()
+    ; The inherited c1 method uses the same policy for all eight classes.
+    ; The private plan needs only the fallback, one guard, answer, and entry.
+    (assert-equal 4 (length (arm64-class-module-plan (class-module-chain-depth-fixture false))))
     (assert-equal "Closed class chain permits at most eight classes"
         (try (do (arm64-class-module-plan (class-module-chain-depth-fixture true)) "accepted")
             (catch error failure (ex-message failure))))
@@ -1003,3 +1006,61 @@
 
 (defn emit-class-module-chain-depth ()
     (list true (arm64-class-module-assembly (class-module-chain-depth-fixture false))))
+
+(defn class-module-local-class-alias-fixture (body)
+    (append (class-module-three-level-prefix)
+        (list (list 'defmethod 'rank-value '((receiver rank-middle)) body))
+        (class-module-three-level-entry)))
+
+(defn class-module-local-class-alias-source ()
+    '(let ((class-handle rank-leaf))
+        (if (eq? (class-of receiver) class-handle) 31 0)))
+
+(defn class-module-local-class-alias-shadow-source ()
+    '(let ((class-handle rank-leaf))
+        (let ((class-handle 70) (copied class-handle) (ancestor rank-root))
+            (do (set class-handle 71)
+                (if (eq? (class-of receiver) copied)
+                    (if (instance? receiver ancestor) class-handle 0)
+                    0)))))
+
+(defmacro class-module-contextual-alias-name ()
+    (hygienic-quote rank-leaf))
+
+(defn class-module-local-class-alias-checks ()
+    (arm64-class-module-plan
+        (class-module-local-class-alias-fixture (class-module-local-class-alias-source)))
+    (arm64-class-module-plan
+        (class-module-local-class-alias-fixture (class-module-local-class-alias-shadow-source)))
+    (for/list ((failure
+         '(((let ((target rank-leaf)) target)
+            "Closed local class alias may only be copied or used in a nominal test")
+           ((let ((target rank-leaf)) (raw-set-slot receiver 'x target))
+            "Closed local class alias may only be copied or used in a nominal test")
+           ((let ((target rank-leaf)) (set target 1))
+            "Closed local class aliases are immutable")
+           ((let ((target rank-leaf) (copy target)) 0)
+            "Nonlexical or escaping binding in closed class module: target")
+           ((let ((target rank-leaf)) (let ((target 7)) (instance? receiver target)))
+            "Closed instance? needs the method receiver and a declared class or local alias"))))
+        (assert-equal (at failure 1)
+            (try (do (arm64-class-module-plan
+                         (class-module-local-class-alias-fixture (car failure))) "accepted")
+                 (catch error c (ex-message c)))))
+    (let ((contextual (macroexpand '(class-module-contextual-alias-name))))
+        (assert-equal true (syntax-contextual? contextual))
+        (assert-equal nil (arm64-class-module-class-reference contextual nil '((rank-leaf (at owner 2)))))
+        (let ((binding (list 'let (list (list contextual 'rank-root)) 31)))
+            (assert-equal "Closed method let names are duplicate or shadow a reserved name"
+                (try (do (arm64-class-module-plan (class-module-local-class-alias-fixture binding))
+                         "accepted")
+                     (catch error c (ex-message c))))))
+    (list true "PASS: lexical class aliases keep nominal scope and cannot escape"))
+
+(defn emit-class-module-local-class-alias ()
+    (list true (arm64-class-module-assembly
+        (class-module-local-class-alias-fixture (class-module-local-class-alias-source)))))
+
+(defn emit-class-module-local-class-alias-shadow ()
+    (list true (arm64-class-module-assembly
+        (class-module-local-class-alias-fixture (class-module-local-class-alias-shadow-source)))))
