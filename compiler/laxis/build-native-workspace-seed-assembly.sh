@@ -1532,13 +1532,28 @@ fi
                 false))
         false))
 
+; New class compiler helpers use a disjoint code-label range. Keep all
+; existing startup code labels and the runtime callback slot allocator.
+(defn launch-class-chain-helper-names ()
+    '(arm64-class-chain-shape? arm64-class-chain-projection arm64-class-chain-prefix
+      arm64-class-chain-rows arm64-class-chain-environment arm64-class-chain-method-prefix
+      arm64-class-chain-policy-prefix arm64-class-chain-policy-rows arm64-class-chain-nearest-method
+      arm64-class-chain-method-body arm64-class-chain-method arm64-class-chain-checked))
+
+(defn launch-class-chain-helper? (form start limit)
+    (if (if (= start 2) (= limit 2048) false)
+        (arm64-startup-symbol-in? (at form 1) (launch-class-chain-helper-names))
+        false))
+
 (defn launch-helper-plan-lane (definitions bindings private start limit first-slot slot-limit)
     ; Helper labels 2..2047 are distinct from the fixed startup labels.
     ; Direct calls never reserve runtime slots. A function used as a value
     ; receives one lazy, canonical slot during assembly emission.
-    (arm64-require (if (list? definitions) (< (length definitions) (+ (- limit start) 1)) false)
+    (arm64-require (if (list? definitions)
+        (< (length (filter (fn (form) (not (launch-class-chain-helper? form start limit))) definitions))
+            (+ (- limit start) 1)) false)
         "Native launch unit overlaps the reserved startup label range")
-    (let ((plan nil) (seen nil) (index start) (next-callable first-slot))
+    (let ((plan nil) (seen nil) (index start) (chain-index 4096) (next-callable first-slot))
         (for/list ((form definitions))
             (arm64-require (if (list? form)
                     (if (arm64-source-head? form 'defn) (< 3 (length form)) false) false)
@@ -1556,8 +1571,9 @@ fi
                     (text+ "Duplicate or conflicting native launch function: " name))
                 (set seen (cons (list name) seen))
                 (if (if (eq? name 'studio-entry) false (not (eq? name 'studio-dispatch)))
-                    (let ((slot nil))
-                        (arm64-require (< index limit) "Native helper overlaps a reserved startup label")
+                    (let ((slot nil) (chain? (launch-class-chain-helper? form start limit)))
+                        (arm64-require (if chain? (< chain-index 4128) (< index limit))
+                            "Native helper overlaps a reserved startup label")
                         (let ((assign (fn ()
                             (if (null? slot)
                                 (do
@@ -1567,8 +1583,10 @@ fi
                                     (set next-callable (+ next-callable 1)))
                                 unit)
                             slot)))
-                            (set plan (cons (list (list name (length params) index assign) form) plan))
-                            (set index (+ index 1))))
+                            (set plan (cons (list (list name (length params)
+                                (if chain? chain-index index) assign) form) plan))
+                            (if chain? (set chain-index (+ chain-index 1))
+                                (set index (+ index 1)))))
                     unit)))
         (reverse plan)))
 (defn launch-helper-plan-with-private (definitions bindings private)
@@ -1579,6 +1597,7 @@ fi
     (let ((grouped nil)
           (targets nil) (chunks nil))
         (let ((catalogue (map car plan)))
+            (let ((remaining catalogue))
             (for/list ((group groups))
                 (arm64-require (if (list? group) (< 1 (length group)) false)
                     "Invalid native launch group")
@@ -1590,13 +1609,13 @@ fi
                         (set grouped (cons name grouped)))))
             (for/list ((row plan))
                 (let ((target (car row)) (form (at row 1)))
+                    (set remaining (cdr remaining))
                     (let ((name (car target)) (params (at form 2)) (index (at target 2)))
                         (let ((group (car (filter (fn (members)
                                     (arm64-startup-symbol-in? name members)) groups))))
                             (let ((future (filter (fn (entry)
-                                    (if (> (at entry 2) index)
-                                        (arm64-startup-symbol-in? (car entry) group) false))
-                                catalogue)))
+                                    (arm64-startup-symbol-in? (car entry) group))
+                                remaining)))
                                 (set chunks (cons (text+
                                     (arm64-boxed-linked-entry-with-state form index
                                         (cons target
@@ -1635,7 +1654,7 @@ fi
                                     ".pushsection .data.rel.ro.laxis_closure,\"aw\",%progbits\n.p2align 3\n"
                                     ".Lstudiocall_" index ":\n"
                                     "    .quad " (length params) ", 0, .Llinked_boxed_" index "\n.popsection\n") chunks))
-                                (set targets (cons target targets)))))))
+                                (set targets (cons target targets))))))))
         (list targets (apply text+ (reverse chunks))))))
 (defn launch-helpers-with-private (definitions bindings groups private)
     (launch-helpers-in-lane (launch-helper-plan-with-private definitions bindings private) bindings groups))
@@ -3854,6 +3873,10 @@ fi
           arm64-class-module-write-slot arm64-class-module-method-result
           arm64-class-module-method-slot arm64-class-module-method arm64-class-module-budget
           arm64-class-module-class-constructor arm64-class-module-class-shape arm64-class-module-program
+          arm64-class-chain-shape? arm64-class-chain-projection arm64-class-chain-prefix
+          arm64-class-chain-rows arm64-class-chain-environment arm64-class-chain-method-prefix
+          arm64-class-chain-policy-prefix arm64-class-chain-policy-rows arm64-class-chain-nearest-method
+          arm64-class-chain-method-body arm64-class-chain-method arm64-class-chain-checked
           arm64-class-module-checked arm64-class-module-plan arm64-class-module-listing-body arm64-class-module-owned-listing
           studio-class-module-candidate? studio-class-module-preview studio-native-run-class
           studio-scalar-run-source studio-native-run-source

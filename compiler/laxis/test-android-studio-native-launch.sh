@@ -263,6 +263,12 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         "$bootstrap" call-task "$work/compiler.lxs" class-module-fallback-checks
         class_run emit-class-module-fallback 17
         class_run emit-class-module-reverse-fallback 17
+        class_run emit-class-module-three-level-nearest 31
+        class_run emit-class-module-three-level-inherited 21
+        class_run emit-class-module-three-level-read 31
+        class_run emit-class-module-three-level-cleared-read 21
+        class_run emit-class-module-three-level-write 66
+        class_run emit-class-module-three-level-cleared-write 46
     elif [[ $1 == --compiled-class-inherited-policy ]]; then
         class_run emit-class-module-inherited-write 145
         class_run emit-class-module-cleared-policy 238
@@ -276,8 +282,9 @@ if [[ ${1:-} == --stock-class-editor-run || ${1:-} == --stock-class-editor-insta
       ${1:-} == --stock-class-editor-constructor-parent-child ||
       ${1:-} == --stock-class-editor-reversed-identity || ${1:-} == --stock-class-editor-cond ||
       ${1:-} == --stock-class-editor-value-equality || ${1:-} == --stock-class-editor-quoted-symbol ||
-      ${1:-} == --stock-class-editor-quoted-scalars || ${1:-} == --stock-class-editor-fallback ]]; then
-    (( $# == 4 )) || { echo "Usage: $0 --stock-class-editor-run|--stock-class-editor-instance|--stock-class-editor-identity|--stock-class-editor-inherited-nil|--stock-class-editor-constructor-parent-child|--stock-class-editor-reversed-identity|--stock-class-editor-cond|--stock-class-editor-value-equality|--stock-class-editor-quoted-symbol|--stock-class-editor-quoted-scalars|--stock-class-editor-fallback LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
+      ${1:-} == --stock-class-editor-quoted-scalars || ${1:-} == --stock-class-editor-fallback ||
+      ${1:-} == --stock-class-editor-chain ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-class-editor-run|--stock-class-editor-instance|--stock-class-editor-identity|--stock-class-editor-inherited-nil|--stock-class-editor-constructor-parent-child|--stock-class-editor-reversed-identity|--stock-class-editor-cond|--stock-class-editor-value-equality|--stock-class-editor-quoted-symbol|--stock-class-editor-quoted-scalars|--stock-class-editor-fallback|--stock-class-editor-chain LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
@@ -289,6 +296,9 @@ if [[ ${1:-} == --stock-class-editor-run || ${1:-} == --stock-class-editor-insta
     variants=(read lexical-let lexical-set inclusive-comparison conditional-policy conditional-write-policy
         inherit write raw-write dispatch fallback reverse-fallback inherit-read inherit-write clear-policy default-slot sequence
         instance class-identity reversed-class-identity inherited-nil constructor-parent-child invalid-sequence dynamic duplicate)
+    if [[ $1 == --stock-class-editor-chain ]]; then
+        variants=(chain-nearest chain-inherited chain-read chain-cleared-read chain-write chain-cleared-write)
+    fi
     if [[ $1 == --stock-class-editor-instance ]]; then variants=(instance); fi
     if [[ $1 == --stock-class-editor-identity ]]; then variants=(class-identity); fi
     if [[ $1 == --stock-class-editor-reversed-identity ]]; then variants=(reversed-class-identity); fi

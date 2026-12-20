@@ -307,7 +307,7 @@
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
 (defn emit-class-module-runner (expected)
-  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "77" "41" "17" "ready-symbol" "quoted-nil" "quoted-true" "quoted-false" "quoted-i64")))
+  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "21" "66" "46" "77" "41" "17" "ready-symbol" "quoted-nil" "quoted-true" "quoted-false" "quoted-i64")))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"
@@ -923,3 +923,47 @@
 
 (defn emit-class-module-reverse-fallback ()
     (list true (arm64-class-module-assembly (class-module-fallback-fixture 'reverse))))
+
+; Three levels share the same nominal class handles, with inherited slots.
+(defn class-module-three-level-prefix ()
+    '((defclass rank-root () (x y))
+      (defclass rank-middle (rank-root) ())
+      (defclass rank-leaf (rank-middle) ())
+      (defgeneric rank-value (receiver))))
+
+(defn class-module-three-level-entry ()
+    '((defn answer (x y) (rank-value (new rank-leaf x y)))
+      (answer 1 2)))
+
+(defn class-module-three-level-fixture (leaf?)
+    (append (class-module-three-level-prefix)
+        '((defmethod rank-value ((receiver rank-root)) (raw-slot receiver 'y))
+          (defmethod rank-value ((receiver rank-middle)) (+ 20 (raw-slot receiver 'x))))
+        (if leaf? '((defmethod rank-value ((receiver rank-leaf)) (+ 30 (raw-slot receiver 'x)))) nil)
+        (class-module-three-level-entry)))
+
+(defn class-module-three-level-policy-fixture (write? cleared?)
+    (append (class-module-three-level-prefix)
+        (if write?
+            '((defmethod rank-value ((receiver rank-middle))
+                (+ (set-slot receiver 'x 2) (raw-slot receiver 'x)))
+              (register-slot-policy rank-middle nil (fn (object key old desired) (+ (+ old desired) 20)))
+              (register-slot-policy rank-leaf nil (fn (object key old desired) (+ (+ old desired) 30))))
+            '((defmethod rank-value ((receiver rank-middle)) (slot receiver 'x))
+              (register-slot-policy rank-middle (fn (object key value) (+ value 20)) nil)
+              (register-slot-policy rank-leaf (fn (object key value) (+ value 30)) nil)))
+        (if cleared? '((register-slot-policy rank-leaf nil nil)) nil)
+        (class-module-three-level-entry)))
+
+(defn emit-class-module-three-level-nearest ()
+    (list true (arm64-class-module-assembly (class-module-three-level-fixture true))))
+(defn emit-class-module-three-level-inherited ()
+    (list true (arm64-class-module-assembly (class-module-three-level-fixture false))))
+(defn emit-class-module-three-level-read ()
+    (list true (arm64-class-module-assembly (class-module-three-level-policy-fixture false false))))
+(defn emit-class-module-three-level-cleared-read ()
+    (list true (arm64-class-module-assembly (class-module-three-level-policy-fixture false true))))
+(defn emit-class-module-three-level-write ()
+    (list true (arm64-class-module-assembly (class-module-three-level-policy-fixture true false))))
+(defn emit-class-module-three-level-cleared-write ()
+    (list true (arm64-class-module-assembly (class-module-three-level-policy-fixture true true))))

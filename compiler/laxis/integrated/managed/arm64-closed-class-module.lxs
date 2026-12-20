@@ -41,7 +41,11 @@
             (arm64-class-module-peer name (cdr peers)))))
 
 (defn arm64-class-module-constructor-shape (name class slots)
-    (if (cons? class)
+    (if (arm64-class-chain-shape? class)
+        (let ((row (arm64-class-module-peer name (at class 1))))
+            (arm64-require (cons? row) "New must use a module class and all its declared slots")
+            (list (at row 3) (length (at row 2))))
+        (if (cons? class)
         (let ((child (car class)) (parent (at class 1)) (parent-width (at class 2)))
             (cond ((eq? name child) (list '(cdr native-class-module-owner) (length slots)))
                   ((eq? name parent) (list '(car native-class-module-owner) parent-width))
@@ -49,7 +53,7 @@
         (do
             (arm64-require (if (symbol? class) (eq? name class) false)
                 "New must use the module class and all declared slots")
-            (list 'native-class-module-owner (length slots)))))
+            (list 'native-class-module-owner (length slots))))))
 
 (defn arm64-class-module-nil-slots (width)
     (if (= width 0) nil
@@ -465,12 +469,139 @@
 (defn arm64-class-module-environment (shape)
     (if (< 4 (length shape)) (at shape 6) (at shape 3)))
 
+; Rows carry class name, own slots, inherited slots and a projection of
+; the unique class handle. Existing root/child pairs keep their layout.
+(defn arm64-class-chain-shape? (class)
+    (if (cons? class)
+        (if (eq? (car class) 'sealed-chain) (= (length class) 2) false)
+        false))
+
+(defn arm64-class-chain-projection (index expression)
+    (if (= index 0) (list 'car expression)
+        (arm64-class-chain-projection (- index 1) (list 'cdr expression))))
+
+(defn arm64-class-chain-prefix (forms parent inherited names rows)
+    (if (arm64-class-module-form? (car forms) 'defclass 4)
+        (let ((form (car forms)))
+            (let ((name (at form 1)) (parents (at form 2)) (own (at form 3)))
+                (arm64-require (< (length rows) 8) "Closed class chain permits at most eight classes")
+                (arm64-require (arm64-class-module-names? (list name) names)
+                    "Duplicate or reserved class in sealed chain")
+                (arm64-require (if (null? parent) (null? parents) (= parents (list parent)))
+                    "Each sealed class must extend the immediately preceding class")
+                (arm64-require (list? own) "Closed class slot declarations must be proper lists")
+                (let ((slots (append inherited own)))
+                    (arm64-require (if (< 1 (length slots)) (< (length slots) 17) false)
+                        "Expected 2..16 plain slots across the class")
+                    (arm64-require (arm64-class-module-names? slots nil)
+                        "Duplicate or shadowing class slot")
+                    (arm64-class-chain-prefix (cdr forms) name slots
+                        (cons name names) (cons (list name own slots) rows)))))
+        (list rows forms)))
+
+(defn arm64-class-chain-rows (rows index)
+    (if (null? rows) nil
+        (cons (append (car rows) (list (arm64-class-chain-projection index 'native-class-module-owner)))
+            (arm64-class-chain-rows (cdr rows) (+ index 1)))))
+
+(defn arm64-class-chain-environment (rows parent?)
+    (if (null? rows) 'native-class-module-owner
+        (let ((row (car rows)))
+            (list 'let
+                (list (list 'native-class-module-owner
+                    (list 'cons
+                        (arm64-class-module-class-constructor (car row)
+                            (if parent? '(car native-class-module-owner) nil) (at row 1))
+                        (if parent? 'native-class-module-owner nil))))
+                (arm64-class-chain-environment (cdr rows) true)))))
+
+(defn arm64-class-chain-method-prefix (forms generic owners methods)
+    (if (arm64-class-module-form? (car forms) 'defmethod 4)
+        (let ((name (arm64-class-module-specializer (car forms) generic)))
+            (arm64-require (if (arm64-control-name-member? name owners)
+                (null? (arm64-class-module-peer name methods)) false)
+                "Unknown or duplicate method specializer in sealed chain")
+            (arm64-class-chain-method-prefix (cdr forms) generic owners (cons (list name (car forms)) methods)))
+        (do
+            (arm64-require (cons? methods) "Closed class chain requires a specialized method")
+            (list methods forms))))
+
+(defn arm64-class-chain-policy-prefix (tail owners policies)
+    (if (arm64-class-module-form? (car tail) 'register-slot-policy 4)
+        (let ((form (car tail)))
+            (arm64-class-chain-policy-prefix (cdr tail) owners
+                (cons (list (at form 1) (arm64-class-module-slot-policy form owners)) policies)))
+        (list tail policies)))
+
+(defn arm64-class-chain-policy-rows (rows policies inherited resolved)
+    (if (null? rows) resolved
+        (let ((name (car (car rows))))
+            (let ((found (arm64-class-module-peer name policies)))
+                (let ((own (if (null? found) nil (at found 1))))
+                    (let ((policy (list (arm64-class-module-policy-side own inherited 0)
+                                        (arm64-class-module-policy-side own inherited 1))))
+                        (arm64-class-chain-policy-rows (cdr rows) policies policy
+                            (cons (list name policy) resolved))))))))
+
+(defn arm64-class-chain-nearest-method (rows methods)
+    (if (null? rows) nil
+        (let ((found (arm64-class-module-peer (car (car rows)) methods)))
+            (if (null? found) (arm64-class-chain-nearest-method (cdr rows) methods)
+                (list (car rows) (at found 1))))))
+
+(defn arm64-class-chain-method-body (rows methods generic known policies classes)
+    (if (null? rows) '(error "no applicable method")
+        (let ((receiver (car rows))
+              (nearest (arm64-class-chain-nearest-method rows methods)))
+            (if (null? nearest)
+                (arm64-class-chain-method-body (cdr rows) methods generic known policies classes)
+                (let ((specializer (car nearest))
+                      (policy (at (arm64-class-module-peer (car receiver) policies) 1)))
+                    ; The method's declared slots are lexical. The policy
+                    ; belongs to the actual receiver, even on inheritance.
+                    (let ((body (arm64-class-module-method-body (at nearest 1) (car specializer)
+                                generic (at specializer 2) known policy classes)))
+                        (list 'if (list 'instance? 'native-class-dispatch-receiver (at receiver 3))
+                            (list 'let (list (list (car body) 'native-class-dispatch-receiver)) (at body 1))
+                            (arm64-class-chain-method-body (cdr rows) methods generic known policies classes))))))))
+
+(defn arm64-class-chain-method (rows methods generic known policies)
+    (let ((classes (map (fn (row) (list (car row) (at row 3))) rows))
+          (resolved (arm64-class-chain-policy-rows (reverse rows) policies nil nil)))
+        (list 'defn generic '(native-class-module-owner native-class-dispatch-receiver)
+            (arm64-class-chain-method-body rows methods generic known resolved classes))))
+
+(defn arm64-class-chain-checked (forms)
+    (let ((prefix (arm64-class-chain-prefix forms nil nil nil nil)))
+        (let ((rows (arm64-class-chain-rows (car prefix) 0))
+              (declarations (at prefix 1)))
+            (let ((generic-form (car declarations)) (owners (map car rows)))
+                (arm64-require (arm64-class-module-form? generic-form 'defgeneric 3)
+                    "Expected one leading defgeneric")
+                (let ((generic (at generic-form 1)) (parameters (at generic-form 2)))
+                    (arm64-require (arm64-class-module-names? (list generic) owners)
+                        "Classes and generic need separate, unreserved names")
+                    (for/list ((row rows))
+                        (arm64-require (arm64-class-module-names? (at row 2) (cons generic owners))
+                            "Duplicate or shadowing class slot"))
+                    (arm64-require (if (list? parameters) (if (= (length parameters) 1)
+                        (arm64-class-module-names? parameters (cons generic owners)) false) false)
+                        "Expected one unreserved generic argument")
+                    (let ((methods (arm64-class-chain-method-prefix (cdr declarations) generic owners nil)))
+                        (arm64-class-module-program
+                            (list (car owners) (at (car rows) 2) owners nil
+                                (list 'sealed-chain rows) nil
+                                (arm64-class-chain-environment (reverse rows) false))
+                            generic (car methods) (at methods 1) false)))))))
+
 (defn arm64-class-module-program (shape generic method-form tail unit?)
     (let ((class (if (< 4 (length shape)) (at shape 4) (car shape))) (slots (at shape 1))
           (reserved (cons generic (at shape 2))) (policies nil))
         (if unit?
             unit
-            (let ((prefix (arm64-class-module-policy-prefix tail (at shape 2) nil nil)))
+            (let ((prefix (if (arm64-class-chain-shape? class)
+                              (arm64-class-chain-policy-prefix tail (at shape 2) nil)
+                              (arm64-class-module-policy-prefix tail (at shape 2) nil nil))))
                 (set tail (car prefix))
                 (set policies (at prefix 1))))
         (arm64-require (if unit? (cons? tail) (if (cons? tail) (cons? (cdr tail)) false))
@@ -490,12 +621,14 @@
                         (arm64-class-module-expression (at defn-form 3) parameters class generic slots peers 0)) decls))
                     (set peers (cons (list name (length parameters)) peers))))
             (let ((known (append reserved (map car peers))))
-                (let ((method (if (cons? class)
+                (let ((method (if (arm64-class-chain-shape? class)
+                    (arm64-class-chain-method (at class 1) method-form generic known policies)
+                    (if (cons? class)
                     (arm64-class-module-paired-method (car method-form) (at method-form 1) shape generic known policies)
                     (if (arm64-class-module-form? method-form 'defmethod 4)
                         (arm64-class-module-method method-form class generic slots known (if unit? nil (car policies)))
                         (arm64-class-module-exact-and-default (car method-form) (at method-form 1)
-                            class generic slots known (car policies))))))
+                            class generic slots known (car policies)))))))
                   (list (cons method (reverse decls)) (reverse peers) (arm64-class-module-environment shape)
                     (if unit? nil
                         (arm64-class-module-expression (car program) nil class generic slots peers 0))))))))
@@ -512,7 +645,11 @@
     (arm64-require (if (list? forms) (if (< (if unit? 3 4) (length forms)) (< (length forms) 36) false) false)
         "Closed class module requires a class, generic, method and functions")
     (arm64-class-module-budget forms 2048 0)
-    (let ((root (car forms)) (next (at forms 1)))
+    (if (if unit? false
+            (if (arm64-class-module-form? (at forms 1) 'defclass 4)
+                (arm64-class-module-form? (at forms 2) 'defclass 4) false))
+        (arm64-class-chain-checked forms)
+        (let ((root (car forms)) (next (at forms 1)))
         (arm64-require (arm64-class-module-form? root 'defclass 4) "Expected one leading defclass")
         (let ((child (if (if unit? false (arm64-class-module-form? next 'defclass 4)) next nil)))
             (let ((declarations (if (null? child) (cdr forms) (cdr (cdr forms)))))
@@ -524,7 +661,7 @@
                             (arm64-require (if (list? parameters) (if (= (length parameters) 1)
                                 (arm64-class-module-names? parameters (cons generic (at shape 2))) false) false)
                                 "Expected one unreserved generic argument")
-                            (arm64-class-module-dispatch-plan shape root child generic (cdr declarations) unit?))))))))
+                            (arm64-class-module-dispatch-plan shape root child generic (cdr declarations) unit?)))))))))
 
 (defn arm64-class-module-plan (forms)
     (let ((plan (arm64-class-module-checked forms false)))
