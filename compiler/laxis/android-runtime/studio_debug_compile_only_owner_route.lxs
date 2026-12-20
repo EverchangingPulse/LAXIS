@@ -1,0 +1,53 @@
+; Build-owned Studio launcher helpers, emitted only for compile-only
+; admission replay. They never install a result reader or callable.
+; The deferred generation lives with the Studio host, not its Debug root.
+(defn studio-debug-compile-owner-retry-close ()
+    (let ((old studio-debug-compile-deferred-generation))
+        (if (null? old) unit
+            (let ((closed (try (studio-debug-compile-native-close old)
+                              (catch condition failure nil))))
+                (if (if (integer? closed) (= closed 0) false)
+                    (if (eq? old studio-debug-compile-deferred-generation)
+                        (set studio-debug-compile-deferred-generation nil) unit)
+                    unit)))))
+
+(defn studio-debug-compile-owner-open-new ()
+    (studio-debug-compile-owner-retry-close)
+    (let ((open (try (studio-debug-compile-native-open)
+                    (catch condition failure nil))))
+        (if (if (integer? open) (if (bigint? open) false (< 0 open)) false)
+            ; A positive new generation proves the sole slot was reusable.
+            (do (set studio-debug-compile-deferred-generation nil) open)
+            nil)))
+
+(defn studio-debug-compile-owner-runtime (runtime)
+    (let ((generation nil))
+        (%studio-debug-runtime-with-native-backend runtime
+            (%studio-debug-compile-only-backend
+                (fn (origin)
+                    (if (if (eq? origin studio-debug-origin)
+                            (studio-debug-source-current? origin) false)
+                        (at (studio-debug-direct-step-inputs) 2) false))
+                (fn (source)
+                    (let ((fresh (studio-debug-compile-owner-open-new)))
+                        (if (null? fresh) nil
+                            (do (set generation fresh)
+                                (studio-debug-compile-native-submit fresh source)))))
+                (fn (ticket)
+                    (if (null? generation) unit
+                        (studio-debug-compile-native-stop generation ticket)))
+                (fn ()
+                    (if (null? generation) unit
+                        (let ((old generation))
+                            (set generation nil)
+                            ; Retain before calling; -50 cannot distinguish
+                            ; contention from a generation already closed.
+                            (set studio-debug-compile-deferred-generation old)
+                            (studio-debug-compile-owner-retry-close))))))))
+
+(defn studio-debug-compile-owner-reset (snapshot)
+    ; Retry even if the new editor buffer never admits a compile.
+    (studio-debug-compile-owner-retry-close)
+    (%studio-debug-reset-frame-with snapshot
+        (fn (bundle hot?)
+            (studio-debug-compile-owner-runtime (funcall %studio-console-open bundle hot?)))))

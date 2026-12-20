@@ -410,7 +410,7 @@
                             (do
                                 (set attempted true)
                                 (let ((job (funcall submit (at key 2))))
-                                    (if (if (%li-debug-native-i64? job) (< 0 job) false)
+                                    (if (if (integer? job) (if (bigint? job) false (< 0 job)) false)
                                         (if active (do (set ticket job) job)
                                             (do (funcall cancel job) nil))
                                         nil)))))
