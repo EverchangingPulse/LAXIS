@@ -2192,6 +2192,44 @@ if [[ ${1:-} == --production-debug-source-breakpoints ]]; then
         sed -n '8p' "$dir/replies.lxd" | grep -Fq 'calls = 1'
         echo "PASS: stock Debug resumes a plain $assignment RHS and mutates once"
     done
+    for primitive in map filter reduce; do
+        dir="$work/callback-$primitive"
+        mkdir -- "$dir"
+        case "$primitive" in
+            map)
+                tail_source='(defn marked (arg)
+  (set called (+ called 1))
+  arg)
+(map marked (quote (41 42)))'
+                expected='=> (41 42)' ;;
+            filter)
+                tail_source='(defn marked (arg)
+  (set called (+ called 1))
+  (> arg 41))
+(filter marked (quote (41 42)))'
+                expected='=> (42)' ;;
+            reduce)
+                tail_source='(defn marked (acc arg)
+  (set called (+ called 1))
+  (+ acc arg))
+(reduce marked (quote (41 42)) 0)'
+                expected='=> 83' ;;
+        esac
+        source=$'(def called 0)\n'"$tail_source"
+        timeout 90 "$qemu" "$cli" studio-request "$dir" \
+            adaptive-editor '' "$source" debug-source-breakpoint $'3\nsrc/main.lxs' "$source" \
+            debug-start '' "$source" debug-continue '' "$source" debug-watch arg "$source" \
+            debug-continue '' "$source" debug-watch arg "$source" \
+            debug-continue '' "$source" debug-watch called "$source" > "$dir/replies.lxd"
+        sed -n '2p' "$dir/replies.lxd" | grep -Fq '"3:B"'
+        sed -n '5p' "$dir/replies.lxd" | grep -Fq 'arg = 41'
+        # Continue keeps the existing watch; the next watch action toggles it off.
+        sed -n '6p' "$dir/replies.lxd" | grep -Fq 'arg = 42'
+        if sed -n '7p' "$dir/replies.lxd" | grep -Fq 'arg = 42'; then exit 1; fi
+        sed -n '8p' "$dir/replies.lxd" | grep -Fq "$expected"
+        sed -n '9p' "$dir/replies.lxd" | grep -Fq 'called = 2'
+        echo "PASS: stock Debug steps both $primitive callbacks once"
+    done
     exit 0
 fi
 

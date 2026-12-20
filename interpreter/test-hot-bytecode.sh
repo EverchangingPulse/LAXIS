@@ -41,6 +41,14 @@ for mode in def set stop remove setter; do
     "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-marked-assignment "$mode"
 done
 "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-assignment-contract ""
+for mode in continue stop remove placeholder malformed; do
+    "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-map-callback "$mode"
+done
+"$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-map-zipped-callback ""
+for mode in filter reduce reduce-no-initial stop filter-remove reduce-remove; do
+    "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-fold-callback "$mode"
+done
+"$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-reduce-empty-callback ""
 cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-rooted-operands.lxs" > "$w/rooted.lxs"
 "$bootstrap" call-task "$w/rooted.lxs" check-rooted-operands ""
 cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-rooted-lexical.lxs" > "$w/lexical.lxs"

@@ -1572,11 +1572,15 @@
     (if plan (%li-map-placeholder callback plan caller)
         (%li-map-lists callback sources caller))))
 
-(defn %li-map-lists-run (callback sources caller state)
+(defn %li-map-list-limit (sources)
   (let ((limit (length (%li-list (car sources)))))
     (for/list ((source (cdr sources)))
       (let ((size (length (%li-list source))))
         (if (< size limit) (set limit size) unit)))
+    limit))
+
+(defn %li-map-lists-run (callback sources caller state)
+  (let ((limit (%li-map-list-limit sources)))
     (let ((remaining sources) (out nil))
       (loop (> limit 0)
         (let ((inputs nil) (tails nil))
@@ -2911,13 +2915,80 @@
 ; A pending application keeps its evaluated prefix, remaining operands and
 ; lexical frame. Resuming finishes it in source order without replaying it.
 ; Special forms and transformed forms keep their ordinary evaluation path.
+; Retain the completed prefix in the callback continuation. Only the
+; ordinary eager list path is resumable here; placeholder mapping and
+; other sequence callables keep the normal evaluator route.
+(defn %li-debug-map-rows (callback sources limit out frame enter deliver)
+  (cond
+    ((= limit 0) (funcall deliver (reverse out) enter))
+    ((null? enter)
+      (funcall deliver (append (reverse out) (%li-map-lists callback sources frame)) nil))
+    (else
+      (let ((arguments (map car sources)) (tails (map cdr sources)))
+        (funcall enter callback arguments
+          (fn (value mode)
+            (%li-debug-map-rows callback tails (- limit 1) (cons value out)
+              frame mode deliver)))))))
+
+(defn %li-debug-map-application (values frame enter deliver)
+  (let ((callback (car values)) (sources (cdr values)))
+    (if (if (cons? sources) (%li-object-of? callback %li-procedure) false)
+        (let ((plan (%li-map-placeholder-plan sources)))
+          (if plan
+              (funcall deliver (%li-map-placeholder callback plan frame) enter)
+              (%li-debug-map-rows callback sources (%li-map-list-limit sources)
+                nil frame enter deliver)))
+        (funcall deliver (%li-call %li-map-entry values frame) enter))))
+
+; Fold state keeps the callback and its caller together without widening
+; the argument or capture ABI of the pending callback continuation.
+(defn %li-debug-fold-rows (state pending accrued enter deliver)
+  (let ((filter? (car state)) (callback (at state 1)) (frame (at state 2)))
+    (cond
+      ((null? pending)
+        (funcall deliver (if filter? (reverse accrued) accrued) enter))
+      ((null? enter)
+        (funcall deliver
+          (if filter? (append (reverse accrued) (%li-filter callback pending frame))
+              (%li-reduce callback pending (list accrued) frame))
+          nil))
+      (else
+        (funcall enter callback
+          (if filter? (list (car pending)) (list accrued (car pending)))
+          (fn (value mode)
+            (%li-debug-fold-rows state (cdr pending)
+              (if (car state) (if value (cons (car pending) accrued) accrued) value)
+              mode deliver)))))))
+
+(defn %li-debug-fold-application (function values frame enter deliver)
+  (let ((filter? (eq? function %li-filter-entry)) (size (length values)))
+    (if (if (if filter? (= size 2) (if (= size 2) true (= size 3)))
+            (%li-object-of? (car values) %li-procedure) false)
+        (let ((callback (car values)) (source (%li-list (at values 1)))
+              (state (list filter? (car values) frame)))
+          (cond
+            (filter? (%li-debug-fold-rows state source nil enter deliver))
+            ((= size 3) (%li-debug-fold-rows state source (at values 2) enter deliver))
+            ((null? source) (funcall enter callback nil deliver))
+            (else (%li-debug-fold-rows state (cdr source) (car source) enter deliver))))
+        (funcall deliver (%li-call function values frame) enter))))
+
 (defn %li-debug-application (function args frame prefix placeholders enter deliver)
   (cond
     ((null? args)
       (let ((values (reverse prefix)))
-        (if (if (null? enter) false (%li-object-of? function %li-procedure))
-            (funcall enter function values deliver)
-            (funcall deliver (%li-call function values frame) enter))))
+        (cond
+          ((if (null? enter) false (%li-object-of? function %li-procedure))
+            (funcall enter function values deliver))
+          ((if (null? enter) false
+               (if (eq? function %li-map-entry)
+                   (null? (raw-slot (%li-phase-space frame) 'root-scopes)) false))
+            (%li-debug-map-application values frame enter deliver))
+          ((if (null? enter) false
+               (if (if (eq? function %li-filter-entry) true (eq? function %li-reduce-entry))
+                   (null? (raw-slot (%li-phase-space frame) 'root-scopes)) false))
+            (%li-debug-fold-application function values frame enter deliver))
+          (else (funcall deliver (%li-call function values frame) enter)))))
     ((if placeholders (eq? (car args) '_) false)
       (%li-debug-application function (cdr args) frame (cons '_ prefix) true enter deliver))
     (else

@@ -35,7 +35,7 @@
  %li-timer-wall-wait %li-timer-due? %li-timer-advance %li-timer-dispatch %li-lazy-transform %li-build-lazy-array
  %li-reader-transformer %li-define-reader %li-read laxis-interpreter-set-hot-bytecode! %li-hot-param-index
  %li-hot-compile-form %li-hot-run %li-hot-session-eligible? %li-hot-arguments-safe? %li-hot-plan
- %li-procedure-body %li-call %li-map-placeholder-plan %li-map-placeholder %li-map %li-map-lists-run %li-map-lists %li-filter
+ %li-procedure-body %li-call %li-map-placeholder-plan %li-map-placeholder %li-map %li-map-list-limit %li-map-lists-run %li-map-lists %li-filter
  %li-reduce %li-with-lexical-roots %li-unwind-rooted %li-let-evaluate %li-let
  %li-let-values-evaluate %li-let-values %li-cond-else? %li-cond-expand %li-cond-choice %li-cond-validate %li-cond-selected %li-cond %li-debug-cond-selected-form %li-loop %li-comprehension
  %li-iterations %li-new-transformer %li-make-transformer %li-bind-transformer %li-expand %li-run-transformer %li-identifier-frame
@@ -58,7 +58,7 @@
  laxis-interpreter-debug-body-range-in-origin laxis-interpreter-debug-body-range
  %li-debug-direct-target %li-debug-prepare-call laxis-interpreter-debug-enter-direct
  %li-debug-release-call %li-debug-return %li-debug-resume-chain laxis-interpreter-debug-resume
- %li-debug-next %li-debug-caller-with %li-debug-step-return %li-debug-application %li-debug-let %li-debug-cond-clauses %li-debug-sequence %li-debug-step-form %li-debug-step-body laxis-interpreter-debug-step-body laxis-interpreter-debug-step-into laxis-interpreter-debug-session-watch laxis-interpreter-debug-close
+ %li-debug-next %li-debug-caller-with %li-debug-step-return %li-debug-map-rows %li-debug-map-application %li-debug-fold-rows %li-debug-fold-application %li-debug-application %li-debug-let %li-debug-cond-clauses %li-debug-sequence %li-debug-step-form %li-debug-step-body laxis-interpreter-debug-step-body laxis-interpreter-debug-step-into laxis-interpreter-debug-session-watch laxis-interpreter-debug-close
  %li-debug-descendant?
  %li-debug-procedure-breakpoint? %li-debug-native-procedure-source %li-debug-native-source %li-debug-native-binding-current? %li-debug-native-i64? %li-debug-native-leaf-request %li-debug-attempt-native %li-debug-attempt-native-leaf
  %li-debug-breakpoint-site? %li-debug-run-to-source-point laxis-interpreter-debug-step-over-to
