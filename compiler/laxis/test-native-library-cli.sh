@@ -641,8 +641,16 @@ done:
 ASM
     exit
 fi
-if [[ ${1:-} == --verify-debug-studio-canonical-native ]]; then
-    (( $# == 6 )) || { echo 'Usage: --verify-debug-studio-canonical-native LAXIS_BOOTSTRAP STOCK_ARM64_CMAKE_BUILD NINJA LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
+if [[ ${1:-} == --verify-debug-studio-canonical-native || ${1:-} == --verify-debug-studio-canonical-replay ]]; then
+    mode=$1
+    fixture_seed=
+    if [[ $mode == --verify-debug-studio-canonical-replay ]] && (( $# == 7 )); then
+        fixture_seed=$(realpath -- "$7")
+        [[ -s $fixture_seed ]]
+    elif (( $# != 6 )); then
+        echo 'Usage: --verify-debug-studio-canonical-native|--verify-debug-studio-canonical-replay LAXIS_BOOTSTRAP STOCK_ARM64_CMAKE_BUILD NINJA LLVM_BIN QEMU_AARCH64 [EXACT_FIXTURE_SEED]' >&2
+        exit 2
+    fi
     root=$(cd -- "$(dirname -- "$0")" && pwd)
     bootstrap=$(realpath -- "$2")
     stock=$(realpath -- "$3")
@@ -680,10 +688,17 @@ words = shlex.split((work / "stock-link.lxd").read_text())
 if words[:2] != [":", "&&"] or words[-2:] != ["&&", ":"]:
     raise SystemExit("Expected the configured Ninja CMake stock lisp link command")
 link = words[2:-2]
-i = link.index("CMakeFiles/lisp.dir/lisp-compiled-cli.S.o")
-if link[i+1:i+3] != ["CMakeFiles/lisp.dir/lisp-studio-apk-cli.S.o", "CMakeFiles/lisp.dir/lisp-studio-git-staged.S.o"]:
-    raise SystemExit("Expected the configured stock ARM64 production CLI objects")
-link[i:i+3] = [str(work / obj) for obj in ("private-owner.o", f"{kind}.o", "spans.o")]
+if kind == "studio":
+    target = "liblaxis_studio_seed.a"
+    i = link.index(target)
+    link = [str(work / word) if word == target else word for word in link]
+    link[i:i] = [str(work / obj) for obj in
+                 ("private-owner.o", "fixture-boxed.o", f"spans-{variant}.o")]
+else:
+    i = link.index("CMakeFiles/lisp.dir/lisp-compiled-cli.S.o")
+    if link[i+1:i+3] != ["CMakeFiles/lisp.dir/lisp-studio-apk-cli.S.o", "CMakeFiles/lisp.dir/lisp-studio-git-staged.S.o"]:
+        raise SystemExit("Expected the configured stock ARM64 production CLI objects")
+    link[i:i+3] = [str(work / obj) for obj in ("private-owner.o", f"{kind}.o", "spans.o")]
 link[link.index("-o")+1] = str(work / f"{kind}-{variant}.lxc")
 subprocess.run(link, cwd=stock, check=True)
 PY
@@ -731,6 +746,7 @@ ASM
     done
     timeout 20 "$qemu" ./freeze-exact.lxc > canonical-repeat.lxd
     cmp canonical-exact.lxd canonical-repeat.lxd
+    rm -- freeze-exact.lxc freeze-wrong-name.lxc freeze-wrong-source.lxc
     if cmp -s canonical-exact.lxd canonical-wrong-name.lxd ||
        cmp -s canonical-exact.lxd canonical-wrong-source.lxd; then
         echo 'A deliberately mismatched fixture encoded as the exact reference' >&2
@@ -768,12 +784,103 @@ ASM
             tail -25 "$variant.trace" >&2
             exit "$status"
         fi
+        if [[ $mode == --verify-debug-studio-canonical-replay ]]; then
+            mv -- spans.o "spans-$variant.o"
+        fi
+        rm -- "probe-$variant.lxc"
         if grep -Eq 'mmap\(.*PROT_EXEC|mprotect\(.*PROT_EXEC' "$variant.trace"; then
             echo "Unexpected executable mapping in the $variant compile-only probe" >&2
             exit 1
         fi
     done
     echo 'PASS: offline frozen package transfers once; name/source mismatch, wrong generation, duplicate and post-Stop rejected; no executable mapping'
+    if [[ $mode == --verify-debug-studio-canonical-replay ]]; then
+        if [[ -z $fixture_seed ]]; then
+            fixture_seed=$work/fixture-seed.S
+            bash "$root/build-native-workspace-seed-assembly.sh" --production-joint-run-and-tasks --with-debug-compile-fixture-data-replay \
+                "$bootstrap" "$root/../../android/app/src/main/assets/studio.lxs" "$fixture_seed"
+        fi
+        "$clang" -c "$fixture_seed" -o laxis_studio_seed-seed.S.o
+        cp --reflink=auto "$stock/liblaxis_studio_seed.a" .
+        # The input CMake build can have Preview enabled. Generate the
+        # exact companion for this intentionally plain retained replay.
+        bash "$root/build-studio-request-json-assembly.sh" --joint-studio-session-owner \
+            "$bootstrap" "$work/plain-session-owner.S"
+        "$clang" -c plain-session-owner.S -o laxis_studio_seed-session-owner.S.o
+        "$llvm/llvm-ar" rcs liblaxis_studio_seed.a laxis_studio_seed-seed.S.o laxis_studio_seed-session-owner.S.o
+        bash "$root/build-native-callables-assembly.sh" --debug-studio-canonical-fixture "$bootstrap" "$work/fixture-boxed.S"
+        "$clang" -c fixture-boxed.S -o fixture-boxed.o
+        for variant in exact wrong-name wrong-source; do link_fixture studio "$variant"; done
+        runs=(exact wrong-name wrong-source source-edit marked after-stop console)
+        for variant in "${runs[@]}"; do
+            binary=exact
+            if [[ $variant == wrong-* ]]; then binary=$variant; fi
+            "$llvm/llvm-nm" "$work/studio-$binary.lxc" | awk '
+                $3=="laxis_reader_debug_worker_entry" ||
+                $3~/^laxis_reader_debug_compile_boxed_(open|submit|stop|close|poll)$/ ||
+                $3=="laxis_reader_debug_studio_fixture_boxed_copy" ||
+                $3=="laxis_reader_debug_compile_owner_copy_verified" ||
+                $3=="laxis_debug_fixture_verified_receipt" {print $1, $3}
+            ' > "$work/fixture-addresses-$variant.lxd"
+            test "$(wc -l <"$work/fixture-addresses-$variant.lxd")" = 9
+            filter=$(cut -d' ' -f1 "$work/fixture-addresses-$variant.lxd" | sed -E 's/^/0x/;s/$/+1/' | paste -sd,)
+            mkdir -p "$work/replay-$variant/src"
+            definition=$(cat "$work/source.lxs")
+            if [[ $variant == source-edit ]]; then definition=$'(defn mark ((n :i64)) :i64\n  n )'; fi
+            src="$definition"
+            src+=$'\n(mark 42)\n(mark 43)'
+            src+=$'\n(mark 44)'
+            src+=$'\n'
+            printf %s "$src" > "$work/replay-$variant/src/main.lxs"
+            args=(open src/main.lxs "$src")
+            if [[ $variant == marked ]]; then args+=(debug-source-breakpoint $'2\nsrc/main.lxs' "$src"); fi
+            if [[ $variant == console ]]; then
+                args=(panel Console '' eval "$src" '')
+            elif [[ $variant == after-stop ]]; then
+                args+=(debug-start '' "$src" debug-step '' "$src" debug-step '' "$src" debug-stop '' "$src" debug-continue '' "$src")
+            elif [[ $variant == marked ]]; then
+                args+=(debug-start '' "$src" debug-continue '' "$src" debug-continue '' "$src" debug-continue '' "$src" debug-stop '' "$src")
+            else
+                args+=(debug-start '' "$src" debug-step '' "$src" debug-step '' "$src"
+                       debug-step '' "$src" debug-step '' "$src" debug-stop '' "$src")
+            fi
+            timeout 90 "$qemu" -d exec,nochain -dfilter "$filter" -D "$work/studio-fixture-$variant.entry" -strace \
+                "$work/studio-$binary.lxc" studio-request "$work/replay-$variant" "${args[@]}" \
+                > "$work/studio-fixture-$variant.stdout" 2> "$work/studio-fixture-$variant.trace"
+        done
+        python3 - "$work" "${runs[@]}" <<'PY'
+from pathlib import Path
+import re,sys
+p=Path(sys.argv[1])
+for k in sys.argv[2:]:
+    labels={name.split('debug_')[-1]: address for address,name in map(str.split,p.joinpath(f'fixture-addresses-{k}.lxd').read_text().splitlines())}
+    entry=p.joinpath(f'studio-fixture-{k}.entry').read_text()
+    out=p.joinpath(f'studio-fixture-{k}.stdout').read_text()
+    trace=p.joinpath(f'studio-fixture-{k}.trace').read_text()
+    count={name:entry.count('/'+address+'/') for name,address in labels.items()}
+    print(k,{s:out.count(s) for s in ('=> 42','=> 43','=> 44','Paused at source breakpoint.')},count)
+    assert not re.search(r'(?:mmap|mprotect)\(.*PROT_EXEC',trace)
+    genuine=count['fixture_verified_receipt']
+    if k=='exact':
+        assert '=> 42' in out and '=> 43' in out and '=> 44' in out
+        assert genuine==1 and count['compile_owner_copy_verified']==1 and count['compile_boxed_submit']==1
+    elif k=='wrong-name':
+        assert '=> 44' in out and genuine==0 and count['compile_owner_copy_verified']==1
+    elif k=='wrong-source':
+        assert '=> 44' in out and genuine==0 and count['studio_fixture_boxed_copy']==1
+    elif k=='source-edit':
+        assert '=> 44' in out and genuine==0 and count['studio_fixture_boxed_copy']==0
+        assert count['compile_boxed_submit']==1 and count['compile_boxed_poll']>0
+    elif k=='marked':
+        assert 'Paused at source breakpoint.' in out and '=> 42' in out and not any(count.values())
+    elif k=='after-stop':
+        assert '=> 42' in out and '=> 43' not in out
+        assert count['compile_boxed_submit']==1 and count['compile_boxed_stop']==1
+        assert genuine==0 and count['studio_fixture_boxed_copy']==0
+    else:
+        assert genuine==0 and not any(count.values())
+PY
+    fi
     exit
 fi
 if [[ ${1:-} == --verify-debug-compile-owner-probe ]]; then

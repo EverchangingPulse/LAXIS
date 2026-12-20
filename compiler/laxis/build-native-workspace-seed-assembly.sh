@@ -509,15 +509,18 @@ if [[ ${1:-} == --with-retained-console-collect ]]; then
 fi
 debug_compile_only=false
 debug_compile_close_latch=false
+debug_compile_fixture=false
 if [[ ${1:-} == --with-debug-compile-only-admission-replay ||
-      ${1:-} == --with-debug-compile-only-close-latch-replay ]]; then
+      ${1:-} == --with-debug-compile-only-close-latch-replay ||
+      ${1:-} == --with-debug-compile-fixture-data-replay ]]; then
     [[ $joint_call_task == true && $mixed_retention == true && $assets == false ]] ||
         { echo "Debug compile-only admission replay requires the plain retained joint/tasks profile" >&2; exit 2; }
     debug_compile_only=true
     if [[ $1 == --with-debug-compile-only-close-latch-replay ]]; then debug_compile_close_latch=true; fi
+    if [[ $1 == --with-debug-compile-fixture-data-replay ]]; then debug_compile_fixture=true; fi
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only | --with-project-named-native-run | --with-project-linked-build | --with-condition-selected-run] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-stock-project-module-set] [--with-window-preview-owner] [--with-native-random] [--with-retained-console-roots [--with-retained-console-collect]] [--with-debug-compile-only-admission-replay | --with-debug-compile-only-close-latch-replay] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only | --with-project-named-native-run | --with-project-linked-build | --with-condition-selected-run] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-stock-project-module-set] [--with-window-preview-owner] [--with-native-random] [--with-retained-console-roots [--with-retained-console-collect]] [--with-debug-compile-only-admission-replay | --with-debug-compile-only-close-latch-replay | --with-debug-compile-fixture-data-replay] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 # The stock retained Console owns Window resources. Borrowed and
 # asset-enabled session families keep their existing interpreter layout.
 window_console=false
@@ -691,6 +694,10 @@ LXS
             cp "$root/android-runtime/studio_debug_compile_close_latch_route.lxs" debug-compile-only-owner-route.lxs
         elif [[ $debug_compile_only == true ]]; then
             cp "$root/android-runtime/studio_debug_compile_only_owner_route.lxs" debug-compile-only-owner-route.lxs
+            if [[ $debug_compile_fixture == true ]]; then
+                cat "$root/android-runtime/studio_debug_compile_handoff.lxs" \
+                    "$root/android-runtime/studio_debug_compile_fixture_route.lxs" > debug-fixture-route.lxs
+            fi
         fi
         cp "$root/android-runtime/studio_runtime_worker.lxd" studio-runtime-worker.lxd
         cp "$root/android-runtime/studio_runtime_output.lxs" studio-runtime-output.lxs
@@ -825,6 +832,11 @@ fi
         printf '%s\n' '(defn launch-window-console? () true)'
     else
         printf '%s\n' '(defn launch-window-console? () false)'
+    fi
+    if [[ $debug_compile_fixture == true ]]; then
+        printf '%s\n' '(defn launch-debug-compile-fixture? () true)'
+    else
+        printf '%s\n' '(defn launch-debug-compile-fixture? () false)'
     fi
     if [[ $debug_compile_only == true ]]; then
         cat -- "$managed/arm64-debug-compile-boxed-bridge-emitter.lxs"; printf '
@@ -1548,6 +1560,36 @@ fi
                     '(%forward-next %forward-cycle? %force-promise %adaptive-set-dimensions %layout-lxd-read %g-wiki-open? %g-wiki-field %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view
                       %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch %wiki-result %wiki-require %wiki-field? %wiki-payload %wiki-key-set %wiki-check-keys %wiki-check-entry %wiki-check-term %wiki-load! %wiki-lower %wiki-bounded-keys %wiki-visit %wiki-unique %wiki-words %wiki-join %wiki-intersect %wiki-root-keys)))
             false)))
+(defn launch-debug-fixture-owner-route (definitions)
+    (if (launch-debug-compile-fixture?)
+        ; Apply an exact checked rewrite to the private owner constructor,
+        ; not the Stop/close body or the stock Debug source.
+        (append (read (text+ "(" (read-text-file "debug-fixture-route.lxs") "\n)"))
+            (map (fn (form)
+                (if (eq? (at form 1) 'studio-debug-compile-owner-runtime)
+                    (let ((binding (at form 3)))
+                        (let ((attach (at binding 2)))
+                            (let ((backend (at attach 2)))
+                                (arm64-require (if (eq? (car binding) 'let)
+                                                   (if (eq? (car attach) '%studio-debug-runtime-with-native-backend)
+                                                       (if (eq? (car backend) '%studio-debug-compile-only-backend)
+                                                           (= (length backend) 5) false) false) false)
+                                    "Compile-only Debug fixture constructor changed")
+                                (launch-rewrite-exact form backend
+                                    (cons 'studio-debug-fixture-backend
+                                        (append (cdr backend) '((fn () generation))))))))
+                    form))
+                definitions))
+        definitions))
+
+(defn launch-debug-fixture-helpers ()
+    (if (launch-debug-compile-fixture?)
+        '(%studio-compile-handoff-same? %studio-compile-handoff-current? %studio-compile-handoff-read
+          %studio-compile-handoff-reader %studio-debug-compile-only-data-backend
+          studio-debug-fixture-canonical studio-debug-fixture-copy studio-debug-fixture-receive
+          studio-debug-fixture-backend)
+        nil))
+
 (defn launch-private-debug-helpers ()
     '(%studio-debug-run-with-native-cache %studio-debug-compile-same-key? %studio-debug-run-with-compile-lane
       %studio-debug-run-with-compile-only %studio-debug-reset-frame-with
@@ -1565,7 +1607,7 @@ fi
             (if (= (arm64-startup-binding-op "%studio-workspace-capability" bindings) 12)
                 (if (arm64-startup-symbol-in? name private)
                     (if (if (eq? name '%li-compiler-syntax=?) true
-                            (arm64-startup-symbol-in? name (launch-private-debug-helpers))) true
+                            (arm64-startup-symbol-in? name (append (launch-private-debug-helpers) (launch-debug-fixture-helpers)))) true
                         (arm64-boxed-interpreter-root? name (list (list (text+ name) 11)))) false)
                 false))
         false))
@@ -1590,9 +1632,9 @@ fi
     (if (if (launch-debug-compile-only?) (if (= start 2) (= limit 2048) false) false)
         (if (if (cons? form) (cons? (cdr form)) false)
             (arm64-startup-symbol-in? (at form 1)
-                '(%studio-debug-compile-only-backend %studio-debug-runtime-with-native-backend
+                (append '(%studio-debug-compile-only-backend %studio-debug-runtime-with-native-backend
                   studio-debug-compile-owner-retry-close studio-debug-compile-owner-open-new
-                  studio-debug-compile-owner-runtime studio-debug-compile-owner-reset))
+                  studio-debug-compile-owner-runtime studio-debug-compile-owner-reset) (launch-debug-fixture-helpers)))
             false)
         false))
 
@@ -1730,6 +1772,11 @@ fi
                                                               (studio-debug-compile-native-submit 2 2168)
                                                               (studio-debug-compile-native-stop 2 2169)
                                                               (studio-debug-compile-native-close 1 2170))))
+                                                    ((if (launch-debug-compile-fixture?)
+                                                         (arm64-startup-symbol-in? name
+                                                             '(studio-debug-fixture-backend studio-debug-fixture-copy)) false)
+                                                        '((studio-debug-fixture-native-poll 2 2171)
+                                                          (studio-debug-fixture-native-copy 3 2172)))
                                                     ((eq? name 'studio-console-native-load-asset)
                                                         '((studio-console-raw-load-asset 2 2099)))
                                                     ((eq? name 'studio-console-native-save-asset)
@@ -4544,7 +4591,8 @@ fi
                                 (read (text+ "(" (read-text-file "studio-runtime-worker.lxs") "\n)"))
                                 '(%studio-debug-compile-only-backend %studio-debug-runtime-with-native-backend)
                                 "private compile-only Debug owner")
-                              (read (text+ "(" (read-text-file "debug-compile-only-owner-route.lxs") "\n)")))
+                              (launch-debug-fixture-owner-route
+                                  (read (text+ "(" (read-text-file "debug-compile-only-owner-route.lxs") "\n)"))))
                             nil)
                         (list checked '(defn debug-step () (studio-debug-top-step)))
                         (let ((navigation (launch-renderer-declarations studio '(debug-continue debug-break debug-watch)
@@ -5324,6 +5372,8 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                         (if (if (launch-debug-compile-only?)
                                 (not (launch-debug-compile-close-latch?)) false)
                             '((def studio-debug-compile-deferred-generation nil)) nil)
+                        (if (launch-debug-compile-fixture?)
+                            '((def studio-debug-compile-fixture-receipt nil)) nil)
                         (if (launch-project-linked-build?)
                             '((def studio-linked-build-options nil) (def studio-linked-build-cache-root nil)
                               (def studio-linked-build-cache nil)) nil)
@@ -5384,7 +5434,8 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                         (if production?
                             (append '(%studio-debug-reset-frame-with)
                                 (if (launch-debug-compile-only?)
-                                    '(%studio-debug-runtime-with-native-backend %studio-debug-compile-only-backend)
+                                    (append '(%studio-debug-runtime-with-native-backend %studio-debug-compile-only-backend)
+                                            (launch-debug-fixture-helpers))
                                     nil)
                                 (filter (fn (name) (text-prefix? (text+ name) "%li-")) (launch-macro-names)))
                             nil))))
@@ -5412,6 +5463,14 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                       (if (launch-debug-compile-close-latch?)
                           (arm64-debug-compile-boxed-close-latch-targets 2167 2168 2170)
                           (arm64-debug-compile-boxed-targets 2167 2168 2169 2170))) "")
+              (if (launch-debug-compile-fixture?)
+                  (do
+                      (arm64-require (null? (filter (fn (row)
+                          (if (< 2170 (at row 2)) (< (at row 2) 2173) false)) targets))
+                          "Debug data fixture bridge label overlaps a Studio helper")
+                      (text+ (arm64-debug-compile-boxed-poll-target 2171)
+                             ".text\n.p2align 2\n.Llinked_boxed_2172:\n    b laxis_reader_debug_studio_fixture_boxed_copy\n"))
+                  "")
               runtime
               (launch-post-seed-assembly post-seed)
               (launch-origin-assembly forms bindings)

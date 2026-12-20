@@ -92,6 +92,10 @@ cat "$w/debug-worker.lxs" \
     "$root/../compiler/laxis/android-runtime/studio_runtime_debug.lxs" \
     "$root/../tests/studio-debug-compile-only-route.lxs" > "$w/debug-compile-only-route.lxs"
 "$bootstrap" call-task "$w/debug-compile-only-route.lxs" check-studio-debug-compile-only-route ""
+cat "$w/debug-compile-only-route.lxs" \
+    "$root/../compiler/laxis/android-runtime/studio_debug_compile_handoff.lxs" \
+    "$root/../tests/studio-debug-compile-data-route.lxs" > "$w/debug-compile-data-route.lxs"
+"$bootstrap" call-task "$w/debug-compile-data-route.lxs" check-studio-debug-compile-data-route ""
 cat "$root/../compiler/laxis/android-runtime/studio_debug_compile_only_owner_route.lxs" \
     "$root/../tests/studio-debug-compile-owner-retry.lxs" > "$w/debug-compile-owner-retry.lxs"
 "$bootstrap" call-task "$w/debug-compile-owner-retry.lxs" check-studio-debug-compile-owner-retry ""

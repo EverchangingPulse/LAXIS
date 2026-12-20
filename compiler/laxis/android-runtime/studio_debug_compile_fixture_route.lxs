@@ -1,0 +1,26 @@
+; Explicit replay fixture only. The record names the one source that
+; can use the offline, read-only canonical package linked into the probe.
+; No guest bindings, loader, executable address, or arbitrary path.
+(defn studio-debug-fixture-canonical (expected)
+    (if (= (at expected 4) "(defn mark ((n :i64)) :i64\n  n)")
+        'studio-debug-fixture-canonical-v1 nil))
+
+(defn studio-debug-fixture-copy (generation ticket size proof)
+    (if (eq? proof 'studio-debug-fixture-canonical-v1)
+        (let ((copied (studio-debug-fixture-native-copy generation ticket size)))
+            (if (= copied size) (list size 'studio-debug-fixture-data-received) nil))
+        nil))
+
+(defn studio-debug-fixture-receive (receipt)
+    ; Private receipt marker is retained for replay symbol tracing only.
+    ; The native fixture sink already accepted and released the data.
+    (if (eq? receipt 'studio-debug-fixture-data-received)
+        (set studio-debug-compile-fixture-receipt receipt) unit))
+
+(defn studio-debug-fixture-backend (read-sites submit cancel close read-generation)
+    (%studio-debug-compile-only-data-backend
+        read-sites submit cancel close read-generation
+        (list (fn (generation ticket) (studio-debug-fixture-native-poll generation ticket))
+              (fn (expected) (studio-debug-fixture-canonical expected))
+              (fn (generation ticket size proof) (studio-debug-fixture-copy generation ticket size proof))
+              (fn (receipt) (studio-debug-fixture-receive receipt)))))

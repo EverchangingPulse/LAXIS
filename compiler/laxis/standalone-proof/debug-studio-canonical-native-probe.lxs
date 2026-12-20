@@ -36,11 +36,12 @@
                     (if (= expected 2)
                         ; A mismatched length has no publication and does
                         ; not consume the real result.
-                        (if (= (debug_studio_fixture_boxed_copy env ids 3) -52)
-                            (let ((again (debug_compile_boxed_poll env ids 2)))
-                                (if (if (< 0 again) (= (debug_box_payload arena again) size) 0)
-                                    0 18))
-                            17)
+                        (let ((mismatch (debug_studio_fixture_boxed_copy env ids 3)))
+                            (if (if (< 0 mismatch) (= (debug_box_payload arena mismatch) -52) 0)
+                                (let ((again (debug_compile_boxed_poll env ids 2)))
+                                    (if (if (< 0 again) (= (debug_box_payload arena again) size) 0)
+                                        0 18))
+                                17))
                         13)))
             12)))
 

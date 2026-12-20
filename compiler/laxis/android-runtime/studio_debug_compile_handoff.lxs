@@ -1,0 +1,144 @@
+; Private, serialized Debug owner policy. These callbacks are bound by
+; the host, never by the guest. The current reader returns nil unless
+; the exact procedure remains eligible and has no enabled breakpoints.
+; A live snapshot is (generation ticket procedure origin source).
+; This file deliberately has no executable cache or invocation API.
+(defn %studio-compile-handoff-same? (expected actual)
+    (if (if (list? actual) (= (length actual) 5) false)
+        (if (eq? (car expected) (car actual))
+            (if (eq? (at expected 1) (at actual 1))
+                (if (eq? (at expected 2) (at actual 2))
+                    (if (eq? (at expected 3) (at actual 3))
+                        (eq? (at expected 4) (at actual 4)) false) false) false)
+            false)
+        false))
+
+(defn %studio-compile-handoff-current? (expected read-live)
+    (try (%studio-compile-handoff-same? expected (funcall read-live))
+        (catch condition failure false)))
+
+; Only a validated, privately owned data receipt may be returned by
+; copy-data. It reports (size receipt), after it verifies the envelope.
+; A mismatch, a stale snapshot, or an uncertain one-shot copy ends
+; delivery. The caller must retire the private job on 'discard.
+(defn %studio-compile-handoff-read (expected read-live poll read-canonical copy-data)
+    (if (%studio-compile-handoff-current? expected read-live)
+        (let ((generation (car expected)) (ticket (at expected 1)))
+            (let ((size (try (funcall poll generation ticket)
+                            (catch condition failure nil))))
+                (cond
+                    ((not (%studio-compile-handoff-current? expected read-live)) '(discard))
+                    ((not (integer? size)) '(discard))
+                    ((= size 0) '(pending))
+                    ; Native -50 can mean contention OR stale state.
+                    ; Return no data and keep the exact job undecided.
+                    ((= size -50) '(uncertain))
+                    ((if (< 0 size) (< size 1048577) false)
+                        ; A cache miss is not permission to use this job's own
+                        ; bytes as canonical or compile again on the Debug lane.
+                        (let ((proof (try (funcall read-canonical expected)
+                                         (catch condition failure nil))))
+                            (cond
+                                ((not (%studio-compile-handoff-current? expected read-live)) '(discard))
+                                ((null? proof) '(awaiting-canonical))
+                                (else
+                                    (let ((copy (try (funcall copy-data generation ticket size proof)
+                                                    (catch condition failure nil))))
+                                        (if (if (list? copy) (= (length copy) 2) false)
+                                            (if (if (eq? (car copy) size) (not (null? (at copy 1))) false)
+                                                (if (%studio-compile-handoff-current? expected read-live)
+                                                    (list 'copied-data (at copy 1)) '(discard))
+                                                '(discard))
+                                            '(discard)))))))
+                    (else '(discard)))))
+        '(discard)))
+
+; The trusted owner creates one reader per exact job. The reader does
+; not take ownership of stop/close: a terminal discard is a signal to
+; retire, never permission to recycle a slot. No result can be copied
+; twice by this reader, including after a failed copy.
+(defn %studio-compile-handoff-reader (expected poll read-canonical copy-data)
+    (let ((active true) (reading false))
+        (fn (read-live)
+            (cond
+                ((not active) '(inactive))
+                (reading '(uncertain))
+                (else
+                    (set reading true)
+                    (unwind-protect
+                        (let ((reply (%studio-compile-handoff-read expected read-live poll read-canonical copy-data)))
+                            (if (if (eq? (car reply) 'pending) false
+                                    (if (eq? (car reply) 'uncertain) false
+                                        (not (eq? (car reply) 'awaiting-canonical))))
+                                (set active false) unit)
+                            reply)
+                        (set reading false)))))))
+
+; Optional host-owned data continuation at the real Studio Debug route.
+; read-generation, poll, read-canonical, verify-copy and receive are private host
+; callbacks, not guest capabilities. receive may accept only data and
+; must not re-enter the serialized Debug owner.
+(defn %studio-debug-compile-only-data-backend
+    (read-sites submit cancel close read-generation delivery)
+    (let ((key nil) (ticket nil) (reader nil))
+        (let ((admission (car (%studio-debug-compile-only-backend read-sites submit cancel close))))
+            (list
+                (fn (command value)
+                    (cond
+                        ((eq? command 'active?) (funcall admission 'active? nil))
+                        ((eq? command 'stop)
+                            (set reader nil)
+                            (set key nil)
+                            (set ticket nil)
+                            (funcall admission 'stop nil))
+                        ((eq? command 'discard)
+                            (if (if (null? ticket) false (eq? ticket value))
+                                (do (set reader nil) (set key nil) (set ticket nil)) unit)
+                            (funcall admission 'discard value))
+                        ((not (funcall admission 'active? nil)) nil)
+                        ((eq? command 'compile)
+                            (let ((admitted (funcall admission 'compile value)))
+                                (if (null? admitted) nil
+                                    (let ((generation (try (funcall read-generation)
+                                                            (catch condition failure nil))))
+                                        (if (if (integer? generation) (not (bigint? generation)) false)
+                                            (if (< 0 generation)
+                                                (do
+                                                    (set key value)
+                                                    (set ticket admitted)
+                                                    (set reader (%studio-compile-handoff-reader
+                                                        (append (list generation ticket) key)
+                                                        (at delivery 0) (at delivery 1) (at delivery 2)))
+                                                    admitted)
+                                                (do (funcall admission 'discard admitted) nil))
+                                            (do (funcall admission 'discard admitted) nil))))))
+                        ((eq? command 'observe)
+                            (if (null? reader) unit
+                                (let ((fresh (funcall value)) (owner reader) (job ticket) (saved key))
+                                    (if (if (null? fresh) false
+                                            (if (eq? (car saved) (car fresh))
+                                                (if (eq? (at saved 1) (at fresh 1))
+                                                    (eq? (at saved 2) (at fresh 2)) false)
+                                                false))
+                                        (let ((result (funcall owner
+                                            (fn ()
+                                                (if (eq? owner reader)
+                                                    (let ((now (funcall value)))
+                                                        (if (null? now) nil
+                                                            (append (list (funcall read-generation) job) now))) nil)))))
+                                            (if (eq? owner reader)
+                                                (cond
+                                                    ((eq? (car result) 'copied-data)
+                                                        (set reader nil)
+                                                        (set key nil)
+                                                        (set ticket nil)
+                                                        (funcall (at delivery 3) (at result 1)))
+                                                    ((eq? (car result) 'discard)
+                                                        (set reader nil)
+                                                        (set key nil)
+                                                        (set ticket nil)
+                                                        (funcall admission 'discard job))
+                                                    (else unit))
+                                                unit)) unit))))
+                        (else nil)))
+                read-sites 'compile-data-only))))

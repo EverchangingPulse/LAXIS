@@ -425,6 +425,20 @@
 
 (defn %studio-debug-run-with-compile-only (debugger name origin read-sites backend run)
     (let ((lane (car backend)))
+        ; The opt-in data consumer can examine the already-bound call.
+        ; Its input is a private fresh snapshot procedure, not the result
+        ; of running or replaying the guest expression. Never execute it.
+        (if (eq? (at backend 2) 'compile-data-only)
+            (try (funcall lane 'observe
+                    (fn ()
+                        (let ((sites (funcall read-sites)))
+                            (let ((request (%li-debug-native-leaf-request debugger origin sites)))
+                                (if (null? request) nil
+                                    (let ((key (car request)))
+                                        (if (%li-debug-native-binding-current? debugger name key origin sites)
+                                            key nil)))))))
+                (catch condition failure unit))
+            unit)
         (car (%li-debug-run-and-prepare-leaf debugger name origin read-sites
             (fn (key) (funcall lane 'compile key))
             (fn (ticket) (funcall lane 'discard ticket))

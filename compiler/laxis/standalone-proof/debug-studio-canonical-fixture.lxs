@@ -35,13 +35,15 @@
                         (let ((generation (debug_box_id arena (word_buffer_get args 0 3)))
                               (ticket (debug_box_id arena (word_buffer_get args 1 3)))
                               (size (debug_box_id arena (word_buffer_get args 2 3))))
-                            (if (if (< 0 generation) (if (< 0 ticket)
-                                       (= size (debug_studio_fixture_reference_size)) 0) 0)
+                            (if (if (< 0 generation) (if (< 0 ticket) (< 0 size) 0) 0)
                                 (let ((box (debug_box_new_i64 env 0)))
                                     (if (if (if (< 0 box) (< box 65536) 0)
                                             (if (< (+ (* box 4) 1) words)
                                                 (= (debug_box_kind arena box) 3) 0) 0)
-                                        (let ((status (debug_studio_fixture_copy generation ticket)))
+                                        ; Size mismatch is a valid request with no eligible
+                                        ; output, not a fatal ABI error in Studio's call lane.
+                                        (let ((status (if (= size (debug_studio_fixture_reference_size))
+                                                        (debug_studio_fixture_copy generation ticket) -52)))
                                             (if (= (word_buffer_set arena (+ (* box 4) 1) words status) 0)
                                                 box -53))
                                         -53))
