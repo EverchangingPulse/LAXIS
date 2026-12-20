@@ -1,0 +1,105 @@
+; Non-executable native Debug compiler work record, owned by a serialized
+; coordinator. The caller supplies and retains a private zero-initialized
+; 1118208-byte mapping until reap succeeds (or launch is definitively refused).
+; Only the worker accesses its wire after launch; only the coordinator
+; accesses the transport. Header: phase, source size, verified result length;
+; transport at +32, three-word compiler wire at +64, immutable copied source
+; at +4096, result bytes at +69632. No interpreter arena crosses the boundary.
+; Phase: 0 empty, 1 live, 2 ready, 3 failed, 4 stopped/live,
+; 5 stopped/complete, 6 borrowed, 7 launch status ambiguous (retain),
+; 8 consumer acknowledged. Only the serialized owner makes requests; the
+; worker can move live (1) to ready (2) or failed (3) just once.
+(defn debug_worker_ticket ((job :i64) (ticket :i64)) :i64
+    (if (word_buffer_valid job 11)
+        (if (< 0 ticket) (= ticket (word_buffer_get (+ job 32) 0 4)) 0)
+        0))
+
+(defn debug_worker_quarantine ((job :i64)) :i64
+    (if (= (debug_worker_cas job 1 7) 1) 1
+        (if (= (debug_worker_cas job 2 7) 1) 1
+            (debug_worker_cas job 3 7))))
+
+(defn debug_worker_launch ((state :i64) (job :i64) (source :i64) (size :i64)) :i64
+    (if (if (word_buffer_valid job 139776)
+            (if (word_buffer_valid state 40)
+                (if (< 0 source)
+                    (if (if (< 0 size) (< size 65537) 0) (< source (+ source size)) 0)
+                    0) 0) 0)
+        (if (if (library_envelope_disjoint job 1118208 source size)
+                (if (library_envelope_disjoint job 1118208 state 320)
+                    (= (debug_worker_load job) 0) 0) 0)
+            (let ((copied (library_owner_copy (+ job 4096) source size))
+                  (saved (word_buffer_set job 1 11 size))
+                  (out (word_buffer_set job 8 11 (+ job 69632)))
+                  (cap (word_buffer_set job 9 11 1048576))
+                  (clear (word_buffer_set job 10 11 0)))
+                (if (if (= saved 0) (if (= out 0) (if (= cap 0) (= clear 0) 0) 0) 0)
+                    (if (= (debug_worker_cas job 0 1) 1)
+                        (let ((lease (debug_worker_platform_launch state (+ job 32)
+                                            (debug_worker_entry_address) job)))
+                            (if (< 0 lease) lease
+                                (if (= lease -53)
+                                    (let ((held (debug_worker_quarantine job))) -53)
+                                    (let ((restored (debug_worker_cas job 1 0))) lease))))
+                        -50)
+                    -53))
+            -52)
+        -52))
+
+(defn debug_worker_verified_length ((status :i64) (length :i64)) :i64
+    (if (= status 0)
+        (if (if (< 0 length) (< length 1048577) 0) length 0)
+        0))
+
+; Invoked exactly once by the worker pthread.
+(defn debug_worker_complete ((job :i64) (status :i64) (length :i64)) :i64
+    (let ((length (debug_worker_verified_length status length)))
+        (let ((saved (word_buffer_set job 2 11 length)))
+            (if (= (debug_worker_cas job 1 (if (if (= saved 0) (< 0 length) 0) 2 3)) 1)
+                0
+                (if (= (debug_worker_cas job 4 5) 1) 0
+                    (if (= (debug_worker_load job) 7) 0 -52))))))
+
+(defn debug_worker_entry ((job :i64)) :i64
+    (let ((status (closed_library_owner_encode_debug_source (library_debug_source_name) 15
+                       (+ job 4096) (word_buffer_get job 1 11) (+ job 64))))
+        (debug_worker_complete job status (word_buffer_get job 10 11))))
+
+; 0 means still pending; -53 means the matched compiler failed. Positive
+; reports the exact borrowed byte length at +69632 and may be taken only
+; once. The bytes are not a callable and remain borrowed until release.
+(defn debug_worker_poll ((job :i64) (ticket :i64)) :i64
+    (if (debug_worker_ticket job ticket)
+        (let ((phase (debug_worker_load job)))
+            (if (= phase 1) 0
+                (if (if (= phase 2) (= (debug_worker_cas job 2 6) 1) 0)
+                    (word_buffer_get job 2 11)
+                    (if (= phase 3) -53 -50))))
+        -50))
+
+; The serialized coordinator acks only after copying or discarding bytes
+; and closing all borrows. Wrong or duplicate release never changes state.
+(defn debug_worker_release ((job :i64) (ticket :i64)) :i64
+    (if (debug_worker_ticket job ticket)
+        (if (= (debug_worker_cas job 6 8) 1) 0 -50)
+        -50))
+
+(defn debug_worker_stop ((job :i64) (ticket :i64)) :i64
+    (if (debug_worker_ticket job ticket)
+        (if (= (debug_worker_cas job 1 4) 1) 1
+            (if (= (debug_worker_cas job 2 5) 1) 1
+                (if (= (debug_worker_cas job 3 5) 1) 1 0)))
+        -50))
+
+; Do not invoke this join from a Debug request. The retiring coordinator
+; may recycle the mapping only after an exact matching successful join.
+(defn debug_worker_reap ((state :i64) (job :i64) (ticket :i64)) :i64
+    (if (debug_worker_ticket job ticket)
+        (let ((phase (debug_worker_load job)))
+            (if (if (= phase 8) 1 (= phase 5))
+                (let ((joined (debug_worker_platform_join state (+ job 32))))
+                    (if (= joined ticket)
+                        (if (= (debug_worker_cas job phase 0) 1) 0 -53)
+                        (if (< joined 0) joined -53)))
+                -50))
+        -50))

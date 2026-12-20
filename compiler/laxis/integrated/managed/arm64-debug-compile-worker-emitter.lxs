@@ -1,0 +1,66 @@
+; Compiler-owned private ARM64 shims. Use the same acquire/release exclusive
+; sequence as arm64-worker-cleanup-phase-abi, with explicit phase operands.
+; The existing cleanup ABI is unchanged. No fixture hooks in this lane.
+(defn debug-compile-worker-abi ()
+    ".text
+.p2align 2
+.Ldebug_compile_worker_cas:
+1:
+    ldaxr x9,[x0]
+    cmp x9,x1
+    b.ne 2f
+    stlxr w11,x2,[x0]
+    cbnz w11,1b
+    mov x0,#1
+    ret
+2:
+    clrex
+    mov x0,#0
+    ret
+.Ldebug_compile_worker_entry_address:
+    adrp x0,laxis_reader_debug_worker_entry
+    add x0,x0,:lo12:laxis_reader_debug_worker_entry
+    ret
+")
+
+(defn debug-compile-worker-imports ()
+    (append (library-package-data-imports)
+        '((debug_worker_cas 3 ".Ldebug_compile_worker_cas")
+          (debug_worker_load 1 "laxis_worker_cleanup_phase_load")
+          (debug_worker_entry_address 0 ".Ldebug_compile_worker_entry_address")
+          (debug_worker_platform_launch 4 "laxis_reader_worker_transport_launch")
+          (debug_worker_platform_join 2 "laxis_reader_worker_transport_join_retry"))))
+
+(defn debug-compile-worker-assembly (src imports)
+    (text+
+        (arm64-standalone-reader-unit (read src) imports)
+        (library-owner-symbol-tag) (library-lower-view-shims)
+        (library-debug-source-name) (debug-compile-worker-abi)))
+
+(defn emit-debug-compile-worker (src)
+    (list true (debug-compile-worker-assembly src (debug-compile-worker-imports))))
+
+; Only the offline proof requests these source bytes and a test main. It
+; uses the exact production worker entry with no delay/mutation hook.
+(defn emit-debug-compile-worker-probe (src)
+    (list true
+        (text+ (debug-compile-worker-assembly src
+            (append (debug-compile-worker-imports)
+                '((debug_probe_source 0 ".Ldebug_compile_probe_source")
+                  (debug_probe_yield 0 "sched_yield")
+                  (debug_probe_init 1 "laxis_reader_worker_state_init")
+                  (debug_probe_configure 3 "laxis_reader_worker_state_configure"))))
+            ".text
+.global main
+.set main,laxis_reader_debug_probe_main
+.p2align 2
+.Ldebug_compile_probe_source:
+    adrp x0,.Ldebug_compile_probe_bytes
+    add x0,x0,:lo12:.Ldebug_compile_probe_bytes
+    ret
+.pushsection .rodata
+.balign 8
+.Ldebug_compile_probe_bytes:
+    .ascii \"(defn calc ((word :i64)) :i64 word)\"
+.popsection
+")))

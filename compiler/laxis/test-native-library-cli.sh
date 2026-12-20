@@ -641,6 +641,14 @@ done:
 ASM
     exit
 fi
+if [[ ${1:-} == --verify-debug-compile-worker-probe ]]; then
+    (( $# == 3 )) || { echo 'Usage: --verify-debug-compile-worker-probe LINKED_PROBE QEMU_AARCH64' >&2; exit 2; }
+    program=$(realpath -- "$2")
+    qemu=$(realpath -- "$3")
+    timeout 20 "$qemu" "$program"
+    echo 'PASS: opt-in compiler-emitted Debug worker matches canonical bytes, protects borrowed results, and retires a stopped job without execution'
+    exit
+fi
 if [[ ${1:-} == --verify-closed-library-package-probe ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-closed-library-package-probe LINKED_PROBE QEMU_AARCH64 EXPECTED.lxc' >&2; exit 2; }
     program=$(realpath -- "$2")

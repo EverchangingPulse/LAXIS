@@ -1,0 +1,60 @@
+; Standalone proof of the opt-in module without delay, injected errors or
+; execution. The caller maps storage and only unmaps after exact reap.
+(defn debug_probe_wait ((job :i64) (ticket :i64)) :i64
+    (let ((length (debug_worker_poll job ticket)))
+        (if (= length 0)
+            (let ((yielded (debug_probe_yield))) (debug_probe_wait job ticket))
+            length)))
+
+(defn debug_probe_stop_wait ((job :i64)) :i64
+    (let ((phase (debug_worker_load job)))
+        (if (= phase 4)
+            (let ((yielded (debug_probe_yield))) (debug_probe_stop_wait job))
+            phase)))
+
+(defn debug_probe_test_stop ((state :i64) (job :i64) (source :i64) (old :i64)) :i64
+    (let ((lease (debug_worker_launch state job source 35)))
+        (if (if (< 0 lease) (= (= lease old) 0) 0)
+            (if (= (debug_worker_stop job old) -50)
+                (if (= (debug_worker_stop job lease) 1)
+                    (if (= (debug_worker_poll job lease) -50)
+                        (if (= (debug_probe_stop_wait job) 5)
+                            (if (= (debug_worker_reap state job lease) 0)
+                                (if (= (debug_worker_reap state job lease) -50) 0 18)
+                                17) 16) 15) 14) 13)
+            12)))
+
+(defn debug_probe_test_result ((state :i64) (job :i64) (source :i64) (lease :i64)) :i64
+    (let ((wire (static_word_buffer 3)) (canonical (static_word_buffer 512)))
+        (let ((out (word_buffer_set wire 0 3 canonical))
+              (cap (word_buffer_set wire 1 3 4096)))
+            (if (if (= out 0) (= cap 0) 0)
+                (let ((expected (closed_library_owner_encode_debug_source
+                                    (library_debug_source_name) 15 source 35 wire))
+                      (length (debug_probe_wait job lease)))
+                    (if (if (= expected 0) (if (< 0 length) (= length (word_buffer_get wire 2 3)) 0) 0)
+                        (if (library_envelope_same (+ job 69632) canonical length 0)
+                            (if (= (debug_worker_reap state job lease) -50)
+                                (if (= (debug_worker_release job (+ lease 1)) -50)
+                                    (if (= (debug_worker_release job lease) 0)
+                                        (if (= (debug_worker_release job lease) -50)
+                                            (if (= (debug_worker_reap state job lease) 0)
+                                                (debug_probe_test_stop state job source lease) 11)
+                                            10) 9) 8) 7) 6) 5))
+                4))))
+
+(defn debug_probe_main () :i64
+    (let ((state (static_word_buffer 40))
+          (job (library_owner_map 0 1118208 3 34 -1 0))
+          (source (debug_probe_source)))
+        (if (if (< 0 job) (= (debug_probe_init state) 0) 0)
+            (if (= (debug_probe_configure state 2 0) 2)
+                (let ((lease (debug_worker_launch state job source 35)))
+                    (if (< 0 lease)
+                        (let ((status (debug_probe_test_result state job source lease)))
+                            (if (= status 0)
+                                (if (= (library_owner_unmap job 1118208) 0) 0 19)
+                                status))
+                        3))
+                2)
+            1)))
