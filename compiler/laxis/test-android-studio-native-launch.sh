@@ -133,8 +133,8 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
       ${1:-} == --compiled-class-default-slot || ${1:-} == --compiled-class-instance ||
       ${1:-} == --compiled-class-identity || ${1:-} == --compiled-class-inherited-nil ||
       ${1:-} == --compiled-class-constructor-parent-child ||
-      ${1:-} == --compiled-class-reversed-identity ]]; then
-    (( $# == 5 )) || { echo "Usage: $0 --compiled-class-read-policy|--compiled-class-inheritance|--compiled-class-write-policy|--compiled-class-dispatch|--compiled-class-inherited-policy|--compiled-class-paired-policy|--compiled-class-default-slot|--compiled-class-instance|--compiled-class-identity|--compiled-class-inherited-nil|--compiled-class-constructor-parent-child|--compiled-class-reversed-identity BOOTSTRAP LLVM_BIN QEMU STUDIO_ARCHIVE_DIR" >&2; exit 2; }
+      ${1:-} == --compiled-class-reversed-identity || ${1:-} == --compiled-class-quoted-values ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --compiled-class-read-policy|--compiled-class-inheritance|--compiled-class-write-policy|--compiled-class-dispatch|--compiled-class-inherited-policy|--compiled-class-paired-policy|--compiled-class-default-slot|--compiled-class-instance|--compiled-class-identity|--compiled-class-inherited-nil|--compiled-class-constructor-parent-child|--compiled-class-reversed-identity|--compiled-class-quoted-values BOOTSTRAP LLVM_BIN QEMU STUDIO_ARCHIVE_DIR" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); llvm=$(realpath -- "$3")
     qemu=$(realpath -- "$4"); build=$(realpath -- "$5")
     work=$(mktemp -d)
@@ -158,6 +158,10 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         verification=class-module-read-policy-checks
         emission=emit-class-module-read-policy
         expected=142
+    elif [[ $1 == --compiled-class-quoted-values ]]; then
+        verification=class-module-quoted-symbol-checks
+        emission=emit-class-module-quoted-symbol
+        expected=ready-symbol
     elif [[ $1 == --compiled-class-inheritance ]]; then
         verification=class-module-inheritance-checks
         emission=emit-class-module-inheritance
@@ -227,7 +231,12 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         printf 'PASS: %s native ARM64 returned %s\n' "$entry" "$result"
     }
     class_run "$emission" "$expected"
-    if [[ $1 == --compiled-class-read-policy ]]; then
+    if [[ $1 == --compiled-class-quoted-values ]]; then
+        class_run emit-class-module-quoted-nil quoted-nil
+        class_run emit-class-module-quoted-true quoted-true
+        class_run emit-class-module-quoted-false quoted-false
+        class_run emit-class-module-quoted-i64 quoted-i64
+    elif [[ $1 == --compiled-class-read-policy ]]; then
         class_run emit-class-module-result-read 142
         class_run emit-class-module-direct-body 142
         class_run emit-class-module-partial-bindings 142

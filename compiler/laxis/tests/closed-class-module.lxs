@@ -307,7 +307,7 @@
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
 (defn emit-class-module-runner (expected)
-  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "77" "41" "17" "ready-symbol")))
+  (assert-equal true (arm64-control-name-member? expected '("100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "77" "41" "17" "ready-symbol" "quoted-nil" "quoted-true" "quoted-false" "quoted-i64")))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"
@@ -336,16 +336,24 @@
     "    mov x1,#0\n"
     "    mov x2,#0\n"
     "    bl laxis_native_class_module_entry\n"
-    "    cmp x0,#0\n"
-    "    b.le .Lresult\n"
-    "    mov x1,x0\n"
-    "    base x0,.LA\n"
-    (if (eq? expected "ready-symbol")
-        (text+ "    bl laxis_arena_symbol_view\n"
-               "    cmp x1,#5\n    b.ne .Lresult\n"
-               "    base x1,.Lsymbol_expected\n    mov x2,#5\n    bl memcmp\n"
-               "    cmp x0,#0\n")
-        (text+ "    bl laxis_arena_scalar_payload\n    cmp x0,#" expected "\n"))
+    (if (eq? expected "quoted-nil")
+        "    cmp x0,#0\n"
+        (text+
+          "    cmp x0,#0\n    b.le .Lresult\n    mov x1,x0\n    base x0,.LA\n"
+          (cond
+            ((eq? expected "ready-symbol")
+                (text+ "    bl laxis_arena_symbol_view\n"
+                       "    cmp x1,#5\n    b.ne .Lresult\n"
+                       "    base x1,.Lsymbol_expected\n    mov x2,#5\n    bl memcmp\n"
+                       "    cmp x0,#0\n"))
+            ((arm64-control-name-member? expected '("quoted-true" "quoted-false" "quoted-i64"))
+                (let ((integer (eq? expected "quoted-i64")))
+                  (text+ "    mov x19,x1\n    bl laxis_arena_kind\n    cmp x0,#"
+                         (if integer 3 4) "\n    b.ne .Lresult\n"
+                         "    mov x1,x19\n    base x0,.LA\n    bl laxis_arena_scalar_payload\n"
+                         (if integer "    cmn x0,#7\n"
+                             (text+ "    cmp x0,#" (if (eq? expected "quoted-true") 1 0) "\n")))))
+            (else (text+ "    bl laxis_arena_scalar_payload\n    cmp x0,#" expected "\n")))))
     "    cset x0,ne\n"
     "    b .Lreturn\n"
     ".Lsetup:\n"
@@ -853,13 +861,35 @@
     (defn answer () (classify (new quote-input 1 2)))
     (answer)))
 
+(defn class-module-quoted-scalar-fixture (value)
+  (with-at (class-module-quoted-symbol-fixture) 2
+    (list 'defmethod 'classify '((receiver quote-input)) (list 'quote value))))
+
 (defn class-module-quoted-symbol-checks ()
   (let ((forms (class-module-quoted-symbol-fixture)))
     (arm64-restart-canonical-image (arm64-class-module-owned-listing forms))
-    (for/list ((invalid '((quote (ready)) (quote 1) (quote) (quote ready other))))
+    (for/list ((datum (list nil true false -7)))
+      (assert-equal datum
+        (arm64-class-module-method-result (list 'quote datum)
+          nil 'receiver '(x y) '(sealed) nil nil 0)))
+    (assert-equal '(quote ready)
+      (arm64-class-module-method-result '(quote ready) nil 'receiver '(x y) '(sealed) nil nil 0))
+    (for/list ((invalid '((quote (ready)) (quote) (quote ready other))))
       (class-module-must-refuse
         (with-at forms 2 (list 'defmethod 'classify '((receiver quote-input)) invalid)))))
-  (list true "PASS: sealed quote only admits a single plain symbol datum"))
+  (list true "PASS: sealed quote keeps plain symbols, admits native scalars, and rejects lists"))
 
 (defn emit-class-module-quoted-symbol ()
   (list true (arm64-class-module-assembly (class-module-quoted-symbol-fixture))))
+
+(defn emit-class-module-quoted-nil ()
+  (list true (arm64-class-module-assembly (class-module-quoted-scalar-fixture nil))))
+
+(defn emit-class-module-quoted-true ()
+  (list true (arm64-class-module-assembly (class-module-quoted-scalar-fixture true))))
+
+(defn emit-class-module-quoted-false ()
+  (list true (arm64-class-module-assembly (class-module-quoted-scalar-fixture false))))
+
+(defn emit-class-module-quoted-i64 ()
+  (list true (arm64-class-module-assembly (class-module-quoted-scalar-fixture -7))))

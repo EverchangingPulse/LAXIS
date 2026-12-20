@@ -58,6 +58,10 @@
 (defn arm64-class-module-binary? (operator)
     (arm64-control-name-member? operator '(+ - * = < > <= >=)))
 
+(defn arm64-class-module-scalar-literal? (value)
+    (if (integer? value) (not (bigint? value))
+        (if (boolean? value) true (null? value))))
+
 (defn arm64-class-module-expression (form locals class generic slots peers depth)
     (arm64-require (< depth 33) "Closed class module expression depth limit")
     (cond
@@ -97,8 +101,7 @@
                             (cons op (cons 'native-class-module-owner
                                 (arm64-class-module-arguments args locals class generic slots peers (+ depth 1)))))))))
         (else
-            (arm64-require (if (integer? form) (not (bigint? form))
-                (if (boolean? form) true (null? form)))
+            (arm64-require (arm64-class-module-scalar-literal? form)
                 "Closed class module expression needs a machine integer, boolean or nil")
             form)))
 
@@ -234,9 +237,11 @@
         ((arm64-class-module-form? form 'quote 2)
             (let ((datum (at form 1)))
                 (arm64-require (if (null? policy) false
-                    (if (symbol? datum) (not (syntax-contextual? datum)) false))
-                    "Closed method quote requires a plain symbol and a sealed executable")
-                form))
+                    (if (symbol? datum) (not (syntax-contextual? datum))
+                        (arm64-class-module-scalar-literal? datum)))
+                    "Closed method quote requires a plain symbol or scalar and a sealed executable")
+                ; Symbols must remain quoted to distinguish them from local references.
+                (if (symbol? datum) form datum)))
         ((arm64-class-module-form? form 'not 2)
             (list 'not (arm64-class-module-method-result (at form 1)
                 locals receiver slots policy reserved classes (+ depth 1))))
