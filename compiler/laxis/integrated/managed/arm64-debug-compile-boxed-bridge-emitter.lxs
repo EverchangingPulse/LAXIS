@@ -8,7 +8,8 @@
       (debug_box_owner_open 0 "laxis_reader_debug_compile_owner_open")
       (debug_box_owner_submit 3 "laxis_reader_debug_compile_owner_submit")
       (debug_box_owner_stop 2 "laxis_reader_debug_compile_owner_stop")
-      (debug_box_owner_close 1 "laxis_reader_debug_compile_owner_close")))
+      (debug_box_owner_close 1 "laxis_reader_debug_compile_owner_close")
+      (debug_box_owner_poll 2 "laxis_reader_debug_compile_owner_poll")))
 
 ; Append to a future owner-only helper's assembly when explicitly selected.
 ; Unlike the guest operation table, no names/handles are registered here.
@@ -19,6 +20,9 @@
         ".p2align 2\n.Llinked_boxed_" submit ":\n    b laxis_reader_debug_compile_boxed_submit\n"
         ".p2align 2\n.Llinked_boxed_" stop ":\n    b laxis_reader_debug_compile_boxed_stop\n"
         ".p2align 2\n.Llinked_boxed_" close ":\n    b laxis_reader_debug_compile_boxed_close\n"))
+
+(defn arm64-debug-compile-boxed-poll-target (poll)
+    (text+ ".text\n.p2align 2\n.Llinked_boxed_" poll ":\n    b laxis_reader_debug_compile_boxed_poll\n"))
 
 (defn emit-debug-compile-boxed-bridge (src)
     (list true (arm64-standalone-reader-unit (read src) (debug-compile-boxed-abi-imports))))
@@ -52,6 +56,47 @@
 .pushsection .rodata
 .balign 8
 .Ldebug_box_probe_bytes:
+    .ascii \"(defn calc ((word :i64)) :i64 word)\"
+.popsection
+")))
+
+; Probe-only registry visibility is supplied by the standalone test
+; link. The opt-in production owner never exports its registry.
+(defn emit-debug-compile-boxed-poll-probe (src)
+    (list true (text+
+        (arm64-standalone-reader-unit (read src)
+            (append (debug-compile-boxed-abi-imports)
+                '((debug_poll_probe_open 3 ".Llinked_boxed_3900")
+                  (debug_poll_probe_submit 3 ".Llinked_boxed_3901")
+                  (debug_poll_probe_stop 3 ".Llinked_boxed_3902")
+                  (debug_poll_probe_close 3 ".Llinked_boxed_3903")
+                  (debug_poll_probe_poll 3 ".Llinked_boxed_3904")
+                  (debug_poll_probe_registry 0 "laxis_debug_boxed_poll_probe_registry")
+                  (debug_poll_probe_phase 1 "laxis_worker_cleanup_phase_load")
+                  (debug_poll_probe_release 2 "laxis_worker_cleanup_phase_store")
+                  (debug_poll_probe_actual_entry 1 "laxis_debug_boxed_poll_probe_actual_entry")
+                  (debug_poll_probe_pause 1 "usleep")
+                  (debug_poll_probe_env_open 0 "laxis_reader_worker_program_bare_open")
+                  (debug_poll_probe_env_close 1 "laxis_reader_worker_program_close")
+                  (debug_poll_probe_text 3 "laxis_arena_text")
+                  (debug_poll_probe_yield 0 "sched_yield")
+                  (debug_poll_probe_source 0 ".Ldebug_box_poll_probe_source"))))
+        (arm64-debug-compile-boxed-targets 3900 3901 3902 3903)
+        (arm64-debug-compile-boxed-poll-target 3904)
+        ".text
+.global main
+.set main,laxis_reader_debug_poll_probe_main
+.global laxis_reader_debug_poll_probe_gated_entry
+.hidden laxis_reader_debug_poll_probe_gated_entry
+.p2align 2
+.Ldebug_box_poll_probe_source:
+    adrp x0,.Ldebug_box_poll_probe_bytes
+    add x0,x0,:lo12:laxis_debug_box_poll_probe_bytes
+    ret
+.pushsection .rodata
+.balign 8
+laxis_debug_box_poll_probe_bytes:
+.Ldebug_box_poll_probe_bytes:
     .ascii \"(defn calc ((word :i64)) :i64 word)\"
 .popsection
 ")))

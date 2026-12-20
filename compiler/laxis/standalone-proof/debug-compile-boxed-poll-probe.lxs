@@ -1,0 +1,114 @@
+; The proof link alone routes the real worker through this gate. Keep
+; pending deterministic and inspect internal readiness without polling.
+(defn debug_poll_probe_gate () :i64 (static_word_buffer 1))
+
+(defn debug_poll_probe_gated_entry ((job :i64)) :i64
+    (if (= (debug_poll_probe_phase (debug_poll_probe_gate)) 1)
+        (debug_poll_probe_actual_entry job)
+        (let ((yielded (debug_poll_probe_yield))) (debug_poll_probe_gated_entry job))))
+
+(defn debug_poll_probe_result ((arena :i64) (reply :i64)) :i64
+    (if (= (debug_box_kind arena reply) 3)
+        (debug_box_payload arena reply) -99))
+
+(defn debug_poll_probe_wait_worker ((owner :i64) (attempts :i64)) :i64
+    (let ((phase (debug_poll_probe_phase (+ owner 4096))))
+        (if (if (= phase 1) (< 0 attempts) 0)
+            (let ((yielded (debug_poll_probe_yield))) (debug_poll_probe_wait_worker owner (- attempts 1)))
+            phase)))
+
+(defn debug_poll_probe_full ((env :i64) (arena :i64) (args :i64)) :i64
+    (let ((cap (word_buffer_get arena 1 4)) (used (word_buffer_get arena 0 4)))
+        (let ((limit (word_buffer_set arena 1 4 used)))
+            (let ((response (debug_poll_probe_poll env args 2)))
+                (let ((restore (word_buffer_set arena 1 4 cap))) response)))))
+
+(defn debug_poll_probe_wait ((env :i64) (arena :i64) (args :i64) (attempts :i64)) :i64
+    (let ((value (debug_poll_probe_result arena (debug_poll_probe_poll env args 2))))
+        (if (if (= value 0) (< 0 attempts) 0)
+            (let ((yielded (debug_poll_probe_pause 1000)))
+                (debug_poll_probe_wait env arena args (- attempts 1)))
+            value)))
+
+(defn debug_poll_probe_reopen ((env :i64) (arena :i64) (attempts :i64)) :i64
+    (let ((reply (debug_poll_probe_open env 0 0)))
+        (if (if (= (debug_poll_probe_result arena reply) -50) (< 0 attempts) 0)
+            (let ((yielded (debug_poll_probe_pause 1000)))
+                (debug_poll_probe_reopen env arena (- attempts 1)))
+            reply)))
+
+(defn debug_poll_probe_failure ((env :i64) (arena :i64) (args :i64)) :i64
+    (let ((fresh (debug_poll_probe_reopen env arena 128)))
+        (if (= (debug_poll_probe_result arena fresh) 2)
+            (if (= (debug_poll_probe_result arena (debug_poll_probe_poll env args 2)) -50)
+                (let ((bad (debug_poll_probe_text arena (debug_poll_probe_source) 1)))
+                    (let ((saved (word_buffer_set args 0 2 fresh))
+                          (input (word_buffer_set args 1 2 bad)))
+                        (let ((ticket (debug_poll_probe_submit env args 2)))
+                            (if (< 0 (debug_poll_probe_result arena ticket))
+                                (let ((job (word_buffer_set args 1 2 ticket)))
+                                    (if (= (debug_poll_probe_wait env arena args 128) -53)
+                                        (if (= (debug_poll_probe_result arena (debug_poll_probe_close env args 1)) 0)
+                                            0 49)
+                                        48))
+                                47))))
+                46)
+            45)))
+
+(defn debug_poll_probe_after_take ((env :i64) (arena :i64) (args :i64) (length :i64)) :i64
+    (if (= (debug_poll_probe_result arena (debug_poll_probe_poll env args 2)) length)
+        (if (= (debug_poll_probe_result arena (debug_poll_probe_stop env args 2)) 0)
+            (if (= (debug_poll_probe_result arena (debug_poll_probe_poll env args 2)) -50)
+                (if (= (debug_poll_probe_result arena (debug_poll_probe_close env args 1)) 0)
+                    (debug_poll_probe_failure env arena args) 44)
+                43)
+            42)
+        41))
+
+(defn debug_poll_probe_after_wait ((env :i64) (arena :i64) (args :i64) (owner :i64)) :i64
+    (if (= (word_buffer_get owner 3 5) 0)
+        (if (= (debug_poll_probe_full env arena args) -53)
+            (if (if (= (word_buffer_get owner 3 5) 0) (= (debug_poll_probe_phase (+ owner 4096)) 2) 0)
+                (let ((length (debug_poll_probe_result arena (debug_poll_probe_poll env args 2))))
+                    (if (if (< 24 length) (< length 1048577) 0)
+                        (debug_poll_probe_after_take env arena args length) 38))
+                37)
+            36)
+        35))
+
+(defn debug_poll_probe_pending ((env :i64) (arena :i64) (args :i64) (ticket :i64)) :i64
+    (let ((saved (word_buffer_get args 0 2)) (wrong (debug_box_new_i64 env 2)))
+        (let ((put (word_buffer_set args 0 2 wrong)) (job (word_buffer_set args 1 2 ticket)))
+            (if (= (debug_poll_probe_result arena (debug_poll_probe_poll env args 2)) -50)
+                (let ((root (word_buffer_set args 0 2 saved))
+                      (bad (word_buffer_set args 1 2 wrong)))
+                    (if (= (debug_poll_probe_result arena (debug_poll_probe_poll env args 2)) -50)
+                        (let ((restore (word_buffer_set args 1 2 ticket)))
+                            (if (= (debug_poll_probe_result arena (debug_poll_probe_poll env args 2)) 0)
+                                (let ((owner (word_buffer_get (debug_poll_probe_registry) 1 3))
+                                      (release (debug_poll_probe_release (debug_poll_probe_gate) 1)))
+                                    (if (= (debug_poll_probe_wait_worker owner 1048576) 2)
+                                        (debug_poll_probe_after_wait env arena args owner) 34))
+                                33))
+                        32))
+                31))))
+
+(defn debug_poll_probe_main () :i64
+    (let ((env (debug_poll_probe_env_open)) (args (static_word_buffer 2)))
+        (if (< 0 env)
+            (let ((arena (debug_box_env_arena env)) (root (debug_poll_probe_open env 0 0)))
+                (if (= (debug_poll_probe_result arena root) 1)
+                    (if (= (debug_poll_probe_poll env args 1) -51)
+                        (let ((source (debug_poll_probe_text arena (debug_poll_probe_source) 35)))
+                            (let ((saved (word_buffer_set args 0 2 root))
+                                  (input (word_buffer_set args 1 2 source)))
+                                (let ((ticket (debug_poll_probe_submit env args 2)))
+                                    (if (< 0 (debug_poll_probe_result arena ticket))
+                                        (let ((status (debug_poll_probe_pending env arena args ticket)))
+                                            (if (= status 0)
+                                                (if (= (debug_poll_probe_env_close env) 0) 0 50)
+                                                status))
+                                        5))))
+                        4)
+                    3))
+            2)))
