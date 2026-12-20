@@ -3227,10 +3227,40 @@
 ; Host-only. Enter through the ordinary evaluator's application hook, after
 ; normal operator dispatch and argument evaluation (including rooted calls).
 ; Never retry evaluation: an unowned procedure simply runs in that same call.
-(defn laxis-interpreter-debug-step-top-to (session form origin sites)
-  (if (if (null? sites) true (if (null? origin) true (not (cons? form))))
+(defn %li-debug-native-top-leaf? (procedure name arguments frame origin)
+  ; Admit only an exact, pinned typed leaf with ordinary evaluated args.
+  ; The actual handoff still validates the bound frame and live marks.
+  (if (if (symbol? name) (not (syntax-contextual? name)) false)
+      (if (if (%li-object-of? procedure %li-procedure)
+              (eq? procedure (%li-frame-access frame 'probe name nil)) false)
+          (if (null? (%li-debug-native-procedure-source procedure origin nil)) false
+              (let ((body (raw-slot procedure 'body))
+                    (parameters (raw-slot procedure 'parameters)))
+                (if (if (eq? (raw-slot procedure 'result) ':i64)
+                        (if (cons? body) (null? (cdr body)) false) false)
+                    (let ((form (car body)) (found (%li-debug-native-i64? (car body)))
+                          (valid true) (count 0))
+                      (loop (if valid (cons? parameters) false)
+                        (if (if (< count 8)
+                                (if (eq? (cdr (car parameters)) ':i64) (cons? arguments) false) false)
+                            (if (%li-debug-native-i64? (car arguments))
+                                (do
+                                  (if (eq? (car (car parameters)) form) (set found true) unit)
+                                  (set arguments (cdr arguments))
+                                  (set parameters (cdr parameters))
+                                  (set count (+ count 1)))
+                                (set valid false))
+                            (set valid false)))
+                      (if valid (if found (null? arguments) false) false))
+                    false)))
+          false)
+      false))
+
+(defn %li-debug-run-top-to (session form origin sites finish)
+  (if (if (null? origin) true
+          (if (not (cons? form)) true (if (null? sites) (null? finish) false)))
       (list 'done (laxis-interpreter-debug-step session form))
-      (let ((frame (%li-debug-idle-frame session)) (entered false))
+      (let ((frame (%li-debug-idle-frame session)) (entered false) (name nil))
         (%li-debug-unpaused session)
         (let ((value (unwind-protect
                        (do
@@ -3252,14 +3282,22 @@
                                      (fn (function arguments)
                                        (let ((capture
                                                (raw-slot (%li-resolve-procedure function) 'debug-body-ranges)))
-                                         (if (if (null? capture) false (eq? (at capture 1) origin))
+                                         (if (if (null? sites)
+                                                 (%li-debug-native-top-leaf?
+                                                     function (car selected) arguments frame origin)
+                                                 (if (null? capture) false (eq? (at capture 1) origin)))
                                              (do (%li-debug-prepare-call session function arguments nil)
                                                  (set entered true)
+                                                 (set name (car selected))
                                                  unit)
                                              (%li-call function arguments frame))))
                                      nil))
                                (laxis-interpreter-eval selected frame))))
                        (raw-set-slot session 'running false))))
           (if entered
-              (laxis-interpreter-debug-start-to session origin sites)
+              (if (null? finish) (laxis-interpreter-debug-start-to session origin sites)
+                  (funcall finish name))
               (list 'done value))))))
+
+(defn laxis-interpreter-debug-step-top-to (session form origin sites)
+  (%li-debug-run-top-to session form origin sites nil))

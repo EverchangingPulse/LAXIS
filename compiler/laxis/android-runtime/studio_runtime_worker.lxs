@@ -320,11 +320,27 @@
                             (car backend) (at backend 2) (at backend 3) (at backend 4) run)))
                 (funcall run)))))
 
+(defn %studio-debug-direct-top (session data)
+    (let ((debugger (car session)) (form (car data))
+          (origin (at data 1)) (sites (at data 2)))
+        (if (= (length session) 4)
+            (let ((backend (at session 2)))
+                (%li-debug-run-top-to debugger form origin sites
+                    (fn (name)
+                        (%studio-debug-run-with-native-cache debugger name origin
+                            (fn () (funcall (at backend 1) origin))
+                            (car backend) (at backend 2) (at backend 3) (at backend 4)
+                            (fn () (laxis-interpreter-debug-start-to debugger origin sites))))))
+            (laxis-interpreter-debug-step-top-to debugger form origin sites))))
+
 ; Wrap the existing retained Debug root, never the ordinary Console session.
 (defn studio-runtime-debug-direct-control (session action data)
     (cond
         ((eq? action "open")
             (%studio-debug-open-direct session (%studio-debug-runtime-native-backend session)))
+        ((eq? action "native-top-ready?")
+            (let ((backend (%studio-debug-runtime-native-backend session)))
+                (if (null? backend) false (funcall (car backend) 'active? nil))))
         ((eq? action "close-root")
             (let ((backend (%studio-debug-runtime-native-backend session)))
                 (if (null? backend) unit (%studio-debug-stop-native-backend backend))))
@@ -373,8 +389,7 @@
                                                      ((eq? action "start-to")
                                                         (laxis-interpreter-debug-start-to debugger (car data) (at data 1)))
                                                      ((eq? action "step-top-to")
-                                                        (laxis-interpreter-debug-step-top-to debugger
-                                                            (car data) (at data 1) (at data 2)))
+                                                        (%studio-debug-direct-top session data))
                                                      (else
                                                         (%studio-debug-direct-run session data true)))))
                                         (if (eq? (car result) 'paused)

@@ -21,6 +21,7 @@
 (def lifecycle-root-closes 0)
 (def lifecycle-step "paused")
 (def lifecycle-step-inputs nil)
+(def lifecycle-native-top? false)
 (def project "app")
 (def active "src/main.lxs")
 (def buffer "")
@@ -48,9 +49,12 @@
     '(true "stock reply" nil))
 
 (defn %studio-debug-direct-control (session action data)
-    (if (eq? action "close-root") unit
+    (if (if (eq? action "close-root") true (eq? action "native-top-ready?")) unit
         (set lifecycle-events (cons action lifecycle-events)))
     (cond
+        ((eq? action "native-top-ready?")
+            (assert-equal 'root session)
+            lifecycle-native-top?)
         ((eq? action "close-root")
             (assert-equal 'root session)
             (assert-equal nil studio-debug-session)
@@ -86,7 +90,8 @@
                     '(true "finished Continue" false))
                 ((if (eq? action "step-top-to") true (eq? action "resume-to"))
                     (if (eq? action "step-top-to")
-                        (assert-equal (list '(child 41) studio-debug-origin '((11 13))) data)
+                        (assert-equal (list '(child 41) studio-debug-origin
+                            (if lifecycle-native-top? nil '((11 13)))) data)
                         (assert-equal (list studio-debug-origin '((11 13))) data))
                     (cond
                         ((eq? lifecycle-step "paused") '(true "still paused" true))
@@ -484,3 +489,20 @@
         (lifecycle-check-closed '("open" "enter" "resume-to" "close") '(root nil)))
     (studio-debug-stop-frame)
     (list true "PASS: Studio Continue forwards current origin even with no breakpoints"))
+
+(defn verify-studio-debug-top-without-breakpoints (unused)
+    (lifecycle-prepare-top-call)
+    (set studio-debug-source-points nil)
+    (set lifecycle-native-top? true)
+    (set lifecycle-step "done")
+    (studio-debug-top-step)
+    (assert-equal 1 debug-index)
+    (lifecycle-check-closed '("open" "step-top-to" "close") '(root nil))
+    (lifecycle-prepare-top-call)
+    (set studio-debug-source-points nil)
+    (set lifecycle-native-top? false)
+    (studio-debug-top-step)
+    (assert-equal 1 debug-index)
+    (lifecycle-check-closed '("stock") '(root nil))
+    (studio-debug-stop-frame)
+    (list true "PASS: ordinary Debug without marks uses the owned route only with a trusted backend"))

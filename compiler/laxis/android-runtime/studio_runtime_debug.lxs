@@ -540,17 +540,21 @@
             nil)))
 
 (defn studio-debug-try-owned-top (source index)
-    (let ((points (studio-debug-direct-point-inputs)))
-        (if (null? points) false
+    (let ((root (car studio-debug-session)) (origin studio-debug-origin)
+          (points (studio-debug-direct-point-inputs)))
+        (if (if (not (null? points)) true
+                (if (studio-debug-source-current? origin)
+                    (eq? true (funcall %studio-debug-direct-control root "native-top-ready?" nil))
+                    false))
             (let ((form (studio-debug-top-call-source source index)))
                 (if (null? form) false
-                    (let ((root (car studio-debug-session))
-                          (pending (list studio-debug-origin index source (%timer-monotonic-ms))))
+                    (let ((pending (list origin index source (%timer-monotonic-ms))))
                         (let ((owner (funcall %studio-debug-direct-control root "open" nil)))
                             (set studio-debug-session (list root owner pending))
                             (studio-debug-owned-top-action "step-top-to"
-                                (list form (car points) (at points 1)))
-                            true)))))))
+                                (list form origin (if (null? points) nil (at points 1))))
+                            true))))
+            false)))
 
 (defn studio-debug-top-step ()
     (set debug-paused false)
