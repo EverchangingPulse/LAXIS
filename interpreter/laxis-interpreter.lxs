@@ -3323,10 +3323,10 @@
                          ; interpreter chain. The trusted finish path retains
                          ; its exact compiled-leaf selection below.
                          (let ((selected form))
-                           (loop (if (cons? selected)
-                                     (if (if (eq? (car selected) 'if) true
-                                             (eq? (car selected) 'cond))
-                                         (if (null? sites) true (not (null? finish))) false) false)
+                           (loop (if (if (null? finish) (not (null? sites)) false) false
+                                     (if (cons? selected)
+                                         (if (eq? (car selected) 'if) true
+                                             (eq? (car selected) 'cond)) false))
                              (%li-expansion-charge frame)
                              (let ((form (%li-list selected)))
                                (set selected (if (eq? (car form) 'cond)
@@ -3335,11 +3335,7 @@
                            (cond
                              ((if (null? sites) false
                                   (if (cons? selected)
-                                      (if (eq? (car selected) 'let) true
-                                          (if (null? finish)
-                                              (if (eq? (car selected) 'if) true
-                                                  (if (eq? (car selected) 'cond) true
-                                                      (eq? (car selected) 'do))) false))
+                                      (if (null? finish) true (eq? (car selected) 'let))
                                       false))
                                ; This checkpoint borrows the session frame.
                                (raw-set-slot session 'pending-call

@@ -353,3 +353,31 @@
                     (do (assert-equal 0 (laxis-interpreter-eval 'marked-effects root))
                         (assert-equal 0 (laxis-interpreter-eval 'tail-effects root))) unit))))
     (list true (text+ "PASS: do effects remain ordered while Debug pauses: " kind)))
+
+(defn check-debug-marked-top-operands (kind)
+    (let ((root (%li-frame nil)) (origin (list "top-operand-snapshot")))
+        (laxis-interpreter-bind! root '+ +)
+        (laxis-interpreter-eval '(def first-ran 0) root)
+        (laxis-interpreter-eval '(def callee-ran 0) root)
+        (let ((session (laxis-interpreter-debug-open-frame root)))
+            (laxis-interpreter-debug-step-definition-in-origin session
+                '(defn marked (arg) (set callee-ran (+ callee-ran 1)) arg)
+                '((10 40) (43 47)) origin)
+            (assert-equal '(paused breakpoint)
+                (laxis-interpreter-debug-step-top-to session
+                    '(+ (do (set first-ran (+ first-ran 1)) 1) (marked 41))
+                    origin '((10 40))))
+            (assert-equal '(true 41) (laxis-interpreter-debug-session-watch session 'arg))
+            (assert-equal 1 (laxis-interpreter-eval 'first-ran root))
+            (assert-equal 0 (laxis-interpreter-eval 'callee-ran root))
+            (if (eq? kind "stop") unit
+                (do
+                    (assert-equal '(done 42)
+                        (laxis-interpreter-debug-resume-to session origin
+                            (if (eq? kind "remove") nil '((10 40)))))
+                    (assert-equal 1 (laxis-interpreter-eval 'callee-ran root))))
+            (laxis-interpreter-debug-close session)
+            (assert-equal 1 (laxis-interpreter-eval 'first-ran root))
+            (if (eq? kind "stop")
+                (assert-equal 0 (laxis-interpreter-eval 'callee-ran root)) unit)))
+    (list true (text+ "PASS: top-level marked operands retain caller evaluation: " kind)))

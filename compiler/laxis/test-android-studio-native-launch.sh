@@ -2153,6 +2153,24 @@ if [[ ${1:-} == --production-debug-source-breakpoints ]]; then
     sed -n '8p' "$work/do-later/replies.lxd" | grep -Fq 'inits = 1'
     sed -n '8p' "$work/do-later/replies.lxd" | grep -Fq 'called = 1'
     echo 'PASS: stock Debug pauses in a later do form without repeating the prefix'
+    mkdir -- "$work/root-operands"
+    root_operands='(def inits 0)
+(def called 0)
+(defn marked (arg)
+  (set called (+ called 1))
+  arg)
+(+ (do (set inits (+ inits 1)) 1) (marked 41))'
+    timeout 90 "$qemu" "$cli" studio-request "$work/root-operands" \
+        adaptive-editor '' "$root_operands" debug-source-breakpoint $'4\nsrc/main.lxs' "$root_operands" \
+        debug-start '' "$root_operands" debug-continue '' "$root_operands" debug-watch arg "$root_operands" \
+        debug-continue '' "$root_operands" debug-watch inits "$root_operands" debug-watch called "$root_operands" \
+        > "$work/root-operands/replies.lxd"
+    sed -n '2p' "$work/root-operands/replies.lxd" | grep -Fq '"4:B"'
+    sed -n '5p' "$work/root-operands/replies.lxd" | grep -Fq 'arg = 41'
+    sed -n '6p' "$work/root-operands/replies.lxd" | grep -Fq '=> 42'
+    sed -n '8p' "$work/root-operands/replies.lxd" | grep -Fq 'inits = 1'
+    sed -n '8p' "$work/root-operands/replies.lxd" | grep -Fq 'called = 1'
+    echo 'PASS: stock Debug resumes a top-level operand without repeating earlier operands'
     exit 0
 fi
 
