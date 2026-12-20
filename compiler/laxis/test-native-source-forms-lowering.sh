@@ -105,3 +105,7 @@ grep -Fq '.Llinked_boxed_11:' debug-capture.S
 grep -Fq '.Llinked_boxed_12:' debug-capture.S
 grep -Eq 'bl laxis_reader_(native_text_line_count|lines_native_count)' debug-capture.S
 echo 'PASS: Debug capture, guarded range and stock fallback lower to native entry points'
+
+cat "$root/android-runtime/studio_boxed_run_source.lxs" \
+    "$root/tests/studio-class-run-scoped-unit.lxs" > "$w/class-run-scoped.lxs"
+"$bootstrap" run "$w/class-run-scoped.lxs"

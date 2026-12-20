@@ -52,9 +52,11 @@
                 (catch condition failure (list false (ex-message failure)))))
         (studio-scalar-run-form form)))
 
-(defn studio-native-run-class (rows)
+; Compile in a disposable Studio snapshot. Only the bounded listing and
+; diagnostics come back; class-lowering temporaries cannot crowd out Run's view.
+(defn studio-native-run-class (source)
     (try
-        (let ((compiled (studio-class-module-preview rows)))
+        (let ((compiled (studio-compile-selection-scoped source)))
             (if (car compiled)
                 (let ((result (studio-run-owned-restart-listing (at compiled 2))))
                     (if (car result) result
@@ -72,7 +74,7 @@
                 (if (car full)
                     (let ((forms (at full 1)))
                         (if (studio-class-module-candidate? forms)
-                            (studio-native-run-class forms)
+                            (studio-native-run-class source)
                             (if (= (length forms) 1)
                                 (let ((form (at (car forms) 2)))
                                     (if (studio-native-run-boxed? form)
