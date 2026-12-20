@@ -221,6 +221,61 @@
                   (else nil))))
         nil))
 
+; Single bounded cache slot for the persistent Debug root. Direct calls
+; open and close their own frames without owning the prepared artifact.
+(defn %studio-debug-native-entry-cache (retire)
+    (let ((entry nil) (active true))
+        (fn (action data)
+            (cond
+              ((eq? action 'active?) active)
+              ((eq? action 'lookup)
+                  (if (if (null? entry) false (not (null? data)))
+                      (let ((key (car entry)))
+                          (if (if (eq? (car key) (car data))
+                                  (if (eq? (at key 1) (at data 1))
+                                      (eq? (at key 2) (at data 2)) false) false)
+                              (at entry 1) nil))
+                      nil))
+              ((eq? action 'adopt)
+                  (if active
+                      (let ((old entry))
+                          (set entry data)
+                          (if (null? old) unit (funcall retire (at old 1)))
+                          true)
+                      (do (funcall retire (at data 1)) nil)))
+              ((eq? action 'stop)
+                  (let ((old entry))
+                      (set active false)
+                      (set entry nil)
+                      (if (null? old) unit (funcall retire (at old 1)))))
+              (else nil)))))
+
+; This private owner route is available only with a trusted backend.
+; A miss can interpret; an error after entry propagates without replay.
+(defn %studio-debug-step-with-native-cache
+    (debugger name origin body-sites read-sites cache prepare retire invoke)
+    (let ((sites (funcall read-sites))
+          (key nil) (handle nil) (native nil))
+        (if (funcall cache 'active? nil)
+            (let ((request (%li-debug-native-leaf-request debugger origin sites)))
+                (if (null? request) unit
+                    (do (set key (car request))
+                        (set handle (funcall cache 'lookup key)))))
+            unit)
+        (if (null? handle) unit
+            (set native (%li-debug-attempt-native-leaf debugger origin sites key
+                (fn (arguments) (funcall invoke handle arguments)))))
+        (cond
+          ((not (null? native)) native)
+          ((not (funcall cache 'active? nil))
+              (laxis-interpreter-debug-step-over-to debugger origin body-sites))
+          (else
+              (let ((reply (%li-debug-step-over-and-prepare-leaf
+                             debugger name origin body-sites read-sites prepare retire)))
+                  (let ((offer (at reply 1)))
+                      (if (null? offer) unit (funcall cache 'adopt offer))
+                      (car reply)))))))
+
 ; Wrap the existing retained Debug root, never the ordinary Console session.
 (defn studio-runtime-debug-direct-control (session action data)
     (cond
