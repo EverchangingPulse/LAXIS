@@ -1,0 +1,57 @@
+(defn debug-compile-boxed-abi-imports ()
+    '((native_buffer_capability 0 "")
+      (debug_box_env_arena 1 "laxis_native_arena")
+      (debug_box_kind 2 "laxis_arena_kind")
+      (debug_box_payload 2 "laxis_arena_scalar_payload")
+      (debug_box_new_i64 2 "laxis_native_box_i64")
+      (debug_box_text_length 3 "laxis_arena_view_length")
+      (debug_box_owner_open 0 "laxis_reader_debug_compile_owner_open")
+      (debug_box_owner_submit 3 "laxis_reader_debug_compile_owner_submit")
+      (debug_box_owner_stop 2 "laxis_reader_debug_compile_owner_stop")
+      (debug_box_owner_close 1 "laxis_reader_debug_compile_owner_close")))
+
+; Append to a future owner-only helper's assembly when explicitly selected.
+; Unlike the guest operation table, no names/handles are registered here.
+; Caller assigns its local target indexes and verifies they do not conflict.
+(defn arm64-debug-compile-boxed-targets (open submit stop close)
+    (text+ ".text\n"
+        ".p2align 2\n.Llinked_boxed_" open ":\n    b laxis_reader_debug_compile_boxed_open\n"
+        ".p2align 2\n.Llinked_boxed_" submit ":\n    b laxis_reader_debug_compile_boxed_submit\n"
+        ".p2align 2\n.Llinked_boxed_" stop ":\n    b laxis_reader_debug_compile_boxed_stop\n"
+        ".p2align 2\n.Llinked_boxed_" close ":\n    b laxis_reader_debug_compile_boxed_close\n"))
+
+(defn emit-debug-compile-boxed-bridge (src)
+    (list true (arm64-standalone-reader-unit (read src) (debug-compile-boxed-abi-imports))))
+
+; The isolated fixture assigns local indexes and calls the same target ABI
+; that a future selected Studio helper will use. No guest table is involved.
+(defn emit-debug-compile-boxed-bridge-probe (src)
+    (list true (text+
+        (arm64-standalone-reader-unit (read src)
+            (append (debug-compile-boxed-abi-imports)
+                '((debug_box_probe_open 3 ".Llinked_boxed_3900")
+                  (debug_box_probe_submit 3 ".Llinked_boxed_3901")
+                  (debug_box_probe_stop 3 ".Llinked_boxed_3902")
+                  (debug_box_probe_close 3 ".Llinked_boxed_3903")
+                  (debug_box_probe_env_open 0 "laxis_reader_worker_program_bare_open")
+                  (debug_box_probe_env_close 1 "laxis_reader_worker_program_close")
+                  (debug_box_probe_text 3 "laxis_arena_text")
+                  (debug_box_probe_scalar 3 "laxis_arena_scalar")
+                  (debug_box_probe_poll 2 "laxis_reader_debug_compile_owner_poll")
+                  (debug_box_probe_yield 0 "sched_yield")
+                  (debug_box_probe_source 0 ".Ldebug_box_probe_source"))))
+        (arm64-debug-compile-boxed-targets 3900 3901 3902 3903)
+        ".text
+.global main
+.set main,laxis_reader_debug_box_probe_main
+.p2align 2
+.Ldebug_box_probe_source:
+    adrp x0,.Ldebug_box_probe_bytes
+    add x0,x0,:lo12:.Ldebug_box_probe_bytes
+    ret
+.pushsection .rodata
+.balign 8
+.Ldebug_box_probe_bytes:
+    .ascii \"(defn calc ((word :i64)) :i64 word)\"
+.popsection
+")))

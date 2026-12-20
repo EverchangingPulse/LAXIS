@@ -10,8 +10,10 @@ case ${1:-} in
     --studio-sparse-boxes) profile=boxes; shift ;;
     --studio-random) profile=studio-random; shift ;;
     --studio-random-unit) profile=studio-random-unit; shift ;;
+    --debug-compile-boxed-bridge-data) profile=debug-compile-boxed-bridge-data; shift ;;
+    --debug-compile-boxed-bridge-probe) profile=debug-compile-boxed-bridge-probe; shift ;;
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--sparse-backing|--sparse-fixture|--retained-worker-fixture|--studio-reserve|--studio-sparse-boxes|--studio-random|--studio-random-unit] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--sparse-backing|--sparse-fixture|--retained-worker-fixture|--studio-reserve|--studio-sparse-boxes|--studio-random|--studio-random-unit|--debug-compile-boxed-bridge-data|--debug-compile-boxed-bridge-probe] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -25,6 +27,25 @@ standalone_reader_sources() {
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
 }
+
+if [[ $profile == debug-compile-boxed-bridge-data || $profile == debug-compile-boxed-bridge-probe ]]; then
+    {
+        standalone_reader_sources
+        cat -- "$managed/arm64-debug-compile-boxed-bridge-emitter.lxs"
+    } > compiler.lxs
+    cp "$root/android-runtime/native_debug_compile_boxed_bridge.lxs" bridge.lxs
+    entry=emit-debug-compile-boxed-bridge
+    if [[ $profile == debug-compile-boxed-bridge-probe ]]; then
+        cat "$root/standalone-proof/debug-compile-boxed-bridge-probe.lxs" >> bridge.lxs
+        entry=emit-debug-compile-boxed-bridge-probe
+    fi
+    "$bootstrap" call-task "$work/compiler.lxs" "$entry" "($(cat bridge.lxs)
+)" > generated.S
+    test -s generated.S
+    sed -E '/^\.global laxis_reader_debug_compile_boxed_(open|submit|stop|close)$/ {p;s/^\.global /.hidden /;b;};
+        s/^\.global (laxis_reader_)/.hidden \1/' generated.S > "$out"
+    exit 0
+fi
 
 if [[ $profile == studio-random || $profile == studio-random-unit ]]; then
     {

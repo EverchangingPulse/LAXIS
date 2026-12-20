@@ -1,0 +1,67 @@
+; Private boxed direct-call ABI only: env is trusted native owner state;
+; args/count describe the compiler's live handle vector, never a guest
+; pointer. Caller keeps these handles pinned throughout this helper.
+; Replies are i64 handles, including positive generations/tickets and
+; negative owner statuses. Unboxed -51/-52/-53 are ABI failures only.
+(defn debug_box_arena_words ((arena :i64)) :i64
+    (if (word_buffer_valid arena 4)
+        (let ((slots (word_buffer_get arena 1 4)) (bytes (word_buffer_get arena 3 4)))
+            (if (if (if (< 0 slots) (< slots 65536) 0)
+                    (if (< -1 bytes) (< bytes 1048577) 0) 0)
+                (let ((words (+ (+ 4 (* slots 4)) (word_div (+ bytes 7) 8))))
+                    (if (word_buffer_valid arena words) words 0))
+                0))
+        0))
+
+(defn debug_box_id ((arena :i64) (handle :i64)) :i64
+    (if (= (debug_box_kind arena handle) 3)
+        (let ((value (debug_box_payload arena handle)))
+            (if (< 0 value) value 0))
+        0))
+
+(defn debug_box_owner_call ((arena :i64) (args :i64) (op :i64)) :i64
+    (if (= op 0) (debug_box_owner_open)
+        (let ((generation (debug_box_id arena (word_buffer_get args 0 (if (= op 3) 1 2)))))
+            (if (< 0 generation)
+                (if (= op 3) (debug_box_owner_close generation)
+                    (let ((second (word_buffer_get args 1 2)))
+                        (if (= op 1)
+                            (let ((bytes (debug_box_text_length arena second 1)))
+                                (if (if (< 0 bytes) (< bytes 65537) 0)
+                                    (debug_box_owner_submit generation arena second) -52))
+                            (let ((ticket (debug_box_id arena second)))
+                                (if (< 0 ticket)
+                                    (debug_box_owner_stop generation ticket) -52)))))
+                -52))))
+
+; Allocate a fresh uncached box before committing any owner action. The
+; existing dynamic native box allocator does not intern/cache the zero
+; payload. No evaluator, collection, or further allocation can run between
+; the verified slot reservation and filling its payload after the call.
+(defn debug_box_execute ((env :i64) (args :i64) (count :i64)
+                         (arity :i64) (op :i64)) :i64
+    (if (if (= count arity) (if (= arity 0) 1 (word_buffer_valid args arity)) 0)
+        (if (word_buffer_valid env 1)
+            (let ((arena (debug_box_env_arena env)))
+                (let ((words (debug_box_arena_words arena)))
+                    (if (< 0 words)
+                        (let ((box (debug_box_new_i64 env 0)))
+                            (if (if (if (< 0 box) (< box 65536) 0)
+                                    (if (< (+ (* box 4) 1) words)
+                                        (= (debug_box_kind arena box) 3) 0) 0)
+                                (let ((status (debug_box_owner_call arena args op)))
+                                    (if (= (word_buffer_set arena (+ (* box 4) 1) words status) 0)
+                                        box -53))
+                                -53))
+                        -52)))
+            -52)
+        -51))
+
+(defn debug_compile_boxed_open ((env :i64) (args :i64) (count :i64)) :i64
+    (debug_box_execute env args count 0 0))
+(defn debug_compile_boxed_submit ((env :i64) (args :i64) (count :i64)) :i64
+    (debug_box_execute env args count 2 1))
+(defn debug_compile_boxed_stop ((env :i64) (args :i64) (count :i64)) :i64
+    (debug_box_execute env args count 2 2))
+(defn debug_compile_boxed_close ((env :i64) (args :i64) (count :i64)) :i64
+    (debug_box_execute env args count 1 3))
