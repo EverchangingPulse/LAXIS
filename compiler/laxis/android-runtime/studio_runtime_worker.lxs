@@ -252,8 +252,8 @@
 
 ; This private owner route is available only with a trusted backend.
 ; A miss can interpret; an error after entry propagates without replay.
-(defn %studio-debug-step-with-native-cache
-    (debugger name origin body-sites read-sites cache prepare retire invoke)
+(defn %studio-debug-run-with-native-cache
+    (debugger name origin read-sites cache prepare retire invoke run)
     (let ((sites (funcall read-sites))
           (key nil) (handle nil) (native nil))
         (if (funcall cache 'active? nil)
@@ -268,13 +268,18 @@
         (cond
           ((not (null? native)) native)
           ((not (funcall cache 'active? nil))
-              (laxis-interpreter-debug-step-over-to debugger origin body-sites))
+              (funcall run))
           (else
-              (let ((reply (%li-debug-step-over-and-prepare-leaf
-                             debugger name origin body-sites read-sites prepare retire)))
+              (let ((reply (%li-debug-run-and-prepare-leaf
+                             debugger name origin read-sites prepare retire run)))
                   (let ((offer (at reply 1)))
                       (if (null? offer) unit (funcall cache 'adopt offer))
                       (car reply)))))))
+
+(defn %studio-debug-step-with-native-cache
+    (debugger name origin body-sites read-sites cache prepare retire invoke)
+    (%studio-debug-run-with-native-cache debugger name origin read-sites cache prepare retire invoke
+        (fn () (laxis-interpreter-debug-step-over-to debugger origin body-sites))))
 
 ; Only a trusted host can construct a backend. The live reader returns
 ; exact current marks for an origin, or false if that origin is not live.
@@ -302,16 +307,18 @@
 (defn %studio-debug-remember-direct-name (session name)
     (if (= (length session) 4) (funcall (at session 3) true name) unit))
 
-(defn %studio-debug-direct-step-over (session data)
+(defn %studio-debug-direct-run (session data continue?)
     (let ((debugger (car session)) (origin (car data)) (body-sites (at data 1)))
-        (if (if (= (length session) 4) (= (length data) 3) false)
-            (let ((backend (at session 2)) (name (funcall (at session 3) false nil)))
-                (if (null? name)
-                    (laxis-interpreter-debug-step-over-to debugger origin body-sites)
-                    (%studio-debug-step-with-native-cache debugger name origin body-sites
-                        (fn () (funcall (at backend 1) origin))
-                        (car backend) (at backend 2) (at backend 3) (at backend 4))))
-            (laxis-interpreter-debug-step-over-to debugger origin body-sites))))
+        (let ((run (fn ()
+                    (if continue? (laxis-interpreter-debug-resume-to debugger origin body-sites)
+                        (laxis-interpreter-debug-step-over-to debugger origin body-sites)))))
+            (if (if (= (length session) 4) (= (length data) 3) false)
+                (let ((backend (at session 2)) (name (funcall (at session 3) false nil)))
+                    (if (null? name) (funcall run)
+                        (%studio-debug-run-with-native-cache debugger name origin
+                            (fn () (funcall (at backend 1) origin))
+                            (car backend) (at backend 2) (at backend 3) (at backend 4) run)))
+                (funcall run)))))
 
 ; Wrap the existing retained Debug root, never the ordinary Console session.
 (defn studio-runtime-debug-direct-control (session action data)
@@ -362,14 +369,14 @@
                                                      ((eq? action "step-body")
                                                         (laxis-interpreter-debug-step-body debugger))
                                                      ((eq? action "step-over-to")
-                                                        (%studio-debug-direct-step-over session data))
+                                                        (%studio-debug-direct-run session data false))
                                                      ((eq? action "start-to")
                                                         (laxis-interpreter-debug-start-to debugger (car data) (at data 1)))
                                                      ((eq? action "step-top-to")
                                                         (laxis-interpreter-debug-step-top-to debugger
                                                             (car data) (at data 1) (at data 2)))
                                                      (else
-                                                        (laxis-interpreter-debug-resume-to debugger (car data) (at data 1))))))
+                                                        (%studio-debug-direct-run session data true)))))
                                         (if (eq? (car result) 'paused)
                                             (let ((note (cond
                                                             ((= result '(paused breakpoint)) "Paused at source breakpoint.")

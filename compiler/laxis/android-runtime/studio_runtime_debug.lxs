@@ -597,12 +597,17 @@
         (studio-debug-owned-top-action action nil)))
 
 (defn studio-debug-direct-resume ()
-    (let ((data (studio-debug-direct-point-inputs)))
-        (if (null? (studio-debug-pending-top))
-            (if (null? data) (studio-debug-direct-resume-plain)
-                (studio-debug-direct-step-with "resume-to" data))
-            (studio-debug-owned-top-action "resume-to"
-                (if (null? data) (list studio-debug-origin nil) data)))))
+    (let ((origin studio-debug-origin))
+        (cond
+            ((not (null? (studio-debug-pending-top)))
+                (let ((data (studio-debug-direct-point-inputs)))
+                    (studio-debug-owned-top-action "resume-to"
+                        (if (null? data) (list origin nil) data))))
+            ((null? origin) (studio-debug-direct-resume-plain))
+            ((not (studio-debug-source-current? origin))
+                (studio-debug-direct-note "Debug source changed. Return to the pinned source or restart Debug."))
+            (else
+                (studio-debug-direct-step-with "resume-to" (studio-debug-direct-step-inputs))))))
 
 (defn studio-debug-direct-step ()
     (let ((origin studio-debug-origin))

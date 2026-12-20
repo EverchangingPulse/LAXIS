@@ -3177,15 +3177,15 @@
 ; The owner supplies the compiler and current all-breakpoint snapshot. A
 ; prepared receipt stays private until the owner adopts it under the same
 ; serialized Debug session; this helper does not publish or execute it.
-(defn %li-debug-step-over-and-prepare-leaf
-    (session name origin body-sites read-sites prepare retire)
+(defn %li-debug-run-and-prepare-leaf
+    (session name origin read-sites prepare retire run)
     (%li-debug-idle-frame session)
     (let ((pending (raw-slot session 'pending-call)) (key nil))
         (if (if (null? pending) false (null? (at pending 4)))
             (let ((request (%li-debug-native-leaf-request session origin (funcall read-sites))))
                 (if (null? request) unit (set key (car request))))
             unit)
-        (let ((result (laxis-interpreter-debug-step-over-to session origin body-sites))
+        (let ((result (funcall run))
               (offer nil))
             (if (if (eq? (car result) 'done) (not (null? key)) false)
                 (if (%li-debug-native-binding-current? session name key origin (funcall read-sites))
@@ -3202,6 +3202,11 @@
                     unit)
                 unit)
             (list result offer))))
+
+(defn %li-debug-step-over-and-prepare-leaf
+    (session name origin body-sites read-sites prepare retire)
+    (%li-debug-run-and-prepare-leaf session name origin read-sites prepare retire
+        (fn () (laxis-interpreter-debug-step-over-to session origin body-sites))))
 
 (defn laxis-interpreter-debug-resume-to (session origin sites)
   (%li-debug-idle-frame session)
