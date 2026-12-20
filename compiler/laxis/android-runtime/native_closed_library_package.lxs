@@ -190,3 +190,24 @@
                             (if (= released 0) status -53))))
                 -53))
         -52))
+
+; Single frozen source request for a future Debug compiler owner. The
+; inputs are byte spans, not interpreter frames or executable addresses.
+; The package owner still validates all spans and publishes data only.
+(defn closed_library_owner_encode_debug_source
+    ((name :i64) (name_size :i64) (source :i64) (source_size :i64) (wire :i64)) :i64
+    (if (if (if (< 0 name_size) (< name_size 69) 0)
+            (if (< 0 source_size) (< source_size 65537) 0) 0)
+        (let ((input (library_owner_map 0 4096 3 34 -1 0)))
+            (if (< 0 input)
+                (let ((a (word_buffer_set input 0 128 name))
+                      (b (word_buffer_set input 1 128 name_size))
+                      (c (word_buffer_set input 2 128 source))
+                      (d (word_buffer_set input 3 128 source_size)))
+                    (let ((status (if (if (= a 0) (if (= b 0) (if (= c 0) (= d 0) 0) 0) 0)
+                                      (closed_library_owner_encode_snapshot_set input 1 0 wire)
+                                      -53)))
+                        (let ((released (library_owner_unmap input 4096)))
+                            (if (= released 0) status -53))))
+                -53))
+        -52))

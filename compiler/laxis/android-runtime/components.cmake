@@ -971,6 +971,21 @@ function(laxis_generate_workspace_seed target)
         if(NOT seed_OWNED_SERVICES)
             target_link_libraries("${target}" PRIVATE laxis_android_native_test_session)
         endif()
+        set(package_data "${CMAKE_CURRENT_BINARY_DIR}/${target}-closed-library-package.S")
+        set(package_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-standalone-aot-envelope-assembly.sh")
+        file(GLOB package_compiler_inputs CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-*.lxs")
+        set(package_inputs)
+        foreach(unit IN ITEMS envelope owner lowering package)
+            list(APPEND package_inputs
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_${unit}.lxs")
+        endforeach()
+        add_custom_command(
+            OUTPUT "${package_data}"
+            COMMAND "${laxis_seed_bash}" "${package_driver}" --closed-library-package-data "${seed_BOOTSTRAP}" "${package_data}"
+            DEPENDS "${package_driver}" "${seed_BOOTSTRAP}" ${package_inputs} ${package_compiler_inputs}
+            VERBATIM)
+        target_sources("${target}" PRIVATE "${package_data}")
         set_property(TARGET "${target}" PROPERTY LAXIS_COMPILED_CLI_BOOTSTRAP "${seed_BOOTSTRAP}")
     endif()
     if(seed_FIRST_STAGE)
@@ -1044,10 +1059,6 @@ function(laxis_add_studio_request_cli target seed_target)
                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-git-ref-files.lxs"
                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-argv-cli.lxs"
                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-compiled-cli-library.lxs"
-                   "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_envelope.lxs"
-                   "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_owner.lxs"
-                   "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_lowering.lxs"
-                   "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_package.lxs"
                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_publish.lxs"
                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_activation.lxs"
                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_worker.lxs"
