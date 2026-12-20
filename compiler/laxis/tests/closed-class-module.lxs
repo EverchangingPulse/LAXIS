@@ -893,3 +893,33 @@
 
 (defn emit-class-module-quoted-i64 ()
   (list true (arm64-class-module-assembly (class-module-quoted-scalar-fixture -7))))
+
+(defn class-module-fallback-fixture (kind)
+    (let ((fallback '(defmethod choose (receiver) 3))
+          (exact '(defmethod choose ((receiver fallback-box))
+                     (let ((x (raw-slot receiver 'x)) (y (raw-slot receiver 'y)))
+                        (+ x y)))))
+        (append '((defclass fallback-box () (x y)) (defgeneric choose (receiver)))
+            (cond ((eq? kind 'reverse) (list exact fallback))
+                  ((eq? kind 'dynamic) (list exact '(defmethod choose (receiver) (runtime-hook receiver))))
+                  ((eq? kind 'double) (list fallback fallback))
+                  ((eq? kind 'wrong-generic) (list exact '(defmethod outsider (receiver) 3)))
+                  ((eq? kind 'aliased) (list exact '(defmethod choose (choose) 3)))
+                  (else (list fallback exact)))
+            '((defn answer ()
+                (if (= (choose (new fallback-box 3 4)) 7)
+                    (if (= (choose 17) 3) 17 0) 0))
+              (answer)))))
+
+(defn class-module-fallback-checks ()
+    (assert-equal (arm64-class-module-plan (class-module-fallback-fixture 'original))
+                  (arm64-class-module-plan (class-module-fallback-fixture 'reverse)))
+    (for/list ((kind '(dynamic double aliased wrong-generic)))
+        (class-module-must-refuse (class-module-fallback-fixture kind)))
+    (list true "PASS: exact/default dispatch is order-independent; invalid fallback forms refuse"))
+
+(defn emit-class-module-fallback ()
+    (list true (arm64-class-module-assembly (class-module-fallback-fixture 'original))))
+
+(defn emit-class-module-reverse-fallback ()
+    (list true (arm64-class-module-assembly (class-module-fallback-fixture 'reverse))))

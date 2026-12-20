@@ -382,6 +382,34 @@
                                 (list 'let (list (list (car parent-body) 'native-class-dispatch-receiver)) (at parent-body 1))
                                 '(error "no applicable method")))))))))
 
+; A default in this sealed subset is a scalar, not a dynamic method body.
+(defn arm64-class-module-default-receiver (form generic)
+    (if (if (arm64-class-module-form? form 'defmethod 4)
+            (eq? (at form 1) generic) false)
+        (let ((parameters (at form 2)))
+            (if (if (list? parameters) (= (length parameters) 1) false)
+                (if (symbol? (car parameters)) (car parameters) nil) nil))
+        nil))
+
+(defn arm64-class-module-exact-and-default (first second class generic slots reserved policy)
+    (let ((left (arm64-class-module-default-receiver first generic))
+          (right (arm64-class-module-default-receiver second generic)))
+        (arm64-require (if (null? left) (not (null? right)) (null? right))
+            "Closed root dispatch needs one exact method and one default")
+        (let ((exact (if (null? left) first second))
+              (fallback (if (null? left) second first))
+              (receiver (if (null? left) right left)))
+            (arm64-require (arm64-class-module-names? (list receiver) reserved)
+                "Closed default method receiver is invalid")
+            (arm64-require (arm64-class-module-scalar-literal? (at fallback 3))
+                "Closed default method requires a scalar literal")
+            (let ((body (arm64-class-module-method-body exact class generic slots reserved policy
+                          (list (list class 'native-class-module-owner)))))
+                (list 'defn generic '(native-class-module-owner native-class-dispatch-receiver)
+                    (list 'if '(instance? native-class-dispatch-receiver native-class-module-owner)
+                        (list 'let (list (list (car body) 'native-class-dispatch-receiver)) (at body 1))
+                        (at fallback 3)))))))
+
 (defn arm64-class-module-budget (value remaining depth)
     (arm64-require (if (< 0 remaining) (< depth 65) false)
         "Closed class module exceeds syntax work or depth budget")
@@ -464,7 +492,10 @@
             (let ((known (append reserved (map car peers))))
                 (let ((method (if (cons? class)
                     (arm64-class-module-paired-method (car method-form) (at method-form 1) shape generic known policies)
-                    (arm64-class-module-method method-form class generic slots known (if unit? nil (car policies))))))
+                    (if (arm64-class-module-form? method-form 'defmethod 4)
+                        (arm64-class-module-method method-form class generic slots known (if unit? nil (car policies)))
+                        (arm64-class-module-exact-and-default (car method-form) (at method-form 1)
+                            class generic slots known (car policies))))))
                   (list (cons method (reverse decls)) (reverse peers) (arm64-class-module-environment shape)
                     (if unit? nil
                         (arm64-class-module-expression (car program) nil class generic slots peers 0))))))))
@@ -472,7 +503,8 @@
 (defn arm64-class-module-dispatch-plan (shape root child generic declarations unit?)
     (let ((method (car declarations)) (tail (cdr declarations)))
         (if (if unit? false (arm64-class-module-form? (car tail) 'defmethod 4))
-            (arm64-class-module-program (arm64-class-module-pair-shape shape root child)
+            (arm64-class-module-program
+                (if (null? child) shape (arm64-class-module-pair-shape shape root child))
                 generic (list method (car tail)) (cdr tail) false)
             (arm64-class-module-program shape generic method tail unit?))))
 

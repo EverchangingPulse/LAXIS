@@ -260,6 +260,9 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         class_run emit-class-module-raw-write 120
     elif [[ $1 == --compiled-class-dispatch ]]; then
         class_run emit-class-module-reverse-paired-dispatch 100
+        "$bootstrap" call-task "$work/compiler.lxs" class-module-fallback-checks
+        class_run emit-class-module-fallback 17
+        class_run emit-class-module-reverse-fallback 17
     elif [[ $1 == --compiled-class-inherited-policy ]]; then
         class_run emit-class-module-inherited-write 145
         class_run emit-class-module-cleared-policy 238
@@ -273,8 +276,8 @@ if [[ ${1:-} == --stock-class-editor-run || ${1:-} == --stock-class-editor-insta
       ${1:-} == --stock-class-editor-constructor-parent-child ||
       ${1:-} == --stock-class-editor-reversed-identity || ${1:-} == --stock-class-editor-cond ||
       ${1:-} == --stock-class-editor-value-equality || ${1:-} == --stock-class-editor-quoted-symbol ||
-      ${1:-} == --stock-class-editor-quoted-scalars ]]; then
-    (( $# == 4 )) || { echo "Usage: $0 --stock-class-editor-run|--stock-class-editor-instance|--stock-class-editor-identity|--stock-class-editor-inherited-nil|--stock-class-editor-constructor-parent-child|--stock-class-editor-reversed-identity|--stock-class-editor-cond|--stock-class-editor-value-equality|--stock-class-editor-quoted-symbol|--stock-class-editor-quoted-scalars LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
+      ${1:-} == --stock-class-editor-quoted-scalars || ${1:-} == --stock-class-editor-fallback ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-class-editor-run|--stock-class-editor-instance|--stock-class-editor-identity|--stock-class-editor-inherited-nil|--stock-class-editor-constructor-parent-child|--stock-class-editor-reversed-identity|--stock-class-editor-cond|--stock-class-editor-value-equality|--stock-class-editor-quoted-symbol|--stock-class-editor-quoted-scalars|--stock-class-editor-fallback LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
@@ -284,7 +287,7 @@ if [[ ${1:-} == --stock-class-editor-run || ${1:-} == --stock-class-editor-insta
         "$root/tests/native-condition-editor-run.lxs" "$root/tests/closed-class-module.lxs" \
         "$root/tests/native-class-editor-run.lxs" > "$work/verify.lxs"
     variants=(read lexical-let lexical-set inclusive-comparison conditional-policy conditional-write-policy
-        inherit write raw-write dispatch inherit-read inherit-write clear-policy default-slot sequence
+        inherit write raw-write dispatch fallback reverse-fallback inherit-read inherit-write clear-policy default-slot sequence
         instance class-identity reversed-class-identity inherited-nil constructor-parent-child invalid-sequence dynamic duplicate)
     if [[ $1 == --stock-class-editor-instance ]]; then variants=(instance); fi
     if [[ $1 == --stock-class-editor-identity ]]; then variants=(class-identity); fi
@@ -293,6 +296,7 @@ if [[ ${1:-} == --stock-class-editor-run || ${1:-} == --stock-class-editor-insta
     if [[ $1 == --stock-class-editor-value-equality ]]; then variants=(value-equality); fi
     if [[ $1 == --stock-class-editor-quoted-symbol ]]; then variants=(quoted-symbol); fi
     if [[ $1 == --stock-class-editor-quoted-scalars ]]; then variants=(quoted-nil quoted-true quoted-false quoted-i64 invalid-sequence); fi
+    if [[ $1 == --stock-class-editor-fallback ]]; then variants=(fallback reverse-fallback invalid-sequence); fi
     if [[ $1 == --stock-class-editor-inherited-nil ]]; then variants=(inherited-nil); fi
     if [[ $1 == --stock-class-editor-constructor-parent-child ]]; then variants=(constructor-parent-child); fi
     for variant in "${variants[@]}"; do
