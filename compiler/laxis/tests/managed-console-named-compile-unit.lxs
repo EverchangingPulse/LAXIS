@@ -97,8 +97,10 @@
                         "    mov x0,#" (length image) "\n    ret\n"))))))
 
 (defn emit-staged-named-saved-images (unused)
-    (let ((source "(defn combine ((left :i64) (right :i64)) :i64 (- left right))"))
-        (let ((image (car (studio-managed-console-compile-named-binary source))))
+    (let ((source "(defn combine ((left :i64) (right :i64)) :i64 (- left right))")
+          (multiply-source "(defn combine ((left :i64) (right :i64)) :i64 (* left right))"))
+        (let ((image (car (studio-managed-console-compile-named-binary source)))
+              (multiply-image (car (studio-managed-console-compile-named-binary multiply-source))))
             (let ((stale (append (reverse (cdr (reverse image)))
                            (list (+ 1 (car (reverse image)))))))
                 (list true (text+
@@ -106,4 +108,7 @@
                     ".section .laxis_test_named_image,\"a\",%progbits\n"
                     (apply text+ (map (fn (byte) (text+ ".byte " byte "\n")) image))
                     ".section .laxis_test_stale_image,\"a\",%progbits\n"
-                    (apply text+ (map (fn (byte) (text+ ".byte " byte "\n")) stale))))))))
+                    (apply text+ (map (fn (byte) (text+ ".byte " byte "\n")) stale))
+                    ".section .laxis_test_multiply_source,\"a\",%progbits\n.ascii \"" multiply-source "\"\n"
+                    ".section .laxis_test_multiply_image,\"a\",%progbits\n"
+                    (apply text+ (map (fn (byte) (text+ ".byte " byte "\n")) multiply-image))))))))
