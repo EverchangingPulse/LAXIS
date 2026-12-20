@@ -2882,6 +2882,25 @@ if [[ ${1:-} == --production-debug-nested-do-site ]]; then
     sed -n '3p' "$work/replies.lxd" | grep -Fq 'Paused at source breakpoint.'
     sed -n '4p' "$work/replies.lxd" | grep -Fq 'amount = 42'
     sed -n '5p' "$work/replies.lxd" | grep -Fq '=> 142'
+    # Distinct digits prove prefix, stopped statement and outer suffix run once in order.
+    source='(defn child (n) :i64
+  (do
+    (set n (+ (* n 10) 1))
+    (do
+      (set n (+ (* n 10) 2))
+      (set n (+ (* n 10) 3)))
+    (set n (+ (* n 10) 4))
+    n))
+(child 0)'
+    mkdir "$work/inner"
+    timeout 90 "$qemu" "$cli" studio-request "$work/inner" \
+        debug-source-breakpoint $'6\nsrc/main.lxs' "$source" debug-start '' "$source" \
+        debug-continue '' "$source" debug-watch n "$source" \
+        debug-continue '' "$source" > "$work/inner/replies.lxd"
+    [[ $(wc -l < "$work/inner/replies.lxd") == 5 ]]
+    sed -n '3p' "$work/inner/replies.lxd" | grep -Fq 'Paused at source breakpoint.'
+    sed -n '4p' "$work/inner/replies.lxd" | grep -Fq 'n = 12'
+    sed -n '5p' "$work/inner/replies.lxd" | grep -Fq '=> 1234'
     echo 'PASS: Debug stops at the authored nested do statement before its effect'
     exit 0
 fi
