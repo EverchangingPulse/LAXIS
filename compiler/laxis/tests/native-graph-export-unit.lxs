@@ -7,7 +7,7 @@
                     14))
             13)))
 
-(defn graph_export_probe_main () :i64
+(defn graph_export_app_probe () :i64
     (let ((arena (static_word_buffer 9220))
           (env (static_word_buffer 2311))
           (frames (static_word_buffer 16))
@@ -18,3 +18,66 @@
                 (graph_export_check arena env args)
                 12)
             11)))
+
+(defn graph_exhaustion_args ((args :i64) (graph :i64) (a :i64) (b :i64)) :i64
+    (let ((g (word_buffer_set args 0 3 graph))
+          (x (word_buffer_set args 1 3 a))
+          (y (word_buffer_set args 2 3 b)))
+        (if (if (= g 0) (if (= x 0) (= y 0) 0) 0) 0 21)))
+
+; The second edge needs four slots; only three remain. Check the original
+; graph and its empty predecessor through the same public native operations.
+(defn graph_exhaustion_check ((arena :i64) (env :i64) (args :i64)
+                              (empty :i64) (first :i64) (a :i64) (b :i64) (c :i64)) :i64
+    (if (if (= first 9) (= (word_buffer_get arena 0 52) 9) 0)
+        (let ((staged (graph_exhaustion_args args first a c)))
+            (if (= staged 0)
+                (let ((failed (graph_exhaustion_add_edge env args 3)))
+                    (if (= failed -53)
+                        (if (= (word_buffer_get arena 0 52) 9)
+                            (let ((staged_empty (graph_exhaustion_args args empty a 0)))
+                                (if (= staged_empty 0)
+                                    (if (if (= (graph_exhaustion_neighbors env args 2) 0)
+                                            (= (word_buffer_get arena 0 52) 9) 0)
+                                        (let ((staged_first (graph_exhaustion_args args first a 0)))
+                                            (if (= staged_first 0)
+                                                (let ((neighbors (graph_exhaustion_neighbors env args 2)))
+                                                    (if (if (= neighbors 10)
+                                                            (if (= (graph_export_car arena neighbors) b)
+                                                                (= (graph_exhaustion_cdr arena neighbors) 0) 0)
+                                                            0)
+                                                        (if (= (word_buffer_get arena 0 52) 10) 0 28)
+                                                        27))
+                                                staged_first))
+                                        26)
+                                    staged_empty))
+                            25)
+                        24))
+                staged))
+        23))
+
+(defn graph_exhaustion_probe () :i64
+    (let ((arena (static_word_buffer 52))
+          (env (static_word_buffer 2311))
+          (frames (static_word_buffer 16))
+          (rows (static_word_buffer 512))
+          (args (static_word_buffer 3)))
+        (if (= (graph_export_arena_init arena 416 12 0) 0)
+            (if (= (graph_export_env_init env arena frames 8 rows 128) 0)
+                (let ((a (graph_exhaustion_scalar arena 3 10))
+                      (b (graph_exhaustion_scalar arena 3 20))
+                      (c (graph_exhaustion_scalar arena 3 30))
+                      (empty (graph_exhaustion_make env 0 0)))
+                    (if (if (= a 1) (if (= b 2) (if (= c 3) (= empty 4) 0) 0) 0)
+                        (let ((staged (graph_exhaustion_args args empty a b)))
+                            (if (= staged 0)
+                                (graph_exhaustion_check arena env args empty
+                                    (graph_exhaustion_add_edge env args 3) a b c)
+                                staged))
+                        20))
+                19)
+            18)))
+
+(defn graph_export_probe_main () :i64
+    (let ((app (graph_export_app_probe)))
+        (if (= app 0) (graph_exhaustion_probe) app)))

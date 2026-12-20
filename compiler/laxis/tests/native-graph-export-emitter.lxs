@@ -7,6 +7,11 @@
           (graph_export_dispatch 3 "laxis_native_app_dispatch")
           (graph_export_car 2 "laxis_arena_car")
           (graph_export_kind 2 "laxis_arena_kind")
-          (graph_export_payload 2 "laxis_arena_scalar_payload")))
+          (graph_export_payload 2 "laxis_arena_scalar_payload")
+          (graph_exhaustion_cdr 2 "laxis_arena_cdr")
+          (graph_exhaustion_scalar 3 "laxis_arena_scalar")
+          (graph_exhaustion_make 3 "laxis_reader_graph_session_make")
+          (graph_exhaustion_add_edge 3 "laxis_reader_graph_session_add_edge")
+          (graph_exhaustion_neighbors 3 "laxis_reader_graph_session_neighbors")))
         ".text\n.global main\n.set main,laxis_reader_graph_export_probe_main\n"
         ".section .note.GNU-stack,\"\",%progbits\n")))
