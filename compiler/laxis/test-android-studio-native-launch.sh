@@ -443,7 +443,7 @@ if [[ ${1:-} == --stock-graph-key-errors ]]; then
         > "$work/verify.lxs"
     for variant in float-key key-before-receiver wrong-receiver first-class nested-mutable immutable-pair \
             edge-source-first edge-target-before-receiver edge-wrong-receiver \
-            neighbors-key-before-receiver neighbors-wrong-receiver edge-order nil-key mutable-edge-target mutable-neighbors-key; do
+            neighbors-key-before-receiver neighbors-wrong-receiver edge-order self-loop nil-key mutable-edge-target mutable-neighbors-key; do
         source=$("$bootstrap" call-task "$work/verify.lxs" graph-key-error-source "$variant")
         mkdir -- "$work/$variant"
         timeout 55 "$qemu" "$cli" studio-request "$work/$variant" panel Console '' \
