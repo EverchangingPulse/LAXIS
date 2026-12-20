@@ -4,7 +4,7 @@
             (if (= (init_probe_kind arena handle) 3)
                 (if (= (init_probe_payload arena handle) 42) 0 14) 13) 12)))
 
-(defn init_probe_main () :i64
+(defn init_probe_positive () :i64
     (let ((arena (static_word_buffer 324))
           (env (static_word_buffer 2311))
           (frames (static_word_buffer 8))
@@ -15,3 +15,67 @@
                 (if (= (init_probe_startup env status) 0)
                     (if (= (init_probe_native env 0) -50)
                         (init_probe_check env arena) 15) 16) 17) 18)))
+
+; Use a real native initializer callback before a second descriptor refuses.
+(defn init_probe_mixed_visits () :i64 (static_word_buffer 2))
+(defn init_probe_mixed_record ((index :i64)) :i64
+    (let ((visits (init_probe_mixed_visits)))
+        (word_buffer_set visits index 2 (+ (word_buffer_get visits index 2) 1))))
+(defn init_probe_mixed_good ((env :i64) (args :i64) (count :i64)) :i64
+    (let ((entered (init_probe_mixed_record 0))
+          (arena (word_buffer_get env 0 1))
+          (base (init_probe_lookup env 0 (init_probe_mixed_ptr 4) 4 1)))
+        (if (if (= entered 0) (if (= count 0) (if (< 0 base) (= (init_probe_kind arena base) 3) 0) 0) 0)
+            (let ((answer (init_probe_compiled_body (init_probe_payload arena base))))
+                (if (= answer 42) (init_probe_scalar arena 3 answer) -91))
+            -91)))
+(defn init_probe_mixed_must_not_run ((env :i64) (args :i64) (count :i64)) :i64
+    (let ((entered (init_probe_mixed_record 1))) -90))
+
+(defn init_probe_mixed_check ((env :i64) (arena :i64) (status :i64)
+                              (old :i64) (slots :i64) (text :i64)) :i64
+    (let ((result (init_probe_tx env (init_probe_mixed_ptr 2) 3 status)))
+        (if (= result -51)
+            (if (if (= (word_buffer_get status 0 2) 2) (= (word_buffer_get status 1 2) -51) 0)
+                (if (if (= (word_buffer_get arena 0 324) slots)
+                        (= (word_buffer_get arena 2 324) text) 0)
+                    (if (if (= (init_probe_lookup env 0 (init_probe_mixed_ptr 3) 6 0) old)
+                            (= (init_probe_payload arena old) 7) 0)
+                        (if (if (= (init_probe_lookup env 0 (init_probe_mixed_ptr 4) 4 0) -1)
+                                (if (= (init_probe_lookup env 0 (init_probe_mixed_ptr 5) 6 0) -1)
+                                    (= (init_probe_lookup env 0 (init_probe_mixed_ptr 6) 7 0) -1) 0) 0)
+                            (if (= (init_probe_native env 0) -50)
+                                (let ((visits (init_probe_mixed_visits)))
+                                    (if (if (= (word_buffer_get visits 0 2) 1)
+                                            (= (word_buffer_get visits 1 2) 0) 0) 0 30))
+                                29)
+                            28)
+                        27)
+                    26)
+                25)
+            24)))
+
+(defn init_probe_mixed () :i64
+    (let ((arena (static_word_buffer 324))
+          (env (static_word_buffer 2311))
+          (frames (static_word_buffer 8))
+          (table (static_word_buffer 32))
+          (status (static_word_buffer 2)))
+        (if (= (init_probe_arena_init arena 2592 64 512) 0)
+            (if (= (init_probe_env_init env arena frames 4 table 8) 0)
+                (if (= (init_probe_install env (init_probe_mixed_ptr 0) 2) 0)
+                    (if (= (init_probe_tx env (init_probe_mixed_ptr 1) 1 status) 0)
+                        (let ((old (init_probe_lookup env 0 (init_probe_mixed_ptr 3) 6 0)))
+                            (if (if (< 0 old) (= (init_probe_kind arena old) 3) 0)
+                                (init_probe_mixed_check env arena status old
+                                    (word_buffer_get arena 0 324)
+                                    (word_buffer_get arena 2 324))
+                                23))
+                        22)
+                    21)
+                20)
+            19)))
+
+(defn init_probe_main () :i64
+    (let ((positive (init_probe_positive)))
+        (if (= positive 0) (init_probe_mixed) positive)))

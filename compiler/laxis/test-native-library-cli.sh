@@ -1849,7 +1849,7 @@ if [[ ${1:-} == --verify-native-startup-initializer-unit ]]; then
     code=0
     timeout 15 "$qemu" "$work/probe.lxc" || code=$?
     if (( code != 0 )); then echo "FAIL: compiled startup initializer unit (exit $code)" >&2; exit "$code"; fi
-    echo 'PASS: compiled initializer reads staged binding, publishes 42, and refuses use outside activation'
+    echo 'PASS: compiled initializer publishes 42, refuses use outside activation, and rolls back after a later initializer refusal'
     exit 0
 fi
 if [[ ${1:-} == --verify-native-activation-transaction-unit ]]; then

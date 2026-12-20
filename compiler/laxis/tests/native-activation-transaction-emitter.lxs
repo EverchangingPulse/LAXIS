@@ -77,9 +77,31 @@
           (init_probe_lookup 5 "laxis_environment_lookup")
           (init_probe_kind 2 "laxis_arena_kind")
           (init_probe_payload 2 "laxis_arena_scalar_payload")
-          (init_probe_name 0 "laxis_test_initializer_name")))
+          (init_probe_name 0 "laxis_test_initializer_name")
+          (init_probe_tx 4 "laxis_activate_verified_data")
+          (init_probe_install 3 "laxis_native_catalogue_install")
+          (init_probe_scalar 3 "laxis_arena_scalar")
+          (init_probe_compiled_body 1 "laxis_startup_initializer_0")
+          (init_probe_mixed_ptr 1 "laxis_test_initializer_mixed_ptr")))
         ".text\n.global main\n.set main,laxis_reader_init_probe_main\n"
         ".hidden laxis_test_initializer_name\nlaxis_test_initializer_name:\n"
         "    adrp x0,.Ltest_init_answer\n    add x0,x0,:lo12:.Ltest_init_answer\n    ret\n"
         ".pushsection .rodata\n.Ltest_init_answer:\n.ascii \"answer\"\n.popsection\n"
+        ".text\n.p2align 2\n.hidden laxis_test_initializer_mixed_ptr\nlaxis_test_initializer_mixed_ptr:\n"
+        "    adrp x9,.Ltest_init_mixed_ptrs\n    add x9,x9,:lo12:.Ltest_init_mixed_ptrs\n"
+        "    ldr x0,[x9,x0,lsl #3]\n    ret\n"
+        ".pushsection .data.rel.ro.local,\"aw\",%progbits\n.p2align 3\n"
+        ".Ltest_init_mixed_ptrs:\n"
+        "    .quad .Ltest_init_descriptors, .Ltest_init_stable_rows, .Ltest_init_mixed_rows\n"
+        "    .quad .Ltest_init_stable, .Ltest_init_base, .Ltest_init_answer, .Ltest_init_refused\n"
+        ".Ltest_init_descriptors:\n"
+        "    .quad 0, laxis_reader_init_probe_mixed_good\n"
+        "    .quad 1, laxis_reader_init_probe_mixed_must_not_run\n"
+        ".Ltest_init_stable_rows:\n    .quad 3, 0, .Ltest_init_stable, 6, 7, 0, 0\n"
+        ".Ltest_init_mixed_rows:\n"
+        "    .quad 3, 0, .Ltest_init_base, 4, 40, 0, 0\n"
+        "    .quad 9, 0, .Ltest_init_answer, 6, 0, 0, 0\n"
+        "    .quad 9, 0, .Ltest_init_refused, 7, 1, 0, 0\n.popsection\n"
+        ".pushsection .rodata\n.Ltest_init_stable:\n.ascii \"stable\"\n"
+        ".Ltest_init_base:\n.ascii \"base\"\n.Ltest_init_refused:\n.ascii \"refused\"\n.popsection\n"
         ".section .note.GNU-stack,\"\",%progbits\n")))
