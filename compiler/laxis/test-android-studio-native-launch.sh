@@ -2901,6 +2901,32 @@ if [[ ${1:-} == --production-debug-nested-do-site ]]; then
     sed -n '3p' "$work/inner/replies.lxd" | grep -Fq 'Paused at source breakpoint.'
     sed -n '4p' "$work/inner/replies.lxd" | grep -Fq 'n = 12'
     sed -n '5p' "$work/inner/replies.lxd" | grep -Fq '=> 1234'
+    source='(defn child (amount) :i64
+  (do
+    ; intentionally not executable
+    (set amount (+ amount 100))
+    amount))
+(child 42)'
+    for line in 3 4; do
+        mkdir "$work/site-$line"
+        local_replies="$work/site-$line/replies.lxd"
+        timeout 90 "$qemu" "$cli" studio-request "$work/site-$line" \
+            debug-source-breakpoint "$line"$'\nsrc/main.lxs' "$source" debug-start '' "$source" \
+            debug-continue '' "$source" debug-watch amount "$source" \
+            debug-continue '' "$source" > "$local_replies"
+        [[ $(wc -l < "$local_replies") == 5 ]]
+        if [[ $line == 3 ]]; then
+            if grep -Fq 'Paused at source breakpoint.' "$local_replies"; then
+                echo 'Debug incorrectly paused on a comment line' >&2
+                exit 1
+            fi
+            sed -n '3p' "$local_replies" | grep -Fq '=> 142'
+        else
+            sed -n '3p' "$local_replies" | grep -Fq 'Paused at source breakpoint.'
+            sed -n '4p' "$local_replies" | grep -Fq 'amount = 42'
+            sed -n '5p' "$local_replies" | grep -Fq '=> 142'
+        fi
+    done
     echo 'PASS: Debug stops at the authored nested do statement before its effect'
     exit 0
 fi
