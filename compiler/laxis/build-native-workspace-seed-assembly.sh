@@ -3618,13 +3618,12 @@ fi
                 (arm64-require (not (= continued step)) "Stock Debug continue changed")
                 continued))))
 
-(defn launch-debug-open-points (ui)
-    (let ((opened (launch-rewrite-exact ui
-                    '(if (eq? event "open") (open-file argument) unit)
-                    '(if (eq? event "open")
-                         (do (open-file argument) (studio-debug-restore-on-open)) unit))))
-        (arm64-require (not (= opened ui)) "Stock Editor open action changed")
-        opened))
+(defn launch-debug-gutter-sync (ui)
+    (let ((synced (launch-rewrite-exact ui
+                    '(adaptive-track event argument)
+                    '(do (adaptive-track event argument) (studio-debug-sync-gutter event)))))
+        (arm64-require (not (= synced ui)) "Stock Editor post-action gutter seam changed")
+        synced))
 
 (defn launch-production-dispatchers (forms)
     (let ((entries (launch-renderer-declarations forms '(dispatch-ui dispatch-base dispatch-unsafe dispatch)
@@ -3657,7 +3656,7 @@ fi
                                             '(if (eq? event "debug-stop") (set debug-active false) unit)
                                             '(if (eq? event "debug-stop") (studio-debug-stop-frame) unit))))
                                     (arm64-require (not (= stopped expand)) "Stock Debug stop changed")
-                                    (list (launch-debug-open-points (launch-debug-direct-routing stopped))
+                                    (list (launch-debug-gutter-sync (launch-debug-direct-routing stopped))
                                         (list 'defn (at base 1) (at base 2)
                                             (list 'if '(eq? event "debug-source-breakpoint")
                                                 '(studio-debug-source-breakpoint-request argument edited) route))
@@ -5155,6 +5154,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                                       (def studio-project-switch-cache nil)) nil)
                         (if production? '((def studio-console-session nil) (def studio-debug-session nil) (def studio-debug-origin nil)
                                           (def studio-debug-source-points nil) (def studio-debug-removed-point nil)
+                                          (def studio-debug-gutter-scope nil)
                                           (def studio-test-explorer-generation 0) (def studio-test-explorer-snapshot nil)) nil)
                         (if (launch-project-linked-build?)
                             '((def studio-linked-build-options nil) (def studio-linked-build-cache-root nil)

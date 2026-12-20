@@ -102,6 +102,7 @@ cat "$root/../compiler/laxis/android-runtime/studio_debug_breakpoint_store.lxs" 
 "$bootstrap" call-task "$w/debug-source-breakpoints.lxs" verify-studio-debug-source-breakpoints ""
 "$bootstrap" call-task "$w/debug-source-breakpoints.lxs" verify-studio-debug-source-breakpoint-request ""
 "$bootstrap" call-task "$w/debug-source-breakpoints.lxs" verify-studio-debug-breakpoint-store ""
+"$bootstrap" call-task "$w/debug-source-breakpoints.lxs" verify-studio-debug-gutter-scope ""
 "$bootstrap" call-task "$w/debug-source-breakpoints.lxs" verify-studio-direct-body-breakpoint-placement ""
 "$bootstrap" call-task "$w/debug-source-breakpoints.lxs" verify-studio-direct-step-breakpoint-policy ""
 

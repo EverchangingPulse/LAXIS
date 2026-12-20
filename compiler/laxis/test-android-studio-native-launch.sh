@@ -2021,6 +2021,10 @@ if [[ ${1:-} == --production-debug-breakpoint-restart ]]; then
     echo 'PASS: fresh stock owner restores function-body marker and pauses'
     sed -n '1p' "$work/reload.lxd" | grep -Fq '"2:B"'
     echo 'PASS: fresh Editor already shows marker at Open'
+    req adaptive-editor '' "$source" debug-start '' "$source" debug-continue '' "$source" > "$work/initial.lxd"
+    sed -n '1p' "$work/initial.lxd" | grep -Fq '"2:B"'
+    sed -n '3p' "$work/initial.lxd" | grep -Fq 'Paused at source breakpoint.'
+    echo 'PASS: a new Studio session shows the default editor marker before Start'
     req open nested/main.lxs "$source" debug-start '' "$source" debug-continue '' "$source" > "$work/other.lxd"
     sed -n '3p' "$work/other.lxd" | grep -Fq '=> 42'
     if grep -Fq 'Paused at source breakpoint.' "$work/other.lxd"; then exit 1; fi

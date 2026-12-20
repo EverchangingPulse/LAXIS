@@ -392,9 +392,26 @@
                                 (if (eq? saved 'full) 'full 'save-failed))))
                     status)))))
 
-(defn studio-debug-restore-on-open ()
-    (if (if debug-active true (not (null? (studio-debug-current-direct))))
-        unit (studio-debug-restore-stored buffer nil)))
+; Run after editor routing has selected its final project, path and buffer.
+; Active Debug keeps its pinned origin; the first idle event can hydrate a
+; newly selected file. Redraws of the same editor do not read the store.
+; Startup can select a path before its buffer arrives. Do not mark that
+; path as hydrated while there are no source bytes to match.
+(defn studio-debug-sync-gutter (event)
+    (if (if (eq? buffer "") true
+            (if debug-active true (not (null? (studio-debug-current-direct)))))
+        unit
+        (let ((scope studio-debug-gutter-scope) (size (text-length active)))
+            (if (if (eq? event "open") true
+                    (if (null? scope) true
+                        (if (eq? (car scope) project) (not (eq? (at scope 1) active)) true)))
+                (do
+                    (set studio-debug-gutter-scope (list project active))
+                    (if (if (< 4 size) (< size 241) false)
+                        (if (eq? (text-slice active (- size 4) size) ".lxs")
+                            (studio-debug-restore-stored buffer nil) unit)
+                        unit))
+                unit))))
 
 (defn studio-debug-source-breakpoint-request (argument edited)
     (set build-action nil)
