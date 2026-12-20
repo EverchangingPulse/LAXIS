@@ -60,6 +60,7 @@
  %li-debug-release-call %li-debug-return %li-debug-resume-chain laxis-interpreter-debug-resume
  %li-debug-next %li-debug-caller-with %li-debug-step-return %li-debug-application %li-debug-step-form %li-debug-step-body laxis-interpreter-debug-step-body laxis-interpreter-debug-step-into laxis-interpreter-debug-session-watch laxis-interpreter-debug-close
  %li-debug-descendant? %li-debug-breakpoint-site? %li-debug-run-to-source-point
+ %li-debug-procedure-breakpoint? %li-debug-native-procedure-source %li-debug-native-source %li-debug-native-binding-current?
  laxis-interpreter-debug-step-over-to laxis-interpreter-debug-resume-to laxis-interpreter-debug-start-to laxis-interpreter-debug-step-top-to
  studio-runtime-output studio-runtime-evaluate-buffer-select studio-runtime-evaluate-buffer studio-runtime-debug-definition-span? studio-runtime-debug-evaluate-capture studio-runtime-evaluate-observed studio-runtime-evaluate-input studio-runtime-run-source studio-runtime-worker-bindings studio-runtime-parallel studio-runtime-parallel-with-checkpoint studio-runtime-open-session
  studio-runtime-error-preview studio-runtime-error-causes studio-runtime-error-frames studio-runtime-error-report

@@ -3024,22 +3024,45 @@
                 false)
             true)))
 
-; Snapshot data for the owning compiler, not authority to load an artifact.
-; Only the exact retained procedure may lend its authored source.
-(defn %li-debug-native-source (session origin sites)
-  (%li-debug-idle-frame session)
-  (let ((pending (raw-slot session 'pending-call)))
-    (if (if (null? pending) false (if (null? origin) false (eq? origin (at pending 5))))
-        (let ((procedure (at pending 7)))
-          (if (if (eq? procedure (%li-resolve-procedure procedure))
-                  (not (%li-debug-procedure-breakpoint? procedure origin sites)) false)
-              (let ((capture (raw-slot procedure 'debug-body-ranges)))
+(defn %li-debug-native-procedure-source (procedure origin sites)
+    (if (if (null? origin) false (%li-object-of? procedure %li-procedure))
+        (if (if (eq? procedure (%li-resolve-procedure procedure))
+                (not (%li-debug-procedure-breakpoint? procedure origin sites)) false)
+            (let ((capture (raw-slot procedure 'debug-body-ranges)))
                 (if (if (list? capture) (= (length capture) 4) false)
                     (if (if (eq? origin (at capture 1)) (string? (at capture 2)) false)
                         (list procedure origin (at capture 2)) nil)
                     nil))
-              nil))
-        nil)))
+            nil)
+        nil))
+
+; Snapshot data for the owning compiler, not authority to load an artifact.
+; Only a call at its original entry may run the complete native definition.
+(defn %li-debug-native-source (session origin sites)
+    (%li-debug-idle-frame session)
+    (let ((pending (raw-slot session 'pending-call)))
+        (if (if (null? pending) false (eq? origin (at pending 5)))
+            (let ((procedure (at pending 7)))
+                (if (if (null? (at pending 6))
+                        (eq? (at pending 1) (raw-slot procedure 'body)) false)
+                    (%li-debug-native-procedure-source procedure origin sites)
+                    nil))
+            nil)))
+
+; After the first interpreted return, its pending-call has been cleared.
+; Recheck the retained named binding and current breakpoint snapshot instead.
+(defn %li-debug-native-binding-current? (session name key origin sites)
+    (let ((root (%li-debug-idle-frame session)))
+        (if (if (symbol? name) (not (syntax-contextual? name)) false)
+            (if (if (list? key) (= (length key) 3) false)
+                (let ((procedure (%li-frame-access root 'probe name nil)))
+                    (if (if (eq? procedure (car key)) (eq? origin (at key 1)) false)
+                        (let ((current (%li-debug-native-procedure-source procedure origin sites)))
+                            (if (null? current) false (eq? (at current 2) (at key 2))))
+                        false))
+                false)
+            false)))
+
 (defn %li-debug-breakpoint-site? (session origin sites)
   (let ((range (laxis-interpreter-debug-body-range-in-origin session origin))
         (hit false))
