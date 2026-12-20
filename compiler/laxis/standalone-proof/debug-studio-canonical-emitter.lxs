@@ -1,0 +1,40 @@
+; Test-only emitters. Fixed symbols take their storage from the replay
+; link, not from Editor/Console requests.
+(defn emit-debug-studio-canonical-freeze (src)
+    (list true (text+
+        (arm64-standalone-reader-unit (read src)
+            '((native_buffer_capability 0 "")
+              (debug_studio_freeze_name 0 "laxis_debug_fixture_name")
+              (debug_studio_freeze_name_size 0 "laxis_debug_fixture_name_size")
+              (debug_studio_freeze_source 0 "laxis_debug_fixture_source")
+              (debug_studio_freeze_source_size 0 "laxis_debug_fixture_source_size")
+              (debug_studio_freeze_encode 5 "laxis_fixture_encode_debug_source")
+              (debug_studio_freeze_write 3 "write")))
+        ".global main\n.set main,laxis_reader_debug_studio_freeze_main\n")))
+
+(defn debug-studio-canonical-fixture-imports ()
+    (append (debug-compile-boxed-abi-imports)
+        '((debug_studio_fixture_reference 0 "laxis_debug_fixture_reference")
+          (debug_studio_fixture_reference_size 0 "laxis_debug_fixture_reference_size")
+          (debug_studio_fixture_map 6 "mmap")
+          (debug_studio_fixture_unmap 2 "munmap")
+          (debug_studio_fixture_copy_verified 7 "laxis_reader_debug_compile_owner_copy_verified")
+          (debug_studio_fixture_same 4 "laxis_fixture_envelope_same")
+          (debug_studio_fixture_verified_receipt 1 "laxis_debug_fixture_verified_receipt"))))
+
+(defn emit-debug-studio-canonical-fixture (src)
+    (list true (arm64-standalone-reader-unit (read src)
+        (debug-studio-canonical-fixture-imports))))
+
+(defn emit-debug-studio-canonical-native-probe (src)
+    (list true (text+
+        (arm64-standalone-reader-unit (read src)
+            (append (debug-studio-canonical-fixture-imports)
+                '((debug_studio_probe_env_open 0 "laxis_reader_worker_program_bare_open")
+                  (debug_studio_probe_env_close 1 "laxis_reader_worker_program_close")
+                  (debug_studio_probe_source 0 "laxis_debug_fixture_source")
+                  (debug_studio_probe_source_size 0 "laxis_debug_fixture_source_size")
+                  (debug_studio_probe_text 3 "laxis_arena_text")
+                  (debug_studio_probe_sleep 1 "usleep")
+                  (debug_studio_probe_expected 0 "laxis_debug_fixture_expected"))))
+        ".global main\n.set main,laxis_reader_debug_studio_fixture_probe_main\n")))

@@ -641,6 +641,141 @@ done:
 ASM
     exit
 fi
+if [[ ${1:-} == --verify-debug-studio-canonical-native ]]; then
+    (( $# == 6 )) || { echo 'Usage: --verify-debug-studio-canonical-native LAXIS_BOOTSTRAP STOCK_ARM64_CMAKE_BUILD NINJA LLVM_BIN QEMU_AARCH64' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    stock=$(realpath -- "$3")
+    ninja=$(realpath -- "$4")
+    llvm=$(realpath -- "$5")
+    qemu=$(realpath -- "$6")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cd "$work"
+    clang="$llvm/aarch64-linux-android26-clang"
+    bash "$root/build-standalone-aot-envelope-assembly.sh" --debug-compile-owner-data "$bootstrap" "$work/private-owner.S"
+    # Test-link aliases only; the stock runtime exports neither of these.
+    cat >> private-owner.S <<'ASM'
+.global laxis_fixture_encode_debug_source
+.hidden laxis_fixture_encode_debug_source
+.set laxis_fixture_encode_debug_source,laxis_reader_closed_library_owner_encode_debug_source
+.global laxis_fixture_envelope_same
+.hidden laxis_fixture_envelope_same
+.set laxis_fixture_envelope_same,laxis_reader_library_envelope_same
+ASM
+    bash "$root/build-native-callables-assembly.sh" --debug-studio-canonical-freeze "$bootstrap" "$work/freeze.S"
+    bash "$root/build-native-callables-assembly.sh" --debug-studio-canonical-native-probe "$bootstrap" "$work/probe.S"
+    for obj in private-owner freeze probe; do "$clang" -c "$obj.S" -o "$obj.o"; done
+    "$ninja" -C "$stock" -t commands lisp | tail -1 > stock-link.lxd
+    link_fixture() {
+        python3 - "$work" "$stock" "$1" "$2" <<'PY'
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+
+work, stock = map(Path, sys.argv[1:3])
+kind, variant = sys.argv[3:]
+words = shlex.split((work / "stock-link.lxd").read_text())
+if words[:2] != [":", "&&"] or words[-2:] != ["&&", ":"]:
+    raise SystemExit("Expected the configured Ninja CMake stock lisp link command")
+link = words[2:-2]
+i = link.index("CMakeFiles/lisp.dir/lisp-compiled-cli.S.o")
+if link[i+1:i+3] != ["CMakeFiles/lisp.dir/lisp-studio-apk-cli.S.o", "CMakeFiles/lisp.dir/lisp-studio-git-staged.S.o"]:
+    raise SystemExit("Expected the configured stock ARM64 production CLI objects")
+link[i:i+3] = [str(work / obj) for obj in ("private-owner.o", f"{kind}.o", "spans.o")]
+link[link.index("-o")+1] = str(work / f"{kind}-{variant}.lxc")
+subprocess.run(link, cwd=stock, check=True)
+PY
+    }
+    cat > span-emitter.S <<'ASM'
+.text
+.macro span sym, path
+.global \sym
+.hidden \sym
+\sym:
+    adrp x0,99f
+    add x0,x0,:lo12:99f
+    ret
+.global \sym\()_size
+.hidden \sym\()_size
+\sym\()_size:
+    mov x0,#98f-99f
+    ret
+.pushsection .rodata
+.balign 8
+99:
+    .incbin "\path"
+98:
+.balign 8
+.popsection
+.endm
+ASM
+    printf '%s' $'(defn mark ((n :i64)) :i64\n  n)' > source.lxs
+    printf '%s' $'(defn mark ((n :i64)) :i64\n  0)' > wrong-source.lxs
+    printf %s 'debug_entry.lxs' > name.lxd
+    printf %s 'wrong_entry.lxs' > wrong-name.lxd
+    for variant in exact wrong-name wrong-source; do
+        source_file=source.lxs name_file=name.lxd
+        if [[ $variant == wrong-source ]]; then source_file=wrong-source.lxs; fi
+        if [[ $variant == wrong-name ]]; then name_file=wrong-name.lxd; fi
+        {
+            cat span-emitter.S
+            printf 'span laxis_debug_fixture_name, %s\nspan laxis_debug_fixture_source, %s\n' "$name_file" "$source_file"
+        } > spans.S
+        "$clang" -c spans.S -o spans.o
+        link_fixture freeze "$variant"
+        timeout 20 "$qemu" "./freeze-$variant.lxc" > "canonical-$variant.lxd"
+        [[ $(head -c7 "canonical-$variant.lxd") == LAXLIB1 ]]
+        printf '%s: prebuilt %s LAXLIB1 bytes\n' "$variant" "$(wc -c < "canonical-$variant.lxd")"
+    done
+    timeout 20 "$qemu" ./freeze-exact.lxc > canonical-repeat.lxd
+    cmp canonical-exact.lxd canonical-repeat.lxd
+    if cmp -s canonical-exact.lxd canonical-wrong-name.lxd ||
+       cmp -s canonical-exact.lxd canonical-wrong-source.lxd; then
+        echo 'A deliberately mismatched fixture encoded as the exact reference' >&2
+        exit 1
+    fi
+
+    for variant in exact wrong-name wrong-source; do
+        case "$variant" in
+            exact) expected=1 ;;
+            wrong-name) expected=0 ;;
+            wrong-source) expected=2 ;;
+        esac
+        {
+            cat span-emitter.S
+            printf 'span laxis_debug_fixture_reference, canonical-%s.lxd\nspan laxis_debug_fixture_source, source.lxs\n' "$variant"
+            cat <<ASM
+.global laxis_debug_fixture_expected
+.hidden laxis_debug_fixture_expected
+laxis_debug_fixture_expected:
+    mov x0,#$expected
+    ret
+.global laxis_debug_fixture_verified_receipt
+.hidden laxis_debug_fixture_verified_receipt
+laxis_debug_fixture_verified_receipt:
+    ret
+ASM
+        } > spans.S
+        "$clang" -c spans.S -o spans.o
+        link_fixture probe "$variant"
+        if timeout 20 "$qemu" -strace "./probe-$variant.lxc" > "$variant.stdout" 2> "$variant.trace"; then
+            printf '%s: native replay exit 0\n' "$variant"
+        else
+            status=$?
+            printf '%s: native replay exit %s\n' "$variant" "$status" >&2
+            tail -25 "$variant.trace" >&2
+            exit "$status"
+        fi
+        if grep -Eq 'mmap\(.*PROT_EXEC|mprotect\(.*PROT_EXEC' "$variant.trace"; then
+            echo "Unexpected executable mapping in the $variant compile-only probe" >&2
+            exit 1
+        fi
+    done
+    echo 'PASS: offline frozen package transfers once; name/source mismatch, wrong generation, duplicate and post-Stop rejected; no executable mapping'
+    exit
+fi
 if [[ ${1:-} == --verify-debug-compile-owner-probe ]]; then
     (( $# == 3 )) || { echo 'Usage: --verify-debug-compile-owner-probe LINKED_PROBE QEMU_AARCH64' >&2; exit 2; }
     program=$(realpath -- "$2")

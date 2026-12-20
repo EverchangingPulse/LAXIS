@@ -1,0 +1,16 @@
+; Offline trusted fixture generator. Run in a separate process, before
+; linking the replay; neither Studio nor its worker calls this entry.
+(defn debug_studio_freeze_main () :i64
+    (let ((out (static_word_buffer 512)) (wire (static_word_buffer 3)))
+        (let ((destination (word_buffer_set wire 0 3 out))
+              (capacity (word_buffer_set wire 1 3 4096)))
+            (if (if (= destination 0) (= capacity 0) 0)
+                (if (= (debug_studio_freeze_encode (debug_studio_freeze_name)
+                           (debug_studio_freeze_name_size) (debug_studio_freeze_source)
+                           (debug_studio_freeze_source_size) wire) 0)
+                    (let ((length (word_buffer_get wire 2 3)))
+                        (if (< 24 length)
+                            (if (= (debug_studio_freeze_write 1 out length) length) 0 3)
+                            2))
+                    1)
+                4))))

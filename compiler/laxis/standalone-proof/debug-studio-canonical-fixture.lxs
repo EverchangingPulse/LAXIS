@@ -1,0 +1,51 @@
+; Replay-only sink. The linker provides one frozen, independently
+; built LAXLIB1 reference from read-only storage. No path, library
+; name, canonical pointer, output pointer, or guest data is accepted
+; by the boxed direct target. Its result is a receipt, not a handle
+; that can expose or run the copied bytes.
+(defn debug_studio_fixture_copy ((generation :i64) (ticket :i64)) :i64
+    (let ((canonical (debug_studio_fixture_reference))
+          (length (debug_studio_fixture_reference_size)))
+        (if (if (< 24 length) (< length 4097) 0)
+            (let ((out (debug_studio_fixture_map 0 4096 3 34 -1 0)))
+                (if (< 0 out)
+                    (let ((scratch (debug_studio_fixture_map 0 4096 3 34 -1 0)))
+                        (if (< 0 scratch)
+                            (let ((copied (debug_studio_fixture_copy_verified generation ticket
+                                              out 4096 canonical length scratch)))
+                                (let ((matches (if (= copied length)
+                                                   (debug_studio_fixture_same out canonical length 0) 0))
+                                      (clear_scratch (debug_studio_fixture_unmap scratch 4096))
+                                      (clear_output (debug_studio_fixture_unmap out 4096)))
+                                    (if (if (= clear_scratch 0) (= clear_output 0) 0)
+                                        (if (= copied length) (if (= matches 1) (debug_studio_fixture_verified_receipt copied) -53) copied)
+                                        -53)))
+                            (let ((clear_output (debug_studio_fixture_unmap out 4096))) -53)))
+                    -53))
+            -52)))
+
+; Same pre-action result reservation as the admission and polling ABI.
+; The proof operation is direct and private, never a guest binding.
+(defn debug_studio_fixture_boxed_copy ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= count 3) (word_buffer_valid args 3) 0)
+        (if (word_buffer_valid env 1)
+            (let ((arena (debug_box_env_arena env)))
+                (let ((words (debug_box_arena_words arena)))
+                    (if (< 0 words)
+                        (let ((generation (debug_box_id arena (word_buffer_get args 0 3)))
+                              (ticket (debug_box_id arena (word_buffer_get args 1 3)))
+                              (size (debug_box_id arena (word_buffer_get args 2 3))))
+                            (if (if (< 0 generation) (if (< 0 ticket)
+                                       (= size (debug_studio_fixture_reference_size)) 0) 0)
+                                (let ((box (debug_box_new_i64 env 0)))
+                                    (if (if (if (< 0 box) (< box 65536) 0)
+                                            (if (< (+ (* box 4) 1) words)
+                                                (= (debug_box_kind arena box) 3) 0) 0)
+                                        (let ((status (debug_studio_fixture_copy generation ticket)))
+                                            (if (= (word_buffer_set arena (+ (* box 4) 1) words status) 0)
+                                                box -53))
+                                        -53))
+                                -52))
+                        -52)))
+            -52)
+        -51))

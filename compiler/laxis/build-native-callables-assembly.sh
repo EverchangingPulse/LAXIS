@@ -14,8 +14,12 @@ case ${1:-} in
     --debug-compile-boxed-bridge-data) profile=debug-compile-boxed-bridge-data; shift ;;
     --debug-compile-boxed-bridge-probe) profile=debug-compile-boxed-bridge-probe; shift ;;
     --debug-compile-boxed-poll-probe) profile=debug-compile-boxed-poll-probe; shift ;;
+    --debug-studio-canonical-freeze) profile=debug-studio-canonical-freeze; shift ;;
+    --debug-studio-canonical-fixture) profile=debug-studio-canonical-fixture; shift ;;
+    --debug-studio-canonical-native-probe) profile=debug-studio-canonical-native-probe; shift ;;
+
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--project-named-currentness-probe|--sparse-backing|--sparse-fixture|--retained-worker-fixture|--studio-reserve|--studio-sparse-boxes|--studio-random|--studio-random-unit|--debug-compile-boxed-bridge-data|--debug-compile-boxed-bridge-probe|--debug-compile-boxed-poll-probe] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--project-named-currentness-probe|--sparse-backing|--sparse-fixture|--retained-worker-fixture|--studio-reserve|--studio-sparse-boxes|--studio-random|--studio-random-unit|--debug-compile-boxed-bridge-data|--debug-compile-boxed-bridge-probe|--debug-compile-boxed-poll-probe|--debug-studio-canonical-freeze|--debug-studio-canonical-fixture|--debug-studio-canonical-native-probe] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -50,6 +54,37 @@ if [[ $profile == project-named-currentness ]]; then
 )" > probe.S
     test -s probe.S
     cat probe.S > "$out"
+    exit 0
+fi
+
+if [[ $profile == debug-studio-canonical-freeze || $profile == debug-studio-canonical-fixture ||
+      $profile == debug-studio-canonical-native-probe ]]; then
+    {
+        standalone_reader_sources
+        cat -- "$managed/arm64-debug-compile-boxed-bridge-emitter.lxs"
+        cat -- "$root/standalone-proof/debug-studio-canonical-emitter.lxs"
+    } > compiler.lxs
+    if [[ $profile == debug-studio-canonical-freeze ]]; then
+        sources=("$root/standalone-proof/debug-studio-canonical-freeze.lxs")
+        entry=emit-debug-studio-canonical-freeze
+    else
+        sources=("$root/android-runtime/native_debug_compile_boxed_bridge.lxs"
+                 "$root/standalone-proof/debug-studio-canonical-fixture.lxs")
+        entry=emit-debug-studio-canonical-fixture
+        if [[ $profile == debug-studio-canonical-native-probe ]]; then
+            sources+=("$root/standalone-proof/debug-studio-canonical-native-probe.lxs")
+            entry=emit-debug-studio-canonical-native-probe
+        fi
+    fi
+    "$bootstrap" call-task "$work/compiler.lxs" "$entry" "($(cat "${sources[@]}")
+)" > generated.S
+    test -s generated.S
+    if [[ $profile == debug-studio-canonical-freeze ]]; then
+        cp generated.S "$out"
+    else
+        sed -E '/^\.global laxis_reader_debug_(compile_boxed_(open|submit|stop|close|poll)|studio_fixture_boxed_copy)$/ {p;s/^\.global /.hidden /;b;};
+            s/^\.global (laxis_reader_)/.hidden \1/' generated.S > "$out"
+    fi
     exit 0
 fi
 
