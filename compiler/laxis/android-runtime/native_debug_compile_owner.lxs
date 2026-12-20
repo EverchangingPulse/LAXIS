@@ -15,9 +15,12 @@
 (defn debug_compile_owner_reaper ((owner :i64)) :i64
     (let ((ticket (word_buffer_get owner 2 5)))
         (let ((joined
-               (if (= (word_buffer_get owner 4 5) 1)
-                   (debug_worker_join_stopped (+ owner 64) (debug_compile_worker_at owner) ticket)
-                   (debug_worker_reap (+ owner 64) (debug_compile_worker_at owner) ticket))))
+               (let ((mode (word_buffer_get owner 4 5)))
+                   (if (= mode 2)
+                       (debug_proof_join (+ owner 64) (debug_compile_worker_at owner) ticket)
+                       (if (= mode 1)
+                           (debug_worker_join_stopped (+ owner 64) (debug_compile_worker_at owner) ticket)
+                           (debug_worker_reap (+ owner 64) (debug_compile_worker_at owner) ticket))))))
             ; No owner memory may be touched after this terminal store.
             (debug_owner_store owner (if (= joined 0) 3 4)))))
 
@@ -69,6 +72,21 @@
                 (let ((released (debug_owner_unlock registry))) reply))
             -50)))
 
+; Recover only from authenticated provenance. A definitively absent
+; pthread may retire the entire private mapping, including its accounting.
+; A definitively started pthread goes to the exact background join. Both
+; invalidate the public generation immediately without exposing output.
+(defn debug_compile_retire_admission ((owner :i64)) :i64
+    (let ((proof (debug_proof_outcome (+ owner 64) (debug_compile_worker_at owner))))
+        (if (= proof 0)
+            (debug_owner_store owner 4)
+            (let ((closed (word_buffer_set owner 1 5 1)))
+                (if (= proof -1)
+                    (debug_owner_store owner 3)
+                    (let ((ticket (word_buffer_set owner 2 5 proof))
+                          (mode (word_buffer_set owner 4 5 2)))
+                        (debug_compile_queue_reaper owner)))))))
+
 ; Capture a trusted host arena text handle before launch. The worker
 ; receives only its own copy, not the arena or the borrowed text address.
 (defn debug_compile_submit_locked ((owner :i64) (arena :i64) (text :i64)) :i64
@@ -78,13 +96,16 @@
                 (let ((data (library_debug_text_address arena text)))
                     (if (< 0 data)
                         (if (library_envelope_disjoint owner (debug_compile_mapping_bytes) data size)
-                            (let ((ticket (debug_worker_launch (+ owner 64) (debug_compile_worker_at owner) data size)))
+                            (let ((cleared (debug_proof_mark (+ (debug_compile_worker_at owner) 32) 0)))
+                                (let ((ticket (if (= cleared 0)
+                                    (debug_worker_launch (+ owner 64) (debug_compile_worker_at owner) data size)
+                                    -53)))
                                 (if (< 0 ticket)
                                     (let ((saved (word_buffer_set owner 2 5 ticket))
                                           (started (debug_owner_store owner 1))) ticket)
                                     (if (if (= ticket -53) (= (debug_worker_load (debug_compile_worker_at owner)) 7) 0)
-                                        (let ((quarantine (debug_owner_store owner 4))) ticket)
-                                        ticket)))
+                                        (let ((retired (debug_compile_retire_admission owner))) ticket)
+                                        ticket))))
                             -52)
                         -52))
                 -52))

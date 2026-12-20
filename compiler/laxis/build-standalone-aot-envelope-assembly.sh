@@ -289,6 +289,7 @@ elif [[ $profile == debug-compile-owner-data || $profile == debug-compile-owner-
     entry=emit-debug-compile-owner
     if [[ $profile == debug-compile-owner-probe ]]; then entry=emit-debug-compile-owner-probe; fi
     "$bootstrap" call-task "$work/compiler.lxs" "$entry" "($(cat "$work/debug-owner-worker.lxs")
+)" "($(cat "$root/android-runtime/native_debug_compile_transport.lxs")
 )" "($(cat "$source")
 )" > generated.S
 elif [[ $profile == debug-compile-worker-data || $profile == debug-compile-worker-probe ]]; then

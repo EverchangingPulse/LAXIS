@@ -2,6 +2,85 @@
 ; before join to deterministically exercise generation invalidation.
 (defn debug_owner_probe_gate () :i64 (static_word_buffer 3))
 
+; mode, terminal mismatch variant, diagnostic join count, reuse refusal.
+(defn debug_owner_probe_admission () :i64 (static_word_buffer 4))
+
+(defn debug_owner_probe_join ((state :i64) (transport :i64)) :i64
+    (let ((probe (debug_owner_probe_admission)))
+        (let ((mode (word_buffer_get probe 0 4)))
+            (if (if (= mode 1) 1 (= mode 4))
+                (let ((count (+ 1 (word_buffer_get probe 2 4)))
+                      (ticket (word_buffer_get transport 0 4)))
+                    (let ((updated (word_buffer_set probe 2 4 count)))
+                        (if (if (= mode 1) (= count 1) 0)
+                            (let ((joined (debug_owner_probe_transport_join state transport)))
+                                (let ((duplicate (debug_proof_join state (- transport 32) ticket)))
+                                    (let ((saved (word_buffer_set probe 3 4 duplicate))) joined)))
+                            -53)))
+                (debug_owner_probe_transport_join state transport)))))
+
+; The unmodified production path calls pthread_create. The refusal probe
+; exercises the production classification after an explicit platform no.
+(defn debug_owner_probe_create ((thread :i64) (attrs :i64) (entry :i64) (arg :i64)) :i64
+    (if (= (word_buffer_get (debug_owner_probe_admission) 0 4) 2)
+        11
+        (debug_owner_probe_pthread_create thread attrs entry arg)))
+
+(defn debug_owner_probe_wait_before_ambiguity ((job :i64)) :i64
+    (if (= (debug_worker_load job) 1)
+        (let ((yielded (debug_owner_probe_yield))) (debug_owner_probe_wait_before_ambiguity job))
+        -53))
+
+; Only the proof injects a common -53 after known opposite outcomes, or
+; before any outcome is available. The first is a real successful create.
+(defn debug_owner_probe_launch ((state :i64) (transport :i64) (entry :i64) (job :i64)) :i64
+    (let ((mode (word_buffer_get (debug_owner_probe_admission) 0 4)))
+        (if (= mode 3) -53
+            (let ((result (debug_owner_probe_transport_launch state transport entry job)))
+                (if (if (= mode 1) (< 0 result) 0)
+                    (let ((held (debug_owner_probe_wait_before_ambiguity job))
+                          (handle (word_buffer_get (+ job 96) 4 5)))
+                        (let ((damaged (word_buffer_set (+ job 96) 4 5 0)))
+                            (let ((declined (debug_proof_outcome state job)))
+                                (let ((restored (word_buffer_set (+ job 96) 4 5 handle)))
+                                    (if (if (= declined 0) (= (debug_proof_outcome state job) result) 0)
+                                        held -52)))))
+                    (if (if (= mode 4) (< 0 result) 0)
+                        (let ((held (debug_owner_probe_wait_before_ambiguity job)))
+                            (let ((damaged (word_buffer_set (+ job 96) 4 5
+                                                   (+ (word_buffer_get (+ job 96) 4 5) 1))))
+                                held))
+                        (if (if (= mode 2) (= result -54) 0) -53 result)))))))
+
+(defn debug_owner_probe_ambiguity ((generation :i64) (arena :i64) (input :i64) (mode :i64)) :i64
+    (let ((probe (debug_owner_probe_admission)))
+      (let ((actual (if (if (= mode 3) (= (word_buffer_get probe 1 4) 1) 0) 4 mode)))
+       (let ((expected (word_buffer_set probe 0 4 actual))
+             (count (word_buffer_set probe 2 4 0)))
+        (if (= (debug_compile_owner_submit generation arena input) -53)
+            (if (< 2 actual)
+                (if (= (debug_compile_owner_open) -50)
+                    (if (= (debug_compile_owner_submit generation arena input) -50)
+                        (if (= (debug_compile_owner_close generation) 0)
+                            (if (= (debug_compile_owner_open) -50)
+                                (if (= (word_buffer_get probe 2 4) 0) 0 49)
+                                47)
+                            46)
+                        45)
+                    44)
+                (if (= (debug_compile_owner_close generation) -50)
+                    (let ((fresh (debug_owner_probe_reopen)))
+                        (if (< generation fresh)
+                            (if (if (= mode 1)
+                                    (if (= (word_buffer_get probe 2 4) 1)
+                                        (= (word_buffer_get probe 3 4) -50) 0) 1)
+                                (debug_owner_probe_ambiguity fresh arena input (+ mode 1))
+                                48)
+                            43))
+                    42))
+            41)))))
+
+
 (defn debug_owner_probe_held_entry ((owner :i64)) :i64
     (let ((gate (debug_owner_probe_gate)))
         (let ((reached (debug_owner_store (+ gate 8) 1)))
@@ -70,7 +149,7 @@
                                         (let ((fresh (debug_owner_probe_reopen)))
                                             (if (< generation fresh)
                                                 (if (= (debug_compile_owner_submit generation arena input) -50)
-                                                    (if (= (debug_compile_owner_close fresh) 0) 0 35)
+                                                    (debug_owner_probe_ambiguity fresh arena input 1)
                                                     34)
                                                 33)))
                                     32)
@@ -114,8 +193,9 @@
                                         21) 20) 19) 18) 17)
                     16)))))
 
-(defn debug_owner_probe_main () :i64
-    (let ((fd (debug_owner_probe_open (debug_owner_probe_string 0) 0))
+(defn debug_owner_probe_main ((argc :i64)) :i64
+    (let ((variant (word_buffer_set (debug_owner_probe_admission) 1 4 (< 1 argc)))
+          (fd (debug_owner_probe_open (debug_owner_probe_string 0) 0))
           (arena (static_word_buffer 512)) (source (debug_owner_probe_source)))
         (if (< fd 0) 1
             (if (= (debug_owner_probe_arena_init arena 4096 16 2048) 0)

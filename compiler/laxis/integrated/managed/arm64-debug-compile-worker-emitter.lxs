@@ -65,6 +65,27 @@
 .popsection
 ")))
 
+(defn debug-compile-proof-worker-imports (launch join)
+    (append (filter (fn (binding)
+                    (not (if (eq? (car binding) 'debug_worker_platform_launch) true
+                             (eq? (car binding) 'debug_worker_platform_join))))
+                (debug-compile-worker-imports))
+        (list (list 'debug_worker_platform_launch 4 launch)
+              (list 'debug_worker_platform_join 2 join))))
+
+(defn debug-compile-transport-imports (create join)
+    (append '((native_buffer_capability 0 "")
+          (library_envelope_disjoint 4 "laxis_reader_library_envelope_disjoint")
+          (debug_proof_state_ok 1 "laxis_reader_worker_state_ok")
+          (debug_proof_admit 1 "laxis_reader_worker_state_admit")
+          (debug_proof_abort 2 "laxis_reader_worker_state_abort_launch")
+          (debug_proof_reset 1 "laxis_reader_worker_transport_reset_job")
+          (debug_proof_ticket_active 2 "laxis_reader_worker_state_ticket_active")
+          (debug_worker_load 1 "laxis_worker_cleanup_phase_load")
+          (debug_worker_cas 3 ".Ldebug_compile_worker_cas"))
+        (list (list 'debug_proof_pthread_create 4 create)
+              (list 'debug_worker_platform_join 2 join))))
+
 (defn debug-compile-owner-imports ()
     '((native_buffer_capability 0 "")
           (library_owner_map 6 "mmap") (library_owner_unmap 2 "munmap") (library_owner_copy 3 "memcpy")
@@ -78,6 +99,9 @@
           (debug_worker_stop 2 "laxis_reader_debug_worker_stop")
           (debug_worker_poll 2 "laxis_reader_debug_worker_poll")
           (debug_worker_release 2 "laxis_reader_debug_worker_release")
+          (debug_proof_join 3 "laxis_reader_debug_proof_join")
+          (debug_proof_mark 2 "laxis_reader_debug_proof_mark")
+          (debug_proof_outcome 2 "laxis_reader_debug_proof_outcome")
           (debug_owner_store 2 "laxis_worker_cleanup_phase_store")
           (debug_owner_claim 1 "laxis_worker_reservation_claim")
           (debug_owner_unlock 1 "laxis_worker_reservation_unlock")
@@ -86,9 +110,10 @@
           (debug_owner_state_init 1 "laxis_reader_worker_state_init")
           (debug_owner_state_configure 3 "laxis_reader_worker_state_configure")))
 
-(defn debug-compile-owner-assembly (worker src imports)
+(defn debug-compile-owner-assembly (worker transport src launch create join imports)
     (text+
-        (debug-compile-worker-assembly worker (debug-compile-worker-imports))
+        (debug-compile-worker-assembly worker (debug-compile-proof-worker-imports launch join))
+        (arm64-standalone-reader-unit (read transport) (debug-compile-transport-imports create join))
         (arm64-standalone-reader-unit (read src) imports)
         ".text\n"
         (arm64-worker-pump-detached-spawn-abi)
@@ -100,16 +125,23 @@
     ret
 "))
 
-(defn emit-debug-compile-owner (worker src)
-    (list true (debug-compile-owner-assembly worker src (debug-compile-owner-imports))))
+(defn emit-debug-compile-owner (worker transport src)
+    (list true (debug-compile-owner-assembly worker transport src
+        "laxis_reader_debug_proof_transport_launch" "pthread_create"
+        "laxis_reader_worker_transport_join_retry" (debug-compile-owner-imports))))
 
-(defn emit-debug-compile-owner-probe (worker src)
+(defn emit-debug-compile-owner-probe (worker transport src)
     (list true (text+
-        (debug-compile-owner-assembly worker src
+        (debug-compile-owner-assembly worker transport src
+            "laxis_reader_debug_owner_probe_launch" "laxis_reader_debug_owner_probe_create"
+            "laxis_reader_debug_owner_probe_join"
             (append
                 (filter (fn (binding) (not (eq? (car binding) 'debug_owner_spawn)))
                     (debug-compile-owner-imports))
-                '((debug_owner_spawn 2 "laxis_reader_debug_owner_probe_spawn")
+                '((debug_owner_probe_transport_join 2 "laxis_reader_worker_transport_join_retry")
+                  (debug_owner_probe_transport_launch 4 "laxis_reader_debug_proof_transport_launch")
+                  (debug_owner_probe_pthread_create 4 "pthread_create")
+                  (debug_owner_spawn 2 "laxis_reader_debug_owner_probe_spawn")
                   (debug_owner_probe_spawn_actual 2 "laxis_worker_pump_spawn")
                   (debug_owner_probe_entry_address 0 ".Ldebug_compile_owner_probe_entry_address")
                   (debug_owner_probe_string 1 ".Ldebug_compile_owner_probe_string")

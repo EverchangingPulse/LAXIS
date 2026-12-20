@@ -1,0 +1,100 @@
+; Private single-owner admission. General worker transport ABI and callers
+; are unchanged. The five-word receipt is embedded at job +96, so it cannot
+; be substituted by a guest or another job. States: 0 unsealed, 1 compiler
+; creation has not begun, 2 creation outcome not yet sealed, 3 confirmed
+; no pthread, 4 confirmed joinable pthread.
+(defn debug_proof_receipt ((transport :i64)) :i64 (+ transport 64))
+
+(defn debug_proof_stage ((state :i64) (transport :i64) (lease :i64)) :i64
+    (let ((receipt (debug_proof_receipt transport)))
+        (let ((a (word_buffer_set receipt 1 5 state))
+              (b (word_buffer_set receipt 2 5 transport))
+              (c (word_buffer_set receipt 3 5 lease))
+              (h (word_buffer_set receipt 4 5 0)))
+            (if (if (= a 0) (if (= b 0) (if (= c 0) (= h 0) 0) 0) 0)
+                (word_buffer_set receipt 0 5 1)
+                -53))))
+
+(defn debug_proof_mark ((transport :i64) (phase :i64)) :i64
+    (word_buffer_set (debug_proof_receipt transport) 0 5 phase))
+
+(defn debug_proof_seal_created ((transport :i64) (lease :i64)) :i64
+    (let ((handle (word_buffer_get transport 1 4)))
+        (if (if (= handle 0) 0
+                (= (word_buffer_set (debug_proof_receipt transport) 4 5 handle) 0))
+            (if (= (debug_proof_mark transport 4) 0) lease -53)
+            -53)))
+
+; Prepare exact owner and admitted lease before native creation; creation
+; itself fills the authoritative pthread_t output slot. Only its explicit
+; success seals a live receipt and only explicit refusal seals no-thread.
+(defn debug_proof_spawn ((state :i64) (transport :i64) (entry :i64)
+                         (argument :i64) (lease :i64)) :i64
+    (let ((owner (word_buffer_set transport 2 4 state))
+          (result (word_buffer_set transport 3 4 0))
+          (ticket (word_buffer_set transport 0 4 lease))
+          (number (word_buffer_set (debug_proof_receipt transport) 3 5 lease)))
+        (if (if (= owner 0) (if (= result 0) (if (= ticket 0) (= number 0) 0) 0) 0)
+            (if (= (debug_proof_mark transport 2) 0)
+                (let ((status (debug_proof_pthread_create (+ transport 8) 0 entry argument)))
+                    (if (= status 0)
+                        (debug_proof_seal_created transport lease)
+                        (let ((sealed (debug_proof_mark transport 3))
+                              (aborted (debug_proof_abort state lease))
+                              (cleared (debug_proof_reset transport)))
+                            (if (if (= sealed 0) (if (= aborted 0) (= cleared 0) 0) 0)
+                                -54 -53))))
+                -53)
+            -53)))
+
+(defn debug_proof_transport_launch ((state :i64) (transport :i64)
+                                    (entry :i64) (argument :i64)) :i64
+    (if (if (debug_proof_state_ok state)
+            (if (word_buffer_valid transport 13)
+                (if (= transport (+ argument 32))
+                    (if (< 0 entry)
+                        (if (library_envelope_disjoint state 320 transport 104)
+                            (= (word_buffer_get transport 0 4) 0) 0)
+                        0) 0) 0) 0)
+        (if (= (debug_proof_stage state transport 0) 0)
+            (let ((lease (debug_proof_admit state)))
+                (if (< 0 lease)
+                    (debug_proof_spawn state transport entry argument lease)
+                    lease))
+            -53)
+        -52))
+
+; Never started is distinct from a missing/unsealed outcome. For a live
+; outcome require exact receipt binding and live general ledger admission;
+; do not infer joinability from a raw pointer or nonzero pthread_t.
+(defn debug_proof_outcome ((state :i64) (job :i64)) :i64
+    (if (if (word_buffer_valid job 17) (word_buffer_valid state 40) 0)
+        (let ((transport (+ job 32)) (receipt (+ job 96)))
+            (if (if (= (word_buffer_get receipt 1 5) state)
+                    (= (word_buffer_get receipt 2 5) transport) 0)
+                (let ((kind (word_buffer_get receipt 0 5)))
+                    (if (if (= kind 1) 1 (= kind 3)) -1
+                        (if (= kind 4)
+                            (let ((lease (word_buffer_get receipt 3 5))
+                                  (handle (word_buffer_get receipt 4 5)))
+                                (if (if (if (< 0 lease) (= (= handle 0) 0) 0)
+                                        (if (if (= lease (word_buffer_get transport 0 4))
+                                                (= handle (word_buffer_get transport 1 4)) 0)
+                                            (if (= state (word_buffer_get transport 2 4))
+                                                (debug_proof_ticket_active state lease) 0) 0) 0)
+                                    lease 0))
+                            0)))
+                0))
+        0))
+
+; Background only. Once a sealed -53 created outcome is detected, phase
+; seven remains invisible to poll/release. Recheck the exact receipt
+; before existing join; phase zero is permitted only after proven join.
+(defn debug_proof_join ((state :i64) (job :i64) (ticket :i64)) :i64
+    (if (if (< 0 ticket) (if (= (debug_worker_load job) 7)
+            (= ticket (debug_proof_outcome state job)) 0) 0)
+        (let ((joined (debug_worker_platform_join state (+ job 32))))
+            (if (= joined ticket)
+                (if (= (debug_worker_cas job 7 0) 1) 0 -53)
+                (if (< joined 0) joined -53)))
+        -50))

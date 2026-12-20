@@ -647,8 +647,12 @@ if [[ ${1:-} == --verify-debug-compile-owner-probe ]]; then
     qemu=$(realpath -- "$3")
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
-    (cd "$work"; timeout 30 "$qemu" "$program")
+    mkdir "$work/unsealed" "$work/corrupt"
+    (cd "$work/unsealed"; timeout 30 "$qemu" "$program")
+    (cd "$work/corrupt"; timeout 30 "$qemu" "$program" corrupt)
+    echo 'PASS: corrupt pthread receipt quarantined without a join; duplicate sealed receipt was rejected'
     echo 'PASS: compile-only owner copies bytes and retires failure; stale generation and reuse refused while reaper was held; Studio Debug interpreted 42'
+    echo 'PASS: sealed started and never-started admissions recover separately; missing provenance remains quarantined'
     exit
 fi
 if [[ ${1:-} == --verify-debug-compile-worker-probe ]]; then
