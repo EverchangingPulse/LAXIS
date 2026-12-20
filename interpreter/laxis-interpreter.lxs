@@ -3063,6 +3063,38 @@
                 false)
             false)))
 
+; The first typed native subset cannot consult globals, call a callee, or
+; perform effects. Fetch the arguments already bound by ordinary evaluation.
+(defn %li-debug-native-i64? (value)
+    (if (integer? value) (not (bigint? value)) false))
+
+(defn %li-debug-native-leaf-request (session origin sites)
+    (let ((key (%li-debug-native-source session origin sites)))
+        (if (null? key) nil
+            (let ((procedure (car key)) (frame (car (raw-slot session 'pending-call))))
+                (let ((body (raw-slot procedure 'body))
+                      (parameters (raw-slot procedure 'parameters)))
+                    (if (if (eq? (raw-slot procedure 'result) ':i64)
+                            (if (cons? body) (null? (cdr body)) false) false)
+                        (let ((form (car body)))
+                            (if (if (%li-debug-native-i64? form) true (symbol? form))
+                                (let ((values nil) (valid true) (count 0)
+                                      (local (%li-debug-native-i64? form)))
+                                    (loop (if valid (cons? parameters) false)
+                                        (let ((parameter (car parameters)))
+                                            (if (if (< count 8) (eq? (cdr parameter) ':i64) false)
+                                                (let ((value (%li-frame-access frame 'probe (car parameter) nil)))
+                                                    (if (%li-debug-native-i64? value)
+                                                        (do (if (eq? form (car parameter)) (set local true) unit)
+                                                            (set values (cons value values))
+                                                            (set count (+ count 1)))
+                                                        (set valid false)))
+                                                (set valid false)))
+                                        (set parameters (cdr parameters)))
+                                    (if (if valid local false) (list key (reverse values)) nil))
+                                nil))
+                        nil))))))
+
 ; Private retained-owner handoff. A miss leaves the pending call intact.
 ; Once the admitted owner is invoked, errors unwind the call; they never
 ; mean "try the same call in the interpreter".
