@@ -28,6 +28,7 @@ compiled_cli_emitter=emit
 if [[ ${1:-} == --compiled-cli-joint-run ]]; then profile=compiled-cli; compiled_cli_emitter=emit-joint-closed-task; shift; fi
 if [[ ${1:-} == --closed-library-verify ]]; then profile=closed-library-verify; shift; fi
 if [[ ${1:-} == --closed-library-activation ]]; then profile=closed-library-activation; shift; fi
+if [[ ${1:-} == --closed-library-worker-data ]]; then profile=closed-library-worker-data; shift; fi
 if [[ ${1:-} == --closed-library-package-data ]]; then profile=closed-library-package-data; shift; fi
 if [[ ${1:-} == --closed-library-owner ]]; then profile=closed-library-owner; shift; fi
 if [[ ${1:-} == --studio-apk-cli ]]; then profile=studio-apk-cli; shift; fi
@@ -54,7 +55,7 @@ if [[ ${1:-} == --git-staged-reply-proof ]]; then profile=git-staged-reply-proof
 if [[ ${1:-} == --git-staged-cli-owner ]]; then profile=git-staged-cli-owner; shift; fi
 if [[ ${1:-} == --git-staged-reply-decoder-proof ]]; then profile=git-staged-reply-decoder-proof; shift; fi
 if [[ ${1:-} == --git-staged-scope-proof ]]; then profile=git-staged-scope-proof; shift; fi
-if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--boxed-isolated-candidate-stage|--compiled-cli|--compiled-cli-joint-run|--closed-library-package-data|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--standalone-app-session-jni|--standalone-app-session-jni-test|--closed-library-owner|--studio-jni|--studio-preview-jni|--studio-apk-asset-capture|--studio-sdk-asset-owner|--studio-git-local-refs|--git-index-v2-proof|--git-loose-object-proof|--git-staged-proof|--git-pack-index-proof|--git-packed-object-proof|--git-delta-proof|--git-pack-catalogue-proof|--git-pack-lookup-proof|--git-stage-object-proof|--git-staged-v2-proof|--git-object-format-proof|--git-staged-reply-proof|--git-staged-cli-owner|--git-staged-reply-decoder-proof|--git-staged-scope-proof] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--boxed-isolated-candidate-stage|--compiled-cli|--compiled-cli-joint-run|--closed-library-package-data|--closed-library-worker-data|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--standalone-app-session-jni|--standalone-app-session-jni-test|--closed-library-owner|--studio-jni|--studio-preview-jni|--studio-apk-asset-capture|--studio-sdk-asset-owner|--studio-git-local-refs|--git-index-v2-proof|--git-loose-object-proof|--git-staged-proof|--git-pack-index-proof|--git-packed-object-proof|--git-delta-proof|--git-pack-catalogue-proof|--git-pack-lookup-proof|--git-stage-object-proof|--git-staged-v2-proof|--git-object-format-proof|--git-staged-reply-proof|--git-staged-cli-owner|--git-staged-reply-decoder-proof|--git-staged-scope-proof] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 if [[ ${1:-} == --git-loose-object-proof ]]; then profile=git-loose-object-proof; shift; fi
 if [[ ${1:-} == --git-index-v2-proof ]]; then profile=git-index-v2-proof; shift; fi
 if [[ ${1:-} == --git-loose-object-proof ]]; then profile=git-loose-object-proof; shift; fi
@@ -88,6 +89,8 @@ cd "$work"
         cat -- "$managed/arm64-standalone-app-jni-emitter.lxs" "$managed/arm64-studio-jni-emitter.lxs"
     elif [[ $profile == studio-apk-cli ]]; then
         cat -- "$managed/arm64-studio-apk-loopback-emitter.lxs"
+    elif [[ $profile == closed-library-worker-data ]]; then
+        cat -- "$managed/arm64-closed-library-worker-emitter.lxs"
     elif [[ $profile == closed-library-package-data ]]; then
         cat -- "$managed"/arm64-{closed-library-owner,closed-library-lowering,closed-library-package}-emitter.lxs
     elif [[ $profile == closed-library-owner ]]; then
@@ -249,6 +252,10 @@ if [[ $profile == boxed-isolated-candidate-stage || $profile == boxed-isolated-c
     "$bootstrap" call-task "$work/compiler.lxs" "$stage_entry" \
         "$root/android-runtime/native_boxed_restart_imports.lxs" \
         "$root/android-runtime/native_boxed_restart_image.lxs" > generated.S
+elif [[ $profile == closed-library-worker-data ]]; then
+    "$bootstrap" call-task "$work/compiler.lxs" emit-library-worker \
+        "$(printf '(%s\n)' "$(cat "$root/android-runtime/native_closed_library_worker.lxs")")" \
+        "$(printf '(%s\n)' "$(cat "$root/android-runtime/native_closed_library_activation.lxs")")" > generated.S
 elif [[ $profile == closed-library-package-data ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-package-data "($(cat "$source")
 )" > generated.S
@@ -404,11 +411,10 @@ if [[ $profile == compiled-cli ]]; then
     sed -E '/^\.global laxis_reader_studio_native_library_cli$/p;
         s/^\.global (laxis_reader_(library_|closed_library_|studio_native_library_cli))/\.hidden \1/' \
         library-argv.S >> generated.S
-    "$bootstrap" call-task "$work/compiler.lxs" emit-library-worker "$(printf '(%s\n)' "$(cat \
-        "$root"/android-runtime/{native_closed_library_worker,studio-compiled-cli-library-run}.lxs)")" \
-        "$(printf '(%s\n)' "$(cat "$root/android-runtime/native_closed_library_activation.lxs")")" > library-worker.S
+    "$bootstrap" call-task "$work/compiler.lxs" emit-library-worker-cli \
+        "$(printf '(%s\n)' "$(cat "$root/android-runtime/studio-compiled-cli-library-run.lxs")")" > library-run-cli.S
     sed -E 's/^\.global (laxis_reader_(library_|closed_library_|studio_native_library_run_cli))/\.hidden \1/' \
-        library-worker.S >> generated.S
+        library-run-cli.S >> generated.S
 fi
 if [[ $profile == compiled-cli ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-studio-git-local-refs-cli "$(printf '(%s\n)' "$(cat "$root"/android-runtime/studio-git-ref-{descriptor,model,files}.lxs)")" > git-local.S
@@ -421,6 +427,9 @@ elif [[ $profile == closed-library-activation || $profile == closed-library-owne
     sed -E '/^\.global laxis_reader_closed_library_owner_(activate|plan_snapshot_set)$/p;
         s/^\.global (laxis_reader_(library_|closed_library_))/\.hidden \1/;
         $ {/^[[:space:]]*$/d;}' generated.S > "$out"
+elif [[ $profile == closed-library-worker-data ]]; then
+    sed -E '/^\.global laxis_reader_(closed_library_run_in_worker|library_activation_checked_name)$/p;
+        s/^\.global (laxis_reader_)/.hidden \1/' generated.S > "$out"
 elif [[ $profile == closed-library-package-data ]]; then
     # Export only the private Debug entry and the existing CLI owner's calls.
     sed -E '/^\.global laxis_reader_(closed_library_owner_encode_(debug_text|snapshot_set)|closed_library_envelope_verify|library_envelope_(name_chars|basename|le32|same|disjoint)|library_package_(bytes|request_ok|map_size|compile))$/p;

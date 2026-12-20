@@ -53,8 +53,11 @@
         "    mov x16,x0\n    mov x17,x1\n"
         "    ldp x0,x1,[x17,#16]\n    ldp x2,x3,[x17,#32]\n"
         "    ldp x4,x5,[x17,#48]\n    ldp x6,x7,[x17,#64]\n"
-        "    br x16\n"
-        ".p2align 2\n.Llibrary_worker_i64_text:\n"
+        "    br x16\n"))
+
+(defn library-worker-cli-format ()
+    (text+
+        ".text\n.p2align 2\n.Llibrary_worker_i64_text:\n"
         "    mov x3,x1\n    mov x1,#32\n"
         "    adrp x2,.Llibrary_worker_i64_format\n    add x2,x2,:lo12:.Llibrary_worker_i64_format\n"
         "    b snprintf\n"
@@ -109,8 +112,8 @@
             "\n    add x0,x0,:lo12:.Llibrary_worker_message_" n "\n    ret\n1:\n"
             (library-worker-message-branches (+ n 1) total))))
 
-(defn emit-library-worker (src activation)
-    (let ((messages (list "/proc/self/fd" "run-library" "--"
+(defn library-worker-messages ()
+    (list "/proc/self/fd" "run-library" "--"
             "Usage: lisp run-library SOURCE.lxs IMAGE.lxc EXPORT [DEPENDENCY.lxs ...] [-- I64 ...]\n"
             "run-library: unreadable source or artifact\n"
             "run-library: artifact does not match independently compiled sources\n"
@@ -121,17 +124,33 @@
             "run-library: arguments must be signed 64-bit decimal integers\n"
             "run-library: native worker failed without a result\n"
             "run-library: worker exceeded the 2 second monotonic deadline\n"
-            "run-library: required worker syscall restrictions are unavailable\n")))
-        (list true (text+
-            (arm64-standalone-reader-unit
-                (append (filter (fn (f) (arm64-control-name-member? (at f 1)
-                    '(library_activation_checked_name library_activation_select library_activation_request_spans)))
-                    (read activation)) (read src))
-                (library-worker-imports))
-            (library-worker-process-shims)
-            ".pushsection .rodata\n" (library-worker-strings messages 0) ".popsection\n"
-            ".text\n.p2align 2\nlibrary_worker_literal_value:\n"
-            (library-worker-message-branches 0 (length messages))))))
+            "run-library: required worker syscall restrictions are unavailable\n"))
+
+(defn library-worker-message-data (messages)
+    (text+ ".pushsection .rodata\n" (library-worker-strings messages 0) ".popsection\n"
+        ".text\n.p2align 2\nlibrary_worker_literal_value:\n"
+        (library-worker-message-branches 0 (length messages))))
+
+; Studio and the CLI share this restricted executor. It has no path or argv
+; interpretation and never compiles input.
+(defn emit-library-worker (src activation)
+    (list true (text+
+        (arm64-standalone-reader-unit
+            (append (filter (fn (f) (arm64-control-name-member? (at f 1)
+                '(library_activation_checked_name library_activation_select library_activation_request_spans)))
+                (read activation)) (read src))
+            (library-worker-imports))
+        (library-worker-process-shims)
+        (library-worker-message-data '("/proc/self/fd")))))
+
+(defn emit-library-worker-cli (src)
+    (list true (text+
+        (arm64-standalone-reader-unit (read src)
+            (append (library-worker-imports)
+                '((library_activation_checked_name 2 "laxis_reader_library_activation_checked_name")
+                  (closed_library_run_in_worker 8 "laxis_reader_closed_library_run_in_worker"))))
+        (library-worker-cli-format)
+        (library-worker-message-data (library-worker-messages)))))
 
 ; Build-only Linux/x86 test data, emitted by the identical allowlist generator.
 (defn emit-library-worker-host-filter ()

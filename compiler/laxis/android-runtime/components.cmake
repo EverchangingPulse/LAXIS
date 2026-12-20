@@ -985,7 +985,15 @@ function(laxis_generate_workspace_seed target)
             COMMAND "${laxis_seed_bash}" "${package_driver}" --closed-library-package-data "${seed_BOOTSTRAP}" "${package_data}"
             DEPENDS "${package_driver}" "${seed_BOOTSTRAP}" ${package_inputs} ${package_compiler_inputs}
             VERBATIM)
-        target_sources("${target}" PRIVATE "${package_data}")
+        set(worker_data "${CMAKE_CURRENT_BINARY_DIR}/${target}-closed-library-worker.S")
+        add_custom_command(
+            OUTPUT "${worker_data}"
+            COMMAND "${laxis_seed_bash}" "${package_driver}" --closed-library-worker-data "${seed_BOOTSTRAP}" "${worker_data}"
+            DEPENDS "${package_driver}" "${seed_BOOTSTRAP}" ${package_compiler_inputs}
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_worker.lxs"
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_activation.lxs"
+            VERBATIM)
+        target_sources("${target}" PRIVATE "${package_data}" "${worker_data}")
         set_property(TARGET "${target}" PROPERTY LAXIS_COMPILED_CLI_BOOTSTRAP "${seed_BOOTSTRAP}")
     endif()
     if(seed_FIRST_STAGE)
@@ -1060,8 +1068,6 @@ function(laxis_add_studio_request_cli target seed_target)
                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-argv-cli.lxs"
                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-compiled-cli-library.lxs"
                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_publish.lxs"
-                   "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_activation.lxs"
-                   "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_worker.lxs"
                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-compiled-cli-library-run.lxs")
         get_target_property(cli_joint_run "${seed_target}" LAXIS_COMPILED_CLI_JOINT_RUN)
         set(cli_profile --compiled-cli)
