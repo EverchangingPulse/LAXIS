@@ -504,14 +504,18 @@
         (if (< (arm64-boxed-parameter-index (car value) params 0) 0)
             (null? (arm64-boxed-local (car value) locals)) false) false)
         "Boxed call target is shadowed or contextual")
-    (let ((args (cdr value)) (n (at target 1)))
+    (arm64-boxed-direct-entry value (at target 1)
+        (text+ ".Llinked_boxed_" (at target 2)) visible prior label end depth params targets locals))
+
+(defn arm64-boxed-direct-entry (value n entry visible prior label end depth params targets locals)
+    (let ((args (cdr value)))
         (arm64-require (= (length args) n) "Wrong direct boxed call arity")
         (let ((bytes (* 16 (/ (+ n 1) 2))))
             (text+ (if (= bytes 0) "" (text+ "    sub sp, sp, #" bytes "\n"))
                 (arm64-boxed-call-args args visible prior label end (+ depth 1) 0 params targets locals)
                 "    ldr x0, [x29, #16]\n"
                 (if (= bytes 0) "    mov x1, #0\n" "    mov x1, sp\n")
-                "    mov x2, #" n "\n    bl .Llinked_boxed_" (at target 2) "\n"
+                "    mov x2, #" n "\n    bl " entry "\n"
                 (if (= bytes 0) "" (text+ "    add sp, sp, #" bytes "\n"))
                 (arm64-boxed-branch-error end)))))
 
@@ -1534,6 +1538,10 @@
                             (arm64-boxed-branch-error end)))
                     (arm64-boxed-direct-call value target visible prior label end depth params targets locals)))
             (arm64-boxed-indirect-call op (cdr value) visible prior label end depth params targets locals))))
+
+(defn arm64-boxed-standalone-graph-entry (name)
+    (if (arm64-control-name-member? name '(graph graph-add-vertex graph-add-edge graph-neighbors))
+        (arm64-boxed-circular-primitive name) nil))
 
 (defn arm64-boxed-studio-primitive? (name)
     (if (null? (arm64-boxed-circular-primitive name))
@@ -2604,6 +2612,15 @@
                             "    ldr x0, [x29, #16]\n    bl laxis_native_startup_pair\n"
                             (arm64-boxed-branch-error end))
                         (text+ "    mov x0, #0\n" (arm64-boxed-startup-list-tail n end))))))
+        ((if (= (arm64-startup-binding-op "%standalone-graph-primitives" prior) 12)
+                (if (cons? value) (if (symbol? (car value))
+                    (arm64-boxed-standalone-graph-entry (car value)) false) false) false)
+            (let ((op (car value)))
+                (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
+                    "Standalone Graph call is shadowed")
+                (let ((spec (arm64-boxed-standalone-graph-entry op)))
+                    (arm64-boxed-direct-entry value (at spec 1) (at spec 2)
+                        visible prior label end depth params targets locals))))
         ((if (cons? value) (if (symbol? (car value))
             (not (null? (arm64-boxed-target (car value) targets))) false) false)
             (arm64-boxed-direct-call value (arm64-boxed-target (car value) targets)

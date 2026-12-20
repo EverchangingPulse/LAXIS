@@ -1,0 +1,43 @@
+; The same Graph error values and operations are emitted for Studio and exported apps.
+(defn arm64-graph-error-literal (label text entry)
+    (let ((data (text+ label "_bytes")))
+        (text+ label ":\n    adrp x1, " data "\n    add x1, x1, :lo12:" data
+               "\n    mov x2, #" (text-length text) "\n    b " entry "\n"
+               ".pushsection .rodata\n" data ":\n"
+               (arm64-reader-lexeme-bytes (text->codepoints text)) ".popsection\n")))
+
+(defn launch-graph-vertex-conditions ()
+    (text+ ".text\n.p2align 2\n.hidden laxis_graph_error_type\n"
+        (arm64-graph-error-literal "laxis_graph_error_type" ":error" "laxis_native_intern_build_symbol")
+        ".p2align 2\n.hidden laxis_graph_vertex_error_text\nlaxis_graph_vertex_error_text:\n"
+        "    cmp x1, #0\n    b.eq .Lgraph_vertex_receiver\n    cmp x1, #1\n    b.eq .Lgraph_vertex_key\n    cmp x1, #2\n    b.eq .Lgraph_vertex_mutable\n    mov x0, #-52\n    ret\n"
+        (arm64-graph-error-literal ".Lgraph_vertex_receiver" "expected graph" "laxis_native_startup_literal_text")
+        (arm64-graph-error-literal ".Lgraph_vertex_key"
+            "graph vertex must be a plain symbol, string, i64 or Boolean"
+            "laxis_native_startup_literal_text")
+        (arm64-graph-error-literal ".Lgraph_vertex_mutable"
+            "collection values must contain only immutable data"
+            "laxis_native_startup_literal_text")))
+
+(defn graph-support-name? (name names)
+    (if (null? names) false
+        (if (eq? name (car names)) true (graph-support-name? name (cdr names)))))
+(defn standalone-graph-selected (path names)
+    (let ((forms (read (text+ "(" (read-text-file path) "\n)"))))
+        (let ((selected (filter (fn (form) (if (cons? form) (graph-support-name? (at form 1) names) false)) forms)))
+            (arm64-require (= (length selected) (length names)) "Missing Graph support forms")
+            selected)))
+(defn emit-standalone-graph-runtime (root)
+    (let ((arena (standalone-graph-selected (text+ root "/native_circular_cons.lxs")
+                     '(cc_arena_ok cc_handle_ok cc_kind cc_field cc_cons)))
+          (keys (standalone-graph-selected (text+ root "/android-runtime/native_dictionary_pairs.lxs")
+                     '(pairs_text_base pairs_text_valid pairs_byte_hash pairs_key_hash pairs_equal_bytes pairs_key_equal)))
+          (arguments (standalone-graph-selected (text+ root "/android-runtime/native_circular_cons_calls.lxs")
+                     '(circular_arguments_ok circular_session_arena circular_session_words)))
+          (graph (read (text+ "(" (read-text-file (text+ root "/android-runtime/native_graph.lxs")) "\n)"))))
+        (list true (text+ (launch-graph-vertex-conditions)
+            (arm64-standalone-reader-unit (append arena keys arguments graph)
+                '((native_buffer_capability 0 "")
+                  (graph_error_type 1 "laxis_graph_error_type")
+                  (graph_vertex_error_text 2 "laxis_graph_vertex_error_text")
+                  (graph_raise 3 "laxis_reader_native_raise_error_value")))))))

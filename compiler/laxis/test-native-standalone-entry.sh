@@ -1,6 +1,68 @@
 #!/usr/bin/env bash
 # Build-time/offline fixture. The app executable is native-only.
 set -euo pipefail
+if [[ ${1:-} == --verify-exported-graph-operations ]]; then
+    (( $# == 6 )) || { echo 'Usage: --verify-exported-graph-operations BOOTSTRAP LLVM_BIN QEMU CMAKE NINJA' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    repo=$(realpath -- "$root/../..")
+    bootstrap=$(realpath -- "$2")
+    llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4")
+    cmake=$(realpath -- "$5")
+    ninja=$(realpath -- "$6")
+    ndk=$(realpath -- "$llvm/../../../../..")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat > "$work/CMakeLists.txt" <<'CMAKE'
+cmake_minimum_required(VERSION 3.22)
+project(laxis_graph_export LANGUAGES C ASM)
+include("${LAXIS_SOURCE}/compiler/laxis/android-runtime/components.cmake")
+laxis_add_standalone_linked_app_library(laxis_graph_probe
+    BOOTSTRAP "${LAXIS_BOOT}" SOURCES "${LAXIS_FIXTURE}")
+CMAKE
+    fixture="$root/tests/native_graph_export_app.lxs"
+    "$cmake" -S "$work" -B "$work/build" -G Ninja -DCMAKE_MAKE_PROGRAM="$ninja" \
+        -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
+        -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 \
+        -DLAXIS_SOURCE="$repo" -DLAXIS_BOOT="$bootstrap" -DLAXIS_FIXTURE="$fixture"
+    "$cmake" --build "$work/build" --target laxis_graph_probe
+    "$llvm/llvm-nm" -D --defined-only "$work/build/liblaxis_app.so" > "$work/exports.lxd"
+    grep -Fq 'Java_org_nativelisp_app_LaxisAppActivity_nativeRenderLinked' "$work/exports.lxd"
+    ! grep -Fq 'laxis_reader_graph_session_' "$work/exports.lxd"
+    grep -Fq 'bl laxis_reader_graph_session_make' "$work/build/laxis_graph_probe_entry-standalone-entry.S"
+
+    for expression in '(graph 1)' '(host-files)'; do
+        printf '(defn dispatch (event argument state) %s)\n' "$expression" > "$work/denied.lxs"
+        for profile in --boxed-app-profile --boxed-app; do
+            if bash "$root/build-closed-source-assembly.sh" "$profile" "$bootstrap" \
+                "$work/denied.lxd" "$work/denied.lxs" > "$work/denied.log" 2>&1; then
+                echo "Unexpected exported Graph profile acceptance: $expression" >&2
+                exit 1
+            fi
+            test ! -e "$work/denied.lxd"
+        done
+    done
+    {
+        for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
+            closed-phase independent-ir-program standalone-i64-decisions standalone-workspace standalone-reader-backend; do
+            cat -- "$root/integrated/managed/arm64-$unit.lxs"; printf '\n'
+        done
+        cat -- "$root/tests/native-graph-export-emitter.lxs"
+    } > "$work/fixture-compiler.lxs"
+    "$bootstrap" call-task "$work/fixture-compiler.lxs" emit-graph-export-probe \
+        "$root/tests/native-graph-export-unit.lxs" > "$work/probe.lxd"
+    (
+        cd "$work/build"
+        "$llvm/aarch64-linux-android26-clang" -static -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384 \
+            -x assembler "$work/probe.lxd" "$root/standalone-proof/bionic-test-tls.S" -x none \
+            -Wl,--start-group liblaxis_graph_probe_entry.a liblaxis_graph_probe_reply.a \
+            liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a \
+            liblaxis_android_loader_frames.a -Wl,--end-group -lm -o "$work/probe.lxc"
+        timeout 15 "$qemu" "$work/probe.lxc"
+    )
+    echo 'PASS: actual standalone app archive runs the four linked Graph operations on ARM64'
+    exit 0
+fi
 if [[ ${1:-} == --verify-counter-emission ]]; then
     (( $# == 2 )) || { echo "Usage: $0 --verify-counter-emission LAXIS_BOOTSTRAP" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)

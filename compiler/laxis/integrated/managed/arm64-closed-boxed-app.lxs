@@ -1,9 +1,10 @@
 ; Build-owned standalone entry producer. No Studio capabilities, dynamic
 ; calls or interpreter. Timer-bearing apps require an explicit owner profile.
 (defn arm64-app-stock-call? (name)
-    (arm64-control-name-member? name
-        '(% * + - / < = > append at boolean? car cdr cons cons? eq? float? integer? length
-          list list? not null? number? reverse sqrt string? symbol? text+ text-length unit? values with-at)))
+    (if (arm64-boxed-standalone-graph-entry name) true
+        (arm64-control-name-member? name
+            '(% * + - / < = > append at boolean? car cdr cons cons? eq? float? integer? length
+          list list? not null? number? reverse sqrt string? symbol? text+ text-length unit? values with-at))))
 
 (defn arm64-app-session-call? (name)
     (arm64-control-name-member? name
@@ -58,6 +59,9 @@
                                 (text+ "Standalone native app cannot call " op))
                             (arm64-require (= (length args) (at target 1))
                                 (text+ "Wrong standalone native call arity: " op)))
+                        (let ((graph (arm64-boxed-standalone-graph-entry op)))
+                            (if graph (arm64-require (= (length args) (at graph 1))
+                                (text+ "Wrong standalone Graph call arity: " op)) unit))
                         (arm64-app-add-work
                             (if (null? target) (list 1 0 (arm64-app-session-call? op))
                                 (list (+ 1 (at target 2)) (+ 1 (at target 3)) false))
@@ -115,7 +119,8 @@
                         (if (at work 2) (set retained true) unit)
                         (if emit
                             (set assembly (cons (arm64-boxed-linked-entry-with-state form index targets
-                                (if session '(("%standalone-owned-text-literals" 12)) nil)) assembly))
+                                (if session '(("%standalone-graph-primitives" 12) ("%standalone-owned-text-literals" 12))
+                                    '(("%standalone-graph-primitives" 12)))) assembly))
                             unit)
                         (set classes (cons (list name (length params) (car work) (at work 1)) classes))
                         (set targets (cons (list name (length params) index nil) targets))

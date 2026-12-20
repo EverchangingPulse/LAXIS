@@ -10,6 +10,7 @@ case ${1:-} in
     --studio-sparse-boxes) profile=boxes; shift ;;
     --studio-random) profile=studio-random; shift ;;
     --studio-random-unit) profile=studio-random-unit; shift ;;
+    --standalone-graph) profile=standalone-graph; shift ;;
     --project-named-currentness-probe) profile=project-named-currentness; shift ;;
     --debug-compile-boxed-close-latch) profile=debug-compile-boxed-close-latch; shift ;;
     --debug-compile-boxed-close-latch-probe) profile=debug-compile-boxed-close-latch-probe; shift ;;
@@ -21,7 +22,7 @@ case ${1:-} in
     --debug-studio-canonical-native-probe) profile=debug-studio-canonical-native-probe; shift ;;
 
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--project-named-currentness-probe|--sparse-backing|--sparse-fixture|--retained-worker-fixture|--studio-reserve|--studio-sparse-boxes|--studio-random|--studio-random-unit|--debug-compile-boxed-bridge-data|--debug-compile-boxed-bridge-probe|--debug-compile-boxed-poll-probe|--debug-compile-boxed-close-latch|--debug-compile-boxed-close-latch-probe|--debug-studio-canonical-freeze|--debug-studio-canonical-fixture|--debug-studio-canonical-native-probe] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--project-named-currentness-probe|--sparse-backing|--sparse-fixture|--retained-worker-fixture|--studio-reserve|--studio-sparse-boxes|--studio-random|--studio-random-unit|--standalone-graph|--debug-compile-boxed-bridge-data|--debug-compile-boxed-bridge-probe|--debug-compile-boxed-poll-probe|--debug-compile-boxed-close-latch|--debug-compile-boxed-close-latch-probe|--debug-studio-canonical-freeze|--debug-studio-canonical-fixture|--debug-studio-canonical-native-probe] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -35,6 +36,22 @@ standalone_reader_sources() {
         cat -- "$managed/arm64-$unit.lxs"; printf '\n'
     done
 }
+
+if [[ $profile == standalone-graph ]]; then
+    {
+        standalone_reader_sources
+        cat -- "$managed/arm64-graph-runtime-emitter.lxs"
+    } > compiler.lxs
+    "$bootstrap" call-task compiler.lxs emit-standalone-graph-runtime "$root" > graph.S
+    test -s graph.S
+    awk '/^[.]global laxis_reader_/ {
+        if ($2 ~ /^laxis_reader_graph_session_(make|add_vertex|add_edge|neighbors)$/) {
+            print; print ".hidden " $2
+        } else print ".local " $2
+        next
+    } { print }' graph.S > "$out"
+    exit 0
+fi
 
 if [[ $profile == project-named-currentness ]]; then
     {

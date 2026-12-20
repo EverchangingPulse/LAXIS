@@ -1152,7 +1152,21 @@ function(laxis_add_standalone_native_entry target)
             "${app_BOOTSTRAP}" "${generated}" ${app_SOURCES}
         DEPENDS "${driver}" "${app_BOOTSTRAP}" ${compiler_inputs} ${app_SOURCES}
         VERBATIM)
-    add_library("${target}" STATIC "${generated}")
+    # Build only the four core Graph operations for exported apps; Studio
+    # already emits these from the same LAXIS source in its workspace seed.
+    set(graph_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-native-callables-assembly.sh")
+    set(graph_generated "${CMAKE_CURRENT_BINARY_DIR}/${target}-standalone-graph.S")
+    add_custom_command(
+        OUTPUT "${graph_generated}"
+        COMMAND "${laxis_app_bash}" "${graph_driver}" --standalone-graph
+            "${app_BOOTSTRAP}" "${graph_generated}"
+        DEPENDS "${graph_driver}" "${app_BOOTSTRAP}" ${compiler_inputs}
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../native_circular_cons.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_dictionary_pairs.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_circular_cons_calls.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_graph.lxs"
+        VERBATIM)
+    add_library("${target}" STATIC "${generated}" "${graph_generated}")
     target_link_libraries("${target}" PRIVATE laxis_android_native_callables)
     set_target_properties("${target}" PROPERTIES LINKER_LANGUAGE C POSITION_INDEPENDENT_CODE ON)
 endfunction()

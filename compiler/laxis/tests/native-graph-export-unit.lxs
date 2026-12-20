@@ -1,0 +1,20 @@
+(defn graph_export_check ((arena :i64) (env :i64) (args :i64)) :i64
+    (let ((result (graph_export_dispatch env args 3)))
+        (if (< 0 result)
+            (let ((code (graph_export_car arena result)))
+                (if (= (graph_export_kind arena code) 3)
+                    (if (= (graph_export_payload arena code) 42) 0 15)
+                    14))
+            13)))
+
+(defn graph_export_probe_main () :i64
+    (let ((arena (static_word_buffer 9220))
+          (env (static_word_buffer 2311))
+          (frames (static_word_buffer 16))
+          (rows (static_word_buffer 512))
+          (args (static_word_buffer 3)))
+        (if (= (graph_export_arena_init arena 73760 256 65536) 0)
+            (if (= (graph_export_env_init env arena frames 8 rows 128) 0)
+                (graph_export_check arena env args)
+                12)
+            11)))

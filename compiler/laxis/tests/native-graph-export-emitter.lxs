@@ -1,0 +1,12 @@
+(defn emit-graph-export-probe (path)
+    (list true (text+ (arm64-standalone-reader-unit
+        (read (text+ "(" (read-text-file path) "\n)"))
+        '((native_buffer_capability 0 "")
+          (graph_export_arena_init 4 "laxis_app_arena_init")
+          (graph_export_env_init 6 "laxis_environment_init")
+          (graph_export_dispatch 3 "laxis_native_app_dispatch")
+          (graph_export_car 2 "laxis_arena_car")
+          (graph_export_kind 2 "laxis_arena_kind")
+          (graph_export_payload 2 "laxis_arena_scalar_payload")))
+        ".text\n.global main\n.set main,laxis_reader_graph_export_probe_main\n"
+        ".section .note.GNU-stack,\"\",%progbits\n")))

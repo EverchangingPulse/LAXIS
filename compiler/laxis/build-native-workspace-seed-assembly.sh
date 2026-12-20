@@ -760,6 +760,7 @@ fi
         printf '%s\n' '(defn launch-console-transcript? () false)'
     fi
     cat "$managed/arm64-studio-method-bindings.lxs"; printf '\n'
+    cat "$managed/arm64-graph-runtime-emitter.lxs"; printf '\n'
     if [[ $project_compile_only == true || $project_named_native_run == true ]]; then
         cat -- "$managed/arm64-project-compile-only-profile.lxs"; printf '\n'
     fi
@@ -938,19 +939,6 @@ fi
         "    cmp x1, #0\n    b.eq .Ltrie_type\n    cmp x1, #1\n    b.eq .Ltrie_key\n    mov x0, #-52\n    ret\n"
         (launch-trie-literal ".Ltrie_type" "expected trie" "laxis_native_startup_literal_text")
         (launch-trie-literal ".Ltrie_key" "trie key must be text" "laxis_native_startup_literal_text")))
-
-(defn launch-graph-vertex-conditions ()
-    (text+ ".text\n.p2align 2\n.hidden laxis_graph_error_type\n"
-        (launch-trie-literal "laxis_graph_error_type" ":error" "laxis_native_intern_build_symbol")
-        ".p2align 2\n.hidden laxis_graph_vertex_error_text\nlaxis_graph_vertex_error_text:\n"
-        "    cmp x1, #0\n    b.eq .Lgraph_vertex_receiver\n    cmp x1, #1\n    b.eq .Lgraph_vertex_key\n    cmp x1, #2\n    b.eq .Lgraph_vertex_mutable\n    mov x0, #-52\n    ret\n"
-        (launch-trie-literal ".Lgraph_vertex_receiver" "expected graph" "laxis_native_startup_literal_text")
-        (launch-trie-literal ".Lgraph_vertex_key"
-            "graph vertex must be a plain symbol, string, i64 or Boolean"
-            "laxis_native_startup_literal_text")
-        (launch-trie-literal ".Lgraph_vertex_mutable"
-            "collection values must contain only immutable data"
-            "laxis_native_startup_literal_text")))
 
 (defn launch-graph-vertex-unit (forms)
     (text+ (launch-graph-vertex-conditions)
