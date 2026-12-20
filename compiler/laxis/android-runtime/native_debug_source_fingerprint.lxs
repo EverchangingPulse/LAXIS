@@ -1,0 +1,26 @@
+; Native Studio-only fingerprint of the exact source bytes. The private
+; output and workspace are disjoint; no digest state is accessible to guest code.
+(defn debug_fingerprint_ascii ((word :i64) (remaining :i64) (scale :i64) (packed :i64)) :i64
+    (if (= remaining 0) packed
+        (let ((nibble (word_div word 268435456)))
+            (let ((code (if (< nibble 10) (+ nibble 48) (+ nibble 87))))
+                (debug_fingerprint_ascii (* (bit-and word 268435455) 16)
+                    (- remaining 1) (* scale 256) (+ packed (* code scale)))))))
+
+(defn debug_fingerprint_encode ((digest :i64) (output :i64) (i :i64)) :i64
+    (if (= i 8) 0
+        (let ((saved (word_buffer_set output i 8
+                    (debug_fingerprint_ascii (word_buffer_get digest i 8) 8 1 0))))
+            (debug_fingerprint_encode digest output (+ i 1)))))
+
+; Memory layout: copied octets [0,65536), SHA scratch [65536,66176),
+; digest [66176,66240). Both allocations are eight-byte aligned.
+; Source may be unaligned and its extent is validated by the owning text view.
+(defn debug_fingerprint_bytes ((source :i64) (size :i64) (scratch :i64) (output :i64)) :i64
+    (if (if (< -1 size) (< size 65537) 0)
+        (let ((copied (if (= size 0) scratch (debug_fingerprint_copy scratch source size))))
+            (if (= copied scratch)
+                (let ((digest (+ scratch 66176)))
+                    (if (= (request_sha256_packed scratch size (+ scratch 65536) digest) 0)
+                        (debug_fingerprint_encode digest output 0) -52)) -52))
+        -52))

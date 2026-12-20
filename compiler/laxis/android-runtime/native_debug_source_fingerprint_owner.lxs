@@ -1,0 +1,37 @@
+; The environment and text handle come from a trusted Studio call site.
+; A refusal returns nil; no partial fingerprint enters the boxed arena.
+(defn debug_fingerprint_box ((arena :i64) (words :i64) (source :i64) (size :i64)) :i64
+    (if (if (< -1 size) (< size 65537) 0)
+        (let ((allocation (debug_fingerprint_alloc 66304)))
+            (if (= allocation 0) 0
+                ; Bionic heap pointers can carry a top-byte tag. Use the
+                ; address for checked word accesses, the original for free.
+                (let ((scratch (bit-and allocation 72057594037927935)))
+                    (let ((out (+ scratch 66240)))
+                        (let ((result (if (= (debug_fingerprint_bytes source size scratch out) 0)
+                                          (debug_fingerprint_text_box arena words out 64) 0)))
+                            (let ((released (debug_fingerprint_release allocation))) result))))))
+        0))
+
+(defn debug_fingerprint_owner ((env :i64) (source :i64)) :i64
+    (let ((arena (debug_fingerprint_arena env)))
+        (let ((words (debug_fingerprint_arena_words arena)))
+            (if (if (< 0 words) (debug_fingerprint_text_valid arena words source) 0)
+                (debug_fingerprint_box arena words (debug_fingerprint_text_base arena words source)
+                                               (debug_fingerprint_text_size arena words source))
+                0))))
+
+(defn debug_fingerprint_is_hex ((source :i64) (i :i64)) :i64
+    (if (= i 64) 1
+        (let ((byte (literal_byte source i)))
+            (if (if (if (< 47 byte) (< byte 58) 0) 1
+                    (if (< 96 byte) (< byte 103) 0))
+                (debug_fingerprint_is_hex source (+ i 1)) 0))))
+
+(defn debug_fingerprint_is_hex_owner ((env :i64) (handle :i64)) :i64
+    (let ((arena (debug_fingerprint_arena env)))
+        (let ((words (debug_fingerprint_arena_words arena)))
+            (let ((valid (if (if (< 0 words) (debug_fingerprint_text_valid arena words handle) 0)
+                             (if (= (debug_fingerprint_text_size arena words handle) 64)
+                                 (debug_fingerprint_is_hex (debug_fingerprint_text_base arena words handle) 0) 0) 0)))
+                (debug_fingerprint_bool env valid)))))

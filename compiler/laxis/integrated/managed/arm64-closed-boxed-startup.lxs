@@ -12,6 +12,8 @@
     (cond
         ((eq? op '%studio-native-random) "laxis_native_studio_random_value")
         ((eq? op '%studio-immutable-collection-data?) "laxis_reader_resource_immutable_collection_data")
+        ((eq? op '%studio-debug-marker-fingerprint) "laxis_reader_debug_fingerprint_owner")
+        ((eq? op '%studio-debug-marker-digest?) "laxis_reader_debug_fingerprint_is_hex_owner")
         ((eq? op 'studio-memory-mib) "laxis_reader_studio_memory_mib")
         ((eq? op 'studio-layout-validate) "laxis_native_studio_layout_validate")
         ((eq? op '%native-test-repr) "laxis_reader_native_test_repr")
@@ -135,6 +137,7 @@
         ((eq? op 'studio-layout-adaptive-document?) "laxis_reader_studio_layout_adaptive_document")
         ((eq? op 'studio-render-completion-marker) "laxis_reader_studio_render_completion_marker")
         ((eq? op 'studio-scan-symbols-into) "laxis_reader_native_host_scan_symbols")
+        ((eq? op '%studio-debug-marker-write) "laxis_native_studio_debug_marker_write")
         ((eq? op 'host-write) "laxis_native_studio_workspace_write")
         ((eq? op 'studio-write-assembly) "laxis_native_studio_workspace_write_assembly")
         ((eq? op 'studio-assembly-matches?) "laxis_native_studio_assembly_matches")
@@ -920,7 +923,7 @@
         (arm64-require (arm64-phase-form? value op 3) "Wrong boxed binary primitive arity")
         (arm64-require (arm64-boxed-unshadowed? op visible prior params locals)
             "Boxed binary primitive is shadowed or contextual")
-        (if (arm64-control-name-member? op '(host-write studio-structural-comment-span studio-structural-edit-scoped studio-layout-adaptive-document? studio-scan-symbols-into studio-render-completion-marker studio-agent-data-read studio-stock-test studio-write-assembly studio-assembly-matches?))
+        (if (arm64-control-name-member? op '(host-write %studio-debug-marker-write studio-structural-comment-span studio-structural-edit-scoped studio-layout-adaptive-document? studio-scan-symbols-into studio-render-completion-marker studio-agent-data-read studio-stock-test studio-write-assembly studio-assembly-matches?))
             (arm64-require (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12)
                 "Workspace I/O requires the Studio launch profile")
             unit)
@@ -2542,7 +2545,8 @@
                             (= (arm64-startup-binding-op "%studio-joint-run-owner-capability" prior) 12) false)
                         "Joint Run activation is private to the Studio runtime")
                     unit)
-                (if (if (arm64-control-name-member? op '(host-read studio-test-explorer-read studio-workspace-read-status)) true
+                (if (if (arm64-control-name-member? op '(host-read studio-test-explorer-read studio-workspace-read-status
+                        %studio-debug-marker-fingerprint %studio-debug-marker-digest?)) true
                         (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read studio-compile-selection-scoped studio-emit-selection-scoped studio-voice-lex studio-dictation-preview-scoped studio-structural-source-status studio-structural-whitespace? host-symbols host-path-parts host-project-name? host-version? studio-source-spans studio-source-forms function-info studio-run-scalar-words studio-run-owned-restart-listing studio-debug-watch-name studio-debug-watch-key host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words studio-wiki-concat-list studio-wiki-lookup-owned)) true
                             (if (arm64-control-name-member? op '(host-file-present? studio-active-file-probe host-safe-path? studio-remove-assembly studio-app-asset-present? studio-create-empty-file studio-clear-project-watch)) true
                                 (arm64-control-name-member? op '(studio-chat-budget-expanded

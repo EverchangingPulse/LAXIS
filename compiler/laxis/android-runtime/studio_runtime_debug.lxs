@@ -318,6 +318,84 @@
                 (if current (set studio-debug-removed-point found) unit)
                 'removed))))
 
+; Restore only missing keys; a persisted record never toggles a live mark off.
+(defn debug-store-site-present? (live owner path line)
+    (if (null? live) false
+        (if (studio-debug-source-point-key? (car live) owner path line)
+            true (debug-store-site-present? (cdr live) owner path line))))
+
+(defn debug-store-rebind-sites (lines live owner path source spans)
+    (if (null? lines) live
+        (if (not (< (length live) 64)) live
+            (let ((line (car lines)))
+                (if (debug-store-site-present? live owner path line)
+                    (debug-store-rebind-sites (cdr lines) live owner path source spans)
+                    (let ((top (studio-debug-top-level-site source spans line)))
+                        (let ((body (if (null? top) (studio-debug-authored-body-site source line) nil)))
+                            (let ((entry (cond
+                                           ((not (null? top)) (list owner path source line top))
+                                           ((not (null? body)) (list owner path source line body 'body))
+                                           (else nil))))
+                                (debug-store-rebind-sites (cdr lines)
+                                    (if (null? entry) live (cons entry live))
+                                    owner path source spans)))))))))
+
+
+; File data is matched to the current editor identity only. It never
+; supplies a path to open or a source range to execute.
+(defn studio-debug-restore-from (rows source spans)
+    (let ((scope (filter (fn (row)
+                           (if (eq? project (car row)) (eq? active (at row 1)) false))
+                         rows)))
+        (if (null? scope) unit
+            (let ((fingerprint (%studio-debug-marker-fingerprint source)))
+                (if (string? fingerprint)
+                    (let ((lines (filter (fn (line)
+                                          (not (debug-store-site-present? studio-debug-source-points
+                                                                         project active line)))
+                                        (debug-store-lines scope project active fingerprint nil))))
+                        (if (null? lines) unit
+                            (let ((parsed (if (null? spans) (studio-source-spans source) (list true spans))))
+                                (if (car parsed)
+                                    (set studio-debug-source-points
+                                         (debug-store-rebind-sites lines studio-debug-source-points
+                                                                   project active source (at parsed 1)))
+                                    unit))))
+                    unit)))))
+
+(defn studio-debug-restore-stored (source spans)
+    (let ((loaded (debug-store-load)))
+        (if (eq? (car loaded) 'ready)
+            (studio-debug-restore-from (at loaded 1) source spans)
+            unit)))
+
+(defn studio-debug-save-stored (source line action)
+    (let ((fingerprint (%studio-debug-marker-fingerprint source)))
+        (if (string? fingerprint)
+            (debug-store-save (list project active line fingerprint) action)
+            'invalid)))
+
+(defn studio-debug-persist-toggle (source line)
+    (let ((previous studio-debug-source-points) (prior-removed studio-debug-removed-point))
+        (let ((toggled (studio-debug-toggle-verified-point source line)))
+            (let ((status (if (null? toggled)
+                              (let ((parsed (studio-source-spans source)))
+                                  (if (car parsed)
+                                      (studio-debug-place-source-breakpoint source (at parsed 1) line)
+                                      'unverified))
+                              toggled)))
+                (if (if (eq? status 'added) true (eq? status 'removed))
+                    (let ((saved (studio-debug-save-stored source line status)))
+                        (if (eq? saved 'saved) status
+                            (do (set studio-debug-source-points previous)
+                                (set studio-debug-removed-point prior-removed)
+                                (if (eq? saved 'full) 'full 'save-failed))))
+                    status)))))
+
+(defn studio-debug-restore-on-open ()
+    (if (if debug-active true (not (null? (studio-debug-current-direct))))
+        unit (studio-debug-restore-stored buffer nil)))
+
 (defn studio-debug-source-breakpoint-request (argument edited)
     (set build-action nil)
     (let ((split (text-find argument "\n")))
@@ -344,13 +422,8 @@
                                         (do (editor-record active buffer edited)
                                             (set buffer edited)
                                             (set observer-dirty true)))
-                                    (let ((toggled (studio-debug-toggle-verified-point edited line)))
-                                        (if (null? toggled)
-                                            (let ((parsed (studio-source-spans edited)))
-                                                (if (car parsed)
-                                                    (studio-debug-place-source-breakpoint edited (at parsed 1) line)
-                                                    'unverified))
-                                            toggled)))))
+                                    (studio-debug-restore-stored edited nil)
+                                    (studio-debug-persist-toggle edited line))))
                           (else 'invalid))))
                  (else 'invalid))))
             (let ((note (cond
@@ -359,6 +432,7 @@
                                 "No original function-body or top-level expression starts on this line.")
                             ((eq? status 'full) "Remove a breakpoint before adding more than 64.")
                             ((eq? status 'invalid) "Not a valid source breakpoint.")
+                            ((eq? status 'save-failed) "Could not save breakpoint. No change applied.")
                             (else nil))))
                 (if (null? note) unit
                     (set build-action (list "debug-breakpoint-notice" note))))

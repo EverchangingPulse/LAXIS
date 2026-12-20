@@ -1999,6 +1999,55 @@ if [[ ${1:-} == --console-checkpoint-form ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --production-debug-breakpoint-restart ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-debug-breakpoint-restart QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir -p "$work/ws/src" "$work/ws/nested"
+    source=$'(defn marked (arg)\n  (+ arg 1))\n(marked 41)\n'
+    changed=$'(defn marked (arg)\n  (+ arg 2))\n(marked 41)\n'
+    printf '%s' "$source" > "$work/ws/src/main.lxs"
+    printf '%s' "$source" > "$work/ws/nested/main.lxs"
+    req() { timeout 90 "$qemu" "$cli" studio-request "$work/ws" "$@"; }
+    req open src/main.lxs "$source" debug-source-breakpoint $'2\nsrc/main.lxs' "$source" \
+        debug-start '' "$source" debug-continue '' "$source" debug-stop '' "$source" > "$work/place.lxd"
+    sed -n '2p' "$work/place.lxd" | grep -Fq '"2:B"'
+    sed -n '4p' "$work/place.lxd" | grep -Fq 'Paused at source breakpoint.'
+    test -s "$work/ws/ide/debug-breakpoints.lxd"
+    if grep -Fq 'Could not save breakpoint' "$work/place.lxd"; then exit 1; fi
+    req open src/main.lxs "$source" debug-start '' "$source" debug-continue '' "$source" > "$work/reload.lxd"
+    sed -n '3p' "$work/reload.lxd" | grep -Fq 'Paused at source breakpoint.'
+    echo 'PASS: fresh stock owner restores function-body marker and pauses'
+    sed -n '1p' "$work/reload.lxd" | grep -Fq '"2:B"'
+    echo 'PASS: fresh Editor already shows marker at Open'
+    req open nested/main.lxs "$source" debug-start '' "$source" debug-continue '' "$source" > "$work/other.lxd"
+    sed -n '3p' "$work/other.lxd" | grep -Fq '=> 42'
+    if grep -Fq 'Paused at source breakpoint.' "$work/other.lxd"; then exit 1; fi
+    printf '%s' "$changed" > "$work/ws/src/main.lxs"
+    req open src/main.lxs "$changed" debug-start '' "$changed" debug-continue '' "$changed" > "$work/stale.lxd"
+    sed -n '3p' "$work/stale.lxd" | grep -Fq '=> 43'
+    if grep -Fq 'Paused at source breakpoint.' "$work/stale.lxd"; then exit 1; fi
+    echo 'PASS: changed source and identical source under another path do not inherit marker'
+    printf '%s' "$source" > "$work/ws/src/main.lxs"
+    req open src/main.lxs "$source" debug-source-breakpoint $'2\nsrc/main.lxs' "$source" > "$work/remove.lxd"
+    if sed -n '2p' "$work/remove.lxd" | grep -Fq '"2:B"'; then exit 1; fi
+    req open src/main.lxs "$source" debug-start '' "$source" debug-continue '' "$source" > "$work/removed.lxd"
+    sed -n '3p' "$work/removed.lxd" | grep -Fq '=> 42'
+    if grep -Fq 'Paused at source breakpoint.' "$work/removed.lxd"; then exit 1; fi
+    echo 'PASS: removing a saved marker before Start survives another restart'
+    printf '%s' '(unrecognized metadata)' > "$work/ws/ide/debug-breakpoints.lxd"
+    cp "$work/ws/ide/debug-breakpoints.lxd" "$work/malformed.lxd"
+    req open src/main.lxs "$source" debug-source-breakpoint $'2\nsrc/main.lxs' "$source" \
+        debug-start '' "$source" debug-continue '' "$source" > "$work/refused.lxd"
+    sed -n '2p' "$work/refused.lxd" | grep -Fq 'Could not save breakpoint. No change applied.'
+    if sed -n '2p' "$work/refused.lxd" | grep -Fq '"2:B"'; then exit 1; fi
+    sed -n '4p' "$work/refused.lxd" | grep -Fq '=> 42'
+    cmp "$work/malformed.lxd" "$work/ws/ide/debug-breakpoints.lxd"
+    echo 'PASS: malformed metadata stays untouched and does not create a live mark'
+    exit 0
+fi
+
 if [[ ${1:-} == --production-debug-source-breakpoints ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-debug-source-breakpoints QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")

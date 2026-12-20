@@ -96,10 +96,12 @@ cat "$root/../compiler/laxis/android-runtime/studio_runtime_debug.lxs" \
 "$bootstrap" call-task "$w/debug-lifecycle.lxs" verify-studio-debug-late-step-after-stop ""
 "$bootstrap" call-task "$w/debug-lifecycle.lxs" verify-studio-debug-continue-forward-snapshot ""
 "$bootstrap" call-task "$w/debug-lifecycle.lxs" verify-studio-debug-top-without-breakpoints ""
-cat "$root/../compiler/laxis/android-runtime/studio_runtime_debug.lxs" \
+cat "$root/../compiler/laxis/android-runtime/studio_debug_breakpoint_store.lxs" \
+    "$root/../compiler/laxis/android-runtime/studio_runtime_debug.lxs" \
     "$root/../tests/studio-debug-source-breakpoints.lxs" > "$w/debug-source-breakpoints.lxs"
 "$bootstrap" call-task "$w/debug-source-breakpoints.lxs" verify-studio-debug-source-breakpoints ""
 "$bootstrap" call-task "$w/debug-source-breakpoints.lxs" verify-studio-debug-source-breakpoint-request ""
+"$bootstrap" call-task "$w/debug-source-breakpoints.lxs" verify-studio-debug-breakpoint-store ""
 "$bootstrap" call-task "$w/debug-source-breakpoints.lxs" verify-studio-direct-body-breakpoint-placement ""
 "$bootstrap" call-task "$w/debug-source-breakpoints.lxs" verify-studio-direct-step-breakpoint-policy ""
 

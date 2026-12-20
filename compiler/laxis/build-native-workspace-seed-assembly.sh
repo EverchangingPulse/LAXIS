@@ -572,6 +572,8 @@ if (( profile>=2 )); then
     cp "$root/android-runtime/native_scalar_math.lxs" scalar-math.lxs
     cp "$root/android-runtime/native_sequence_primitives.lxs" sequence-primitives.lxs
     cp "$root/android-runtime/native_text_values.lxs" text-values.lxs
+    cat "$root/android-runtime/native_request_sha256.lxs"         "$root/android-runtime/native_debug_source_fingerprint.lxs" > debug-source-fingerprint.lxs
+    cp "$root/android-runtime/native_debug_source_fingerprint_owner.lxs" debug-source-fingerprint-owner.lxs
     cp "$root/android-runtime/native_function_metadata.lxs" function-metadata.lxs
     cp "$root/android-runtime/native_record_apply.lxs" record-apply.lxs
     cp "$root/android-runtime/native_restart_transfer.lxs" restart-transfer.lxs
@@ -678,7 +680,7 @@ LXS
         cp "$root/android-runtime/studio_runtime_worker.lxd" studio-runtime-worker.lxd
         cp "$root/android-runtime/studio_runtime_output.lxs" studio-runtime-output.lxs
         cp "$root/android-runtime/studio_runtime_test.lxs" studio-runtime-test.lxs
-        cp "$root/android-runtime/studio_runtime_debug.lxs" studio-runtime-debug.lxs
+        cat "$root/android-runtime/studio_debug_breakpoint_store.lxs"             "$root/android-runtime/studio_runtime_debug.lxs" > studio-runtime-debug.lxs
         cp "$root/../../interpreter/laxis-interpreter.lxs" macro-interpreter.lxs
         cp "$root/phase-expansion.lxs" macro-phase.lxs
         cp "$root/android-runtime/studio_macro_worker.lxd" macro-worker.lxd
@@ -1351,6 +1353,21 @@ fi
               (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
               (circular_session_arena 1 "laxis_reader_circular_session_arena")
               (circular_session_words 1 "laxis_reader_circular_session_words")))
+        (arm64-standalone-reader-unit-with-labels
+            (read (text+ "(" (read-text-file "debug-source-fingerprint.lxs") "\n)"))
+            '((native_buffer_capability 0 "") (debug_fingerprint_copy 3 "memcpy"))
+            "laxis_debug_reader_")
+        (arm64-standalone-reader-unit
+            (read (text+ "(" (read-text-file "debug-source-fingerprint-owner.lxs") "\n)"))
+            '((debug_fingerprint_bytes 4 "laxis_debug_reader_debug_fingerprint_bytes")
+              (debug_fingerprint_alloc 1 "malloc") (debug_fingerprint_release 1 "free")
+              (debug_fingerprint_arena 1 "laxis_reader_circular_session_arena")
+              (debug_fingerprint_arena_words 1 "laxis_reader_circular_session_words")
+              (debug_fingerprint_text_valid 3 "laxis_reader_text_value_ok")
+              (debug_fingerprint_text_base 3 "laxis_reader_text_value_base")
+              (debug_fingerprint_text_size 3 "laxis_reader_text_value_size")
+              (debug_fingerprint_text_box 4 "laxis_reader_stack_trace_box_text")
+              (debug_fingerprint_bool 2 "laxis_native_startup_bool")))
         (launch-grapheme-ranges)
         ".text\n.p2align 2\n.hidden laxis_text_put_byte\nlaxis_text_put_byte:\n    strb w2, [x0, x1]\n    mov x0, #0\n    ret\n"
         (arm64-standalone-reader-unit
@@ -3601,6 +3618,14 @@ fi
                 (arm64-require (not (= continued step)) "Stock Debug continue changed")
                 continued))))
 
+(defn launch-debug-open-points (ui)
+    (let ((opened (launch-rewrite-exact ui
+                    '(if (eq? event "open") (open-file argument) unit)
+                    '(if (eq? event "open")
+                         (do (open-file argument) (studio-debug-restore-on-open)) unit))))
+        (arm64-require (not (= opened ui)) "Stock Editor open action changed")
+        opened))
+
 (defn launch-production-dispatchers (forms)
     (let ((entries (launch-renderer-declarations forms '(dispatch-ui dispatch-base dispatch-unsafe dispatch)
                         "production dispatcher")))
@@ -3632,7 +3657,7 @@ fi
                                             '(if (eq? event "debug-stop") (set debug-active false) unit)
                                             '(if (eq? event "debug-stop") (studio-debug-stop-frame) unit))))
                                     (arm64-require (not (= stopped expand)) "Stock Debug stop changed")
-                                    (list (launch-debug-direct-routing stopped)
+                                    (list (launch-debug-open-points (launch-debug-direct-routing stopped))
                                         (list 'defn (at base 1) (at base 2)
                                             (list 'if '(eq? event "debug-source-breakpoint")
                                                 '(studio-debug-source-breakpoint-request argument edited) route))
@@ -4347,7 +4372,9 @@ fi
               (step-stage (launch-rewrite-exact step '(host-debug-eval form) '(studio-debug-step-form form debug-index))))
             (arm64-require (not (= source-stage start)) "Stock Debug source parsing changed")
             (arm64-require (not (= step-stage step)) "Stock Debug evaluation bridge changed")
-            (let ((start-stage (launch-rewrite-exact source-stage '(host-debug-reset) '(studio-debug-reset-frame (at parsed 2)))))
+            (let ((start-stage (launch-rewrite-exact source-stage '(host-debug-reset)
+                      '(do (studio-debug-restore-stored buffer (at (at parsed 2) 1))
+                           (studio-debug-reset-frame (at parsed 2))))))
                 (arm64-require (not (= start-stage source-stage)) "Stock Debug session reset changed")
                 (let ((checked (launch-rewrite-exact start-stage
                                 '(do (set debug-active false) (set debug-log (at parsed 1)))

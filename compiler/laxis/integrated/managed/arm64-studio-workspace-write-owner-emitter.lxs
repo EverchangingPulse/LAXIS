@@ -61,6 +61,7 @@
                   (workspace_file_open_kind 3 "laxis_native_studio_workspace_open_kind")
                   (workspace_file_path 4 "laxis_native_studio_workspace_path")
                   (workspace_file_bool 2 "laxis_native_startup_bool")
+                  (workspace_file_box 2 "laxis_native_box_i64")
                   (workspace_file_stock_call 3 "laxis_workspace_file_stock_call")))
             ".text\n"
             (apply text+ (map (fn (name) (text+ ".hidden laxis_reader_workspace_file_" name "\n"))
@@ -70,6 +71,7 @@
                   "clear_watch" "stock_test")))
             (workspace-file-abi '("laxis_native_studio_workspace_entry_mode" "entry_mode") 2)
             (workspace-file-write-abi "laxis_native_studio_workspace_write" 0)
+            (workspace-file-abi '("laxis_native_studio_debug_marker_write" "write_status") 3)
             ; Project assets have their own confined namespace. Keep their
             ; binary writes distinct from compiler-output lane 0.
             (workspace-file-write-bytes-abi "laxis_native_studio_workspace_write_asset_bytes" 2)

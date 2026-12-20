@@ -119,6 +119,12 @@
                                                 (let ((closed (workspace_file_close parent)))
                                                     (if (< status 0) status yes))))))))))))))
 
+; Only the trusted Studio metadata caller receives expected I/O statuses
+; as boxed values instead of aborting the current editor request.
+(defn workspace_file_write_status ((env :i64) (name :i64) (value :i64) (scratch :i64)) :i64
+    (let ((result (workspace_file_write_kind env name value 0 scratch)))
+        (if (< result 0) (workspace_file_box env result) result)))
+
 ; Binary payloads are deliberately separate from text values: P6 PPM may
 ; contain NUL and non-UTF-8 bytes. The pointer is an internal LAXIS-owned
 ; buffer, never a guest-supplied foreign address. Keep this bound distinct
