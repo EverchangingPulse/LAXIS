@@ -386,6 +386,51 @@
     (list (%studio-debug-native-entry-cache retire) read-sites nil retire invoke
           (%studio-debug-compile-lane submit poll cancel retire)))
 
+; Admission only. This backend has no result reader, entry cache or
+; callable slot. Until a private data consumer exists, admit at most
+; one job per retained Debug root, not one job per interpreted call.
+(defn %studio-debug-compile-only-backend (read-sites submit cancel close)
+    (let ((active true) (attempted false) (ticket nil))
+        (list
+            (fn (command key)
+                (cond
+                    ((eq? command 'active?) active)
+                    ((eq? command 'stop)
+                        (if active
+                            (let ((old ticket))
+                                (set active false)
+                                (set ticket nil)
+                                (unwind-protect
+                                    (if (null? old) unit (funcall cancel old))
+                                    (funcall close)))
+                            unit))
+                    ((not active) nil)
+                    ((eq? command 'compile)
+                        (if attempted nil
+                            (do
+                                (set attempted true)
+                                (let ((job (funcall submit (at key 2))))
+                                    (if (if (%li-debug-native-i64? job) (< 0 job) false)
+                                        (if active (do (set ticket job) job)
+                                            (do (funcall cancel job) nil))
+                                        nil)))))
+                    ((eq? command 'discard)
+                        (if (if (null? ticket) false (eq? ticket key))
+                            (let ((old ticket))
+                                (set ticket nil)
+                                (funcall cancel old))
+                            unit))
+                    (else nil)))
+            read-sites 'compile-only)))
+
+(defn %studio-debug-run-with-compile-only (debugger name origin read-sites backend run)
+    (let ((lane (car backend)))
+        (car (%li-debug-run-and-prepare-leaf debugger name origin read-sites
+            (fn (key) (funcall lane 'compile key))
+            (fn (ticket) (funcall lane 'discard ticket))
+            (fn () (let ((live (funcall read-sites)))
+                (funcall run (if (list? live) live false))))))))
+
 (defn %studio-debug-stop-native-backend (backend)
     (unwind-protect
         (if (= (length backend) 6)
@@ -394,12 +439,16 @@
 
 (defn %studio-debug-run-with-backend (debugger name origin backend run)
     (let ((read-sites (fn () (funcall (at backend 1) origin))))
-        (if (= (length backend) 6)
-            (%studio-debug-run-with-compile-lane debugger name origin read-sites backend
-                (fn (live)
-                    (funcall run (if (list? live) live false))))
-            (%studio-debug-run-with-native-cache debugger name origin read-sites backend
-                (fn () (funcall run false))))))
+        (cond
+            ((= (length backend) 3)
+                (%studio-debug-run-with-compile-only debugger name origin read-sites backend run))
+            ((= (length backend) 6)
+                (%studio-debug-run-with-compile-lane debugger name origin read-sites backend
+                    (fn (live)
+                        (funcall run (if (list? live) live false)))))
+            (else
+                (%studio-debug-run-with-native-cache debugger name origin read-sites backend
+                    (fn () (funcall run false)))))))
 
 ; The retained host, not a Debug request, may supply the backend.
 (defn %studio-debug-runtime-with-native-backend (runtime backend)

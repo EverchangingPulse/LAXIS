@@ -72,14 +72,18 @@
             (catch condition failure nil))
         nil))
 
-(defn studio-debug-reset-frame (snapshot)
+(defn %studio-debug-reset-frame-with (snapshot open-root)
     ; A reset may be called independently of source parsing. Detach and
     ; close the previous owner before an open that can fail.
     (if (null? studio-debug-session) unit (studio-debug-stop-frame))
     (if (null? (at snapshot 1)) unit
-        (let ((session (funcall %studio-console-open (studio-runtime-root-bundle) false)))
+        (let ((session (funcall open-root (studio-runtime-root-bundle) false)))
             (set studio-debug-session (list session nil))
             (set studio-debug-origin (list (car snapshot) (at snapshot 1) project active)))))
+
+(defn studio-debug-reset-frame (snapshot)
+    (%studio-debug-reset-frame-with snapshot
+        (fn (bundle hot?) (funcall %studio-console-open bundle hot?))))
 
 (defn studio-debug-source-current? (snapshot)
     (if (if (list? snapshot) (= (length snapshot) 4) false)

@@ -1513,6 +1513,7 @@ fi
             false)))
 (defn launch-private-debug-helpers ()
     '(%studio-debug-run-with-native-cache %studio-debug-compile-same-key? %studio-debug-run-with-compile-lane
+      %studio-debug-run-with-compile-only %studio-debug-reset-frame-with
       %studio-debug-stop-native-backend %studio-debug-run-with-backend
       %studio-debug-runtime-native-backend %studio-debug-open-direct
       %studio-debug-remember-direct-name %studio-debug-direct-run %studio-debug-direct-top))
@@ -5215,7 +5216,8 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                                 '((studio-scalar-run-source studio-native-run-source)
                                   (git-watch-command git-file-fingerprint-command) (g-wiki %g-wiki-open-resolved))))
                         (if production?
-                            (filter (fn (name) (text-prefix? (text+ name) "%li-")) (launch-macro-names))
+                            (cons '%studio-debug-reset-frame-with
+                                (filter (fn (name) (text-prefix? (text+ name) "%li-")) (launch-macro-names)))
                             nil))))
         (let ((targets (car helpers)))
           (arm64-require (null? (at entry 2)) "studio-entry must take zero arguments")
