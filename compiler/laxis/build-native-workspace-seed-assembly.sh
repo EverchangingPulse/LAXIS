@@ -1512,7 +1512,8 @@ fi
                       %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch %wiki-result %wiki-require %wiki-field? %wiki-payload %wiki-key-set %wiki-check-keys %wiki-check-entry %wiki-check-term %wiki-load! %wiki-lower %wiki-bounded-keys %wiki-visit %wiki-unique %wiki-words %wiki-join %wiki-intersect %wiki-root-keys)))
             false)))
 (defn launch-private-debug-helpers ()
-    '(%studio-debug-run-with-native-cache %studio-debug-stop-native-backend
+    '(%studio-debug-run-with-native-cache %studio-debug-compile-same-key? %studio-debug-run-with-compile-lane
+      %studio-debug-stop-native-backend %studio-debug-run-with-backend
       %studio-debug-runtime-native-backend %studio-debug-open-direct
       %studio-debug-remember-direct-name %studio-debug-direct-run %studio-debug-direct-top))
 

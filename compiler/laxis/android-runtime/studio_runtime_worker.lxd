@@ -79,7 +79,8 @@
  studio-runtime-output studio-runtime-evaluate-buffer-select studio-runtime-evaluate-buffer studio-runtime-debug-definition-span? studio-runtime-debug-evaluate-capture studio-runtime-evaluate-observed studio-runtime-evaluate-input studio-runtime-run-source studio-runtime-worker-bindings studio-runtime-parallel studio-runtime-parallel-with-checkpoint studio-runtime-open-session
  studio-runtime-error-preview studio-runtime-error-causes studio-runtime-error-frames studio-runtime-error-report
  studio-runtime-top-level-context studio-runtime-eval-session-mode studio-runtime-eval-session studio-runtime-execute studio-runtime-watch-key studio-runtime-watch-session studio-runtime-debug-definition-session
- %studio-debug-run-with-native-cache %studio-debug-stop-native-backend
+ %studio-debug-run-with-native-cache %studio-debug-compile-same-key? %studio-debug-run-with-compile-lane
+ %studio-debug-stop-native-backend %studio-debug-run-with-backend
  %studio-debug-runtime-native-backend %studio-debug-open-direct %studio-debug-remember-direct-name
  %studio-debug-direct-run %studio-debug-direct-top
  studio-runtime-debug-direct-control studio-runtime-expand-session

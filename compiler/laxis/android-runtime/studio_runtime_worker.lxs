@@ -277,6 +277,100 @@
                       (if (null? offer) unit (funcall cache 'adopt offer))
                       (car reply)))))))
 
+; Serialized Debug owner only. The transport must authenticate replies.
+; Jobs carry a private copy of source bytes, never a procedure or frame.
+(defn %studio-debug-compile-same-key? (left right)
+    (if (null? right) false
+        (if (eq? (car left) (car right))
+            (if (eq? (at left 1) (at right 1))
+                (eq? (at left 2) (at right 2)) false)
+            false)))
+
+(defn %studio-debug-compile-lane (submit poll cancel retire)
+    (let ((pending nil) (active true))
+        (fn (command key)
+            (cond
+                ((eq? command 'stop)
+                    (let ((old pending))
+                        (set active false)
+                        (set pending nil)
+                        (if (null? old) unit (funcall cancel (at old 1)))))
+                ((not active) nil)
+                ((eq? command 'discard)
+                    (if (if (null? pending) false (%studio-debug-compile-same-key? (car pending) key))
+                        (let ((job (at pending 1)))
+                            (set pending nil)
+                            (funcall cancel job))
+                        nil))
+                ((eq? command 'enqueue)
+                    (if (if (null? pending) (not (null? key)) false)
+                        (let ((job (try (funcall submit (at key 2))
+                                       (catch condition failure nil))))
+                            (if (if (%li-debug-native-i64? job) (< 0 job) false)
+                                (do (set pending (list key job)) true) nil))
+                        nil))
+                ((eq? command 'take)
+                    (if (null? pending) nil
+                        (let ((prior (car pending)) (job (at pending 1)))
+                            (let ((reply (try (funcall poll job)
+                                             (catch condition failure nil))))
+                                (let ((status
+                                       (if (cons? reply)
+                                           (if (%li-debug-native-i64? (car reply))
+                                               (if (= job (car reply)) (cdr reply) nil)
+                                               nil)
+                                           nil)))
+                                    (let ((kind (if (cons? status) (car status) nil))
+                                          (tail (if (cons? status) (cdr status) nil)))
+                                        (cond
+                                            ((if (eq? kind 'pending) (null? tail) false) nil)
+                                            ((if (eq? kind 'ready)
+                                                 (if (cons? tail)
+                                                     (if (null? (cdr tail))
+                                                         (not (null? (car tail))) false)
+                                                     false) false)
+                                                (let ((entry (car tail)))
+                                                    (set pending nil)
+                                                    (if (%studio-debug-compile-same-key? prior key) entry
+                                                        (do (funcall retire entry) nil))))
+                                            ((if (eq? kind 'failed) (null? tail) false)
+                                                (do (set pending nil) nil))
+                                            (else
+                                                (set pending nil)
+                                                (funcall cancel job)
+                                                nil))))))))
+                (else nil)))))
+
+(defn %studio-debug-run-with-compile-lane (session name origin read-sites backend run)
+    (let ((lane (at backend 5)) (cache (car backend))
+          (invoke (at backend 4)) (retire (at backend 3)))
+        (if (funcall cache 'active? nil)
+            (let ((sites (funcall read-sites)))
+                (let ((request (%li-debug-native-leaf-request session origin sites)) (native nil))
+                    (if (null? request) unit
+                        (let ((key (car request)))
+                            (let ((old (funcall cache 'lookup key)))
+                                (let ((entry (if (null? old) (funcall lane 'take key) old)))
+                                    (if (null? entry) unit
+                                        (let ((fresh-sites (funcall read-sites)))
+                                            (let ((fresh (%li-debug-native-leaf-request
+                                                           session origin fresh-sites)))
+                                                (if (if (null? fresh) false
+                                                        (%studio-debug-compile-same-key? (car fresh) key))
+                                                    (do
+                                                        (if (null? old) (funcall cache 'adopt (list key entry)) unit)
+                                                        (set native (%li-debug-attempt-native-leaf session origin
+                                                            fresh-sites key
+                                                            (fn (args) (funcall invoke entry args)))))
+                                                    (if (null? old) (funcall retire entry) unit)))))))))
+                    (if (null? native)
+                        (car (%li-debug-run-and-prepare-leaf session name origin read-sites
+                            (fn (key) (if (funcall lane 'enqueue key) key nil))
+                            (fn (key) (funcall lane 'discard key))
+                            (fn () (funcall run (funcall read-sites)))))
+                        native)))
+            (funcall run (funcall read-sites)))))
+
 (defn %studio-debug-step-with-native-cache
     (debugger name origin body-sites read-sites cache prepare retire invoke)
     (%studio-debug-run-with-native-cache debugger name origin read-sites
@@ -288,8 +382,24 @@
 (defn %studio-debug-native-backend (read-sites prepare retire invoke)
     (list (%studio-debug-native-entry-cache retire) read-sites prepare retire invoke))
 
+(defn %studio-debug-compile-backend (read-sites submit poll cancel retire invoke)
+    (list (%studio-debug-native-entry-cache retire) read-sites nil retire invoke
+          (%studio-debug-compile-lane submit poll cancel retire)))
+
 (defn %studio-debug-stop-native-backend (backend)
-    (funcall (car backend) 'stop nil))
+    (unwind-protect
+        (if (= (length backend) 6)
+            (funcall (at backend 5) 'stop nil) unit)
+        (funcall (car backend) 'stop nil)))
+
+(defn %studio-debug-run-with-backend (debugger name origin backend run)
+    (let ((read-sites (fn () (funcall (at backend 1) origin))))
+        (if (= (length backend) 6)
+            (%studio-debug-run-with-compile-lane debugger name origin read-sites backend
+                (fn (live)
+                    (funcall run (if (list? live) live false))))
+            (%studio-debug-run-with-native-cache debugger name origin read-sites backend
+                (fn () (funcall run false))))))
 
 ; The retained host, not a Debug request, may supply the backend.
 (defn %studio-debug-runtime-with-native-backend (runtime backend)
@@ -311,16 +421,15 @@
 
 (defn %studio-debug-direct-run (session data continue?)
     (let ((debugger (car session)) (origin (car data)) (body-sites (at data 1)))
-        (let ((run (fn ()
-                    (if continue? (laxis-interpreter-debug-resume-to debugger origin body-sites)
-                        (laxis-interpreter-debug-step-over-to debugger origin body-sites)))))
+        (let ((run (fn (live)
+                    (let ((sites (if (eq? live false) body-sites live)))
+                        (if continue? (laxis-interpreter-debug-resume-to debugger origin sites)
+                            (laxis-interpreter-debug-step-over-to debugger origin sites))))))
             (if (if (= (length session) 4) (= (length data) 3) false)
                 (let ((backend (at session 2)) (name (funcall (at session 3) false nil)))
-                    (if (null? name) (funcall run)
-                        (%studio-debug-run-with-native-cache debugger name origin
-                            (fn () (funcall (at backend 1) origin))
-                            backend run)))
-                (funcall run)))))
+                    (if (null? name) (funcall run false)
+                        (%studio-debug-run-with-backend debugger name origin backend run)))
+                (funcall run false)))))
 
 (defn %studio-debug-direct-top (session data)
     (let ((debugger (car session)) (form (car data))
@@ -329,10 +438,10 @@
             (let ((backend (at session 2)))
                 (%li-debug-run-top-to debugger form origin sites
                     (fn (name)
-                        (%studio-debug-run-with-native-cache debugger name origin
-                            (fn () (funcall (at backend 1) origin))
-                            backend
-                            (fn () (laxis-interpreter-debug-start-to debugger origin sites))))))
+                        (%studio-debug-run-with-backend debugger name origin backend
+                            (fn (live)
+                                (laxis-interpreter-debug-start-to debugger origin
+                                    (if (eq? live false) sites live)))))))
             (laxis-interpreter-debug-step-top-to debugger form origin sites))))
 
 ; Wrap the existing retained Debug root, never the ordinary Console session.
