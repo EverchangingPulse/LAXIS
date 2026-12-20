@@ -14,6 +14,12 @@
 (assert-equal '(b) (graph-neighbors (graph-add-vertex chain 'a) 'a))
 (assert-equal '(b "b") (graph-neighbors two-edges 'a))
 (assert-equal '(b "b") (graph-neighbors (graph-add-edge two-edges 'a 'b) 'a))
+
+; Adding a loop creates one vertex and one edge. Repeating it is idempotent.
+(def self-loop (graph-add-edge empty 'self 'self))
+(assert-equal '() (graph-neighbors empty 'self))
+(assert-equal '(self) (graph-neighbors self-loop 'self))
+(assert-equal '(self) (graph-neighbors (graph-add-edge self-loop 'self 'self) 'self))
 (assert-equal '(true 1) (graph-neighbors (graph-add-edge (graph-add-edge (graph) "root" true) "root" 1) "root"))
 (assert-equal '((b "b") ()) (parallel (graph-neighbors two-edges 'a) (graph-neighbors two-edges 'b)))
 (assert-equal "collection values must contain only immutable data"
