@@ -2836,7 +2836,8 @@
 (defn %li-debug-release-call (session pending)
   (raw-set-slot session 'pending-call nil)
   (loop (not (null? pending))
-    (%li-leave-frame (car pending))
+    (if (eq? (car pending) (raw-slot session 'frame)) unit
+        (%li-leave-frame (car pending)))
     (set pending (at pending 4))))
 
 (defn %li-debug-return (pending value)
@@ -2886,7 +2887,8 @@
 (defn %li-debug-step-return (session pending value scan-continuation?)
   (let ((caller (at pending 4)))
     (set value (%li-debug-return pending value))
-    (%li-leave-frame (car pending))
+    (if (eq? (car pending) (raw-slot session 'frame)) unit
+        (%li-leave-frame (car pending)))
     (raw-set-slot session 'pending-call caller)
     (if (null? caller) (list 'done value)
         (let ((continue (at caller 6)) (entered false))
@@ -2921,6 +2923,26 @@
           (%li-debug-application function (cdr args) frame (cons value prefix)
             (eq? function %li-map-entry) mode deliver))))))
 
+; Evaluate binding initializers in the outer frame. Keep their results
+; in the continuation until the lexical body takes ownership.
+(defn %li-debug-let (bindings body frame pairs enter deliver)
+  (if (null? bindings)
+      (let ((ordered (reverse pairs)))
+        (let ((target (new %li-procedure frame
+                          (map (fn (pair) (cons (car pair) nil)) ordered)
+                          nil body nil 0 nil nil))
+              (values (map cdr ordered)))
+          (if (null? enter)
+              (funcall deliver (%li-call target values frame) nil)
+              (funcall enter target values deliver))))
+      (let ((binding (%li-list (car bindings))))
+        (%li-arity binding 2)
+        (let ((name (%li-name (car binding))))
+          (%li-debug-step-form (at binding 1) frame enter nil
+            (fn (value mode)
+              (%li-debug-let (cdr bindings) body frame
+                (cons (cons name value) pairs) mode deliver)))))))
+
 (defn %li-debug-step-form (form frame enter rooted-enter deliver)
   (if (if (null? enter) false (cons? form))
       (do
@@ -2935,6 +2957,9 @@
             ((eq? (car form) 'cond)
               (%li-debug-step-form (%li-debug-cond-selected-form (cdr form) frame)
                 frame enter rooted-enter deliver))
+            ((eq? (car form) 'let)
+              (%li-minimum (cdr form) 2)
+              (%li-debug-let (%li-list (at form 1)) (cdr (cdr form)) frame nil enter deliver))
             (else
               (let ((dispatched false))
                 (let ((value (%li-eval-list form frame 0 rooted-enter
@@ -3276,7 +3301,15 @@
                                (set selected (if (eq? (car form) 'cond)
                                    (%li-debug-cond-selected-form (cdr form) frame)
                                    (%li-if-selected (cdr form) frame)))))
-                           (if (cons? selected)
+                           (cond
+                             ((if (null? sites) false
+                                  (if (cons? selected) (eq? (car selected) 'let) false))
+                               ; This checkpoint borrows the session frame.
+                               (raw-set-slot session 'pending-call
+                                 (list frame (list selected) nil nil nil nil nil nil))
+                               (set entered (list nil))
+                               unit)
+                             ((cons? selected)
                                (do (%li-expansion-charge frame)
                                    (%li-eval-list (%li-list selected) frame 0
                                      (fn (function arguments)
@@ -3290,11 +3323,12 @@
                                                  (set entered (list (car selected)))
                                                  unit)
                                              (%li-call function arguments frame))))
-                                     nil))
-                               (laxis-interpreter-eval selected frame))))
+                                     nil)))
+                             (else (laxis-interpreter-eval selected frame)))))
                        (raw-set-slot session 'running false))))
           (if entered
-              (if (null? finish) (laxis-interpreter-debug-start-to session origin sites)
+              (if (if (null? finish) true (null? (car entered)))
+                  (laxis-interpreter-debug-start-to session origin sites)
                   (funcall finish (car entered)))
               (list 'done value))))))
 

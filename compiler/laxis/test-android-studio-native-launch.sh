@@ -2069,6 +2069,27 @@ if [[ ${1:-} == --production-debug-source-breakpoints ]]; then
     sed -n '8p' "$work/cond-top/replies.lxd" | grep -Fq 'conditions = 2'
     sed -n '8p' "$work/cond-top/replies.lxd" | grep -Fq 'calls = 1'
     echo 'PASS: a stock top-level cond reaches the selected clause breakpoint without replay'
+    mkdir -- "$work/let-top"
+    let_top='(def outer 40)
+(def inits 0)
+(def calls 0)
+(defn child (amount)
+  (set calls (+ calls 1))
+  (+ amount 1))
+(let ((outer (do (set inits (+ inits 1)) 99))
+      (answer (child outer)))
+  (+ answer 1))'
+    timeout 90 "$qemu" "$cli" studio-request "$work/let-top" \
+        adaptive-editor '' "$let_top" debug-source-breakpoint $'5\nsrc/main.lxs' "$let_top" \
+        debug-start '' "$let_top" debug-continue '' "$let_top" debug-watch amount "$let_top" \
+        debug-continue '' "$let_top" debug-watch inits "$let_top" debug-watch calls "$let_top" \
+        > "$work/let-top/replies.lxd"
+    sed -n '2p' "$work/let-top/replies.lxd" | grep -Fq '"5:B"'
+    sed -n '5p' "$work/let-top/replies.lxd" | grep -Fq 'amount = 40'
+    sed -n '6p' "$work/let-top/replies.lxd" | grep -Fq '=> 42'
+    sed -n '8p' "$work/let-top/replies.lxd" | grep -Fq 'inits = 1'
+    sed -n '8p' "$work/let-top/replies.lxd" | grep -Fq 'calls = 1'
+    echo 'PASS: stock Debug pauses inside a let initializer, preserving parallel scope and effects'
     exit 0
 fi
 

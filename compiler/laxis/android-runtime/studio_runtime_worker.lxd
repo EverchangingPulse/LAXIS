@@ -58,7 +58,7 @@
  laxis-interpreter-debug-body-range-in-origin laxis-interpreter-debug-body-range
  %li-debug-direct-target %li-debug-prepare-call laxis-interpreter-debug-enter-direct
  %li-debug-release-call %li-debug-return %li-debug-resume-chain laxis-interpreter-debug-resume
- %li-debug-next %li-debug-caller-with %li-debug-step-return %li-debug-application %li-debug-step-form %li-debug-step-body laxis-interpreter-debug-step-body laxis-interpreter-debug-step-into laxis-interpreter-debug-session-watch laxis-interpreter-debug-close
+ %li-debug-next %li-debug-caller-with %li-debug-step-return %li-debug-application %li-debug-let %li-debug-step-form %li-debug-step-body laxis-interpreter-debug-step-body laxis-interpreter-debug-step-into laxis-interpreter-debug-session-watch laxis-interpreter-debug-close
  %li-debug-descendant?
  %li-debug-procedure-breakpoint? %li-debug-native-procedure-source %li-debug-native-source %li-debug-native-binding-current? %li-debug-native-i64? %li-debug-native-leaf-request %li-debug-attempt-native %li-debug-attempt-native-leaf
  %li-debug-breakpoint-site? %li-debug-run-to-source-point laxis-interpreter-debug-step-over-to
