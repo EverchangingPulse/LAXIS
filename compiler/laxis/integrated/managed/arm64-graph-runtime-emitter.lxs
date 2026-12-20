@@ -27,15 +27,31 @@
         (let ((selected (filter (fn (form) (if (cons? form) (graph-support-name? (at form 1) names) false)) forms)))
             (arm64-require (= (length selected) (length names)) "Missing Graph support forms")
             selected)))
+(defn arm64-standalone-graph-value-factory ()
+    (text+ ".text\n.p2align 2\n.global laxis_standalone_graph_value\n.hidden laxis_standalone_graph_value\n"
+        ".type laxis_standalone_graph_value,%function\nlaxis_standalone_graph_value:\n"
+        "    cmp x1, #3\n    b.hi .Lstandalone_graph_bad_value\n"
+        "    adrp x9, .Lstandalone_graph_descriptors\n"
+        "    add x9, x9, :lo12:.Lstandalone_graph_descriptors\n"
+        "    add x1, x9, x1, lsl #5\n    b laxis_reader_circular_session_function\n"
+        ".Lstandalone_graph_bad_value:\n    mov x0, #-52\n    ret\n"
+        ".size laxis_standalone_graph_value, .-laxis_standalone_graph_value\n"
+        ".pushsection .data.rel.ro.local,\"aw\",%progbits\n.p2align 3\n"
+        ".Lstandalone_graph_descriptors:\n"
+        "    .quad 0, 0, laxis_reader_graph_session_make, 0\n"
+        "    .quad 2, 0, laxis_reader_graph_session_add_vertex, 0\n"
+        "    .quad 3, 0, laxis_reader_graph_session_add_edge, 0\n"
+        "    .quad 2, 0, laxis_reader_graph_session_neighbors, 0\n.popsection\n"))
+
 (defn emit-standalone-graph-runtime (root)
     (let ((arena (standalone-graph-selected (text+ root "/native_circular_cons.lxs")
                      '(cc_arena_ok cc_handle_ok cc_kind cc_field cc_cons)))
           (keys (standalone-graph-selected (text+ root "/android-runtime/native_dictionary_pairs.lxs")
                      '(pairs_text_base pairs_text_valid pairs_byte_hash pairs_key_hash pairs_equal_bytes pairs_key_equal)))
           (arguments (standalone-graph-selected (text+ root "/android-runtime/native_circular_cons_calls.lxs")
-                     '(circular_arguments_ok circular_session_arena circular_session_words)))
+                     '(circular_arguments_ok circular_session_arena circular_session_words circular_find_function circular_session_function)))
           (graph (read (text+ "(" (read-text-file (text+ root "/android-runtime/native_graph.lxs")) "\n)"))))
-        (list true (text+ (launch-graph-vertex-conditions)
+        (list true (text+ (arm64-standalone-graph-value-factory) (launch-graph-vertex-conditions)
             (arm64-standalone-reader-unit (append arena keys arguments graph)
                 '((native_buffer_capability 0 "")
                   (graph_error_type 1 "laxis_graph_error_type")

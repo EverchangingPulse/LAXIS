@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build-time/offline fixture. The app executable is native-only.
 set -euo pipefail
-if [[ ${1:-} == --verify-exported-graph-operations ]]; then
-    (( $# == 6 )) || { echo 'Usage: --verify-exported-graph-operations BOOTSTRAP LLVM_BIN QEMU CMAKE NINJA' >&2; exit 2; }
+if [[ ${1:-} == --verify-exported-graph-operations || ${1:-} == --verify-exported-graph-aliases ]]; then
+    (( $# == 6 )) || { echo 'Usage: --verify-exported-graph-{operations,aliases} BOOTSTRAP LLVM_BIN QEMU CMAKE NINJA' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)
     repo=$(realpath -- "$root/../..")
     bootstrap=$(realpath -- "$2")
@@ -21,6 +21,9 @@ laxis_add_standalone_linked_app_library(laxis_graph_probe
     BOOTSTRAP "${LAXIS_BOOT}" SOURCES "${LAXIS_FIXTURE}")
 CMAKE
     fixture="$root/tests/native_graph_export_app.lxs"
+    if [[ $1 == --verify-exported-graph-aliases ]]; then
+        fixture="$root/tests/native_graph_alias_export_app.lxs"
+    fi
     "$cmake" -S "$work" -B "$work/build" -G Ninja -DCMAKE_MAKE_PROGRAM="$ninja" \
         -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
         -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 \
@@ -31,7 +34,19 @@ CMAKE
     ! grep -Fq 'laxis_reader_graph_session_' "$work/exports.lxd"
     grep -Fq 'bl laxis_reader_graph_session_make' "$work/build/laxis_graph_probe_entry-standalone-entry.S"
 
-    for expression in '(graph 1)' '(host-files)'; do
+    cases=('(graph 1)' '(host-files)')
+    if [[ $1 == --verify-exported-graph-aliases ]]; then
+        entry="$work/build/laxis_graph_probe_entry-standalone-entry.S"
+        [[ $(grep -c 'bl laxis_standalone_graph_value' "$entry") == 2 ]]
+        ! grep -Fq 'bl laxis_native_call' "$entry"
+        ! grep -Fq 'laxis_standalone_graph_value' "$work/exports.lxd"
+        cases+=('(let ((graph-add-edge 7)) (graph-add-edge (graph) 1 2))'
+                '(let ((add graph-add-edge)) (let ((add 7)) (add (graph) 1 2)))'
+                '(%standalone-graph-alias-value graph)'
+                '(let ((edge graph-add-edge)) (edge (graph) 1))'
+                '(let ((edge graph-add-edge)) edge)')
+    fi
+    for expression in "${cases[@]}"; do
         printf '(defn dispatch (event argument state) %s)\n' "$expression" > "$work/denied.lxs"
         for profile in --boxed-app-profile --boxed-app; do
             if bash "$root/build-closed-source-assembly.sh" "$profile" "$bootstrap" \
@@ -60,7 +75,11 @@ CMAKE
             liblaxis_android_loader_frames.a -Wl,--end-group -lm -o "$work/probe.lxc"
         timeout 15 "$qemu" "$work/probe.lxc"
     )
-    echo 'PASS: actual standalone app archive runs the four linked Graph operations on ARM64'
+    if [[ $1 == --verify-exported-graph-aliases ]]; then
+        echo 'PASS: actual exported ARM64 app preserves local Graph callable identity and shadowing'
+    else
+        echo 'PASS: actual standalone app archive runs the four linked Graph operations on ARM64'
+    fi
     exit 0
 fi
 if [[ ${1:-} == --verify-counter-emission ]]; then
