@@ -16,14 +16,31 @@
           (library_publish_link_at 5 "linkat") (library_publish_unlink_at 3 "unlinkat")
           (library_publish_close 1 "close")))
 
+(defn library-package-data-imports ()
+    (append (library-lower-imports)
+        '((library_debug_text_length 3 "laxis_arena_view_length")
+          (library_debug_text_address 2 "laxis_arena_text_view")
+          (library_debug_source_name 0 ".Llibrary_debug_source_address"))))
+
+(defn library-debug-source-name ()
+    (text+
+        ".text\n.p2align 2\n.Llibrary_debug_source_address:\n"
+        "    adrp x0,.Llibrary_debug_source_name\n"
+        "    add x0,x0,:lo12:.Llibrary_debug_source_name\n    ret\n"
+        ".pushsection .rodata\n.p2align 3\n.Llibrary_debug_source_name:\n"
+        "    .asciz \"debug_entry.lxs\"\n.popsection\n"))
+
 (defn library-package-imports ()
-    (append (library-lower-imports) (library-package-publish-imports)))
+    (append (library-package-data-imports) (library-package-publish-imports)))
 
 ; This unit contains the snapshot compiler, not file publication or execution.
 (defn emit-package-data (src)
-    (emit-lower src))
+    (list true (text+
+        (arm64-standalone-reader-unit (read src) (library-package-data-imports))
+        (library-owner-symbol-tag) (library-lower-view-shims) (library-debug-source-name))))
 
 (defn emit-package (src)
     (list true (text+
         (arm64-standalone-reader-unit (read src) (library-package-imports))
-        (library-owner-symbol-tag) (library-lower-view-shims) (library-package-publish-shim))))
+        (library-owner-symbol-tag) (library-lower-view-shims) (library-debug-source-name)
+        (library-package-publish-shim))))

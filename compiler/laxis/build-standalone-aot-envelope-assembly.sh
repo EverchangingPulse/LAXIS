@@ -423,7 +423,7 @@ elif [[ $profile == closed-library-activation || $profile == closed-library-owne
         $ {/^[[:space:]]*$/d;}' generated.S > "$out"
 elif [[ $profile == closed-library-package-data ]]; then
     # Export only the private Debug entry and the existing CLI owner's calls.
-    sed -E '/^\.global laxis_reader_(closed_library_owner_encode_(debug_source|snapshot_set)|closed_library_envelope_verify|library_envelope_(name_chars|basename|le32|same|disjoint)|library_package_(bytes|request_ok|map_size|compile))$/p;
+    sed -E '/^\.global laxis_reader_(closed_library_owner_encode_(debug_text|snapshot_set)|closed_library_envelope_verify|library_envelope_(name_chars|basename|le32|same|disjoint)|library_package_(bytes|request_ok|map_size|compile))$/p;
         s/^\.global (laxis_reader_)/.hidden \1/' generated.S > "$out"
 elif [[ $profile == studio-jni || $profile == studio-preview-jni ]]; then
     sed -E '/^\.global laxis_reader_sj_/p; s/^\.global (laxis_reader_sj_)/.hidden \1/; $ {/^[[:space:]]*$/d;}' generated.S > "$out"

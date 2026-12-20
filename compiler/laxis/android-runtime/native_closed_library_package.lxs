@@ -211,3 +211,49 @@
                             (if (= released 0) status -53))))
                 -53))
         -52))
+
+(defn library_debug_text_sink_ok ((arena :i64) (data :i64) (size :i64) (wire :i64)) :i64
+    (if (if (< 0 data) (word_buffer_valid wire 3) 0)
+        (let ((out (word_buffer_get wire 0 3)) (capacity (word_buffer_get wire 1 3))
+              (slots (word_buffer_get arena 1 4)) (text_limit (word_buffer_get arena 3 4)))
+            (if (if (if (< 0 slots) (< slots 65536) 0)
+                    (if (< -1 text_limit) (< text_limit 1048577) 0) 0)
+                (let ((bytes (+ 32 (+ (* 32 slots) text_limit))))
+                    (if (if (if (< 0 capacity) (< capacity 1048577) 0)
+                            (if (= (word_buffer_get wire 2 3) 0)
+                                (word_buffer_valid out (word_div (+ capacity 7) 8)) 0) 0)
+                        (if (if (library_envelope_disjoint arena bytes wire 24)
+                                (library_envelope_disjoint arena bytes out capacity) 0)
+                            ; Some text views use an owner-pinned external slab.
+                            (if (library_envelope_disjoint data size wire 24)
+                                (library_envelope_disjoint data size out capacity) 0)
+                            0)
+                        0))
+                0))
+        0))
+
+(defn library_debug_copy_compile ((data :i64) (size :i64) (wire :i64)) :i64
+    (let ((aligned (library_owner_map 0 size 3 34 -1 0)))
+        (if (< 0 aligned)
+            (let ((copied (library_owner_copy aligned data size)))
+                (let ((status (closed_library_owner_encode_debug_source
+                                  (library_debug_source_name) 15 aligned size wire)))
+                    (let ((released (library_owner_unmap aligned size)))
+                        (if (= released 0) status
+                            (let ((clear (word_buffer_set wire 2 3 0))) -53)))))
+            -53)))
+
+; Private bridge for a synchronous call by the retained Debug owner. The
+; owner pins its text handle and supplies a separate output buffer. Only
+; the verified byte span crosses into the compiler; no frame or arena does.
+(defn closed_library_owner_encode_debug_text
+    ((arena :i64) (source :i64) (wire :i64)) :i64
+    (if (word_buffer_valid arena 4)
+        (let ((size (library_debug_text_length arena source 1)))
+            (if (if (< 0 size) (< size 65537) 0)
+                (let ((data (library_debug_text_address arena source)))
+                    (if (library_debug_text_sink_ok arena data size wire)
+                        (library_debug_copy_compile data size wire)
+                        -52))
+                -52))
+        -52))

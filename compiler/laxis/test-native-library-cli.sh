@@ -317,7 +317,7 @@ if [[ ${1:-} == --emit-closed-library-package-fixture ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-package \
         "($(cat "$root"/android-runtime/native_closed_library_{envelope,owner,lowering,package,publish}.lxs)
 )" > "$work/package.S"
-    sed -E '/^\.global laxis_reader_closed_library_owner_(encode|publish)_snapshot_set$/p;
+    sed -E '/^\.global laxis_reader_closed_library_owner_((encode|publish)_snapshot_set|encode_debug_text)$/p;
         s/^\.global (laxis_reader_(library_|closed_library_))/\.hidden \1/' \
         "$work/package.S" > "$output/package.S"
     bash "$root/build-standalone-aot-envelope-assembly.sh" --closed-library-activation "$bootstrap" "$output/activate.S"
@@ -345,6 +345,11 @@ LXS
         "$bootstrap" "$work/oracle.S" "$output/pkg_entry.lxs" "$output/pkg_base.lxs" "$output/pkg_helper.lxs"
     "$llvm/aarch64-linux-android26-clang" -c "$work/oracle.S" -o "$work/oracle.o"
     "$llvm/llvm-objcopy" --dump-section ".rodata.laxlib=$output/oracle.lxc" "$work/oracle.o"
+    printf '%s\n' '(defn mark () :i64 42)' > "$output/debug_entry.lxs"
+    bash "$root/build-closed-source-assembly.sh" --closed-library-envelope-fixture debug_entry.lxs \
+        "$bootstrap" "$work/debug-oracle.S" "$output/debug_entry.lxs"
+    "$llvm/aarch64-linux-android26-clang" -c "$work/debug-oracle.S" -o "$work/debug-oracle.o"
+    "$llvm/llvm-objcopy" --dump-section ".rodata.laxlib=$output/debug-oracle.lxc" "$work/debug-oracle.o"
     sed "s@TEST_OUTPUT/@$output/@g" > "$output/package-probe.S" <<'ASM'
 .section .rodata
 .macro raw label, value
@@ -371,6 +376,9 @@ snap entry_source,TEST_OUTPUT/pkg_entry.lxs
 snap base_source,TEST_OUTPUT/pkg_base.lxs
 snap helper_source,TEST_OUTPUT/pkg_helper.lxs
 snap expected,TEST_OUTPUT/oracle.lxc
+raw debug_pad,x
+snap debug_source,TEST_OUTPUT/debug_entry.lxs
+snap debug_expected,TEST_OUTPUT/debug-oracle.lxc
 .section .data.rel.ro,"aw",%progbits
 .macro row name, source
     .quad \name,\name\()_end-\name,\source,\source\()_end-\source
@@ -399,6 +407,10 @@ second_wire:
     .quad second,16384,0
 short_wire:
     .quad short,8,0
+debug_wire:
+    .quad debug_out,4096,0
+debug_alias_wire:
+    .quad debug_arena,8,0
 publish_args:
     .quad 1,0,10,0,0,0,0,0,0,0
 .bss
@@ -409,6 +421,10 @@ second:
     .zero 16384
 short:
     .zero 8
+debug_arena:
+    .zero 4096
+debug_out:
+    .zero 4096
 check_state:
     .zero 320
 .text
@@ -503,6 +519,62 @@ open_dir:
     address x11,short
     ldr x0,[x11]
     expect 0,10
+    // The second text handle starts one byte into the arena's text slab.
+    address x0,debug_arena
+    mov x1,#4096
+    mov x2,#16
+    mov x3,#2048
+    bl laxis_arena_init
+    expect 0,17
+    address x0,debug_arena
+    address x1,debug_pad
+    mov x2,#1
+    bl laxis_arena_text
+    expect 1,18
+    address x0,debug_arena
+    address x1,debug_source
+    ldr x2,=debug_source_end-debug_source
+    bl laxis_arena_text
+    expect 2,19
+    address x0,debug_arena
+    mov x1,#2
+    address x2,debug_wire
+    bl laxis_reader_closed_library_owner_encode_debug_text
+    expect 0,20
+    address x11,debug_wire
+    ldr x0,[x11,#16]
+    ldr x12,=debug_expected_end-debug_expected
+    sub x0,x0,x12
+    expect 0,21
+    address x0,debug_out
+    address x1,debug_expected
+    mov x2,x12
+    bl memcmp
+    expect 0,22
+    address x0,debug_arena
+    mov x1,#2
+    address x2,short_wire
+    bl laxis_reader_closed_library_owner_encode_debug_text
+    expect -53,23
+    address x0,debug_arena
+    mov x1,#9
+    address x2,short_wire
+    bl laxis_reader_closed_library_owner_encode_debug_text
+    expect -52,24
+    address x11,short_wire
+    ldr x0,[x11,#16]
+    expect 0,25
+    address x0,debug_arena
+    mov x1,#2
+    address x2,debug_alias_wire
+    bl laxis_reader_closed_library_owner_encode_debug_text
+    expect -52,26
+    address x11,debug_alias_wire
+    ldr x0,[x11,#16]
+    expect 0,27
+    address x0,debug_arena
+    ldr x0,[x0]
+    expect 2,28
     publish dest,0,11
     publish dest,-58,12
     publish existing,-58,13
@@ -565,7 +637,7 @@ if [[ ${1:-} == --verify-closed-library-package-probe ]]; then
     [[ ( $a == 0 && $b == 1 ) || ( $a == 1 && $b == 0 ) ]]
     cmp "$work/race/fresh.lxc" "$expected"
     [[ -z $(find "$work" -name '.laxis-lib-*' -print) ]]
-    echo 'PASS: production native owner produces independent exact LAXLIB1 artifacts, executes the verified root export, and atomically publishes without clobbering'
+    echo 'PASS: production native owner produces independent exact LAXLIB1 artifacts, encodes unaligned boxed Debug text, executes the verified root export, and publishes without clobbering'
     exit
 fi
 if [[ ${1:-} == --emit-closed-library-lowering-fixture ]]; then
