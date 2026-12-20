@@ -1,0 +1,144 @@
+; Test-only CLI request/idle markers. Event and return values unchanged.
+(defn emit-studio-close-latch-window (unused)
+    (list true ".text
+.p2align 2
+.global __wrap_laxis_reader_debug_compile_boxed_request_close
+.type __wrap_laxis_reader_debug_compile_boxed_request_close,%function
+__wrap_laxis_reader_debug_compile_boxed_request_close:
+    stp x29,x30,[sp,#-48]!
+    stp x0,x1,[sp,#16]
+    str x2,[sp,#32]
+    mov x0,#2
+    adr x1,1f
+    mov x2,#12
+    bl write
+    ldp x0,x1,[sp,#16]
+    ldr x2,[sp,#32]
+    ldp x29,x30,[sp],#48
+    b __real_laxis_reader_debug_compile_boxed_request_close
+1: .ascii \"FINAL-STOP!\\n\"
+.p2align 2
+.global __wrap_laxis_studio_owner_destroy
+.type __wrap_laxis_studio_owner_destroy,%function
+__wrap_laxis_studio_owner_destroy:
+    stp x29,x30,[sp,#-48]!
+    str x0,[sp,#16]
+    mov x0,#2
+    adr x1,2f
+    mov x2,#12
+    bl write
+    mov x9,#2
+    stp x9,xzr,[sp,#24]
+    add x0,sp,#24
+    mov x1,#0
+    bl nanosleep
+    mov x0,#2
+    adr x1,3f
+    mov x2,#11
+    bl write
+    ldr x0,[sp,#16]
+    ldp x29,x30,[sp],#48
+    b __real_laxis_studio_owner_destroy
+2: .ascii \"IDLE-START!\\n\"
+3: .ascii \"IDLE-STOP!\\n\"
+.section .note.GNU-stack,\"\",%progbits
+.text
+.p2align 2
+.global __wrap_laxis_studio_owner_request_json
+.type __wrap_laxis_studio_owner_request_json,%function
+__wrap_laxis_studio_owner_request_json:
+    stp x29,x30,[sp,#-80]!
+    stp x0,x1,[sp,#16]
+    stp x2,x3,[sp,#32]
+    stp x4,x5,[sp,#48]
+    stp x6,x7,[sp,#64]
+    cmp x2,#10
+    b.ne 1f
+    cbz x1,1f
+    adr x10,4f
+    ldr x8,[x1]
+    ldr x9,[x10]
+    cmp x8,x9
+    b.ne 1f
+    ldrh w8,[x1,#8]
+    ldrh w9,[x10,#8]
+    cmp w8,w9
+    b.ne 1f
+    adr x1,5f
+    mov x2,#19
+    b 2f
+1:  adr x1,6f
+    mov x2,#14
+2:  mov x0,#2
+    bl write
+    ldp x0,x1,[sp,#16]
+    ldp x2,x3,[sp,#32]
+    ldp x4,x5,[sp,#48]
+    ldp x6,x7,[sp,#64]
+    ldp x29,x30,[sp],#80
+    b __real_laxis_studio_owner_request_json
+4: .ascii \"debug-stop\"
+5: .ascii \"PUBLIC-DEBUG-STOP!\\n\"
+6: .ascii \"PUBLIC-OTHER!\\n\"
+.p2align 2
+.global __wrap_mmap
+.type __wrap_mmap,%function
+__wrap_mmap:
+    ldr x8,=2170880
+    cmp x1,x8
+    b.eq 2f
+    b __real_mmap
+2:
+    stp x29,x30,[sp,#-144]!
+    str x2,[sp,#16]
+    bl __real_mmap
+    str x0,[sp,#24]
+    tbnz x0,#63,1f
+    cbz x0,1f
+    mov x3,x0
+    ldr x4,[sp,#16]
+    add x0,sp,#32
+    mov x1,#112
+    adr x2,.Lclose_replay_map_fmt
+    bl snprintf
+    bl .Lclose_replay_write
+1:  ldr x0,[sp,#24]
+    ldp x29,x30,[sp],#144
+    ret
+.global __wrap_munmap
+.type __wrap_munmap,%function
+__wrap_munmap:
+    ldr x8,=2170880
+    cmp x1,x8
+    b.eq 2f
+    b __real_munmap
+2:
+    stp x29,x30,[sp,#-144]!
+    str x0,[sp,#16]
+    bl __real_munmap
+    str x0,[sp,#24]
+    cbnz x0,1f
+    ldr x3,[sp,#16]
+    add x0,sp,#32
+    mov x1,#112
+    adr x2,.Lclose_replay_unmap_fmt
+    bl snprintf
+    bl .Lclose_replay_write
+1:  ldr x0,[sp,#24]
+    ldp x29,x30,[sp],#144
+    ret
+.Lclose_replay_write:
+    cmp w0,#112
+    b.hs 1f
+    uxtw x2,w0
+    add x1,sp,#32
+    mov x0,#2
+    b write
+1:  ret
+.Lclose_replay_map_fmt:
+    .asciz \"OWNER-MAP %016llx 2170880 %lld\\n\"
+.Lclose_replay_unmap_fmt:
+    .asciz \"OWNER-UNMAP %016llx 2170880\\n\"
+.p2align 2
+.ltorg
+"))

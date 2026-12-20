@@ -508,13 +508,16 @@ if [[ ${1:-} == --with-retained-console-collect ]]; then
     shift
 fi
 debug_compile_only=false
-if [[ ${1:-} == --with-debug-compile-only-admission-replay ]]; then
+debug_compile_close_latch=false
+if [[ ${1:-} == --with-debug-compile-only-admission-replay ||
+      ${1:-} == --with-debug-compile-only-close-latch-replay ]]; then
     [[ $joint_call_task == true && $mixed_retention == true && $assets == false ]] ||
         { echo "Debug compile-only admission replay requires the plain retained joint/tasks profile" >&2; exit 2; }
     debug_compile_only=true
+    if [[ $1 == --with-debug-compile-only-close-latch-replay ]]; then debug_compile_close_latch=true; fi
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only | --with-project-named-native-run | --with-project-linked-build | --with-condition-selected-run] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-stock-project-module-set] [--with-window-preview-owner] [--with-native-random] [--with-retained-console-roots [--with-retained-console-collect]] [--with-debug-compile-only-admission-replay] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only | --with-project-named-native-run | --with-project-linked-build | --with-condition-selected-run] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-stock-project-module-set] [--with-window-preview-owner] [--with-native-random] [--with-retained-console-roots [--with-retained-console-collect]] [--with-debug-compile-only-admission-replay | --with-debug-compile-only-close-latch-replay] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 # The stock retained Console owns Window resources. Borrowed and
 # asset-enabled session families keep their existing interpreter layout.
 window_console=false
@@ -684,7 +687,9 @@ LXS
             done > mixed-worker-retention.lxs
         fi
         cp "$root/android-runtime/studio_runtime_worker.lxs" studio-runtime-worker.lxs
-        if [[ $debug_compile_only == true ]]; then
+        if [[ $debug_compile_close_latch == true ]]; then
+            cp "$root/android-runtime/studio_debug_compile_close_latch_route.lxs" debug-compile-only-owner-route.lxs
+        elif [[ $debug_compile_only == true ]]; then
             cp "$root/android-runtime/studio_debug_compile_only_owner_route.lxs" debug-compile-only-owner-route.lxs
         fi
         cp "$root/android-runtime/studio_runtime_worker.lxd" studio-runtime-worker.lxd
@@ -828,6 +833,12 @@ fi
     else
         printf '%s
 ' '(defn launch-debug-compile-only? () false)'
+    fi
+    if [[ $debug_compile_close_latch == true ]]; then
+        cat -- "$managed/arm64-debug-compile-boxed-close-latch-emitter.lxs"; printf '\n'
+        printf '%s\n' '(defn launch-debug-compile-close-latch? () true)'
+    else
+        printf '%s\n' '(defn launch-debug-compile-close-latch? () false)'
     fi
     if [[ $owned_console_assets == true ]]; then
         cat -- "$root/android-runtime/arm64_studio_owned_console_assets.lxs"; printf '\n'
@@ -1704,10 +1715,14 @@ fi
                                                              '(studio-debug-compile-owner-retry-close
                                                                studio-debug-compile-owner-open-new
                                                                studio-debug-compile-owner-runtime)) false)
-                                                        '((studio-debug-compile-native-open 0 2167)
-                                                          (studio-debug-compile-native-submit 2 2168)
-                                                          (studio-debug-compile-native-stop 2 2169)
-                                                          (studio-debug-compile-native-close 1 2170)))
+                                                        (if (launch-debug-compile-close-latch?)
+                                                            '((studio-debug-compile-native-open 0 2167)
+                                                              (studio-debug-compile-native-submit 2 2168)
+                                                              (studio-debug-compile-native-post-close 1 2170))
+                                                            '((studio-debug-compile-native-open 0 2167)
+                                                              (studio-debug-compile-native-submit 2 2168)
+                                                              (studio-debug-compile-native-stop 2 2169)
+                                                              (studio-debug-compile-native-close 1 2170))))
                                                     ((eq? name 'studio-console-native-load-asset)
                                                         '((studio-console-raw-load-asset 2 2099)))
                                                     ((eq? name 'studio-console-native-save-asset)
@@ -5259,7 +5274,8 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                                           (def studio-debug-source-points nil) (def studio-debug-removed-point nil)
                                           (def studio-debug-gutter-scope nil)
                                           (def studio-test-explorer-generation 0) (def studio-test-explorer-snapshot nil)) nil)
-                        (if (launch-debug-compile-only?)
+                        (if (if (launch-debug-compile-only?)
+                                (not (launch-debug-compile-close-latch?)) false)
                             '((def studio-debug-compile-deferred-generation nil)) nil)
                         (if (launch-project-linked-build?)
                             '((def studio-linked-build-options nil) (def studio-linked-build-cache-root nil)
@@ -5346,7 +5362,9 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                       (arm64-require (null? (filter (fn (row)
                           (if (< 2166 (at row 2)) (< (at row 2) 2171) false)) targets))
                           "Compile-only Debug bridge label overlaps a Studio helper")
-                      (arm64-debug-compile-boxed-targets 2167 2168 2169 2170)) "")
+                      (if (launch-debug-compile-close-latch?)
+                          (arm64-debug-compile-boxed-close-latch-targets 2167 2168 2170)
+                          (arm64-debug-compile-boxed-targets 2167 2168 2169 2170))) "")
               runtime
               (launch-post-seed-assembly post-seed)
               (launch-origin-assembly forms bindings)

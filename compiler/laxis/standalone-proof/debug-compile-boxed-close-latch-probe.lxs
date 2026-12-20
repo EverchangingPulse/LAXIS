@@ -1,0 +1,72 @@
+; Scope: actual private boxed ABI, arena and real underlying native owner.
+; No scheduler or test calls into the owner while waiting for retirement.
+(defn debug_latched_probe_submit_source ((env :i64) (arena :i64) (args :i64)
+                                        (root :i64) (source :i64)) :i64
+    (let ((saved_root (word_buffer_set args 0 2 root))
+          (saved_source (word_buffer_set args 1 2 source)))
+        (debug_box_id arena (debug_latched_probe_submit env args 2))))
+
+(defn debug_latched_probe_full ((env :i64) (arena :i64) (args :i64)
+                               (root :i64) (wrong :i64) (negative :i64)) :i64
+    (let ((used (word_buffer_get arena 0 4))
+          (capacity (word_buffer_get arena 1 4)))
+        (let ((limited (word_buffer_set arena 1 4 used)))
+            (let ((status (debug_latched_probe_full_stop env arena args root wrong negative used)))
+                (let ((restored (word_buffer_set arena 1 4 capacity))) status)))))
+
+(defn debug_latched_probe_full_stop ((env :i64) (arena :i64) (args :i64)
+                                    (root :i64) (wrong :i64) (negative :i64) (used :i64)) :i64
+    (if (< (debug_box_new_i64 env 1234567) 0)
+        (let ((wrong_type (word_buffer_set args 0 2 wrong)))
+            (if (= (debug_latched_probe_stop env args 1) -52)
+                (let ((negative_id (word_buffer_set args 0 2 negative)))
+                    (if (= (debug_latched_probe_stop env args 1) -52)
+                        (let ((pinned (word_buffer_set args 0 2 root)))
+                            (if (= (debug_latched_probe_stop env args 2) -51)
+                                (if (= (debug_latched_probe_stop env args 1) root)
+                                    (if (if (= used (word_buffer_get arena 0 4))
+                                            (= (debug_box_id arena root) 1) 0) 0 18)
+                                    17)
+                                16))
+                        15))
+                14))
+        13))
+
+(defn debug_latched_probe_fresh ((env :i64) (arena :i64) (args :i64)
+                                (root :i64) (source :i64)) :i64
+    (let ((rested (debug_latched_probe_pause)))
+        ; Exactly one attempt after silence. Deferred Open refuses any
+        ; still-latched owner before it would try a registry sweep.
+        (let ((fresh (debug_latched_probe_open env 0 0)))
+            (if (= (debug_box_id arena fresh) 2)
+                (let ((old (word_buffer_set args 0 2 root)))
+                    (if (= (debug_latched_probe_stop env args 1) -52)
+                        (if (< 0 (debug_latched_probe_submit_source env arena args fresh source))
+                            (if (= (debug_latched_probe_stop env args 1) fresh)
+                                (let ((retired (debug_latched_probe_pause)))
+                                    (if (= (debug_latched_probe_stop env args 1) -52) 0 24))
+                                23)
+                            22)
+                        21))
+                20))))
+
+(defn debug_latched_probe_main () :i64
+    (let ((env (debug_latched_probe_env_open))
+          (args (static_word_buffer 2)))
+        (if (< 0 env)
+            (let ((arena (debug_box_env_arena env)))
+                (let ((root (debug_latched_probe_open env 0 0))
+                      (source (debug_latched_probe_text arena (debug_latched_probe_source) 35))
+                      (wrong (debug_latched_probe_scalar arena 4 1))
+                      (negative (debug_box_new_i64 env -1)))
+                    (if (if (= (debug_box_id arena root) 1)
+                            (if (< 0 source) (if (< 0 wrong) (< 0 negative) 0) 0) 0)
+                        (if (< 0 (debug_latched_probe_submit_source env arena args root source))
+                            (let ((full (debug_latched_probe_full env arena args root wrong negative)))
+                                (let ((status (if (= full 0)
+                                                  (debug_latched_probe_fresh env arena args root source)
+                                                  full)))
+                                    (if (= (debug_latched_probe_env_close env) 0) status 25)))
+                            12)
+                        11)))
+            10)))

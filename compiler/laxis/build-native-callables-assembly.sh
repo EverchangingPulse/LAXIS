@@ -11,6 +11,8 @@ case ${1:-} in
     --studio-random) profile=studio-random; shift ;;
     --studio-random-unit) profile=studio-random-unit; shift ;;
     --project-named-currentness-probe) profile=project-named-currentness; shift ;;
+    --debug-compile-boxed-close-latch) profile=debug-compile-boxed-close-latch; shift ;;
+    --debug-compile-boxed-close-latch-probe) profile=debug-compile-boxed-close-latch-probe; shift ;;
     --debug-compile-boxed-bridge-data) profile=debug-compile-boxed-bridge-data; shift ;;
     --debug-compile-boxed-bridge-probe) profile=debug-compile-boxed-bridge-probe; shift ;;
     --debug-compile-boxed-poll-probe) profile=debug-compile-boxed-poll-probe; shift ;;
@@ -19,7 +21,7 @@ case ${1:-} in
     --debug-studio-canonical-native-probe) profile=debug-studio-canonical-native-probe; shift ;;
 
 esac
-if (( $# != 2 )); then echo "Usage: $0 [--project-named-currentness-probe|--sparse-backing|--sparse-fixture|--retained-worker-fixture|--studio-reserve|--studio-sparse-boxes|--studio-random|--studio-random-unit|--debug-compile-boxed-bridge-data|--debug-compile-boxed-bridge-probe|--debug-compile-boxed-poll-probe|--debug-studio-canonical-freeze|--debug-studio-canonical-fixture|--debug-studio-canonical-native-probe] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--project-named-currentness-probe|--sparse-backing|--sparse-fixture|--retained-worker-fixture|--studio-reserve|--studio-sparse-boxes|--studio-random|--studio-random-unit|--debug-compile-boxed-bridge-data|--debug-compile-boxed-bridge-probe|--debug-compile-boxed-poll-probe|--debug-compile-boxed-close-latch|--debug-compile-boxed-close-latch-probe|--debug-studio-canonical-freeze|--debug-studio-canonical-fixture|--debug-studio-canonical-native-probe] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 bootstrap=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -85,6 +87,26 @@ if [[ $profile == debug-studio-canonical-freeze || $profile == debug-studio-cano
         sed -E '/^\.global laxis_reader_debug_(compile_boxed_(open|submit|stop|close|poll)|studio_fixture_boxed_copy)$/ {p;s/^\.global /.hidden /;b;};
             s/^\.global (laxis_reader_)/.hidden \1/' generated.S > "$out"
     fi
+    exit 0
+fi
+
+if [[ $profile == debug-compile-boxed-close-latch* ]]; then
+    {
+        standalone_reader_sources
+        cat -- "$managed/arm64-debug-compile-boxed-close-latch-emitter.lxs"
+    } > compiler.lxs
+    cp "$root/android-runtime/native_debug_compile_boxed_close_latch.lxs" latch.lxs
+    entry=emit-debug-boxed-close-latch
+    if [[ $profile == debug-compile-boxed-close-latch-probe ]]; then
+        cat "$root/standalone-proof/debug-compile-boxed-close-latch-probe.lxs" >> latch.lxs
+        entry=emit-debug-boxed-close-latch-probe
+    fi
+    "$bootstrap" call-task "$work/compiler.lxs" "$entry"         "($(cat "$root/android-runtime/native_debug_compile_boxed_bridge.lxs")
+)" "($(cat latch.lxs)
+)" > generated.S
+    test -s generated.S
+    sed -E '/^\.global laxis_reader_debug_compile_boxed_(open_deferred|submit_deferred|request_close)$/ {p;s/^\.global /.hidden /;b;};
+        s/^\.global (laxis_reader_)/.hidden \1/' generated.S > "$out"
     exit 0
 fi
 

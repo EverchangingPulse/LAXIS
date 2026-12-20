@@ -1,0 +1,83 @@
+; Emitted only for the explicit close-latch owner mode. Share the same
+; native worker, ownership decisions, and established platform wait/spawn.
+(defn debug-close-latch-owner-forms (src)
+    (append (map (fn (form)
+                   (let ((name (at form 1)))
+                       (if (eq? name 'debug_compile_owner_reaper)
+                           (cons 'defn (cons 'debug_close_join_worker (cdr (cdr form))))
+                           (if (eq? name 'debug_compile_mapping)
+                               (cons 'defn (cons 'debug_close_live_mapping (cdr (cdr form))))
+                               form))))
+                 (read src))
+      '((defn debug_compile_owner_reaper ((owner :i64)) :i64
+            (let ((joined (debug_close_join_worker owner)))
+                ; The retired map may be gone. Notify only static storage.
+                (let ((signaled (debug_close_signal (debug_close_state)))) joined)))
+        (defn debug_compile_mapping ((registry :i64) (generation :i64)) :i64
+            (if (= (debug_worker_load (debug_close_epoch (debug_close_state))) generation)
+                (debug_close_live_mapping registry generation) 0)))))
+
+(defn debug-close-latch-imports (probe)
+    (append (map (fn (binding)
+                    (if (eq? (car binding) 'debug_owner_unlock)
+                        '(debug_owner_unlock 1 "laxis_reader_debug_close_request_unlock")
+                        (if (if probe (eq? (car binding) 'debug_owner_claim) false)
+                            '(debug_owner_claim 1 "laxis_reader_debug_close_probe_claim")
+                            (if (if probe (eq? (car binding) 'debug_owner_spawn) false)
+                                '(debug_owner_spawn 2 "laxis_reader_debug_close_probe_reaper_spawn")
+                                binding))))
+                  (debug-compile-owner-imports))
+        '((debug_close_cas 3 ".Ldebug_compile_worker_cas")
+          (debug_close_pause 1 "laxis_worker_pump_pause")
+          (debug_close_wake 1 "laxis_worker_pump_wake")
+          (debug_close_wait 1 "laxis_worker_pump_wait")
+          (debug_close_consume 1 "laxis_worker_pump_consume")
+          (debug_close_event_store 2 "laxis_worker_pump_store")
+          (debug_close_unlock 1 "laxis_worker_reservation_unlock")
+          (debug_close_entry_address 0 ".Ldebug_close_entry_address"))
+        (if probe
+            '((debug_owner_async_spawn 2 "laxis_reader_debug_close_probe_spawn")
+              (debug_close_probe_actual_spawn 2 "laxis_worker_pump_spawn")
+              (debug_close_probe_actual_claim 1 "laxis_worker_reservation_claim")
+              (debug_close_probe_open_address 0 ".Ldebug_close_probe_open_address")
+              (debug_close_probe_hold_address 0 ".Ldebug_close_probe_hold_address")
+              (debug_close_probe_arena_init 4 "laxis_arena_init")
+              (debug_close_probe_arena_text 3 "laxis_arena_text")
+              (debug_close_probe_source 0 ".Ldebug_close_probe_source"))
+            '((debug_owner_async_spawn 2 "laxis_worker_pump_spawn")))))
+
+(defn emit-debug-compile-close-latch-mode (worker transport src probe)
+    (list true (text+
+        (debug-compile-owner-assembly-forms worker transport (debug-close-latch-owner-forms src)
+            "laxis_reader_debug_proof_transport_launch" "pthread_create"
+            "laxis_reader_worker_transport_join_retry" (debug-close-latch-imports probe))
+        (arm64-worker-pump-wake-abi)
+        ".text
+.p2align 2
+.Ldebug_close_entry_address:
+    adrp x0,laxis_reader_debug_close_pump
+    add x0,x0,:lo12:laxis_reader_debug_close_pump
+    ret
+"
+        (if probe ".text
+.global main
+.set main,laxis_reader_debug_close_probe_main
+.Ldebug_close_probe_hold_address:
+    adrp x0,laxis_reader_debug_close_probe_hold
+    add x0,x0,:lo12:laxis_reader_debug_close_probe_hold
+    ret
+.Ldebug_close_probe_open_address:
+    adrp x0,laxis_reader_debug_close_probe_open_held
+    add x0,x0,:lo12:laxis_reader_debug_close_probe_open_held
+    ret
+.Ldebug_close_probe_source:
+    adr x0,1f
+    ret
+1: .ascii \"(defn calc ((word :i64)) :i64 word)\"
+.p2align 2
+" ""))))
+
+(defn emit-debug-compile-close-latch (worker transport src)
+    (emit-debug-compile-close-latch-mode worker transport src false))
+(defn emit-debug-compile-close-latch-probe (worker transport src)
+    (emit-debug-compile-close-latch-mode worker transport src true))

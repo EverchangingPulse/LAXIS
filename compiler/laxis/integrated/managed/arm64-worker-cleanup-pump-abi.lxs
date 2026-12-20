@@ -1,7 +1,7 @@
 ; Android ARM64 only: atomics, futex parking and detached pthread startup.
 ; policy and process lifetime are in native_worker_cleanup_pump.lxs.
-(defn arm64-worker-cleanup-pump-abi ()
-    (text+ ".text
+(defn arm64-worker-pump-wake-abi ()
+    ".text
 .p2align 2
 .hidden laxis_worker_pump_load
 laxis_worker_pump_load:
@@ -84,7 +84,10 @@ laxis_worker_pump_pause:
     bl nanosleep
     ldp x29,x30,[sp],#32
     ret
-.hidden laxis_worker_pump_entry_address
+")
+
+(defn arm64-worker-cleanup-pump-abi ()
+    (text+ (arm64-worker-pump-wake-abi) ".hidden laxis_worker_pump_entry_address
 laxis_worker_pump_entry_address:
     adrp x0,laxis_reader_worker_pump_entry
     add x0,x0,:lo12:laxis_reader_worker_pump_entry

@@ -1,0 +1,37 @@
+; Owner-private opt-in bridge. No guest operation or process address is
+; registered. env and its argv come from the trusted boxed call site; the
+; call site keeps the generation/source handles rooted throughout the call.
+(defn debug_box_owner_call ((arena :i64) (args :i64) (op :i64)) :i64
+    (if (= op 0) (debug_box_latched_owner_open)
+        (let ((generation (debug_box_id arena (word_buffer_get args 0 2)))
+              (source (word_buffer_get args 1 2)))
+            (if (< 0 generation)
+                (let ((length (debug_box_text_length arena source 1)))
+                    (if (if (< 0 length) (< length 65537) 0)
+                        (debug_box_owner_submit generation arena source) -52))
+                -52))))
+
+(defn debug_compile_boxed_open_deferred ((env :i64) (args :i64) (count :i64)) :i64
+    (debug_box_execute env args count 0 0))
+
+(defn debug_compile_boxed_submit_deferred ((env :i64) (args :i64) (count :i64)) :i64
+    (debug_box_execute env args count 2 1))
+
+; Stop posts a durable exact-generation close even when no response box
+; can be allocated. Echo the already-rooted argument only as an acceptance
+; acknowledgement, never a new ticket or a claim that retirement completed.
+; The latch receives the raw positive epoch, not the box or arena pointer.
+(defn debug_compile_boxed_request_close ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= count 1) (word_buffer_valid args 1) 0)
+        (if (word_buffer_valid env 1)
+            (let ((arena (debug_box_env_arena env)))
+                (if (< 0 (debug_box_arena_words arena))
+                    (let ((handle (word_buffer_get args 0 1)))
+                        (let ((generation (debug_box_id arena handle)))
+                            (if (< 0 generation)
+                                (let ((status (debug_box_latched_owner_close generation)))
+                                    (if (= status 0) handle status))
+                                -52)))
+                    -52))
+            -52)
+        -51))

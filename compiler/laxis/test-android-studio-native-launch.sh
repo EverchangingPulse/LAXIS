@@ -2,6 +2,113 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
+if [[ ${1:-} == --debug-compile-close-latch ]]; then
+    (( $# == 6 || $# == 7 )) || {
+        echo "Usage: $0 --debug-compile-close-latch BOOTSTRAP LLVM_BIN QEMU STUDIO_BUILD_DIR NINJA [SEED_ASSEMBLY]" >&2
+        exit 2
+    }
+    B=$(realpath -- "$2"); L=$(realpath -- "$3"); q=$(realpath -- "$4")
+    build=$(realpath -- "$5"); N=$(realpath -- "$6")
+    seed=
+    if (( $# == 7 )); then seed=$(realpath -- "$7"); [[ -s "$seed" ]]; fi
+    P=$(mktemp -d)
+    trap 'rm -rf -- "$P"' EXIT
+    C="$L/aarch64-linux-android26-clang"
+    # Optional seed reuse must still link/run the matching isolated owner,
+    # private boxed adapter and the test-only final-event observation shim.
+    if [[ -z ${seed:-} ]]; then
+        bash "$root/build-native-workspace-seed-assembly.sh" \
+          --production-joint-run-and-tasks --with-stock-project-module-set --with-condition-selected-run \
+          --with-window-preview-owner --with-native-random --with-retained-console-roots \
+          --with-retained-console-collect --with-debug-compile-only-close-latch-replay \
+          "$B" "$studio" "$P/latch-seed.S"
+    fi
+    "$C" -c "${seed:-$P/latch-seed.S}" -o "$P/laxis_studio_seed-seed.S.o"
+    bash "$root/build-standalone-aot-envelope-assembly.sh" --debug-compile-owner-close-latch "$B" "$P/latch-owner.S"
+    bash "$root/build-native-callables-assembly.sh" --debug-compile-boxed-close-latch "$B" "$P/latch-boxed.S"
+    for file in latch-owner latch-boxed; do "$C" -c "$P/$file.S" -o "$P/$file.o"; done
+    "$B" call-task "$root/tests/studio-debug-close-latch-replay-window.lxs" emit-studio-close-latch-window unused > "$P/replay-window.S"
+    "$C" -c "$P/replay-window.S" -o "$P/replay-window.o"
+    cp --reflink=auto "$build/liblaxis_studio_seed.a" "$P/liblaxis_studio_seed.a"
+    "$L/llvm-ar" rcs "$P/liblaxis_studio_seed.a" "$P/laxis_studio_seed-seed.S.o"
+    "$N" -C "$build" -t commands lisp | tail -1 > "$P/latch-link.lxd"
+    python3 - "$P" "$build" <<'PY'
+from pathlib import Path
+import shlex,subprocess,sys
+p,r=map(Path,sys.argv[1:])
+link=shlex.split((p/'latch-link.lxd').read_text())[2:-2]
+i=link.index('liblaxis_studio_seed.a')
+link[i:i+1]=[str(p/x) for x in ('latch-owner.o','latch-boxed.o','replay-window.o','liblaxis_studio_seed.a')]
+link[i:i]=['-Wl,--wrap=laxis_studio_owner_destroy,--wrap=laxis_studio_owner_request_json,--wrap=laxis_reader_debug_compile_boxed_request_close,--wrap=mmap,--wrap=munmap']
+link[link.index('-o')+1]=str(p/'studio-latch.lxc')
+subprocess.run(link,cwd=r,check=True)
+PY
+    cli="$P/studio-latch.lxc"
+    "$L/llvm-nm" "$cli" | awk '
+        $3=="laxis_reader_debug_worker_entry" ||
+        $3=="laxis_reader_debug_compile_owner_reaper" ||
+        $3=="laxis_reader_debug_close_pump" ||
+        $3~/^laxis_reader_debug_compile_boxed_(open_deferred|submit_deferred|request_close)$/ {print $1, $3}
+    ' > "$P/addresses.lxd"
+    test "$(wc -l < "$P/addresses.lxd")" = 6
+    filter=$(cut -d' ' -f1 "$P/addresses.lxd" | sed -E 's/^/0x/;s/$/+1/' | paste -sd,)
+    src=$'(defn mark ((n :i64)) :i64\n  n)\n(mark 42)\n(mark 43)\n'
+    for i in plain marked console; do
+        mkdir -p "$P/replay-$i/src"
+        printf %s "$src" > "$P/replay-$i/src/main.lxs"
+    done
+    for i in plain marked console; do
+        case "$i" in
+          plain) events=(open src/main.lxs "$src" debug-start '' "$src" debug-continue '' "$src" debug-stop '' "$src");;
+          marked) events=(open src/main.lxs "$src" debug-source-breakpoint $'2\nsrc/main.lxs' "$src" debug-start '' "$src" debug-continue '' "$src" debug-continue '' "$src" debug-continue '' "$src" debug-stop '' "$src");;
+          console) events=(panel Console '' eval "$src" '');;
+        esac
+        printf '%s\n' "${events[@]}" > "$P/$i.commands.lxd"
+        timeout 90 "$q" -d exec,nochain -dfilter "$filter" -D "$P/$i.entry" -strace "$cli" studio-request "$P/replay-$i" "${events[@]}" > "$P/$i.output" 2> "$P/$i.trace"
+    done
+    python3 - "$P" <<'PY'
+import re,sys,pathlib
+p=pathlib.Path(sys.argv[1])
+labels={name.removeprefix('laxis_reader_debug_').removeprefix('compile_boxed_'): address
+        for address,name in map(str.split,(p/'addresses.lxd').read_text().splitlines())}
+for k in ('plain','marked','console'):
+    a=(p/f'{k}.output').read_text()
+    b=(p/f'{k}.trace').read_text()
+    # QEMU syscall records can interleave with a worker thread mid-line.
+    # The fixture emits a single write for each matching successful map/unmap.
+    maps=list(re.finditer(r'OWNER-MAP ([0-9a-f]{16}) 2170880 (\d+)\n',b))
+    owners=list(re.finditer(r'OWNER-UNMAP ([0-9a-f]{16}) 2170880\n',b))
+    clones=b.count('clone(')
+    entry=(p/f'{k}.entry').read_text()
+    entries={name:entry.count('/'+address+'/') for name,address in labels.items()}
+    print(k, {s:a.count(s) for s in ('=> 42','=> 43','Paused at source breakpoint.')},clones,entries)
+    if k=='plain':
+        assert '=> 42' in a and '=> 43' in a and 'Paused at source breakpoint.' not in a, a[-400:]
+        assert len(maps)==len(owners)==1 and clones==2, (maps,owners,clones)
+        assert maps[0][2]=='3' and maps[0][1]==owners[0][1], (maps[0][0],owners[0][0])
+        assert b.count('FINAL-STOP!')==b.count('IDLE-START!')==b.count('IDLE-STOP!')==1
+        assert maps[0].start()<b.index('FINAL-STOP!')<owners[0].start()<b.index('IDLE-STOP!')
+        assert b.index('FINAL-STOP!')<b.index('IDLE-START!')<b.index('IDLE-STOP!')
+        assert b.count("PUBLIC-DEBUG-STOP!")==1 and b.rindex("PUBLIC-OTHER!")<b.index("PUBLIC-DEBUG-STOP!")<b.index("FINAL-STOP!"), b[-3000:]
+        commands=(p/'plain.commands.lxd').read_text()
+        assert commands.rfind('debug-stop')>commands.rfind('debug-continue')
+        assert entries=={'close_pump':1,'open_deferred':1,'submit_deferred':1,'request_close':1,
+                         'worker_entry':1,'compile_owner_reaper':1},entries
+        thread={name: re.search(r'^Trace (\d+):[^\n]*?/'+address+r'/',entry,re.M)[1]
+                for name,address in labels.items()}
+        assert thread['request_close']==thread['open_deferred']==thread['submit_deferred']
+        assert thread['close_pump']==thread['compile_owner_reaper']
+        assert len({thread['request_close'],thread['close_pump'],thread['worker_entry']})==3,thread
+        print('  exact owner map:','0x'+maps[0][1], 'retired after final Stop post and before idle ends', thread)
+    elif k=='marked':
+        assert 'Paused at source breakpoint.' in a and '=> 42' in a
+        assert not maps and not owners and not clones and sum(entries.values())==0
+    else:
+        assert not maps and not owners and not clones and sum(entries.values())==0
+print('PASS: exact Studio CLI Debug route posted once, joined and unmapped with no subsequent user event; marked and Console stayed inactive')
+PY
+    exit 0
+fi
 if [[ ${1:-} == --editor-completion-wire ]]; then
     (( $# == 5 )) || { echo "Usage: $0 --editor-completion-wire LAXIS_BOOTSTRAP NDK_LLVM_BIN QEMU STUDIO_ARCHIVE_DIR" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); llvm=$(realpath -- "$3")

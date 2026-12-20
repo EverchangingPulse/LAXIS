@@ -1,0 +1,37 @@
+; Alternate, explicitly selected compile-only Studio replay. Opening and
+; posting use the paired private latch aliases, never the guest table.
+(defn studio-debug-compile-owner-open-new ()
+    (let ((value (try (studio-debug-compile-native-open)
+                     (catch condition failure nil))))
+        (if (if (integer? value) (if (bigint? value) false (< 0 value)) false)
+            value nil)))
+
+(defn studio-debug-compile-owner-runtime (runtime)
+    (let ((generation nil))
+        (let ((retire (fn ()
+                        (let ((old generation))
+                            (set generation nil)
+                            ; The exact validated owner epoch is posted
+                            ; once with no result reservation. No subsequent
+                            ; Debug event or Studio-local retry owns cleanup.
+                            (if (null? old) unit
+                                (try (studio-debug-compile-native-post-close old)
+                                    (catch condition failure nil)))))))
+            (%studio-debug-runtime-with-native-backend runtime
+                (%studio-debug-compile-only-backend
+                    (fn (origin)
+                        (if (if (eq? origin studio-debug-origin)
+                                (studio-debug-source-current? origin) false)
+                            (at (studio-debug-direct-step-inputs) 2) false))
+                    (fn (source)
+                        (let ((fresh (studio-debug-compile-owner-open-new)))
+                            (if (null? fresh) nil
+                                (do (set generation fresh)
+                                    (studio-debug-compile-native-submit fresh source)))))
+                    (fn (ticket) (funcall retire))
+                    retire)))))
+
+(defn studio-debug-compile-owner-reset (snapshot)
+    (%studio-debug-reset-frame-with snapshot
+        (fn (bundle hot?)
+            (studio-debug-compile-owner-runtime (funcall %studio-console-open bundle hot?)))))

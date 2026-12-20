@@ -1,0 +1,133 @@
+; Native real-owner proof. Only startup refusal and a suspended detached
+; reaper are test injections. The worker compiles actual immutable text.
+(defn debug_close_probe_cells () :i64 (static_word_buffer 4))
+; Suspend a real competing deferred Open after it acquires the registry.
+; After the pump exhausts its retries, that exact Open must notify on exit.
+(defn debug_close_probe_open_gate () :i64 (static_word_buffer 3))
+(defn debug_close_probe_claim_wait ((gate :i64)) :i64
+    (if (= (debug_worker_load (+ gate 8)) 1) 1
+        (let ((paused (debug_close_pause 1000000))) (debug_close_probe_claim_wait gate))))
+(defn debug_close_probe_claim ((registry :i64)) :i64
+    (let ((got (debug_close_probe_actual_claim registry))
+          (gate (debug_close_probe_open_gate)))
+        (if (if (= got 1) (= (debug_close_cas gate 1 2) 1) 0)
+            (debug_close_probe_claim_wait gate) got)))
+(defn debug_close_probe_open_held ((unused :i64)) :i64
+    (let ((result (debug_compile_owner_open_deferred)))
+        (debug_owner_store (+ (debug_close_probe_open_gate) 16) result)))
+
+(defn debug_close_probe_spawn ((entry :i64) (state :i64)) :i64
+    (if (= (debug_worker_load (debug_close_probe_cells)) 1) 11
+        (debug_close_probe_actual_spawn entry state)))
+(defn debug_close_probe_reaper_spawn ((entry :i64) (owner :i64)) :i64
+    (debug_close_probe_actual_spawn
+        (if (= (debug_worker_load (+ (debug_close_probe_cells) 8)) 1)
+            (debug_close_probe_hold_address) entry)
+        owner))
+(defn debug_close_probe_hold ((owner :i64)) :i64
+    (let ((reached (debug_owner_store (+ (debug_close_probe_cells) 16) 1)))
+        (debug_close_probe_hold_wait owner)))
+(defn debug_close_probe_hold_wait ((owner :i64)) :i64
+    (if (= (debug_worker_load (+ (debug_close_probe_cells) 24)) 1)
+        (debug_compile_owner_reaper owner)
+        (let ((paused (debug_close_pause 1000000))) (debug_close_probe_hold_wait owner))))
+
+(defn debug_close_probe_wait ((address :i64) (value :i64) (attempts :i64)) :i64
+    (if (= (debug_worker_load address) value) 1
+        (if (< 0 attempts)
+            (let ((paused (debug_close_pause 1000000)))
+                (debug_close_probe_wait address value (- attempts 1)))
+            0)))
+
+(defn debug_close_probe_poll ((generation :i64) (ticket :i64) (attempts :i64)) :i64
+    (let ((status (debug_compile_owner_poll generation ticket)))
+        (if (< 0 status) status
+            (if (< 0 attempts)
+                (let ((paused (debug_close_pause 1000000)))
+                    (debug_close_probe_poll generation ticket (- attempts 1)))
+                0))))
+
+(defn debug_close_probe_observe_closing ((registry :i64) (attempts :i64)) :i64
+    (let ((marked (if (= (debug_owner_claim registry) 1)
+                      (let ((owner (word_buffer_get registry 1 3)))
+                          (let ((closing (if (< 0 owner) (word_buffer_get owner 1 5) 0)))
+                              ; No signal here; the real reaper must wake it.
+                              (let ((released (debug_close_unlock registry))) closing)))
+                      0)))
+        (if (= marked 1) 1
+            (if (< 0 attempts)
+                (let ((paused (debug_close_pause 1000000)))
+                    (debug_close_probe_observe_closing registry (- attempts 1)))
+                0))))
+
+(defn debug_close_probe_pending_reaper ((state :i64) (old :i64)
+                                       (generation :i64) (arena :i64) (text :i64)) :i64
+    (if (= (debug_compile_owner_request_close old) -52)
+        (if (= (debug_worker_load (debug_close_epoch state)) generation)
+            (let ((gate (debug_owner_store (+ (debug_close_probe_cells) 8) 1))
+                  (ticket (debug_compile_owner_submit generation arena text)))
+                (if (< 0 ticket)
+                    (if (< 0 (debug_close_probe_poll generation ticket 3000))
+                        (if (= (debug_close_probe_wait (+ (debug_close_probe_cells) 16) 1 3000) 1)
+                            (if (= (debug_compile_owner_request_close generation) 0)
+                                (if (if (= (debug_worker_load (debug_close_epoch state)) (- 0 generation))
+                                        (= (debug_close_probe_observe_closing (debug_compile_registry) 3000) 1) 0)
+                                    (let ((open_gate (debug_owner_store (+ (debug_close_probe_cells) 24) 1)))
+                                        ; No Studio event, API call, reply, or
+                                        ; further notification is supplied.
+                                        (if (= (debug_close_probe_wait (debug_close_epoch state) 0 3000) 1)
+                                            (if (= (word_buffer_get (debug_compile_registry) 1 3) 0) 0 24)
+                                            23))
+                                    22)
+                                21)
+                            20)
+                        19)
+                    18))
+            17)
+        16))
+
+(defn debug_close_probe_contended ((state :i64) (registry :i64) (generation :i64)
+                                  (arena :i64) (text :i64)) :i64
+    (let ((ticket (debug_compile_owner_submit generation arena text))
+          (gate (debug_close_probe_open_gate)))
+        (if (< 0 ticket)
+            (let ((armed (debug_owner_store gate 1)))
+                (if (= (debug_close_probe_actual_spawn (debug_close_probe_open_address) 0) 0)
+                    (if (= (debug_close_probe_wait gate 2 3000) 1)
+                        (if (= (debug_compile_owner_request_close generation) 0)
+                            (if (= (debug_close_probe_wait (debug_close_status state) -54 3000) 1)
+                                (if (if (= (debug_worker_load (debug_close_epoch state)) (- 0 generation))
+                                        (< 0 (word_buffer_get registry 1 3)) 0)
+                                    (let ((released (debug_owner_store (+ gate 8) 1)))
+                                        (if (if (= (debug_close_probe_wait (debug_close_epoch state) 0 3000) 1)
+                                                (= (debug_close_probe_wait (+ gate 16) -50 3000) 1) 0)
+                                            (let ((next (debug_compile_owner_open_deferred)))
+                                                (if (< generation next)
+                                                    (debug_close_probe_pending_reaper state generation next arena text)
+                                                    15))
+                                            14))
+                                    13)
+                                12)
+                            11)
+                        10)
+                    26))
+            9)))
+
+(defn debug_close_probe_main () :i64
+    (let ((state (debug_close_state)) (registry (debug_compile_registry))
+          (arena (static_word_buffer 512)))
+        (let ((failure (debug_owner_store (debug_close_probe_cells) 1)))
+            (if (= (debug_compile_owner_open_deferred) -54)
+                (if (if (= (debug_worker_load (debug_close_epoch state)) 0)
+                        (if (= (word_buffer_get registry 1 3) 0)
+                            (= (word_buffer_get registry 2 3) 0) 0) 0)
+                    (let ((enabled (debug_owner_store (debug_close_probe_cells) 0)))
+                        (if (= (debug_close_probe_arena_init arena 4096 16 2048) 0)
+                            (let ((text (debug_close_probe_arena_text arena (debug_close_probe_source) 35)))
+                                (let ((generation (debug_compile_owner_open_deferred)))
+                                    (if (if (= generation 1) (< 0 text) 0)
+                                        (debug_close_probe_contended state registry generation arena text)
+                                        8)))
+                            7))
+                    6)
+                5))))

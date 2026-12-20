@@ -112,10 +112,13 @@
           (debug_owner_state_configure 3 "laxis_reader_worker_state_configure")))
 
 (defn debug-compile-owner-assembly (worker transport src launch create join imports)
+    (debug-compile-owner-assembly-forms worker transport (read src) launch create join imports))
+
+(defn debug-compile-owner-assembly-forms (worker transport forms launch create join imports)
     (text+
         (debug-compile-worker-assembly worker (debug-compile-proof-worker-imports launch join))
         (arm64-standalone-reader-unit (read transport) (debug-compile-transport-imports create join))
-        (arm64-standalone-reader-unit (read src) imports)
+        (arm64-standalone-reader-unit forms imports)
         ".text\n"
         (arm64-worker-pump-detached-spawn-abi)
         ".text
