@@ -517,8 +517,8 @@ if [[ ${1:-} == --stock-console-managed-load ]]; then
     check stale eval '(load "unit.lxc")' ''
     exit 0
 fi
-if [[ ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-manifest-read-status ]]; then
-    (( $# == 4 )) || { echo "Usage: $0 --stock-project-module-set-cli|--stock-project-manifest-read-status LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
+if [[ ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-manifest-read-status || ${1:-} == --stock-project-repeat-cli ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-project-module-set-cli|--stock-project-manifest-read-status|--stock-project-repeat-cli LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
@@ -535,6 +535,18 @@ if [[ ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-mani
     write_fixture transform-module "$project/modules/transform/transform.lxd"
     write_fixture transform "$project/src/transform.lxs"
     write_fixture entry "$project/src/main.lxs"
+    if [[ $1 == --stock-project-repeat-cli ]]; then
+        printf '%s\n' '(defn f () 60)' > "$project/src/math.lxs"
+        printf '%s\n' '(load "projects/cli/src/math.lxs")' '(defn g () (f))' > "$project/src/transform.lxs"
+        printf '%s\n' '(load "projects/cli/src/transform.lxs")' '(defn main () (g))' > "$project/src/main.lxs"
+        edited=$(cat -- "$project/src/main.lxs"; printf .); edited=${edited%.}
+        timeout 120 "$qemu" "$cli" studio-request "$work/workspace" \
+            switch-project cli '' project-menu '' "$edited" \
+            file-command run-project-plan "$edited" panel Console "$edited" \
+            file-command run-project-plan "$edited" panel Console "$edited" > "$work/reply.lxd"
+        "$bootstrap" call-task "$work/verify.lxs" verify-stock-project-repeat "$work/reply.lxd"
+        exit 0
+    fi
     if [[ $1 == --stock-project-manifest-read-status ]]; then
         write_fixture base "$project/src/math.lxs"
         edited=$(cat -- "$project/src/main.lxs"; printf .); edited=${edited%.}

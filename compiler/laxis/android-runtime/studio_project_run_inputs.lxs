@@ -112,19 +112,37 @@
             false
             (studio-project-run-explicit? (cdr records)))))
 
+; Exact bytes for the closure of a previously checked explicit plan determine
+; its order, dependency versions and normalized paths. The current listing
+; must still admit each path. The same owner performs every rooted read.
+(defn studio-project-input-current-in? (rows files)
+    (if (null? rows) true
+        (let ((row (car rows)))
+            (let ((path (car row)))
+                (if (if (host-safe-path? path) (member? path files) false)
+                    (let ((read (studio-project-input-read path)))
+                        (if (if (car read) (eq? (at row 1) (at read 1)) false)
+                            (studio-project-input-current-in? (cdr rows) files)
+                            false))
+                    false)))))
+
+; A failed fast revalidation cannot mint a receipt. Replan only to preserve
+; the diagnostic distinction; even restored bytes cannot reverse refusal.
+(defn studio-project-input-stale (root plan files)
+    (let ((current-plan (ps-plan-in root files)))
+        (if (if (car current-plan)
+                (studio-project-input-datum=? (at plan 1) (at current-plan 1)) false)
+            (list false "Project Run inputs changed during receipt capture.")
+            (list false "Project Run plan changed during receipt capture."))))
+
 (defn studio-project-run-receipt-inputs (root plan files)
     (if (not (car plan)) plan
         (if (studio-project-run-explicit? (at plan 1))
             (let ((snapshot (studio-project-run-capture root plan files true)))
                 (if (car snapshot)
                     (let ((current-files (host-files)))
-                        (let ((current-plan (ps-plan-in root current-files)))
-                            (if (if (car current-plan)
-                                    (studio-project-input-datum=? (at plan 1) (at current-plan 1))
-                                    false)
-                                (if (studio-project-input-fresh? (at snapshot 3))
-                                    snapshot
-                                    (list false "Project Run inputs changed during receipt capture."))
-                                (list false "Project Run plan changed during receipt capture."))))
+                        (if (studio-project-input-current-in? (at snapshot 3) current-files)
+                            snapshot
+                            (studio-project-input-stale root plan current-files)))
                     snapshot))
             (list false "Project Run compiler receipt requires explicitly declared sources."))))
