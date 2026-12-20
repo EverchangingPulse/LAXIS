@@ -641,6 +641,29 @@ done:
 ASM
     exit
 fi
+if [[ ${1:-} == --verify-studio-debug-fixture-selection ]]; then
+    (( $# == 2 )) || { echo 'Usage: --verify-studio-debug-fixture-selection LAXIS_BOOTSTRAP' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/integrated/managed/arm64-require.lxs" \
+        "$root/integrated/managed/arm64-closed-source-units.lxs" > "$work/check.lxs"
+    for name in launch-rewrite-exact launch-debug-fixture-owner-route launch-debug-fixture-helpers; do
+        awk -v name="$name" '
+            /^[(]defn / { taking = ($2 == name); if (taking) found++ }
+            taking && /^;/ { taking = 0 }
+            taking { print }
+            END { if (found != 1) exit 2 }
+        ' "$root/build-native-workspace-seed-assembly.sh" >> "$work/check.lxs"
+    done
+    cat "$root/android-runtime/studio_debug_compile_handoff.lxs" \
+        "$root/android-runtime/studio_debug_compile_fixture_route.lxs" > "$work/debug-fixture-route.lxs"
+    cp "$root/android-runtime/studio_debug_compile_only_owner_route.lxs" "$work/owner.lxs"
+    cat "$root/tests/studio-debug-fixture-selection.lxs" >> "$work/check.lxs"
+    (cd "$work"; "$bootstrap" call-task check.lxs verify-studio-debug-fixture-selection "")
+    exit 0
+fi
 if [[ ${1:-} == --verify-debug-studio-canonical-native || ${1:-} == --verify-debug-studio-canonical-replay ]]; then
     mode=$1
     fixture_seed=

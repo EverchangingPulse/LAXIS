@@ -1,0 +1,37 @@
+; A build-only fixture can consume copied data; admission-only has no reader.
+(def fixture-selected false)
+(defn launch-debug-compile-fixture? () fixture-selected)
+
+(defn fixture-owner-definition (forms name)
+    (if (null? forms) nil
+        (if (eq? (at (car forms) 1) name) (car forms)
+            (fixture-owner-definition (cdr forms) name))))
+
+(defn fixture-owner-backend (definition)
+    (at (at (at definition 3) 2) 2))
+
+(defn verify-studio-debug-fixture-selection (unused)
+    (let ((owner (read (text+ "(" (read-text-file "owner.lxs") "\n)")))
+          (name 'studio-debug-compile-owner-runtime)
+          (reset-name 'studio-debug-compile-owner-reset))
+        (let ((original (fixture-owner-definition owner name)))
+            (assert-equal '%studio-debug-compile-only-backend (car (fixture-owner-backend original)))
+            (assert-equal owner (launch-debug-fixture-owner-route owner))
+            (assert-equal nil (launch-debug-fixture-helpers))
+            (set fixture-selected true)
+            (let ((selected (launch-debug-fixture-owner-route owner)))
+                (let ((updated (fixture-owner-definition selected name)))
+                    (assert-equal
+                        (cons 'studio-debug-fixture-backend
+                            (append (cdr (fixture-owner-backend original)) '((fn () generation))))
+                        (fixture-owner-backend updated))
+                    (assert-equal (fixture-owner-definition owner reset-name)
+                                  (fixture-owner-definition selected reset-name))
+                    (assert-equal true (symbol? (at (fixture-owner-definition selected
+                        'studio-debug-fixture-backend) 1)))
+                    (assert-equal '(%studio-compile-handoff-same? %studio-compile-handoff-current?
+                        %studio-compile-handoff-read %studio-compile-handoff-reader
+                        %studio-debug-compile-only-data-backend studio-debug-fixture-canonical
+                        studio-debug-fixture-copy studio-debug-fixture-receive studio-debug-fixture-backend)
+                        (launch-debug-fixture-helpers))))))
+    (list true "PASS: only the opt-in Debug fixture installs a data consumer"))
