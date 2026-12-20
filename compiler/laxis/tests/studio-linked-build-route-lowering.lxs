@@ -86,3 +86,10 @@
                 (list true (text+ (at scans 0) "\n" (at scans 1) "\n"
                     (launch-project-manifest-with-field-scan field) "\n"
                     (launch-project-manifest-with-key-scan valid) "\n"))))))
+
+; Emit the actual stock Project Run guard from the native seed projection.
+(defn emit-stock-project-run-scope (path)
+    (let ((forms (read (text+ "(" (read-text-file path) "\n)"))))
+        (list true (apply text+
+            (map (fn (form) (text+ form "\n"))
+                (launch-stock-project-module-set-definitions forms))))))
