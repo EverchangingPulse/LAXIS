@@ -475,3 +475,41 @@
             (assert-equal 9 (laxis-interpreter-debug-resume session))
             (laxis-interpreter-debug-close session)))
     (list true "PASS: native Debug leaf plan uses bound i64 values and refuses calls, captures, and BigInt"))
+
+(defn verify-studio-debug-native-leaf-handoff (unused)
+    (let ((root (%li-frame nil)) (origin (list "snapshot")) (entries 0))
+        (laxis-interpreter-bind! root '+ +)
+        (laxis-interpreter-eval '(def calls 0) root)
+        (let ((session (laxis-interpreter-debug-open-frame root)))
+            (%test-debug-leaf-define session '(defn mark ((n :i64)) :i64 n) origin)
+            (laxis-interpreter-debug-enter-direct session 'mark
+                '((do (set calls (+ calls 1)) -42)))
+            (let ((key (car (%li-debug-native-leaf-request session origin nil)))
+                  (invoke (fn (values)
+                      (set entries (+ entries 1))
+                      (assert-equal '(-42) values)
+                      (car values))))
+                (assert-equal nil (%li-debug-attempt-native-leaf
+                    session origin '((0 2)) key invoke))
+                (assert-equal 0 entries)
+                (assert-equal '(done -42) (%li-debug-attempt-native-leaf
+                    session origin nil key invoke))
+                (assert-equal 1 entries)
+                (assert-equal 1 (laxis-interpreter-eval 'calls root))
+                (laxis-interpreter-debug-enter-direct session 'mark '(42))
+                (assert-equal "native Debug leaf did not return i64"
+                    (try (do (%li-debug-attempt-native-leaf session origin nil key
+                                 (fn (values) (set entries (+ entries 1)) 'wrong))
+                             "unexpected success")
+                        (catch condition failure (ex-message failure))))
+                (assert-equal 2 entries)
+                (assert-equal nil (raw-slot session 'pending-call))
+                (assert-equal false (raw-slot session 'running))
+                (%test-debug-leaf-define session '(defn mark ((n :i64)) :i64 (+ n 1)) origin)
+                (laxis-interpreter-debug-enter-direct session 'mark '(42))
+                (assert-equal nil (%li-debug-attempt-native-leaf session origin nil
+                    (%li-debug-native-source session origin nil) invoke))
+                (assert-equal 2 entries)
+                (assert-equal 43 (laxis-interpreter-debug-resume session)))
+            (laxis-interpreter-debug-close session)))
+    (list true "PASS: native leaf handoff rechecks breakpoints and passes exact bound i64 values"))

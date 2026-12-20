@@ -3121,6 +3121,19 @@
                         (raw-set-slot session 'running false))))
             nil)))
 
+; The first native owner ABI takes only the bound i64 values of a leaf.
+; Derive them from the pending call, never from an earlier request or source
+; expressions. The generic handoff rechecks the exact artifact key and owns
+; cleanup once invocation starts, including a malformed result.
+(defn %li-debug-attempt-native-leaf (session origin sites key invoke)
+    (let ((request (%li-debug-native-leaf-request session origin sites)))
+        (if (null? request) nil
+            (%li-debug-attempt-native session origin sites key
+                (fn ()
+                    (let ((value (funcall invoke (at request 1))))
+                        (if (%li-debug-native-i64? value) value
+                            (error "native Debug leaf did not return i64"))))))))
+
 (defn %li-debug-breakpoint-site? (session origin sites)
   (let ((range (laxis-interpreter-debug-body-range-in-origin session origin))
         (hit false))
