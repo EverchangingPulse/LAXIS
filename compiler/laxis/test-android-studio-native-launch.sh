@@ -2857,10 +2857,32 @@ if [[ ${1:-} == --production-debug-operand-step ]]; then
         > "$work/replies.lxd"
     [[ $(wc -l < "$work/replies.lxd") == 11 ]]
     sed -n '8p' "$work/replies.lxd" | grep -Fq 'number = 19'
-    sed -n '9p' "$work/replies.lxd" | grep -Fq 'Direct call => 42'
+    sed -n '9p' "$work/replies.lxd" | grep -Fq 'Direct call → 42'
     sed -n '10p' "$work/replies.lxd" | grep -Fq 'early = 1'
     sed -n '11p' "$work/replies.lxd" | grep -Fq 'late = 1'
     echo 'PASS: stock Studio pauses inside an operand and resumes without replay'
+    exit 0
+fi
+
+if [[ ${1:-} == --production-debug-nested-do-site ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-debug-nested-do-site QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+    qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    source='(defn child (amount) :i64
+  (do
+    (set amount (+ amount 100))
+    amount))
+(child 42)'
+    timeout 90 "$qemu" "$cli" studio-request "$work" \
+        debug-source-breakpoint $'3\nsrc/main.lxs' "$source" debug-start '' "$source" \
+        debug-continue '' "$source" debug-watch amount "$source" \
+        debug-continue '' "$source" > "$work/replies.lxd"
+    [[ $(wc -l < "$work/replies.lxd") == 5 ]]
+    sed -n '3p' "$work/replies.lxd" | grep -Fq 'Paused at source breakpoint.'
+    sed -n '4p' "$work/replies.lxd" | grep -Fq 'amount = 42'
+    sed -n '5p' "$work/replies.lxd" | grep -Fq '=> 142'
+    echo 'PASS: Debug stops at the authored nested do statement before its effect'
     exit 0
 fi
 

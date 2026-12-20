@@ -62,7 +62,7 @@
     (let ((frame (%li-debug-idle-frame session)))
         (%li-debug-unpaused session)
         (let ((count (if (list? capture) (length capture) 0)))
-            (let ((selected (if (if (< 2 count) (< count 6) false)
+            (let ((selected (if (if (< 2 count) (< count 7) false)
                                (if (eq? source (car capture))
                                    (fn (actual)
                                        (if (%li-compiler-syntax=? actual (at capture 1) 0)
@@ -71,12 +71,21 @@
                                                (let ((procedure
                                                        (laxis-interpreter-debug-step-definition-in-origin
                                                            session actual (at capture 2) (at capture 3))))
-                                                   (if (= count 5)
+                                                   (if (< 4 count)
                                                        (let ((located (raw-slot procedure 'debug-body-ranges))
                                                              (span (at capture 4)))
                                                            (if (studio-runtime-debug-definition-span? source (car located) span)
-                                                               (raw-set-slot procedure 'debug-body-ranges
-                                                                   (list (car located) (at located 1) source span))
+                                                               (let ((base (list (car located) (at located 1) source span))
+                                                                     (body (raw-slot procedure 'body)))
+                                                                   (let ((tree (if (= count 6)
+                                                                                  (if (= (length (at capture 5)) (length body))
+                                                                                      (at capture 5) (cdr (at capture 5)))
+                                                                                  nil)))
+                                                                       (raw-set-slot procedure 'debug-body-ranges
+                                                                           (if (if (null? tree) false
+                                                                                   (%li-debug-span-tree-valid? tree body (car located)
+                                                                                       (+ (car span) 1) (at span 1) 16))
+                                                                               (append base (list tree)) base))))
                                                                unit))
                                                        unit)
                                                    procedure))

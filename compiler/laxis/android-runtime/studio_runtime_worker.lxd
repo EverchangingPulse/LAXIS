@@ -54,7 +54,7 @@
  %li-parallel-callback %li-parallel %li-parallel-with-checkpoint %li-if-selected %li-eval-list %li-eval
  laxis-interpreter-eval
  laxis-interpreter-debug-open-frame %li-debug-checked-session %li-debug-idle-frame %li-debug-unpaused
- laxis-interpreter-debug-step %li-debug-ranges-valid? laxis-interpreter-debug-step-definition-in-origin
+ laxis-interpreter-debug-step %li-debug-ranges-valid? %li-debug-span-tree-valid? laxis-interpreter-debug-step-definition-in-origin
  laxis-interpreter-debug-step-definition laxis-interpreter-debug-body-range-in-origin
  laxis-interpreter-debug-body-range %li-debug-direct-target %li-debug-prepare-call
  laxis-interpreter-debug-enter-direct %li-debug-release-call %li-debug-return %li-debug-kont?
@@ -66,7 +66,7 @@
  %li-catch-select %li-debug-region-open %li-debug-region-finish %li-debug-region-next
  %li-debug-scope-open? %li-debug-scope-enter %li-debug-scope-close-handler %li-debug-scope-outcome
  %li-debug-scope-forms %li-debug-try %li-debug-first-open-scope %li-debug-find-protected-caller
- %li-debug-drop-until %li-debug-recover-failure %li-debug-step-form %li-debug-evaluate-pending
+ %li-debug-drop-until %li-debug-recover-failure %li-debug-step-form %li-debug-evaluate-direct-pending %li-debug-evaluate-pending
  %li-debug-step-result %li-debug-step-body
  laxis-interpreter-debug-step-body laxis-interpreter-debug-step-into laxis-interpreter-debug-session-watch
  %li-debug-abandon-scope %li-debug-abandon-regions %li-debug-abandon-chain laxis-interpreter-debug-close

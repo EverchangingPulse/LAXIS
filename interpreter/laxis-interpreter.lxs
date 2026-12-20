@@ -2766,6 +2766,38 @@
             (set rest (cdr rest))))
         valid)))
 
+(defn %li-debug-span-tree-valid? (nodes forms expected first after depth)
+    (if (if (list? nodes) (= (length nodes) (length forms)) false)
+        (let ((valid true) (next first))
+            (loop (if valid (cons? nodes) false)
+                (let ((node (car nodes)))
+                    (set valid (if (list? node) (= (length node) 2) false))
+                    (if valid
+                        (let ((span (car node)) (children (at node 1)) (form (car forms)))
+                            (set valid (if (%li-debug-ranges-valid? (list span))
+                                (if (if (null? expected) true (= (car expected) span))
+                                    (if (not (< (car span) next)) (< (at span 1) after) false) false)
+                                false))
+                            (if valid
+                                (do
+                                    (set next (at span 1))
+                                    (if (null? children) unit
+                                        (set valid
+                                            (if (if (< 0 depth)
+                                                    (if (list? form)
+                                                        (if (cons? form) (eq? (car form) 'do) false) false)
+                                                    false)
+                                                (%li-debug-span-tree-valid? children (cdr form) nil
+                                                    (+ (car span) 1) (at span 1) (- depth 1))
+                                                false))))
+                                unit))
+                        unit))
+                (set nodes (cdr nodes))
+                (set forms (cdr forms))
+                (if (cons? expected) (set expected (cdr expected)) unit))
+            (if valid (null? expected) false))
+        false))
+
 ; Host-only. The host supplies the exact parsed literal definition and
 ; matching original source ranges, not a name or independently parsed form.
 ; Ordinary definition evaluation and macro expansion never install ranges.
@@ -2795,7 +2827,8 @@
     (if (null? pending) nil
         (let ((ranges (at pending 3)))
           (if (if (null? ranges) false (eq? origin (at pending 5)))
-              (car ranges) nil)))))
+              (let ((current (car ranges)))
+                  (if (cons? (car current)) (car current) current)) nil)))))
 
 (defn laxis-interpreter-debug-body-range (session)
   (laxis-interpreter-debug-body-range-in-origin session nil))
@@ -2824,7 +2857,7 @@
                           ; Untagged captures never supply a nested location.
                           (if (null? capture) nil
                               (if (if (null? caller) true (not (null? (at capture 1))))
-                                  (car capture) nil))
+                                  (if (= (length capture) 5) (at capture 4) (car capture)) nil))
                           caller (if (null? capture) nil (at capture 1)) nil
                           ; Keep the exact binding even if the name changes
                           ; while the current invocation remains paused.
@@ -3273,7 +3306,7 @@
                   (if dispatched value (funcall deliver value enter))))))))
       (funcall deliver (laxis-interpreter-eval form frame) enter)))
 
-(defn %li-debug-evaluate-pending (session pending into scan?)
+(defn %li-debug-evaluate-direct-pending (session pending into scan?)
     (let ((frame (car pending)) (forms (at pending 1))
           (next (%li-debug-next pending)) (entered false))
         (let ((value (if (null? forms) unit
@@ -3292,6 +3325,24 @@
                 (entered '(paused))
                 ((null? (at next 1)) (%li-debug-step-return session pending value scan?))
                 (else (do (raw-set-slot session 'pending-call next) '(paused)))))))
+
+; Opening an authored do is one debugger checkpoint. The remaining forms
+; run in the same frame and return through the original pending call.
+(defn %li-debug-evaluate-pending (session pending into scan?)
+    (let ((ranges (at pending 3)) (forms (at pending 1)))
+        (if (if into
+                (if (cons? ranges)
+                    (if (cons? (car (car ranges))) (cons? (at (car ranges) 1)) false)
+                    false)
+                false)
+            (do
+                (%li-expansion-charge (car pending))
+                (raw-set-slot session 'pending-call
+                    (list (car pending) (append (cdr (car forms)) (cdr forms))
+                        (at pending 2) (append (at (car ranges) 1) (cdr ranges))
+                        (at pending 4) (at pending 5) (at pending 6) (at pending 7)))
+                '(paused))
+            (%li-debug-evaluate-direct-pending session pending into scan?))))
 
 (defn %li-debug-step-result (session pending into scan?)
     (handler-case
@@ -3376,7 +3427,7 @@
 ; executable body ranges remain the distinct stepping checkpoints.
 (defn %li-debug-procedure-breakpoint? (procedure origin sites)
     (let ((capture (raw-slot procedure 'debug-body-ranges)))
-        (if (if (list? capture) (= (length capture) 4) false)
+        (if (if (list? capture) (if (= (length capture) 4) true (= (length capture) 5)) false)
             (if (eq? origin (at capture 1))
                 (let ((span (at capture 3)) (hit false))
                     (loop (if hit false (cons? sites))
@@ -3396,7 +3447,7 @@
         (if (if (eq? procedure (%li-resolve-procedure procedure))
                 (not (%li-debug-procedure-breakpoint? procedure origin sites)) false)
             (let ((capture (raw-slot procedure 'debug-body-ranges)))
-                (if (if (list? capture) (= (length capture) 4) false)
+                (if (if (list? capture) (if (= (length capture) 4) true (= (length capture) 5)) false)
                     (if (if (eq? origin (at capture 1)) (string? (at capture 2)) false)
                         (list procedure origin (at capture 2)) nil)
                     nil))

@@ -753,3 +753,29 @@
             (laxis-interpreter-debug-close session)
             (assert-equal 11 (laxis-interpreter-eval 'cleaned root))))
     (list true "PASS: failed inner Stop cleanup still runs outer cleanup and never repeats"))
+
+(defn check-debug-nested-do-checkpoint (unused)
+    (let ((root (%li-frame nil)) (origin (list "nested-do-snapshot"))
+          (form '(defn child (amount) (do (set effects (+ effects 100)) amount)))
+          (tree '(((10 75) (((20 61) ()) ((63 72) ()))))))
+        (laxis-interpreter-bind! root '+ +)
+        (laxis-interpreter-eval '(def effects 0) root)
+        (let ((session (laxis-interpreter-debug-open-frame root)))
+            (let ((procedure
+                   (laxis-interpreter-debug-step-definition-in-origin
+                       session form '((10 75)) origin)))
+                (assert-equal true (%li-debug-span-tree-valid?
+                    tree '((do (set effects (+ effects 100)) amount)) '((10 75)) 1 77 16))
+                (assert-equal false (%li-debug-span-tree-valid?
+                    '(((10 75) (((10 61) ()) ((63 72) ()))) )
+                    '((do (set effects (+ effects 100)) amount)) '((10 75)) 1 77 16))
+                (raw-set-slot procedure 'debug-body-ranges
+                    (list '((10 75)) origin "nested-do-snapshot" '(0 77) tree))
+                (assert-equal '(paused breakpoint) (laxis-interpreter-debug-step-top-to
+                    session '(child 42) origin '((20 61))))
+                (assert-equal '(20 61) (laxis-interpreter-debug-body-range-in-origin session origin))
+                (assert-equal 0 (laxis-interpreter-eval 'effects root))
+                (assert-equal '(done 42) (laxis-interpreter-debug-resume-to session origin '((20 61))))
+                (assert-equal 100 (laxis-interpreter-eval 'effects root)))
+            (laxis-interpreter-debug-close session)))
+    (list true "PASS: nested do breakpoint stops on the original child before executing it"))

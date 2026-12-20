@@ -40,6 +40,54 @@
                         false))
                 false))))
 
+; A node carries its original half-open byte range and validated children.
+; Descend only into a literal, noncontextual do. In particular, quoted data
+; and lines inside arguments or comments are not independent checkpoints.
+(defn studio-debug-do-span-node (source form range depth)
+    (let ((children nil))
+        (if (if (< 0 depth)
+                (if (list? form)
+                    (if (cons? form) (eq? (car form) 'do) false) false)
+                false)
+            (let ((first (car range)) (after (at range 1)))
+                (let ((structure (studio-structural-spans source first after)))
+                    (if (if (= (car structure) 1) (not (at structure 1)) false)
+                        (let ((ranges (at structure 2)))
+                            (if (if (= (length ranges) (length form))
+                                    (studio-debug-body-ranges-valid? ranges (+ first 1) after) false)
+                                (let ((forms (cdr form)) (inner (cdr ranges)))
+                                    (loop (cons? forms)
+                                        (set children
+                                            (cons (studio-debug-do-span-node
+                                                source (car forms) (car inner) (- depth 1)) children))
+                                        (set forms (cdr forms))
+                                        (set inner (cdr inner))))
+                                unit))
+                        unit)))
+            unit)
+        (list range (reverse children))))
+
+(defn studio-debug-do-span-tree (source forms ranges)
+    (let ((nodes nil) (nested false))
+        (loop (cons? forms)
+            (let ((node (studio-debug-do-span-node source (car forms) (car ranges) 16)))
+                (if (cons? (at node 1)) (set nested true) unit)
+                (set nodes (cons node nodes)))
+            (set forms (cdr forms))
+            (set ranges (cdr ranges)))
+        (if nested (reverse nodes) nil)))
+
+; Nodes here came from the validated original snapshot. Search with the
+; line bounds already measured by the caller instead of scanning it again.
+(defn studio-debug-do-tree-site (nodes bounds)
+    (if (null? nodes) nil
+        (let ((node (car nodes)))
+            (let ((range (car node)))
+                (if (if (not (< (car range) (car bounds))) (< (car range) (at bounds 1)) false)
+                    range
+                    (let ((inside (studio-debug-do-tree-site (at node 1) bounds)))
+                        (if inside inside (studio-debug-do-tree-site (cdr nodes) bounds))))))))
+
 ; Preserve original byte ranges, including the optional type annotation.
 ; A capture does not confer procedure identity.
 (defn studio-debug-definition-in-span (source first after datum)
@@ -196,9 +244,15 @@
                                                      (car row) (at row 1) (at row 2))))
                                         (if (null? capture) unit
                                             (let ((ranges (at capture 1)) (first (at (car capture) 3)))
-                                                (set site (studio-debug-top-level-site source
-                                                    (if (if (eq? first ':i64) true (if (eq? first ':bool) true (eq? first ':f64))) (cdr ranges) ranges)
-                                                    line)))))
+                                                (let ((typed (if (eq? first ':i64) true
+                                                                 (if (eq? first ':bool) true (eq? first ':f64))))
+                                                      (forms (cdr (cdr (cdr (car capture))))))
+                                                    (let ((body-ranges (if typed (cdr ranges) ranges))
+                                                          (body (if typed (cdr forms) forms)))
+                                                        (set site (studio-debug-top-level-site source body-ranges line))
+                                                        (if (null? site)
+                                                            (set site (studio-debug-do-tree-site
+                                                                (studio-debug-do-span-tree source body body-ranges) bounds)) unit))))))
                                     unit))
                             (set rows (cdr rows)))
                         site)
@@ -494,7 +548,11 @@
                                                     (let ((capture (studio-debug-definition-in-span
                                                         snapshot (car span) (at span 1) (at row 2))))
                                                         (if capture
-                                                            (list source (list source (car capture) (at capture 1) origin (at capture 2)))
+                                                            (let ((datum (car capture)) (ranges (at capture 1)))
+                                                                (let ((tree (studio-debug-do-span-tree snapshot
+                                                                             (cdr (cdr (cdr datum))) ranges))
+                                                                      (data (list source datum ranges origin (at capture 2))))
+                                                                    (list source (if (null? tree) data (append data (list tree))))))
                                                             nil))
                                                     nil))
                                             nil))
