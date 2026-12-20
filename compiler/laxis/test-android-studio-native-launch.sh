@@ -444,6 +444,8 @@ if [[ ${1:-} == --stock-console-managed-named-load ]]; then
         --dump-section ".laxis_test_stale_image=$work/stale.lxc" \
         --dump-section ".laxis_test_multiply_source=$work/multiply.lxs" \
         --dump-section ".laxis_test_multiply_image=$work/multiply.lxc" \
+        --dump-section ".laxis_test_add_source=$work/add.lxs" \
+        --dump-section ".laxis_test_add_image=$work/add.lxc" \
         "$work/images.lxc" "$work/images-copy.lxc"
     project="$work/workspace/projects/cli"
     mkdir -p -- "$project/src"
@@ -452,6 +454,7 @@ if [[ ${1:-} == --stock-console-managed-named-load ]]; then
     printf '(+ 1 1)' > "$project/src/main.lxs"
     cp -- "$work/named.lxs" "$work/named.lxc" "$work/stale.lxc" "$project/"
     cp -- "$work/multiply.lxs" "$work/multiply.lxc" "$project/"
+    cp -- "$work/add.lxs" "$work/add.lxc" "$project/"
     cp -- "$work/named.lxs" "$project/stale.lxs"
     cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
         "$root/../../scripts/linked-standalone-manifest.lxs" \
@@ -467,6 +470,8 @@ if [[ ${1:-} == --stock-console-managed-named-load ]]; then
         eval '(load "named.lxc" true 7)' '' \
         eval '(load "multiply.lxc" 19 7)' '' \
         eval '(let ((* (fn (a b) 77))) (load "multiply.lxc" 19 7))' '' \
+        eval '(load "add.lxc" 19 7)' '' \
+        eval '(let ((+ (fn (a b) 77))) (load "add.lxc" 19 7))' '' \
         eval '(+ 1 1)' '' > "$work/reply.lxd"
     "$bootstrap" call-task "$work/verify.lxs" verify-stock-console-managed-load "$work/reply.lxd" named
     exit 0
