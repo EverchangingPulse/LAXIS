@@ -928,6 +928,30 @@ fi
         (launch-trie-literal ".Ltrie_type" "expected trie" "laxis_native_startup_literal_text")
         (launch-trie-literal ".Ltrie_key" "trie key must be text" "laxis_native_startup_literal_text")))
 
+(defn launch-graph-vertex-conditions ()
+    (text+ ".text\n.p2align 2\n.hidden laxis_graph_error_type\n"
+        (launch-trie-literal "laxis_graph_error_type" ":error" "laxis_native_intern_build_symbol")
+        ".p2align 2\n.hidden laxis_graph_vertex_error_text\nlaxis_graph_vertex_error_text:\n"
+        "    cmp x1, #0\n    b.eq .Lgraph_vertex_receiver\n    cmp x1, #1\n    b.eq .Lgraph_vertex_key\n    mov x0, #-52\n    ret\n"
+        (launch-trie-literal ".Lgraph_vertex_receiver" "expected graph" "laxis_native_startup_literal_text")
+        (launch-trie-literal ".Lgraph_vertex_key"
+            "graph vertex must be a plain symbol, string, i64 or Boolean"
+            "laxis_native_startup_literal_text")))
+
+(defn launch-graph-vertex-unit (forms)
+    (text+ (launch-graph-vertex-conditions)
+        (arm64-standalone-reader-unit forms
+            '((native_buffer_capability 0 "")
+              (cc_field 4 "laxis_reader_cc_field") (cc_cons 4 "laxis_reader_cc_cons")
+              (cc_kind 3 "laxis_reader_cc_kind") (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
+              (pairs_key_hash 3 "laxis_reader_pairs_key_hash") (pairs_key_equal 4 "laxis_reader_pairs_key_equal")
+              (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
+              (circular_session_arena 1 "laxis_reader_circular_session_arena")
+              (circular_session_words 1 "laxis_reader_circular_session_words")
+              (graph_error_type 1 "laxis_graph_error_type")
+              (graph_vertex_error_text 2 "laxis_graph_vertex_error_text")
+              (graph_raise 3 "laxis_reader_native_raise_error_value")))))
+
 (defn launch-canvas-conditions ()
     (text+ ".text\n.p2align 2\n.hidden laxis_canvas_error_type\n"
         (launch-trie-literal "laxis_canvas_error_type" "error"
@@ -1078,15 +1102,7 @@ fi
               (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
               (circular_session_arena 1 "laxis_reader_circular_session_arena")
               (circular_session_words 1 "laxis_reader_circular_session_words")))
-        (arm64-standalone-reader-unit
-            (read (text+ "(" (read-text-file "graph.lxs") "\n)"))
-            '((native_buffer_capability 0 "")
-              (cc_field 4 "laxis_reader_cc_field") (cc_cons 4 "laxis_reader_cc_cons")
-              (cc_kind 3 "laxis_reader_cc_kind") (cc_arena_ok 2 "laxis_reader_cc_arena_ok")
-              (pairs_key_hash 3 "laxis_reader_pairs_key_hash") (pairs_key_equal 4 "laxis_reader_pairs_key_equal")
-              (circular_arguments_ok 2 "laxis_reader_circular_arguments_ok")
-              (circular_session_arena 1 "laxis_reader_circular_session_arena")
-              (circular_session_words 1 "laxis_reader_circular_session_words")))
+        (launch-graph-vertex-unit (read (text+ "(" (read-text-file "graph.lxs") "\n)")))
         (arm64-standalone-reader-unit
             (read (text+ "(" (read-text-file "linear-sequences.lxs") "\n)"))
             '((native_buffer_capability 0 "")

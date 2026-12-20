@@ -27,16 +27,19 @@
             (if (if (= from (cc_field arena words edge 1)) (= to (cc_field arena words edge 2)) 0)
                 1 (graph_edge_present arena words (cc_field arena words edges 2) from to)))))
 
+(defn graph_insert_vertex ((arena :i64) (words :i64) (graph :i64) (key :i64)) :i64
+    (let ((vertices (cc_field arena words graph 1)) (edges (cc_field arena words graph 2)))
+        (if (= (graph_find_vertex arena words vertices key) 0)
+            (if (graph_room arena words 2)
+                (let ((with_key (cc_cons arena words key vertices)))
+                    (if (< with_key 0) with_key (graph_publish arena words with_key edges))) -53)
+            (graph_publish arena words vertices edges))))
+
 (defn graph_add_vertex ((arena :i64) (words :i64) (graph :i64) (key :i64)) :i64
     (let ((valid (pairs_key_hash arena words key)))
         (if (< valid 0) valid
             (if (= (cc_kind arena words graph) 31)
-                (let ((vertices (cc_field arena words graph 1)) (edges (cc_field arena words graph 2)))
-                    (if (= (graph_find_vertex arena words vertices key) 0)
-                        (if (graph_room arena words 2)
-                            (let ((with_key (cc_cons arena words key vertices)))
-                                (if (< with_key 0) with_key (graph_publish arena words with_key edges))) -53)
-                        (graph_publish arena words vertices edges)))
+                (graph_insert_vertex arena words graph key)
                 -52))))
 
 (defn graph_add_edge_slots ((arena :i64) (words :i64) (vertices :i64)
@@ -107,12 +110,31 @@
                 (if (cc_arena_ok arena words) (graph_publish arena words 0 0) -53)))
         -51))
 
+(defn graph_vertex_condition ((env :i64) (reason :i64)) :i64
+    (let ((type (graph_error_type env)))
+        (if (< type 0) type
+            (let ((message (graph_vertex_error_text env reason)))
+                (if (< message 0) message (graph_raise env message type))))))
+
 (defn graph_session_add_vertex ((env :i64) (args :i64) (count :i64)) :i64
     (if (= count 2)
         (if (circular_arguments_ok args count)
             (let ((arena (circular_session_arena env)))
                 (let ((words (circular_session_words arena)))
-                    (if (cc_arena_ok arena words) (graph_add_vertex arena words (word_buffer_get args 0 count) (word_buffer_get args 1 count)) -53)))
+                    (if (cc_arena_ok arena words)
+                        (let ((graph (word_buffer_get args 0 count))
+                              (key (word_buffer_get args 1 count)))
+                            (let ((valid (pairs_key_hash arena words key)))
+                                (if (< valid 0)
+                                    ; Report rejected floats. Other invalid-key
+                                    ; kinds retain the existing raw status until
+                                    ; immutable-data validation is connected.
+                                    (if (= (cc_kind arena words key) 9)
+                                        (graph_vertex_condition env 1) valid)
+                                    (if (= (cc_kind arena words graph) 31)
+                                        (graph_insert_vertex arena words graph key)
+                                        (graph_vertex_condition env 0)))))
+                        -53)))
             -52)
         -51))
 

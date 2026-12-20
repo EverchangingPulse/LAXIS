@@ -1,0 +1,36 @@
+; Replay actual Console expressions, not direct fixture calls to the wrapper.
+(defn graph-key-error-case (kind)
+    (let ((key-message "graph vertex must be a plain symbol, string, i64 or Boolean"))
+        (cond
+            ((eq? kind "float-key")
+                (list '(try (graph-add-vertex (graph) 1.0)
+                            (catch error c (list (condition-type c) (ex-message c))))
+                      (text+ "(:error \"" key-message "\")")))
+            ((eq? kind "key-before-receiver")
+                (list '(do (def count-vertex-input 0)
+                           (try (graph-add-vertex
+                                    (do (set count-vertex-input (+ count-vertex-input 1)) 7)
+                                    (do (set count-vertex-input (+ count-vertex-input 1)) 1.0))
+                                (catch error c
+                                    (list (condition-type c) (ex-message c) count-vertex-input))))
+                      (text+ "(:error \"" key-message "\" 2)")))
+            ((eq? kind "wrong-receiver")
+                (list '(try (graph-add-vertex 7 'valid)
+                            (catch error c (list (condition-type c) (ex-message c))))
+                      "(:error \"expected graph\")"))
+            ((eq? kind "first-class")
+                (list '(do (def g-add graph-add-vertex)
+                           (graph-neighbors (g-add (graph) 'a) 'a))
+                      "()"))
+            (else (error "Unknown native Graph error fixture")))))
+
+(defn graph-key-error-source (kind)
+    (list true (text+ (car (graph-key-error-case kind)))))
+
+(defn verify-graph-key-error (reply kind)
+    (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
+        (assert-equal 2 (length rows))
+        (let ((expected (at (graph-key-error-case kind) 1))
+              (out (condition-editor-console (at rows 1))))
+            (assert-equal true (condition-editor-ends-with? out (text+ "\n" expected "\n")))))
+    (list true (text+ "PASS: native Graph Console " kind)))
