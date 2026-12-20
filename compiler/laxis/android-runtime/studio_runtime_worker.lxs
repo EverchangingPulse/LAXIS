@@ -180,6 +180,47 @@
             (catch condition failure
                 (list false (studio-runtime-error-report (funcall read-output) failure) nil)))))
 
+; Decoded native worker replies are exactly (id status value). Check a
+; fixed number of conses so malformed data cannot walk an unbounded list.
+(defn %studio-debug-native-reply (message id)
+    (if (cons? message)
+        (let ((tail (cdr message)) (reply-id (car message)))
+            (if (if (%li-debug-native-i64? reply-id) (= id reply-id) false)
+                (if (if (cons? tail)
+                        (if (cons? (cdr tail)) (null? (cdr (cdr tail))) false) false)
+                    (let ((status (car tail)) (value (car (cdr tail))))
+                        (if (%li-debug-native-i64? value)
+                            (cond ((eq? status 'done) (list status value))
+                                  ((if (eq? status 'failed) (< value 0) false)
+                                      (list status value))
+                                  (else nil))
+                            nil))
+                    nil)
+                nil))
+        nil))
+
+; Private serialized owner state. The transport must authenticate the
+; source of replies and mint a fresh id for every call; the id only
+; correlates replies. No transition re-arms a stopped or completed request.
+(defn %studio-debug-native-reply-receipt (id)
+    (if (if (%li-debug-native-i64? id) (< 0 id) false)
+        (let ((phase 'accepted))
+            (fn (action data)
+                (cond
+                  ((if (eq? action 'start)
+                       (if (eq? phase 'accepted) (null? data) false) false)
+                      (do (set phase 'running) true))
+                  ((if (eq? action 'stop)
+                       (if (null? data)
+                           (if (eq? phase 'accepted) true (eq? phase 'running)) false) false)
+                      (do (set phase 'stopped) true))
+                  ((if (eq? action 'complete) (eq? phase 'running) false)
+                      (let ((reply (%studio-debug-native-reply data id)))
+                          (if (null? reply) unit (set phase 'completed))
+                          reply))
+                  (else nil))))
+        nil))
+
 ; Wrap the existing retained Debug root, never the ordinary Console session.
 (defn studio-runtime-debug-direct-control (session action data)
     (cond
