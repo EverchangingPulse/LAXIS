@@ -1494,6 +1494,11 @@ fi
                     '(%forward-next %forward-cycle? %force-promise %adaptive-set-dimensions %layout-lxd-read %g-wiki-open? %g-wiki-field %g-wiki-topic-strip %g-wiki-markup-text %g-wiki-view
                       %g-wiki-open-resolved %g-wiki-close %g-wiki-back %g-wiki-topic %g-wiki-dispatch %wiki-result %wiki-require %wiki-field? %wiki-payload %wiki-key-set %wiki-check-keys %wiki-check-entry %wiki-check-term %wiki-load! %wiki-lower %wiki-bounded-keys %wiki-visit %wiki-unique %wiki-words %wiki-join %wiki-intersect %wiki-root-keys)))
             false)))
+(defn launch-private-debug-helpers ()
+    '(%studio-debug-run-with-native-cache %studio-debug-stop-native-backend
+      %studio-debug-runtime-native-backend %studio-debug-open-direct
+      %studio-debug-remember-direct-name %studio-debug-direct-run %studio-debug-direct-top))
+
 ; Only the build-owned phase unit may request private interpreter names.
 ; The caller must give an exact allowlist and a Studio capability; overlay
 ; helpers continue to use the original name policy.
@@ -1502,7 +1507,8 @@ fi
         (if (syntax-contextual? name) false
             (if (= (arm64-startup-binding-op "%studio-workspace-capability" bindings) 12)
                 (if (arm64-startup-symbol-in? name private)
-                    (if (eq? name '%li-compiler-syntax=?) true
+                    (if (if (eq? name '%li-compiler-syntax=?) true
+                            (arm64-startup-symbol-in? name (launch-private-debug-helpers))) true
                         (arm64-boxed-interpreter-root? name (list (list (text+ name) 11)))) false)
                 false))
         false))
@@ -4077,7 +4083,10 @@ fi
                 (if assets? '(%li-console-copy-common-root %li-console-writable-cell?
                               %li-console-runtime-environment studio-runtime-open-asset-session) nil)))
           (bindings (launch-runtime-bindings macro-forms)))
-        (let ((private (filter (fn (name) (text-prefix? (text+ name) "%li-")) catalogue)))
+        (let ((private (filter (fn (name)
+                           (if (text-prefix? (text+ name) "%li-") true
+                               (arm64-startup-symbol-in? name (launch-private-debug-helpers))))
+                           catalogue)))
             (let ((plan (launch-helper-plan-lane
                          (launch-runtime-definitions studio macro-forms catalogue assets?)
                          bindings private 3072 4096 768 1024)))

@@ -3260,7 +3260,7 @@
   (if (if (null? origin) true
           (if (not (cons? form)) true (if (null? sites) (null? finish) false)))
       (list 'done (laxis-interpreter-debug-step session form))
-      (let ((frame (%li-debug-idle-frame session)) (entered false) (name nil))
+      (let ((frame (%li-debug-idle-frame session)) (entered nil))
         (%li-debug-unpaused session)
         (let ((value (unwind-protect
                        (do
@@ -3287,8 +3287,7 @@
                                                      function (car selected) arguments frame origin)
                                                  (if (null? capture) false (eq? (at capture 1) origin)))
                                              (do (%li-debug-prepare-call session function arguments nil)
-                                                 (set entered true)
-                                                 (set name (car selected))
+                                                 (set entered (list (car selected)))
                                                  unit)
                                              (%li-call function arguments frame))))
                                      nil))
@@ -3296,7 +3295,7 @@
                        (raw-set-slot session 'running false))))
           (if entered
               (if (null? finish) (laxis-interpreter-debug-start-to session origin sites)
-                  (funcall finish name))
+                  (funcall finish (car entered)))
               (list 'done value))))))
 
 (defn laxis-interpreter-debug-step-top-to (session form origin sites)

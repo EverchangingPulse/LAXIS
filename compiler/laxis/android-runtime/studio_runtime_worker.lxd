@@ -59,10 +59,16 @@
  %li-debug-direct-target %li-debug-prepare-call laxis-interpreter-debug-enter-direct
  %li-debug-release-call %li-debug-return %li-debug-resume-chain laxis-interpreter-debug-resume
  %li-debug-next %li-debug-caller-with %li-debug-step-return %li-debug-application %li-debug-step-form %li-debug-step-body laxis-interpreter-debug-step-body laxis-interpreter-debug-step-into laxis-interpreter-debug-session-watch laxis-interpreter-debug-close
- %li-debug-descendant? %li-debug-breakpoint-site? %li-debug-run-to-source-point
- %li-debug-procedure-breakpoint? %li-debug-native-procedure-source %li-debug-native-source %li-debug-native-binding-current? %li-debug-native-i64? %li-debug-native-leaf-request %li-debug-attempt-native
- laxis-interpreter-debug-step-over-to laxis-interpreter-debug-resume-to laxis-interpreter-debug-start-to laxis-interpreter-debug-step-top-to
+ %li-debug-descendant?
+ %li-debug-procedure-breakpoint? %li-debug-native-procedure-source %li-debug-native-source %li-debug-native-binding-current? %li-debug-native-i64? %li-debug-native-leaf-request %li-debug-attempt-native %li-debug-attempt-native-leaf
+ %li-debug-breakpoint-site? %li-debug-run-to-source-point laxis-interpreter-debug-step-over-to
+ %li-debug-run-and-prepare-leaf laxis-interpreter-debug-resume-to laxis-interpreter-debug-start-to
+ %li-debug-native-top-leaf? %li-debug-run-top-to laxis-interpreter-debug-step-top-to
  studio-runtime-output studio-runtime-evaluate-buffer-select studio-runtime-evaluate-buffer studio-runtime-debug-definition-span? studio-runtime-debug-evaluate-capture studio-runtime-evaluate-observed studio-runtime-evaluate-input studio-runtime-run-source studio-runtime-worker-bindings studio-runtime-parallel studio-runtime-parallel-with-checkpoint studio-runtime-open-session
  studio-runtime-error-preview studio-runtime-error-causes studio-runtime-error-frames studio-runtime-error-report
- studio-runtime-top-level-context studio-runtime-eval-session-mode studio-runtime-eval-session studio-runtime-execute studio-runtime-watch-key studio-runtime-watch-session studio-runtime-debug-definition-session studio-runtime-debug-direct-control studio-runtime-expand-session
+ studio-runtime-top-level-context studio-runtime-eval-session-mode studio-runtime-eval-session studio-runtime-execute studio-runtime-watch-key studio-runtime-watch-session studio-runtime-debug-definition-session
+ %studio-debug-run-with-native-cache %studio-debug-stop-native-backend
+ %studio-debug-runtime-native-backend %studio-debug-open-direct %studio-debug-remember-direct-name
+ %studio-debug-direct-run %studio-debug-direct-top
+ studio-runtime-debug-direct-control studio-runtime-expand-session
 )

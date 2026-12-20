@@ -253,8 +253,9 @@
 ; This private owner route is available only with a trusted backend.
 ; A miss can interpret; an error after entry propagates without replay.
 (defn %studio-debug-run-with-native-cache
-    (debugger name origin read-sites cache prepare retire invoke run)
-    (let ((sites (funcall read-sites))
+    (debugger name origin read-sites backend run)
+    (let ((sites (funcall read-sites)) (cache (car backend))
+          (prepare (at backend 2)) (retire (at backend 3)) (invoke (at backend 4))
           (key nil) (handle nil) (native nil))
         (if (funcall cache 'active? nil)
             (let ((request (%li-debug-native-leaf-request debugger origin sites)))
@@ -278,7 +279,8 @@
 
 (defn %studio-debug-step-with-native-cache
     (debugger name origin body-sites read-sites cache prepare retire invoke)
-    (%studio-debug-run-with-native-cache debugger name origin read-sites cache prepare retire invoke
+    (%studio-debug-run-with-native-cache debugger name origin read-sites
+        (list cache read-sites prepare retire invoke)
         (fn () (laxis-interpreter-debug-step-over-to debugger origin body-sites))))
 
 ; Only a trusted host can construct a backend. The live reader returns
@@ -317,7 +319,7 @@
                     (if (null? name) (funcall run)
                         (%studio-debug-run-with-native-cache debugger name origin
                             (fn () (funcall (at backend 1) origin))
-                            (car backend) (at backend 2) (at backend 3) (at backend 4) run)))
+                            backend run)))
                 (funcall run)))))
 
 (defn %studio-debug-direct-top (session data)
@@ -329,7 +331,7 @@
                     (fn (name)
                         (%studio-debug-run-with-native-cache debugger name origin
                             (fn () (funcall (at backend 1) origin))
-                            (car backend) (at backend 2) (at backend 3) (at backend 4)
+                            backend
                             (fn () (laxis-interpreter-debug-start-to debugger origin sites))))))
             (laxis-interpreter-debug-step-top-to debugger form origin sites))))
 
