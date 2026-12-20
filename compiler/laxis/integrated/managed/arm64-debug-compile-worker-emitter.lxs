@@ -92,6 +92,7 @@
           (library_debug_text_length 3 "laxis_arena_view_length")
           (library_debug_text_address 2 "laxis_arena_text_view")
           (library_envelope_disjoint 4 "laxis_reader_library_envelope_disjoint")
+          (closed_library_envelope_verify 5 "laxis_reader_closed_library_envelope_verify")
           (debug_worker_load 1 "laxis_worker_cleanup_phase_load")
           (debug_worker_launch 4 "laxis_reader_debug_worker_launch")
           (debug_worker_join_stopped 3 "laxis_reader_debug_worker_join_stopped")

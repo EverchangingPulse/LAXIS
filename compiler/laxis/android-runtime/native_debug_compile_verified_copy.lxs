@@ -1,0 +1,53 @@
+; Private, opt-in compile-only transfer. Canonical is independently
+; generated for the frozen input by the trusted compiler, never by the
+; candidate producer or guest. The caller owns an aligned, non-executable
+; output mapping, and retains exact generation/ticket/source identity.
+; A positive byte count is a one-shot success, not a callable or address.
+(defn debug_compile_verified_spans ((owner :i64) (out :i64) (capacity :i64)
+                                    (canonical :i64) (length :i64) (scratch :i64)) :i64
+    (if (if (if (< 24 length) (< length 1048577) 0)
+            (if (< (- length 1) capacity) (< capacity 1048577) 0) 0)
+        (if (if (word_buffer_valid out (word_div (+ capacity 7) 8))
+                (if (word_buffer_valid canonical (word_div (+ length 7) 8))
+                    (word_buffer_valid scratch 40) 0) 0)
+            (if (if (library_envelope_disjoint owner (debug_compile_mapping_bytes) out capacity)
+                    (if (library_envelope_disjoint owner (debug_compile_mapping_bytes) canonical length)
+                        (library_envelope_disjoint owner (debug_compile_mapping_bytes) scratch 320) 0) 0)
+                (if (library_envelope_disjoint out capacity canonical length)
+                    (library_envelope_disjoint out capacity scratch 320) 0)
+                0)
+            0)
+        0))
+
+(defn debug_compile_verified_copy_locked ((owner :i64) (ticket :i64)
+                                          (out :i64) (capacity :i64) (canonical :i64)
+                                          (canonical_length :i64) (scratch :i64)) :i64
+    (if (if (< 0 ticket) (= ticket (word_buffer_get owner 2 5)) 0)
+        (let ((length (word_buffer_get owner 3 5)))
+            (if (< 0 length)
+                (if (debug_compile_verified_spans owner out capacity canonical canonical_length scratch)
+                    ; Reflushing or retrying after an authenticated but mismatched
+                    ; result must never authorize the same job. Detach first.
+                    (if (= (word_buffer_set owner 3 5 0) 0)
+                        (let ((candidate (debug_compile_copy_at owner)))
+                            (let ((verified (closed_library_envelope_verify candidate length
+                                              canonical canonical_length scratch)))
+                                (if (= verified 0)
+                                    (let ((copied (library_owner_copy out candidate length))) length)
+                                    verified)))
+                        -53)
+                    -52)
+                -50))
+        -50))
+
+(defn debug_compile_owner_copy_verified ((generation :i64) (ticket :i64)
+                                        (out :i64) (capacity :i64) (canonical :i64)
+                                        (canonical_length :i64) (scratch :i64)) :i64
+    (let ((registry (debug_compile_registry)))
+        (if (= (debug_owner_claim registry) 1)
+            (let ((owner (debug_compile_mapping registry generation)))
+                (let ((result (if (< 0 owner)
+                                  (debug_compile_verified_copy_locked owner ticket out capacity
+                                      canonical canonical_length scratch) -50)))
+                    (let ((released (debug_owner_unlock registry))) result)))
+            -50)))

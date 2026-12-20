@@ -157,7 +157,7 @@ fi
 if [[ $profile == debug-compile-owner-data || $profile == debug-compile-owner-probe ]]; then
     cat "$root"/android-runtime/native_closed_library_{envelope,owner,lowering,package}.lxs \
         "$root/android-runtime/native_debug_compile_worker.lxs" > debug-owner-worker.lxs
-    cp "$root/android-runtime/native_debug_compile_owner.lxs" debug-owner.lxs
+    cat "$root"/android-runtime/native_debug_compile_{owner,verified_copy}.lxs > debug-owner.lxs
     if [[ $profile == debug-compile-owner-probe ]]; then
         cat "$root/standalone-proof/debug-compile-owner-probe.lxs" >> debug-owner.lxs
     fi
@@ -470,7 +470,7 @@ elif [[ $profile == closed-library-worker-data ]]; then
         s/^\.global (laxis_reader_)/.hidden \1/' generated.S > "$out"
 elif [[ $profile == debug-compile-owner-data || $profile == debug-compile-owner-probe ]]; then
     # Only the authenticated, compile-only host entry points are linkable.
-    sed -E '/^\.global laxis_reader_debug_compile_owner_(open|submit|poll|copy|stop|close)$/ {p;s/^\.global /.hidden /;b;};
+    sed -E '/^\.global laxis_reader_debug_compile_owner_(open|submit|poll|copy|copy_verified|stop|close)$/ {p;s/^\.global /.hidden /;b;};
         s/^\.global (laxis_reader_)/.hidden \1/' generated.S > "$out"
 elif [[ $profile == debug-compile-worker-data || $profile == debug-compile-worker-probe ]]; then
     # Only owner calls may link across objects, and even those are hidden.

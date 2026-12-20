@@ -174,6 +174,46 @@
                     24))
             23)))
 
+(defn debug_owner_probe_submit_again ((generation :i64) (arena :i64) (input :i64)
+                                        (attempts :i64)) :i64
+    (let ((ticket (debug_compile_owner_submit generation arena input)))
+        (if (if (= ticket -50) (< 0 attempts) 0)
+            (let ((yielded (debug_owner_probe_yield)))
+                (debug_owner_probe_submit_again generation arena input (- attempts 1)))
+            ticket)))
+
+(defn debug_owner_probe_try_verified ((generation :i64) (ticket :i64) (length :i64)
+                                      (copy :i64) (canonical :i64)
+                                      (arena :i64) (input :i64)) :i64
+    (let ((scratch (static_word_buffer 40)) (header (word_buffer_get canonical 0 512)))
+        (let ((changed (word_buffer_set canonical 0 512 (+ header 1)))
+              (canary (word_buffer_set copy 0 512 8675309)))
+            (let ((mismatch (debug_compile_owner_copy_verified generation ticket copy 4096
+                              canonical length scratch)))
+                (let ((restored (word_buffer_set canonical 0 512 header)))
+                    (if (= mismatch -51)
+                        (if (= (word_buffer_get copy 0 512) 8675309)
+                            (if (= (debug_compile_owner_copy_verified generation ticket copy 4096
+                                      canonical length scratch) -50)
+                                (let ((second (debug_owner_probe_submit_again generation arena input 65536)))
+                                    (if (if (< 0 second) (= (= ticket second) 0) 0)
+                                        (if (= (debug_owner_probe_pending generation second) length)
+                                            (if (= (debug_compile_owner_copy_verified (+ generation 1) second
+                                                       copy 4096 canonical length scratch) -50)
+                                                (if (= (debug_compile_owner_copy_verified generation second copy 4096
+                                                          canonical length scratch) length)
+                                                    (if (library_envelope_same canonical copy length 0)
+                                                        (if (= (debug_compile_owner_copy_verified generation second
+                                                                  copy 4096 canonical length scratch) -50) 0 44)
+                                                        43)
+                                                    42)
+                                                45)
+                                            41)
+                                        40))
+                                39)
+                            38)
+                        37))))))
+
 (defn debug_owner_probe_take ((generation :i64) (ticket :i64) (length :i64)
                              (arena :i64) (input :i64) (bad :i64) (fd :i64)) :i64
     (let ((copy (static_word_buffer 512)) (canonical (static_word_buffer 512))
@@ -185,12 +225,12 @@
                 (if (if (= expected 0) (= (word_buffer_get wire 2 3) length) 0)
                     (if (= (debug_compile_owner_copy generation (+ ticket 1) copy 4096) -50)
                         (if (= (debug_compile_owner_copy generation ticket copy 1) -50)
-                            (if (= (debug_compile_owner_copy generation ticket copy 4096) length)
-                                (if (library_envelope_same canonical copy length 0)
-                                    (if (= (debug_compile_owner_copy generation ticket copy 4096) -50)
-                                        (if (= (debug_compile_owner_close generation) 0)
-                                            (debug_owner_probe_test_failure arena input bad fd) 22)
-                                        21) 20) 19) 18) 17)
+                            (let ((sealed (debug_owner_probe_try_verified generation ticket length
+                                            copy canonical arena input)))
+                                (if (= sealed 0)
+                                    (if (= (debug_compile_owner_close generation) 0)
+                                        (debug_owner_probe_test_failure arena input bad fd) 22)
+                                    sealed)) 18) 17)
                     16)))))
 
 (defn debug_owner_probe_main ((argc :i64)) :i64
