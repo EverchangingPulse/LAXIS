@@ -3063,6 +3063,32 @@
                 false)
             false)))
 
+; Private retained-owner handoff. A miss leaves the pending call intact.
+; Once the admitted owner is invoked, errors unwind the call; they never
+; mean "try the same call in the interpreter".
+(defn %li-debug-attempt-native (session origin sites key invoke)
+    (let ((candidate (%li-debug-native-source session origin sites)))
+        (if (if (null? candidate) false
+                (if (if (list? key) (= (length key) 3) false)
+                    (if (eq? (car candidate) (car key))
+                        (if (eq? (at candidate 1) (at key 1))
+                            (eq? (at candidate 2) (at key 2)) false)
+                        false)
+                    false))
+            (let ((pending (raw-slot session 'pending-call)) (keep false)
+                  (root (%li-session-frame (raw-slot session 'frame))))
+                (let ((hot (raw-slot root 'hot-bytecode)))
+                    (raw-set-slot session 'running true)
+                    (unwind-protect
+                        (do (raw-set-slot root 'hot-bytecode false)
+                            (let ((result (%li-debug-step-return session pending (funcall invoke) true)))
+                                (set keep (eq? (car result) 'paused))
+                                result))
+                        (raw-set-slot root 'hot-bytecode hot)
+                        (if keep unit (%li-debug-release-call session (raw-slot session 'pending-call)))
+                        (raw-set-slot session 'running false))))
+            nil)))
+
 (defn %li-debug-breakpoint-site? (session origin sites)
   (let ((range (laxis-interpreter-debug-body-range-in-origin session origin))
         (hit false))

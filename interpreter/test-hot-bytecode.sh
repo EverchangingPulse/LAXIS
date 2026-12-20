@@ -38,6 +38,8 @@ cat "$root/laxis-interpreter.lxs" \
 "$bootstrap" call-task "$w/debug-worker.lxs" verify-studio-debug-binding-source ""
 "$bootstrap" call-task "$w/debug-worker.lxs" emit-studio-debug-native-source
 "$bootstrap" call-task "$w/debug-worker.lxs" verify-studio-debug-native-freshness ""
+"$bootstrap" call-task "$w/debug-worker.lxs" verify-studio-debug-native-handoff ""
+"$bootstrap" call-task "$w/debug-worker.lxs" verify-studio-debug-native-handoff-nested ""
 cat "$root/../compiler/laxis/android-runtime/studio_runtime_debug.lxs" \
     "$root/../tests/studio-debug-direct-lifecycle.lxs" > "$w/debug-lifecycle.lxs"
 "$bootstrap" call-task "$w/debug-lifecycle.lxs" verify-studio-debug-direct-lifecycle ""
