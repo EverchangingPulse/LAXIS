@@ -1,0 +1,188 @@
+; One process-wide compile-only owner. The registry holds an authenticated
+; generation and at most one mapping (including a quarantine). Owner calls
+; take the nonblocking registry claim; the reaper writes only atomic phase
+; after join and does not take this claim.
+; Registry: lock, mapping, generation. Mapping: phase, closing flag, ticket,
+; copied-result length, stopped flag; worker coordinator at +64; worker at
+; +4096; private copied artifact at +1122304, total 2170880 bytes.
+; Phase: idle 0, compile active 1, reaper owns 2, joined 3, quarantine 4,
+; needs reaper 5. Pending or failed detached admission is retried at sweep.
+(defn debug_compile_registry () :i64 (static_word_buffer 3))
+(defn debug_compile_mapping_bytes () :i64 2170880)
+(defn debug_compile_worker_at ((owner :i64)) :i64 (+ owner 4096))
+(defn debug_compile_copy_at ((owner :i64)) :i64 (+ owner 1122304))
+
+(defn debug_compile_owner_reaper ((owner :i64)) :i64
+    (let ((ticket (word_buffer_get owner 2 5)))
+        (let ((joined
+               (if (= (word_buffer_get owner 4 5) 1)
+                   (debug_worker_join_stopped (+ owner 64) (debug_compile_worker_at owner) ticket)
+                   (debug_worker_reap (+ owner 64) (debug_compile_worker_at owner) ticket))))
+            ; No owner memory may be touched after this terminal store.
+            (debug_owner_store owner (if (= joined 0) 3 4)))))
+
+(defn debug_compile_queue_reaper ((owner :i64)) :i64
+    (let ((marked (debug_owner_store owner 2)))
+        (if (= (debug_owner_spawn (debug_owner_reaper_address) owner) 0)
+            0
+            (let ((retry (debug_owner_store owner 5))) -54))))
+
+(defn debug_compile_sweep ((registry :i64)) :i64
+    (let ((owner (word_buffer_get registry 1 3)))
+        (if (< 0 owner)
+            (let ((phase (debug_worker_load owner)))
+                (if (= phase 5) (debug_compile_queue_reaper owner)
+                    (if (if (= phase 3) (= (word_buffer_get owner 3 5) 0) (= phase 0))
+                        (if (= (word_buffer_get owner 1 5) 1)
+                            (if (= (library_owner_unmap owner (debug_compile_mapping_bytes)) 0)
+                                (word_buffer_set registry 1 3 0) -53)
+                            (debug_owner_store owner 0))
+                        0)))
+            0)))
+
+(defn debug_compile_mapping ((registry :i64) (generation :i64)) :i64
+    (let ((owner (word_buffer_get registry 1 3)))
+        (if (if (< 0 owner) (if (< 0 generation) (= generation (word_buffer_get registry 2 3)) 0) 0)
+            (if (= (word_buffer_get owner 1 5) 0) owner 0)
+            0)))
+
+(defn debug_compile_open_locked ((registry :i64)) :i64
+    (let ((swept (debug_compile_sweep registry)))
+        (if (= (word_buffer_get registry 1 3) 0)
+            (let ((generation (word_buffer_get registry 2 3)))
+                (if (< generation 9223372036854775807)
+                    (let ((owner (library_owner_map 0 (debug_compile_mapping_bytes) 3 34 -1 0)))
+                        (if (< 0 owner)
+                            (if (if (= (debug_owner_state_init (+ owner 64)) 0)
+                                    (= (debug_owner_state_configure (+ owner 64) 2 0) 2) 0)
+                                (let ((epoch (word_buffer_set registry 2 3 (+ generation 1)))
+                                      (saved (word_buffer_set registry 1 3 owner))) (+ generation 1))
+                                (let ((discard (library_owner_unmap owner (debug_compile_mapping_bytes)))) -53))
+                            -53))
+                    -53))
+            -50)))
+
+(defn debug_compile_owner_open () :i64
+    (let ((registry (debug_compile_registry)))
+        (if (= (debug_owner_claim registry) 1)
+            (let ((reply (debug_compile_open_locked registry)))
+                (let ((released (debug_owner_unlock registry))) reply))
+            -50)))
+
+; Capture a trusted host arena text handle before launch. The worker
+; receives only its own copy, not the arena or the borrowed text address.
+(defn debug_compile_submit_locked ((owner :i64) (arena :i64) (text :i64)) :i64
+    (if (if (= (debug_worker_load owner) 0) (word_buffer_valid arena 4) 0)
+        (let ((size (library_debug_text_length arena text 1)))
+            (if (if (< 0 size) (< size 65537) 0)
+                (let ((data (library_debug_text_address arena text)))
+                    (if (< 0 data)
+                        (if (library_envelope_disjoint owner (debug_compile_mapping_bytes) data size)
+                            (let ((ticket (debug_worker_launch (+ owner 64) (debug_compile_worker_at owner) data size)))
+                                (if (< 0 ticket)
+                                    (let ((saved (word_buffer_set owner 2 5 ticket))
+                                          (started (debug_owner_store owner 1))) ticket)
+                                    (if (if (= ticket -53) (= (debug_worker_load (debug_compile_worker_at owner)) 7) 0)
+                                        (let ((quarantine (debug_owner_store owner 4))) ticket)
+                                        ticket)))
+                            -52)
+                        -52))
+                -52))
+        -50))
+
+(defn debug_compile_owner_submit ((generation :i64) (arena :i64) (text :i64)) :i64
+    (let ((registry (debug_compile_registry)))
+        (if (= (debug_owner_claim registry) 1)
+            (let ((swept (debug_compile_sweep registry))
+                  (owner (debug_compile_mapping registry generation)))
+                (let ((result (if (< 0 owner) (debug_compile_submit_locked owner arena text) -50)))
+                    (let ((released (debug_owner_unlock registry))) result)))
+            -50)))
+
+(defn debug_compile_retire_stop ((owner :i64) (ticket :i64)) :i64
+    (if (= (debug_worker_stop (debug_compile_worker_at owner) ticket) 1)
+        (let ((stopped (word_buffer_set owner 4 5 1)))
+            (debug_compile_queue_reaper owner))
+        (let ((quarantine (debug_owner_store owner 4))) -53)))
+
+(defn debug_compile_poll_locked ((owner :i64) (ticket :i64)) :i64
+    (if (if (< 0 ticket) (= ticket (word_buffer_get owner 2 5)) 0)
+        (let ((phase (debug_worker_load owner)))
+            (if (= phase 1)
+                (let ((length (debug_worker_poll (debug_compile_worker_at owner) ticket)))
+                    (if (< 0 length)
+                        (let ((copied (library_owner_copy (debug_compile_copy_at owner)
+                                          (+ (debug_compile_worker_at owner) 69632) length)))
+                            (if (= (debug_worker_release (debug_compile_worker_at owner) ticket) 0)
+                                (let ((saved (word_buffer_set owner 3 5 length))
+                                      (normal (word_buffer_set owner 4 5 0)))
+                                    (let ((queued (debug_compile_queue_reaper owner))) length))
+                                (let ((quarantine (debug_owner_store owner 4))) -53)))
+                        (if (= length -53)
+                            (let ((retired (debug_compile_retire_stop owner ticket))) length)
+                            length)))
+                (if (if (= phase 2) 1 (if (= phase 3) 1 (= phase 5)))
+                    (let ((length (word_buffer_get owner 3 5)))
+                        (if (< 0 length) length -50))
+                    -50)))
+        -50))
+
+(defn debug_compile_owner_poll ((generation :i64) (ticket :i64)) :i64
+    (let ((registry (debug_compile_registry)))
+        (if (= (debug_owner_claim registry) 1)
+            (let ((swept (debug_compile_sweep registry))
+                  (owner (debug_compile_mapping registry generation)))
+                (let ((result (if (< 0 owner) (debug_compile_poll_locked owner ticket) -50)))
+                    (let ((released (debug_owner_unlock registry))) result)))
+            -50)))
+
+; Native host destination only: never register this address-taking helper
+; in a guest environment. The caller owns an extent of capacity bytes.
+(defn debug_compile_copy_locked ((owner :i64) (ticket :i64) (out :i64) (capacity :i64)) :i64
+    (if (if (< 0 ticket) (= ticket (word_buffer_get owner 2 5)) 0)
+        (let ((length (word_buffer_get owner 3 5)))
+            (if (if (< 0 length) (if (< 0 out) (if (< (- length 1) capacity)
+                    (if (< capacity 1048577) (< out (+ out capacity)) 0) 0) 0) 0)
+                (if (library_envelope_disjoint owner (debug_compile_mapping_bytes) out capacity)
+                    (let ((copied (library_owner_copy out (debug_compile_copy_at owner) length)))
+                        (let ((cleared (word_buffer_set owner 3 5 0))) length))
+                    -52)
+                -50))
+        -50))
+
+(defn debug_compile_owner_copy ((generation :i64) (ticket :i64) (out :i64) (capacity :i64)) :i64
+    (let ((registry (debug_compile_registry)))
+        (if (= (debug_owner_claim registry) 1)
+            (let ((owner (debug_compile_mapping registry generation)))
+                (let ((result (if (< 0 owner) (debug_compile_copy_locked owner ticket out capacity) -50)))
+                    (let ((released (debug_owner_unlock registry))) result)))
+            -50)))
+
+(defn debug_compile_stop_locked ((owner :i64)) :i64
+    (let ((cleared (word_buffer_set owner 3 5 0)))
+        (if (= (debug_worker_load owner) 1)
+            (debug_compile_retire_stop owner (word_buffer_get owner 2 5))
+            0)))
+
+(defn debug_compile_owner_stop ((generation :i64) (ticket :i64)) :i64
+    (let ((registry (debug_compile_registry)))
+        (if (= (debug_owner_claim registry) 1)
+            (let ((owner (debug_compile_mapping registry generation)))
+                (let ((result (if (if (< 0 owner) (if (< 0 ticket)
+                                   (= ticket (word_buffer_get owner 2 5)) 0) 0)
+                                   (debug_compile_stop_locked owner) -50)))
+                    (let ((released (debug_owner_unlock registry))) result)))
+            -50)))
+
+(defn debug_compile_owner_close ((generation :i64)) :i64
+    (let ((registry (debug_compile_registry)))
+        (if (= (debug_owner_claim registry) 1)
+            (let ((owner (debug_compile_mapping registry generation)))
+                (let ((result
+                       (if (< 0 owner)
+                           (let ((closed (word_buffer_set owner 1 5 1)))
+                               (let ((stopped (debug_compile_stop_locked owner)))
+                                   (debug_compile_sweep registry)))
+                           -50)))
+                    (let ((released (debug_owner_unlock registry))) result)))
+            -50)))

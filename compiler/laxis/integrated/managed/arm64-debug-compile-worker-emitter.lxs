@@ -64,3 +64,98 @@
     .ascii \"(defn calc ((word :i64)) :i64 word)\"
 .popsection
 ")))
+
+(defn debug-compile-owner-imports ()
+    '((native_buffer_capability 0 "")
+          (library_owner_map 6 "mmap") (library_owner_unmap 2 "munmap") (library_owner_copy 3 "memcpy")
+          (library_debug_text_length 3 "laxis_arena_view_length")
+          (library_debug_text_address 2 "laxis_arena_text_view")
+          (library_envelope_disjoint 4 "laxis_reader_library_envelope_disjoint")
+          (debug_worker_load 1 "laxis_worker_cleanup_phase_load")
+          (debug_worker_launch 4 "laxis_reader_debug_worker_launch")
+          (debug_worker_join_stopped 3 "laxis_reader_debug_worker_join_stopped")
+          (debug_worker_reap 3 "laxis_reader_debug_worker_reap")
+          (debug_worker_stop 2 "laxis_reader_debug_worker_stop")
+          (debug_worker_poll 2 "laxis_reader_debug_worker_poll")
+          (debug_worker_release 2 "laxis_reader_debug_worker_release")
+          (debug_owner_store 2 "laxis_worker_cleanup_phase_store")
+          (debug_owner_claim 1 "laxis_worker_reservation_claim")
+          (debug_owner_unlock 1 "laxis_worker_reservation_unlock")
+          (debug_owner_spawn 2 "laxis_worker_pump_spawn")
+          (debug_owner_reaper_address 0 ".Ldebug_compile_owner_reaper_address")
+          (debug_owner_state_init 1 "laxis_reader_worker_state_init")
+          (debug_owner_state_configure 3 "laxis_reader_worker_state_configure")))
+
+(defn debug-compile-owner-assembly (worker src imports)
+    (text+
+        (debug-compile-worker-assembly worker (debug-compile-worker-imports))
+        (arm64-standalone-reader-unit (read src) imports)
+        ".text\n"
+        (arm64-worker-pump-detached-spawn-abi)
+        ".text
+.p2align 2
+.Ldebug_compile_owner_reaper_address:
+    adrp x0,laxis_reader_debug_compile_owner_reaper
+    add x0,x0,:lo12:laxis_reader_debug_compile_owner_reaper
+    ret
+"))
+
+(defn emit-debug-compile-owner (worker src)
+    (list true (debug-compile-owner-assembly worker src (debug-compile-owner-imports))))
+
+(defn emit-debug-compile-owner-probe (worker src)
+    (list true (text+
+        (debug-compile-owner-assembly worker src
+            (append
+                (filter (fn (binding) (not (eq? (car binding) 'debug_owner_spawn)))
+                    (debug-compile-owner-imports))
+                '((debug_owner_spawn 2 "laxis_reader_debug_owner_probe_spawn")
+                  (debug_owner_probe_spawn_actual 2 "laxis_worker_pump_spawn")
+                  (debug_owner_probe_entry_address 0 ".Ldebug_compile_owner_probe_entry_address")
+                  (debug_owner_probe_string 1 ".Ldebug_compile_owner_probe_string")
+                  (debug_owner_probe_open 2 "open")
+                  (debug_owner_probe_start 8 "laxis_studio_owner_start_json")
+                  (debug_owner_probe_request 8 "laxis_studio_owner_request_json")
+                  (debug_owner_probe_find 4 "memmem")
+                  (debug_owner_probe_destroy 1 "laxis_studio_owner_destroy")
+                  (closed_library_owner_encode_debug_source 5 "laxis_reader_closed_library_owner_encode_debug_source")
+                  (library_envelope_same 4 "laxis_reader_library_envelope_same")
+                  (library_debug_source_name 0 ".Llibrary_debug_source_address")
+                  (debug_owner_probe_source 0 ".Ldebug_compile_owner_probe_bytes_address")
+                  (debug_owner_probe_yield 0 "sched_yield")
+                  (debug_owner_probe_arena_init 4 "laxis_arena_init")
+                  (debug_owner_probe_arena_text 3 "laxis_arena_text"))))
+        ".text
+.global main
+.set main,laxis_reader_debug_owner_probe_main
+.p2align 2
+.Ldebug_compile_owner_probe_bytes_address:
+    adrp x0,.Ldebug_compile_owner_probe_bytes
+    add x0,x0,:lo12:.Ldebug_compile_owner_probe_bytes
+    ret
+.Ldebug_compile_owner_probe_entry_address:
+    adrp x0,laxis_reader_debug_owner_probe_held_entry
+    add x0,x0,:lo12:laxis_reader_debug_owner_probe_held_entry
+    ret
+.Ldebug_compile_owner_probe_string:
+    adrp x1,.Ldebug_compile_owner_probe_strings
+    add x1,x1,:lo12:.Ldebug_compile_owner_probe_strings
+    add x0,x1,x0,lsl #4
+    ret
+.pushsection .rodata
+.balign 8
+.Ldebug_compile_owner_probe_bytes:
+    .ascii \"(defn calc ((word :i64)) :i64 word)\"
+.balign 16
+.Ldebug_compile_owner_probe_strings:
+    .asciz \".\"
+    .balign 16
+    .asciz \"debug-start\"
+    .balign 16
+    .asciz \"debug-continue\"
+    .balign 16
+    .ascii \"(+ 19 23)\n\"
+    .balign 16
+    .ascii \"=> 42\"
+.popsection
+")))

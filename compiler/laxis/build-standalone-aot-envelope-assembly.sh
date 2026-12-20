@@ -29,6 +29,8 @@ if [[ ${1:-} == --compiled-cli-joint-run ]]; then profile=compiled-cli; compiled
 if [[ ${1:-} == --closed-library-verify ]]; then profile=closed-library-verify; shift; fi
 if [[ ${1:-} == --closed-library-activation ]]; then profile=closed-library-activation; shift; fi
 if [[ ${1:-} == --closed-library-worker-data ]]; then profile=closed-library-worker-data; shift; fi
+if [[ ${1:-} == --debug-compile-owner-data ]]; then profile=debug-compile-owner-data; shift; fi
+if [[ ${1:-} == --debug-compile-owner-probe ]]; then profile=debug-compile-owner-probe; shift; fi
 if [[ ${1:-} == --debug-compile-worker-data ]]; then profile=debug-compile-worker-data; shift; fi
 if [[ ${1:-} == --debug-compile-worker-probe ]]; then profile=debug-compile-worker-probe; shift; fi
 if [[ ${1:-} == --closed-library-package-data ]]; then profile=closed-library-package-data; shift; fi
@@ -57,7 +59,7 @@ if [[ ${1:-} == --git-staged-reply-proof ]]; then profile=git-staged-reply-proof
 if [[ ${1:-} == --git-staged-cli-owner ]]; then profile=git-staged-cli-owner; shift; fi
 if [[ ${1:-} == --git-staged-reply-decoder-proof ]]; then profile=git-staged-reply-decoder-proof; shift; fi
 if [[ ${1:-} == --git-staged-scope-proof ]]; then profile=git-staged-scope-proof; shift; fi
-if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--boxed-isolated-candidate-stage|--compiled-cli|--compiled-cli-joint-run|--closed-library-package-data|--debug-compile-worker-data|--debug-compile-worker-probe|--closed-library-worker-data|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--standalone-app-session-jni|--standalone-app-session-jni-test|--closed-library-owner|--studio-jni|--studio-preview-jni|--studio-apk-asset-capture|--studio-sdk-asset-owner|--studio-git-local-refs|--git-index-v2-proof|--git-loose-object-proof|--git-staged-proof|--git-pack-index-proof|--git-packed-object-proof|--git-delta-proof|--git-pack-catalogue-proof|--git-pack-lookup-proof|--git-stage-object-proof|--git-staged-v2-proof|--git-object-format-proof|--git-staged-reply-proof|--git-staged-cli-owner|--git-staged-reply-decoder-proof|--git-staged-scope-proof] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--boxed-isolated-candidate-stage|--compiled-cli|--compiled-cli-joint-run|--closed-library-package-data|--debug-compile-worker-data|--debug-compile-worker-probe|--debug-compile-owner-data|--debug-compile-owner-probe|--closed-library-worker-data|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--standalone-app-session-jni|--standalone-app-session-jni-test|--closed-library-owner|--studio-jni|--studio-preview-jni|--studio-apk-asset-capture|--studio-sdk-asset-owner|--studio-git-local-refs|--git-index-v2-proof|--git-loose-object-proof|--git-staged-proof|--git-pack-index-proof|--git-packed-object-proof|--git-delta-proof|--git-pack-catalogue-proof|--git-pack-lookup-proof|--git-stage-object-proof|--git-staged-v2-proof|--git-object-format-proof|--git-staged-reply-proof|--git-staged-cli-owner|--git-staged-reply-decoder-proof|--git-staged-scope-proof] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 if [[ ${1:-} == --git-loose-object-proof ]]; then profile=git-loose-object-proof; shift; fi
 if [[ ${1:-} == --git-index-v2-proof ]]; then profile=git-index-v2-proof; shift; fi
 if [[ ${1:-} == --git-loose-object-proof ]]; then profile=git-loose-object-proof; shift; fi
@@ -97,6 +99,9 @@ cd "$work"
         cat -- "$managed"/arm64-{closed-library-owner,closed-library-lowering,closed-library-package}-emitter.lxs
     elif [[ $profile == debug-compile-worker-data || $profile == debug-compile-worker-probe ]]; then
         cat -- "$managed"/arm64-{closed-library-owner,closed-library-lowering,closed-library-package,debug-compile-worker}-emitter.lxs
+    elif [[ $profile == debug-compile-owner-data || $profile == debug-compile-owner-probe ]]; then
+        cat -- "$managed"/arm64-{closed-library-owner,closed-library-lowering,closed-library-package,debug-compile-worker}-emitter.lxs
+        cat -- "$managed/arm64-worker-cleanup-pump-abi.lxs"
     elif [[ $profile == closed-library-owner ]]; then
         cat -- "$managed/arm64-closed-library-owner-emitter.lxs"
     elif [[ $profile == studio-apk-asset-capture ]]; then
@@ -148,6 +153,15 @@ fi
 if [[ $profile == closed-library-package-data ]]; then
     cat "$root"/android-runtime/native_closed_library_{envelope,owner,lowering,package}.lxs > library-data.lxs
     source="$work/library-data.lxs"
+fi
+if [[ $profile == debug-compile-owner-data || $profile == debug-compile-owner-probe ]]; then
+    cat "$root"/android-runtime/native_closed_library_{envelope,owner,lowering,package}.lxs \
+        "$root/android-runtime/native_debug_compile_worker.lxs" > debug-owner-worker.lxs
+    cp "$root/android-runtime/native_debug_compile_owner.lxs" debug-owner.lxs
+    if [[ $profile == debug-compile-owner-probe ]]; then
+        cat "$root/standalone-proof/debug-compile-owner-probe.lxs" >> debug-owner.lxs
+    fi
+    source="$work/debug-owner.lxs"
 fi
 if [[ $profile == debug-compile-worker-data || $profile == debug-compile-worker-probe ]]; then
     cat "$root"/android-runtime/native_closed_library_{envelope,owner,lowering,package}.lxs \
@@ -270,6 +284,12 @@ elif [[ $profile == closed-library-worker-data ]]; then
         "$(printf '(%s\n)' "$(cat "$root/android-runtime/native_closed_library_activation.lxs")")" > generated.S
 elif [[ $profile == closed-library-package-data ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-package-data "($(cat "$source")
+)" > generated.S
+elif [[ $profile == debug-compile-owner-data || $profile == debug-compile-owner-probe ]]; then
+    entry=emit-debug-compile-owner
+    if [[ $profile == debug-compile-owner-probe ]]; then entry=emit-debug-compile-owner-probe; fi
+    "$bootstrap" call-task "$work/compiler.lxs" "$entry" "($(cat "$work/debug-owner-worker.lxs")
+)" "($(cat "$source")
 )" > generated.S
 elif [[ $profile == debug-compile-worker-data || $profile == debug-compile-worker-probe ]]; then
     entry=emit-debug-compile-worker
@@ -446,6 +466,10 @@ elif [[ $profile == closed-library-activation || $profile == closed-library-owne
         $ {/^[[:space:]]*$/d;}' generated.S > "$out"
 elif [[ $profile == closed-library-worker-data ]]; then
     sed -E '/^\.global laxis_reader_(closed_library_run_in_worker|library_activation_checked_name)$/p;
+        s/^\.global (laxis_reader_)/.hidden \1/' generated.S > "$out"
+elif [[ $profile == debug-compile-owner-data || $profile == debug-compile-owner-probe ]]; then
+    # Only the authenticated, compile-only host entry points are linkable.
+    sed -E '/^\.global laxis_reader_debug_compile_owner_(open|submit|poll|copy|stop|close)$/ {p;s/^\.global /.hidden /;b;};
         s/^\.global (laxis_reader_)/.hidden \1/' generated.S > "$out"
 elif [[ $profile == debug-compile-worker-data || $profile == debug-compile-worker-probe ]]; then
     # Only owner calls may link across objects, and even those are hidden.

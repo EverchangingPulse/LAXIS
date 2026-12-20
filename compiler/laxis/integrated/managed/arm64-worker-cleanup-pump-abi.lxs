@@ -1,7 +1,7 @@
 ; Android ARM64 only: atomics, futex parking and detached pthread startup.
 ; policy and process lifetime are in native_worker_cleanup_pump.lxs.
 (defn arm64-worker-cleanup-pump-abi ()
-    ".text
+    (text+ ".text
 .p2align 2
 .hidden laxis_worker_pump_load
 laxis_worker_pump_load:
@@ -89,7 +89,10 @@ laxis_worker_pump_entry_address:
     adrp x0,laxis_reader_worker_pump_entry
     add x0,x0,:lo12:laxis_reader_worker_pump_entry
     ret
-.hidden laxis_worker_pump_spawn
+" (arm64-worker-pump-detached-spawn-abi)))
+
+(defn arm64-worker-pump-detached-spawn-abi ()
+    ".hidden laxis_worker_pump_spawn
 laxis_worker_pump_spawn:
     // 64 aligned bytes for the NDK ARM64 pthread_attr_t, plus output.
     stp x29,x30,[sp,#-112]!

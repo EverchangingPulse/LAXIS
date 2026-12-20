@@ -103,3 +103,17 @@
                         (if (< joined 0) joined -53)))
                 -50))
         -50))
+
+; Background-only retirement of a stopped job. Unlike the public typed
+; reap gate, this adapts a known stopped/live phase to the real join. The
+; joined pthread must have published 5 before its slot can be recycled.
+(defn debug_worker_join_stopped ((state :i64) (job :i64) (ticket :i64)) :i64
+    (if (debug_worker_ticket job ticket)
+        (let ((phase (debug_worker_load job)))
+            (if (if (= phase 4) 1 (= phase 5))
+                (let ((joined (debug_worker_platform_join state (+ job 32))))
+                    (if (= joined ticket)
+                        (if (= (debug_worker_cas job 5 0) 1) 0 -53)
+                        (if (< joined 0) joined -53)))
+                -50))
+        -50))

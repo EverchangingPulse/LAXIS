@@ -641,6 +641,16 @@ done:
 ASM
     exit
 fi
+if [[ ${1:-} == --verify-debug-compile-owner-probe ]]; then
+    (( $# == 3 )) || { echo 'Usage: --verify-debug-compile-owner-probe LINKED_PROBE QEMU_AARCH64' >&2; exit 2; }
+    program=$(realpath -- "$2")
+    qemu=$(realpath -- "$3")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    (cd "$work"; timeout 30 "$qemu" "$program")
+    echo 'PASS: compile-only owner copies bytes and retires failure; stale generation and reuse refused while reaper was held; Studio Debug interpreted 42'
+    exit
+fi
 if [[ ${1:-} == --verify-debug-compile-worker-probe ]]; then
     (( $# == 3 )) || { echo 'Usage: --verify-debug-compile-worker-probe LINKED_PROBE QEMU_AARCH64' >&2; exit 2; }
     program=$(realpath -- "$2")

@@ -1,0 +1,136 @@
+; Native probe uses real compile/join. It can hold the detached reaper
+; before join to deterministically exercise generation invalidation.
+(defn debug_owner_probe_gate () :i64 (static_word_buffer 3))
+
+(defn debug_owner_probe_held_entry ((owner :i64)) :i64
+    (let ((gate (debug_owner_probe_gate)))
+        (let ((reached (debug_owner_store (+ gate 8) 1)))
+            (debug_owner_probe_held_wait owner gate))))
+
+(defn debug_owner_probe_held_wait ((owner :i64) (gate :i64)) :i64
+    (if (= (debug_worker_load (+ gate 16)) 1)
+        (debug_compile_owner_reaper owner)
+        (let ((yielded (debug_owner_probe_yield))) (debug_owner_probe_held_wait owner gate))))
+
+(defn debug_owner_probe_spawn ((entry :i64) (owner :i64)) :i64
+    (debug_owner_probe_spawn_actual
+        (if (= (debug_worker_load (debug_owner_probe_gate)) 1)
+            (debug_owner_probe_entry_address) entry)
+        owner))
+
+(defn debug_owner_probe_pending ((generation :i64) (ticket :i64)) :i64
+    (let ((length (debug_compile_owner_poll generation ticket)))
+        (if (= length 0)
+            (let ((yielded (debug_owner_probe_yield))) (debug_owner_probe_pending generation ticket))
+            length)))
+
+(defn debug_owner_probe_reopen () :i64
+    (let ((generation (debug_compile_owner_open)))
+        (if (= generation -50)
+            (let ((yielded (debug_owner_probe_yield))) (debug_owner_probe_reopen))
+            generation)))
+
+(defn debug_owner_probe_ready ((gate :i64)) :i64
+    (if (= (debug_worker_load (+ gate 8)) 1) 1
+        (let ((yielded (debug_owner_probe_yield))) (debug_owner_probe_ready gate))))
+
+(defn debug_owner_probe_interpret ((fd :i64)) :i64
+    (let ((handle (static_word_buffer 1)) (diagnostic (static_word_buffer 32))
+          (wire (static_word_buffer 3)) (reply (static_word_buffer 131072)))
+        (let ((buf (word_buffer_set wire 0 3 reply))
+              (len (word_buffer_set wire 1 3 1048576)))
+            (let ((started (debug_owner_probe_start fd 0 0 0 0 wire handle diagnostic)))
+                (if (= started 0)
+                    (let ((owner (word_buffer_get handle 0 1)))
+                        (let ((first (debug_owner_probe_request owner (debug_owner_probe_string 1) 11
+                                         0 0 (debug_owner_probe_string 3) 10 wire)))
+                            (let ((second (if (= first 0)
+                                        (debug_owner_probe_request owner (debug_owner_probe_string 2) 14
+                                            0 0 (debug_owner_probe_string 3) 10 wire)
+                                        first)))
+                                (let ((proved (if (= second 0)
+                                                (< 0 (debug_owner_probe_find reply (word_buffer_get wire 2 3)
+                                                        (debug_owner_probe_string 4) 5))
+                                                0)))
+                                    (let ((retired (debug_owner_probe_destroy owner))) proved)))))
+                    0)))))
+
+(defn debug_owner_probe_test_close ((generation :i64) (arena :i64) (input :i64) (fd :i64)) :i64
+    (let ((ticket (debug_compile_owner_submit generation arena input))
+          (gate (debug_owner_probe_gate)))
+        (if (< 0 ticket)
+            (let ((arm (debug_owner_store gate 1)))
+                (if (= (debug_compile_owner_close generation) 0)
+                    (let ((held (debug_owner_probe_ready gate)))
+                        (if (if (= (debug_compile_owner_poll generation ticket) -50)
+                                (= (debug_compile_owner_close generation) -50) 0)
+                            (if (= (debug_compile_owner_open) -50)
+                                (if (= (debug_owner_probe_interpret fd) 1)
+                                    (let ((release (debug_owner_store (+ gate 16) 1)))
+                                        (let ((fresh (debug_owner_probe_reopen)))
+                                            (if (< generation fresh)
+                                                (if (= (debug_compile_owner_submit generation arena input) -50)
+                                                    (if (= (debug_compile_owner_close fresh) 0) 0 35)
+                                                    34)
+                                                33)))
+                                    32)
+                                31)
+                            30))
+                    29))
+            28)))
+
+(defn debug_owner_probe_test_failure ((arena :i64) (input :i64) (bad :i64) (fd :i64)) :i64
+    (let ((generation (debug_owner_probe_reopen)))
+        (if (< 0 generation)
+            (let ((ticket (debug_compile_owner_submit generation arena bad)))
+                (if (< 0 ticket)
+                    (if (= (debug_owner_probe_pending generation ticket) -53)
+                        (if (= (debug_compile_owner_close generation) 0)
+                            (let ((fresh (debug_owner_probe_reopen)))
+                                (if (< generation fresh)
+                                    (debug_owner_probe_test_close fresh arena input fd)
+                                    27))
+                            26)
+                        25)
+                    24))
+            23)))
+
+(defn debug_owner_probe_take ((generation :i64) (ticket :i64) (length :i64)
+                             (arena :i64) (input :i64) (bad :i64) (fd :i64)) :i64
+    (let ((copy (static_word_buffer 512)) (canonical (static_word_buffer 512))
+          (wire (static_word_buffer 3)))
+        (let ((out (word_buffer_set wire 0 3 canonical))
+              (cap (word_buffer_set wire 1 3 4096)))
+            (let ((expected (closed_library_owner_encode_debug_source
+                                (library_debug_source_name) 15 (debug_owner_probe_source) 35 wire)))
+                (if (if (= expected 0) (= (word_buffer_get wire 2 3) length) 0)
+                    (if (= (debug_compile_owner_copy generation (+ ticket 1) copy 4096) -50)
+                        (if (= (debug_compile_owner_copy generation ticket copy 1) -50)
+                            (if (= (debug_compile_owner_copy generation ticket copy 4096) length)
+                                (if (library_envelope_same canonical copy length 0)
+                                    (if (= (debug_compile_owner_copy generation ticket copy 4096) -50)
+                                        (if (= (debug_compile_owner_close generation) 0)
+                                            (debug_owner_probe_test_failure arena input bad fd) 22)
+                                        21) 20) 19) 18) 17)
+                    16)))))
+
+(defn debug_owner_probe_main () :i64
+    (let ((fd (debug_owner_probe_open (debug_owner_probe_string 0) 0))
+          (arena (static_word_buffer 512)) (source (debug_owner_probe_source)))
+        (if (< fd 0) 1
+            (if (= (debug_owner_probe_arena_init arena 4096 16 2048) 0)
+                (let ((input (debug_owner_probe_arena_text arena source 35))
+                      (bad (debug_owner_probe_arena_text arena source 1))
+                      (generation (debug_compile_owner_open)))
+                    (if (if (< 0 generation) (if (< 0 input) (< 0 bad) 0) 0)
+                        (if (= (debug_compile_owner_open) -50)
+                            (let ((ticket (debug_compile_owner_submit generation arena input)))
+                                (if (< 0 ticket)
+                                    (if (= (debug_compile_owner_submit generation arena input) -50)
+                                        (let ((length (debug_owner_probe_pending generation ticket)))
+                                            (if (< 0 length)
+                                                (debug_owner_probe_take generation ticket length arena input bad fd)
+                                                8)) 7) 6))
+                            5)
+                        4))
+                3))))
