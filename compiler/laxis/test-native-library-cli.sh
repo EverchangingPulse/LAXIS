@@ -1439,6 +1439,16 @@ if [[ ${1:-} == --verify-studio-linked-build-menu ]]; then
         "$root/tests/studio-linked-build-route-unit.lxs" > "$work/route.lxs"
     "$bootstrap" call-task "$work/route.lxs" verify-studio-linked-build-route no
     {
+        sed -n '/^(defn member[?] /p' "$root/../../android/app/src/main/assets/studio.lxs"
+        sed -n '/^(defn ps-field /,/^(defn ps-manifest /{ /^(defn ps-manifest /!p; }' \
+            "$root/../../ide/project-system.lxs"
+        sed -n '/^(defn ps-unique /p' "$root/../../ide/project-system.lxs"
+        cat "$root/android-runtime/studio_project_run_inputs.lxs" \
+            "$root/android-runtime/studio_project_linked_build_route.lxs" \
+            "$root/tests/studio-linked-build-source-limit-unit.lxs"
+    } > "$work/source-limit.lxs"
+    "$bootstrap" call-task "$work/source-limit.lxs" verify-studio-linked-build-source-limit ""
+    {
         for unit in require bits lane 'control-name-member?' 'control-syntax-name?' 'control-global-name?' \
             closed-phase independent-ir-program standalone-i64-decisions standalone-workspace \
             standalone-reader-backend closed-source-units closed-callbacks closed-startup closed-boxed-startup; do

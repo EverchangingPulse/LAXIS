@@ -67,7 +67,7 @@
 ; rereads each manifest and requires structural equivalence to the planned
 ; document; it does not claim that comments or layout bytes match its first read.
 ; The result is (true entry compile-rows freshness-rows), or a failure.
-(defn studio-project-run-inputs (root plan files)
+(defn studio-project-run-capture (root plan files compiler?)
     (if (not (car plan)) plan
         (let ((records (at plan 1)))
             (if (null? records) (list false "Project Run has no planned files.")
@@ -76,10 +76,16 @@
                     (if (not (eq? root (car owner)))
                         (list false "Project Run expects the root manifest last.")
                         (let ((entry (ps-entry-path root (at owner 1))))
-                            (if (not (member? entry (at owner 2)))
-                                (list false "Project Run entry is not owned by the root project.")
-                                (if (< 64 (+ (length paths) (length records)))
-                                    (list false "Project Run supports at most 64 captured inputs.")
+                            (cond
+                                ((not (member? entry (at owner 2)))
+                                    (list false "Project Run entry is not owned by the root project."))
+                                ((< 64 (+ (length paths) (length records)))
+                                    (list false "Project Run supports at most 64 captured inputs."))
+                                ; The compiler cannot consume this plan. Do not
+                                ; read sources or disturb a retained result.
+                                ((if compiler? (< 32 (length paths)) false)
+                                    (list false "Project Run supports at most 32 compiler sources."))
+                                (else
                                     (let ((manifests (studio-project-input-capture
                                                       (map car records) files 0 nil)))
                                         (if (not (car manifests)) manifests
@@ -92,6 +98,9 @@
                                                         (list true entry (at sources 1)
                                                             (append (at manifests 1) (at sources 1)))
                                                         sources))))))))))))))
+
+(defn studio-project-run-inputs (root plan files)
+    (studio-project-run-capture root plan files false))
 
 ; These rows are value copies of saved text, not an authority token. The
 ; request owner must mint its private receipt only after this check returns.
@@ -106,18 +115,16 @@
 (defn studio-project-run-receipt-inputs (root plan files)
     (if (not (car plan)) plan
         (if (studio-project-run-explicit? (at plan 1))
-            (let ((snapshot (studio-project-run-inputs root plan files)))
+            (let ((snapshot (studio-project-run-capture root plan files true)))
                 (if (car snapshot)
-                    (if (< 32 (length (at snapshot 2)))
-                        (list false "Project Run supports at most 32 compiler sources.")
-                        (let ((current-files (host-files)))
-                            (let ((current-plan (ps-plan-in root current-files)))
-                                (if (if (car current-plan)
-                                        (studio-project-input-datum=? (at plan 1) (at current-plan 1))
-                                        false)
-                                    (if (studio-project-input-fresh? (at snapshot 3))
-                                        snapshot
-                                        (list false "Project Run inputs changed during receipt capture."))
-                                    (list false "Project Run plan changed during receipt capture.")))))
+                    (let ((current-files (host-files)))
+                        (let ((current-plan (ps-plan-in root current-files)))
+                            (if (if (car current-plan)
+                                    (studio-project-input-datum=? (at plan 1) (at current-plan 1))
+                                    false)
+                                (if (studio-project-input-fresh? (at snapshot 3))
+                                    snapshot
+                                    (list false "Project Run inputs changed during receipt capture."))
+                                (list false "Project Run plan changed during receipt capture."))))
                     snapshot))
             (list false "Project Run compiler receipt requires explicitly declared sources."))))
