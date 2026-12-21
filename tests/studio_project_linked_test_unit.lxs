@@ -351,3 +351,45 @@
     (studio-project-linked-test-capture manifest test-path plan saved-paths))
 (assert-equal 0 input-cap-reads)
 (print "PASS: linked Test accepts 64 distinct inputs and refuses 65 before reading")
+
+; One 64 KiB Run receipt plus three 64 KiB test inputs. A UTF-8 comment
+; changes only the third test's byte count, not the assertion or path.
+(defn input-cap-double (count text)
+    (if (= count 0) text (input-cap-double (- count 1) (text+ text text))))
+
+(def byte-cap-spaces (input-cap-double 16 " "))
+(def byte-cap-project "(project demo)")
+(def byte-cap-third "projects/demo/tests/third.lxs")
+(defn byte-cap-pad (head bytes)
+    (text+ head (text-slice byte-cap-spaces 0 (- bytes (text-length head)))))
+
+(def byte-cap-test (byte-cap-pad "(assert-equal 1 1)\n;" 65536))
+(def byte-cap-source
+    (byte-cap-pad "(defn main () 42)\n;" (- 65536 (text-length byte-cap-project))))
+(def byte-cap-source-rows (list (list source byte-cap-source)))
+(def byte-cap-base-rows (cons (list manifest byte-cap-project) byte-cap-source-rows))
+
+(defn ps-test-paths (root doc) (list test-path other-test-path byte-cap-third))
+(defn byte-cap-prepare (third)
+    (set input-cap-files (append byte-cap-base-rows
+        (list (list test-path byte-cap-test)
+              (list other-test-path byte-cap-test)
+              (list byte-cap-third third))))
+    (set saved-paths (map car input-cap-files))
+    (set snapshot (list true source byte-cap-source-rows byte-cap-base-rows))
+    (set input-cap-reads 0))
+
+(byte-cap-prepare byte-cap-test)
+(let ((capture (studio-project-linked-test-capture manifest "" plan saved-paths)))
+    (assert-equal true (car capture))
+    (assert-equal 262144 (reduce (fn (total row) (+ total (text-length (at row 1))))
+                                 (at capture 3) 0)))
+(assert-equal 8 input-cap-reads)
+
+(let ((third (text+ (text-slice byte-cap-test 0 65535) "é")))
+    (assert-equal 65537 (text-length third))
+    (byte-cap-prepare third)
+    (assert-equal '(false "Project Run inputs exceed 256 KiB.")
+        (studio-project-linked-test-capture manifest "" plan saved-paths))
+    (assert-equal 3 input-cap-reads))
+(print "PASS: linked Test accepts exactly 256 KiB and rejects one extra UTF-8 byte")
