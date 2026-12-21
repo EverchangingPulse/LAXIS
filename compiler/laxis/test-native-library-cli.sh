@@ -2488,7 +2488,33 @@ main:
   bl laxis_reader_studio_starter_open_private_journal
   chk 14
   mov x0,x19
+  ldr x1,[x22]
+  add x2,x22,#56
+  bl laxis_reader_studio_starter_restore_private_owner
+  chk 22
+  mov x0,x19
   bl laxis_starter_fs_close
+  cmp x23,#4
+  b.ne .Lstable_owner_ready
+  ldr x8,[x20,#24]
+  ldrb w9,[x8]
+  cmp w9,#109                 // mint-test
+  b.ne .Lstable_owner_ready
+  addr x0,session_a
+  bl laxis_reader_studio_starter_mint_session_generation
+  chk 23
+  addr x0,session_b
+  bl laxis_reader_studio_starter_mint_session_generation
+  chk 24
+  addr x0,session_a
+  addr x1,session_b
+  mov x2,#32
+  bl memcmp
+  cmp w0,#0
+  mov x9,#25
+  csel x0,x9,xzr,eq
+  b exit
+.Lstable_owner_ready:
   addr x8,private_journal
   ldp x9,x10,[x8,#8]
   stp x9,x10,[x22,#32]
@@ -2707,6 +2733,8 @@ permit: .zero 48
 .align 3
 live_owner: .zero 8
 private_journal: .zero 24
+session_a: .zero 32
+session_b: .zero 32
 live_context: .zero 56
 st: .zero 144
 env: .zero 18488
@@ -2741,6 +2769,10 @@ ASM
     if "$qemu" ./probe.lxc 0 > rejected.lxd; then exit 1; fi
     [[ -z $(find "$journal" -mindepth 1 -print -quit) && ! -s rejected.lxd ]]
     rmdir -- "$journal"
+    "$qemu" ./probe.lxc 0 unused mint-test
+    owner_record="no-backup/laxis-starter-identity/$(printf '%032d' 0).lxd"
+    [[ $(wc -c < "$owner_record") == 64 && $(cat -- "$owner_record") =~ ^[0-9a-f]{64}$ ]]
+    cp -- "$owner_record" expected-owner.lxd
     "$qemu" ./probe.lxc 0 unused unlocked
     "$qemu" ./probe.lxc 0 unused wrong-inode
     "$qemu" ./probe.lxc 0 unused hex-invalid
@@ -2774,6 +2806,13 @@ ASM
     [[ $("$qemu" ./probe.lxc 1 "$conflict") == not-published ]]
     [[ $before == "$(sha256sum -- "$project/app.lxd" "$project/counter.lxp" "$project/src/project-entry.lxs" "$project/tests/check-project.lxs")" ]]
     [[ ! -e workspace/projects/.laxis-starter-counter ]]
+    cmp -- expected-owner.lxd "$owner_record"
+    before_journal_count=$(find "$journal" -maxdepth 1 -type f | wc -l)
+    printf '%s' 'broken-owner' > "$owner_record"
+    if "$qemu" ./probe.lxc 0 > rejected.lxd; then exit 1; fi
+    [[ $(cat -- "$owner_record") == broken-owner && ! -s rejected.lxd ]]
+    [[ $(find "$journal" -maxdepth 1 -type f | wc -l) == "$before_journal_count" ]]
+    echo 'PASS: owner persists across restarts, session mint changes generation, and corrupt identity cannot issue a request'
     echo 'PASS: native starter permits are single-mode; invalid identity, changed, replayed, and occupied requests do not publish'
     exit
 fi

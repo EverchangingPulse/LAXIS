@@ -52,11 +52,10 @@
                     (let ((copied (starter_live_copy out journal_pin 24))) 0)
                     (let ((closed (starter_live_close fd))) status))))))
 
-(defn starter_live_journal_child ((root_pin :i64) (dev :i64) (ino :i64)
-        (journal_pin :i64) (out :i64)) :i64
+(defn starter_live_private_child ((root_pin :i64) (dev :i64) (ino :i64)
+        (journal_pin :i64) (out :i64) (name :i64) (size :i64)) :i64
     (let ((root (word_buffer_get root_pin 0 3)))
-        (let ((opened (starter_live_journal_open_leaf root
-                          (starter_live_journal_leaf) (starter_live_journal_leaf_size))))
+        (let ((opened (starter_live_journal_open_leaf root name size)))
             (if (< opened 0) opened
                 (let ((admitted (starter_live_pin opened dev ino journal_pin)))
                     (let ((closed (starter_live_close opened)))
@@ -64,30 +63,36 @@
                             (starter_live_journal_publish root root_pin journal_pin out)
                             admitted)))))))
 
-(defn starter_live_journal_scoped ((root :i64) (workspace :i64) (out :i64) (scratch :i64)) :i64
+(defn starter_live_private_child_scoped ((root :i64) (workspace :i64) (out :i64)
+        (scratch :i64) (name :i64) (size :i64)) :i64
     (if (= (starter_live_fstat workspace scratch) 0)
         (let ((dev (word_buffer_get scratch 0 16)) (ino (word_buffer_get scratch 1 16))
               (root_pin (+ scratch 128)) (journal_pin (+ scratch 152)))
             (let ((admitted (starter_live_pin root dev ino root_pin)))
                 (if (= admitted 0)
-                    (let ((result (starter_live_journal_child root_pin dev ino journal_pin out)))
+                    (let ((result (starter_live_private_child root_pin dev ino journal_pin out name size)))
                         (let ((closed (starter_live_close (word_buffer_get root_pin 0 3)))) result))
                     admitted)))
         -116))
 
 ; On success, out owns (fd device inode). On failure it is untouched.
 ; All input descriptors are borrowed and stay owned by their callers.
-(defn studio_starter_open_private_journal ((root :i64) (workspace :i64) (out :i64)) :i64
+(defn starter_live_open_private_child ((root :i64) (workspace :i64) (out :i64)
+        (name :i64) (size :i64)) :i64
     (if (if (if (< -1 root) (< root 2147483648) 0)
             (if (if (< -1 workspace) (< workspace 2147483648) 0)
                 (word_buffer_valid out 3) 0)
             0)
         (let ((scratch (starter_live_map 0 4096 3 34 -1 0)))
             (if (< 0 scratch)
-                (let ((result (starter_live_journal_scoped root workspace out scratch)))
+                (let ((result (starter_live_private_child_scoped root workspace out scratch name size)))
                     (let ((released (starter_live_unmap scratch 4096))) result))
                 -53))
         -51))
+
+(defn studio_starter_open_private_journal ((root :i64) (workspace :i64) (out :i64)) :i64
+    (starter_live_open_private_child root workspace out
+        (starter_live_journal_leaf) (starter_live_journal_leaf_size)))
 
 ; Policy is supplied by the trusted platform action, not the editor event.
 ; The owner and generation bytes belong to that platform's live session.
@@ -161,3 +166,54 @@
                             (let ((released (starter_live_unmap scratch 4096))) result))
                         -53))
                 -51))))
+
+; The reserved key is in the separate private identity directory, not in
+; the public receipt namespace. Never replace an existing identity, even
+; if it is corrupt. A fresh generation is tied to one live session only.
+(defn starter_live_owner_record ((pin :i64) (mode :i64) (bytes :i64) (size :i64)) :i64
+    (starter_live_journal_io pin mode (starter_live_owner_key) 32 0 0 bytes size))
+
+(defn starter_live_owner_adopt ((state :i64) (bytes :i64) (out :i64)) :i64
+    (if (= state 64)
+        (if (starter_live_permit_hex bytes 64 0)
+            (let ((copied (starter_live_copy out bytes 64))) 0)
+            -13)
+        (if (< state 0) state -13)))
+
+(defn starter_live_owner_create ((pin :i64) (bytes :i64) (out :i64)) :i64
+    (let ((first (starter_live_mint bytes 32)))
+        (if (= first 0)
+            (let ((second (starter_live_mint (+ bytes 32) 32)))
+                (if (= second 0)
+                    (let ((saved (starter_live_owner_record pin 1 bytes 64)))
+                        (if (= saved 0)
+                            (starter_live_owner_adopt 64 bytes out)
+                            (if (= saved 1)
+                                (starter_live_owner_adopt (starter_live_owner_record pin 0 bytes 65) bytes out)
+                                saved)))
+                    second))
+            first)))
+
+(defn starter_live_owner_load ((pin :i64) (bytes :i64) (out :i64)) :i64
+    (let ((read (starter_live_owner_record pin 0 bytes 65)))
+        (if (= read -2) (starter_live_owner_create pin bytes out)
+            (starter_live_owner_adopt read bytes out))))
+
+(defn studio_starter_restore_private_owner ((root :i64) (workspace :i64) (out :i64)) :i64
+    (if (word_buffer_valid out 8)
+        (let ((scratch (starter_live_map 0 4096 3 34 -1 0)))
+            (if (< 0 scratch)
+                (let ((opened (starter_live_open_private_child root workspace scratch
+                                  (starter_live_identity_leaf) (starter_live_identity_leaf_size))))
+                    (let ((result (if (= opened 0)
+                                      (let ((value (starter_live_owner_load scratch (+ scratch 24) out)))
+                                          (let ((closed (starter_live_close (word_buffer_get scratch 0 3)))) value))
+                                      opened)))
+                        (let ((released (starter_live_unmap scratch 4096))) result)))
+                -53))
+        -51))
+
+(defn studio_starter_mint_session_generation ((out :i64)) :i64
+    (if (word_buffer_valid out 4)
+        (starter_live_mint out 32)
+        -51))
