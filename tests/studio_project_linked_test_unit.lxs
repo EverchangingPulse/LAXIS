@@ -132,13 +132,19 @@
 (defn ps-plan-in (root files)
     (if scalar? (list true (list (list manifest '(project) (list source))))
         (list true (list '(module) (list manifest '(project) (list source))))))
-(set output '(42 42))
-(assert-equal (list true (text+ "PASS " test-path "\n1 native assertions passed\n") 1 1)
-    (studio-project-test-task manifest ""))
-(set output '(6 42))
-(assert-equal (list false
-    (text+ "FAIL " test-path "\nAssertion 1 at byte 0: Expected 6, got 42\n") 0 1)
-    (studio-project-test-task manifest test-path))
+(let ((before-executes executes))
+    (set output '(42 42))
+    (assert-equal (list true (text+ "PASS " test-path "\n1 native assertions passed\n") 1 1)
+        (studio-project-test-task manifest test-path))
+    (assert-equal (+ before-executes 1) executes)
+    ; The selection and sources are identical; its new execution result is not.
+    ; No compile counter is required here: a future artifact cache may reuse code.
+    (set output '(6 42))
+    (assert-equal (list false
+        (text+ "FAIL " test-path "\nAssertion 1 at byte 0: Expected 6, got 42\n") 0 1)
+        (studio-project-test-task manifest test-path))
+    (assert-equal (+ before-executes 2) executes))
+(print "PASS: repeated linked Project Test executes anew instead of reusing its report")
 (def before compiles)
 (set scalar? true)
 (assert-equal (list true (text+ "PASS " test-path "\n1 native assertions passed\n") 1 1)
