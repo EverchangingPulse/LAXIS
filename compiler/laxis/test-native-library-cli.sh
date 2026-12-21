@@ -2507,13 +2507,72 @@ main:
   chk 16
   mov x27,x0
 go:
-  mov x0,x25
-  mov x1,x21
-  mov x2,x26
-  mov x3,x27
-  mov x4,x22
-  bl laxis_starter_companion_request
+  ldr x0,[x22]
+  mov x1,#0
+  mov x2,#0
+  mov x3,#0
+  mov x4,#0
+  addr x5,start_sink
+  mov x6,#0
+  addr x7,live_owner
+  stp xzr,xzr,[sp,#-16]!
+  bl laxis_studio_owner_start
+  add sp,sp,#16
+  chk 20
+  addr x9,live_owner
+  ldr x0,[x9]
+  addr x9,live_context
+  stp x0,x25,[x9]
+  stp x21,x26,[x9,#16]
+  stp x27,x22,[x9,#32]
+  // A stale caller's descriptor must not become the workspace. Its
+  // correct recorded identity must instead match the live owner's FD.
+  ldr x10,[x22,#8]
+  str x10,[x22]
+  cmp x23,#4
+  b.ne .Llive_request
+  ldr x10,[x20,#24]
+  ldrb w10,[x10]
+  cmp w10,#117                 // unlocked
+  b.eq .Llive_unlocked
+  cmp w10,#119                 // wrong-inode
+  b.ne .Llive_request
+  ldr x10,[x22,#24]
+  eor x10,x10,#1
+  str x10,[x22,#24]
+.Llive_request:
+  addr x1,live_sink
+  addr x2,live_context
+  bl laxis_reader_session_owner_starter_scope
+  b .Llive_done
+.Llive_unlocked:
+  addr x2,live_context
+  bl live_sink
+.Llive_done:
   mov x19,x0
+  addr x9,live_owner
+  ldr x0,[x9]
+  bl laxis_studio_owner_destroy
+  chk 21
+  mov x0,x19
+  cmp x23,#4
+  b.ne .Llive_result
+  ldr x10,[x20,#24]
+  ldrb w10,[x10]
+  cmp w10,#117
+  b.ne .Llive_check_inode
+  cmn x19,#50
+  b.ne .Llive_result
+  b .Llive_expected_denial
+.Llive_check_inode:
+  cmp w10,#119
+  b.ne .Llive_result
+  cmn x19,#116
+  b.ne .Llive_result
+.Llive_expected_denial:
+  mov x0,#0
+  b exit
+.Llive_result:
   cmp x0,#0
   b.gt result
   mov x0,#2
@@ -2562,6 +2621,15 @@ exit:
   ldp x19,x20,[sp,#16]
   ldp x29,x30,[sp],#96
   ret
+start_sink:
+  mov x0,#0
+  ret
+live_sink:
+  mov x9,x2
+  ldr x1,[x9,#8]
+  ldp x2,x3,[x9,#16]
+  ldp x4,x5,[x9,#32]
+  b laxis_reader_studio_starter_live_workspace_request
 .align 3
 integer: .asciz "native status %ld\n"
 ws: .asciz "workspace"
@@ -2578,6 +2646,8 @@ permit: .zero 48
 .fill 32,1,98
 .bss
 .align 3
+live_owner: .zero 8
+live_context: .zero 48
 st: .zero 144
 env: .zero 18488
 .align 3
@@ -2592,9 +2662,12 @@ ASM
     done
     "$clang" --target=aarch64-linux-android26 -static -nostdlib++ -Wl,--gc-sections \
         -Wl,--wrap=laxis_studio_launch_services,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64 \
-        -o probe.lxc probe.o owner.o abi.o -Wl,--start-group "${archives[@]}" -Wl,--end-group -lm
+        -o probe.lxc probe.o owner.o abi.o -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm
     mkdir -m700 workspace journal
     mkdir -m700 workspace/projects
+    "$qemu" ./probe.lxc 0 unused unlocked
+    "$qemu" ./probe.lxc 0 unused wrong-inode
+    [[ -z $(find journal -mindepth 1 -print -quit) && ! -e workspace/projects/counter ]]
     id=$("$qemu" ./probe.lxc 0)
     [[ $id =~ ^[0-9a-f]{32}$ && ! -e workspace/projects/counter && -f journal/$id.lxd ]]
     [[ $("$qemu" ./probe.lxc 2 "$id") == not-started ]]
@@ -2621,7 +2694,7 @@ ASM
     [[ $("$qemu" ./probe.lxc 1 "$conflict") == not-published ]]
     [[ $before == "$(sha256sum -- "$project/app.lxd" "$project/counter.lxp" "$project/src/project-entry.lxs" "$project/tests/check-project.lxs")" ]]
     [[ ! -e workspace/projects/.laxis-starter-counter ]]
-    echo 'PASS: compiled starter issues, publishes, and recovers in a private arena; changed, replayed, and occupied requests do not publish'
+    echo 'PASS: locked Studio selects the starter workspace; unlocked, wrong-inode, changed, replayed, and occupied requests do not publish'
     exit
 fi
 if [[ ${1:-} == --verify-starter-template-native-leaf ]]; then

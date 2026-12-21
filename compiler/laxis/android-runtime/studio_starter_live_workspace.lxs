@@ -1,0 +1,30 @@
+; Private native bridge. The caller must retain the selected Studio owner
+; and hold its request lock. The companion may only use the current
+; descriptor with the directory identity already captured in its permit.
+(defn starter_live_workspace_identity ((fd :i64) (permit :i64) (stat :i64)) :i64
+    (if (= (starter_live_fstat fd stat) 0)
+        (if (= (word_buffer_get stat 0 16) (word_buffer_get permit 2 19))
+            (= (word_buffer_get stat 1 16) (word_buffer_get permit 3 19))
+            0)
+        0))
+
+(defn starter_live_workspace_use ((fd :i64) (private_env :i64) (mode :i64)
+        (argument :i64) (id :i64) (permit :i64) (scratch :i64)) :i64
+    (let ((copied (starter_live_copy scratch permit 152)))
+        (if (starter_live_workspace_identity fd copied (+ scratch 160))
+            (if (= (word_buffer_set copied 0 19 fd) 0)
+                (starter_live_request private_env mode argument id copied)
+                -53)
+            -116)))
+
+(defn studio_starter_live_workspace_request ((owner :i64) (private_env :i64) (mode :i64)
+        (argument :i64) (id :i64) (permit :i64)) :i64
+    (let ((fd (starter_live_workspace_fd owner)))
+        (if (< fd 0) fd
+            (if (if (= owner private_env) 0
+                    (if (= private_env 0) 0 (word_buffer_valid permit 19)))
+                (let ((scratch (starter_live_allocate 288)))
+                    (if (= scratch 0) -53
+                        (let ((result (starter_live_workspace_use fd private_env mode argument id permit scratch)))
+                            (let ((released (starter_live_free scratch))) result))))
+                -51))))

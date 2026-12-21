@@ -155,6 +155,19 @@
             (if (< -1 fd) fd -50))
         -50))
 
+; Only the trusted native launcher may select the fixed starter action.
+; It retains the owner through this synchronous call. No Studio event or
+; user callback is run to acquire the lock; the action cannot outlive it.
+(defn session_owner_starter_scope ((owner :i64) (action :i64) (context :i64)) :i64
+    (if (if (= owner 0) 0 (if (= action 0) 0 1))
+        (let ((lock (session_owner_lock owner)))
+            (if (= (session_owner_claim lock) 1)
+                (let ((result (if (< 0 (session_owner_console_gate owner))
+                                  (session_owner_consume action owner 0 context) -50)))
+                    (let ((released (session_owner_unlock lock))) result))
+                -50))
+        -3))
+
 (defn session_owner_release ((owner :i64)) :i64
     (let ((console (session_owner_console_retire owner)))
         (let ((mixed (if (< console 0) console (session_owner_mixed_retire (session_owner_mixed_slot owner)))))

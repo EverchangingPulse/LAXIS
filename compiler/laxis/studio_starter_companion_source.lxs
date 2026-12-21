@@ -64,4 +64,16 @@
                         'studio-starter-owner-serve rows)
                     (arm64-standalone-reader-unit
                         (starter-companion-forms "repo/compiler/laxis/android-runtime/native_request_sha256.lxs")
-                        '((native_buffer_capability 0 "")))))))))
+                        '((native_buffer_capability 0 "")))
+                    (arm64-standalone-reader-unit
+                        (starter-companion-forms "repo/compiler/laxis/android-runtime/studio_starter_live_workspace.lxs")
+                        '((native_buffer_capability 0 "")
+                          (starter_live_workspace_fd 1 "laxis_reader_session_owner_starter_workspace")
+                          (starter_live_fstat 2 "fstat")
+                          (starter_live_copy 3 "memcpy")
+                          (starter_live_request 5 "laxis_starter_companion_request")
+                          (starter_live_allocate 1 "malloc")
+                          (starter_live_free 1 "free")))
+                    "\n.hidden laxis_reader_studio_starter_live_workspace_request\n"
+                    ".hidden laxis_reader_starter_live_workspace_identity\n"
+                    ".hidden laxis_reader_starter_live_workspace_use\n"))))))
