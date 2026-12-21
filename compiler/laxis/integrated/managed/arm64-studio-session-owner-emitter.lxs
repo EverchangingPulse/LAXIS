@@ -225,7 +225,7 @@ laxis_owner_session_unlock:
                       (session_owner_out 2 "laxis_owner_session_out")
                       (session_owner_claim 1 "laxis_owner_session_claim")
                       (session_owner_unlock 1 "laxis_owner_session_unlock"))))
-            ".hidden laxis_reader_session_owner_role_capacity\n.hidden laxis_reader_session_owner_console_gate\n.hidden laxis_reader_session_owner_console_retire\n.hidden laxis_reader_session_owner_mixed_gate\n"
+            ".hidden laxis_reader_session_owner_role_capacity\n.hidden laxis_reader_session_owner_console_gate\n.hidden laxis_reader_session_owner_console_retire\n.hidden laxis_reader_session_owner_mixed_gate\n.hidden laxis_reader_session_owner_starter_workspace\n"
             (if joint ".hidden laxis_reader_studio_owner_joint_closed_task\n" ""))))
 
 (defn arm64-studio-session-owner-probe (src)
@@ -307,4 +307,5 @@ laxis_session_fixture_retry_query:
               (fixture_close 1 "close")
               (fixture_destroy 1 "laxis_studio_owner_destroy")
               (fixture_native_fd 1 "laxis_reader_session_owner_fd")
+              (fixture_starter_workspace 1 "laxis_reader_session_owner_starter_workspace")
               (fixture_fd_status 1 "laxis_session_fixture_fd_status")))))

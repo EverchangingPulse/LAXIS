@@ -146,6 +146,15 @@
 
 (defn session_owner_fd ((owner :i64)) :i64 (word_buffer_get (session_owner_fd_slot owner) 0 1))
 
+; Private to a trusted caller with a live owner reference and its request
+; lock already held. The borrowed descriptor must not outlive either hold.
+; This does not grant publication authority or transfer descriptor ownership.
+(defn session_owner_starter_workspace ((owner :i64)) :i64
+    (if (< 0 (session_owner_console_gate owner))
+        (let ((fd (session_owner_fd owner)))
+            (if (< -1 fd) fd -50))
+        -50))
+
 (defn session_owner_release ((owner :i64)) :i64
     (let ((console (session_owner_console_retire owner)))
         (let ((mixed (if (< console 0) console (session_owner_mixed_retire (session_owner_mixed_slot owner)))))

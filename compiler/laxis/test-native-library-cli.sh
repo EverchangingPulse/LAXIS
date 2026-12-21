@@ -235,7 +235,7 @@ if [[ ${1:-} == --verify-studio-session-owner-role ]]; then
             "$root/standalone-proof/bionic-test-tls.S" "$work/probe.S" \
             -Wl,--start-group liblaxis_*.a -Wl,--end-group -lz -lm -o "$work/probe.lxc")
     timeout 75 "$qemu" "$work/probe.lxc" "$work/workspace"
-    echo 'PASS: wrong-role mapped owner refuses the request before the consumer'
+    echo 'PASS: wrong-role owner refuses requests and only a locked live owner lends the starter workspace'
     exit 0
 fi
 if [[ ${1:-} == --verify-run-library-root-export ]]; then
@@ -2419,6 +2419,21 @@ main:
   ldrb w21,[x8]
   sub w21,w21,#48
   addr x22,permit
+  // Only the harness changes the trusted selection generation.
+  cmp x23,#4
+  b.ne .Lgeneration_ready
+  ldr x8,[x20,#24]
+  ldrb w9,[x8]
+  cmp w9,#110
+  b.ne .Lgeneration_ready
+  add x10,x22,#120
+  mov w9,#99
+  mov w11,#32
+.Lgeneration_fill:
+  strb w9,[x10],#1
+  subs w11,w11,#1
+  b.ne .Lgeneration_fill
+.Lgeneration_ready:
   addr x24,arena
   addr x25,env
   str x24,[x25]
@@ -2459,6 +2474,10 @@ main:
   addr x1,command
   ldr x2,=command_end-command
   cmp x23,#4
+  b.ne 1f
+  ldr x8,[x20,#24]
+  ldrb w9,[x8]
+  cmp w9,#99
   b.ne 1f
   addr x1,changed_command
   ldr x2,=changed_command_end-changed_command
@@ -2568,7 +2587,12 @@ ASM
     [[ $id =~ ^[0-9a-f]{32}$ && ! -e workspace/projects/counter && -f journal/$id.lxd ]]
     [[ $("$qemu" ./probe.lxc 2 "$id") == not-started ]]
     [[ $("$qemu" ./probe.lxc 1 "$id" changed) == unauthorized && ! -e workspace/projects/counter ]]
-    [[ $("$qemu" ./probe.lxc 1 "$id") == committed ]]
+    [[ $("$qemu" ./probe.lxc 1 "$id" next) == unauthorized && ! -e workspace/projects/counter ]]
+    [[ $("$qemu" ./probe.lxc 2 "$id") == not-started ]]
+    [[ $("$qemu" ./probe.lxc 1 "$id" next) == unauthorized && ! -e workspace/projects/counter ]]
+    fresh_id=$("$qemu" ./probe.lxc 0 unused next)
+    [[ $fresh_id =~ ^[0-9a-f]{32}$ && $fresh_id != "$id" && -f journal/$fresh_id.lxd ]]
+    [[ $("$qemu" ./probe.lxc 1 "$fresh_id" next) == committed ]]
     project=workspace/projects/counter
     [[ -s $project/counter.lxp && -s $project/app.lxd && -s $project/src/project-entry.lxs && -s $project/tests/check-project.lxs ]]
     grep -Fq '(id "org.example.counter")' "$project/app.lxd"
@@ -2578,8 +2602,8 @@ ASM
     { printf '%s\n' '(load "src/project-entry.lxs")'; git -C "$repo" show HEAD:examples/standalone-counter/tests/counter-tests.lxs; } > expected-tests.lxs
     cmp -- expected-tests.lxs "$project/tests/check-project.lxs"
     before=$(sha256sum -- "$project/app.lxd" "$project/counter.lxp" "$project/src/project-entry.lxs" "$project/tests/check-project.lxs")
-    [[ $("$qemu" ./probe.lxc 2 "$id") == committed ]]
-    [[ $("$qemu" ./probe.lxc 1 "$id") == unauthorized ]]
+    [[ $("$qemu" ./probe.lxc 2 "$fresh_id" next) == committed ]]
+    [[ $("$qemu" ./probe.lxc 1 "$fresh_id" next) == unauthorized ]]
     conflict=$("$qemu" ./probe.lxc 0)
     [[ $conflict =~ ^[0-9a-f]{32}$ && $conflict != "$id" ]]
     [[ $("$qemu" ./probe.lxc 1 "$conflict") == not-published ]]

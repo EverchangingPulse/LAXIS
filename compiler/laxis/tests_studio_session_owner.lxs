@@ -7,7 +7,14 @@
                     (if (= (fixture_retry_query (word_buffer_get ctx 1 16) ctx) -50) -322 -323)
                     (if (= mode 3)
                         (word_buffer_set ctx 11 16 (+ (word_buffer_get ctx 11 16) 1))
-                        0))))))
+                        (if (= mode 4)
+                            (let ((owner (word_buffer_get ctx 1 16)))
+                                (let ((fd (fixture_starter_workspace owner)))
+                                    (if (if (= fd (fixture_native_fd owner))
+                                            (= (fixture_fd_status fd) 1) 0)
+                                        (word_buffer_set ctx 11 16 (+ (word_buffer_get ctx 11 16) 1))
+                                        -325)))
+                            0)))))))
 
 (defn session_fixture_invalid ((state :i64)) :i64
     (let ((sentinel (word_buffer_set state 1 16 22)))
@@ -90,6 +97,29 @@
                 40)
             39)))
 
+(defn session_fixture_starter_scope ((owner :i64) (state :i64)) :i64
+    (if (if (= (fixture_starter_workspace 0) -50)
+            (= (fixture_starter_workspace owner) -50) 0)
+        (let ((mode (word_buffer_set state 0 16 4))
+              (calls (word_buffer_set state 11 16 0)))
+            (if (= (+ mode calls) 0)
+                (let ((status (fixture_request owner state)))
+                    (if (if (= status 0) (= (word_buffer_get state 11 16) 1) 0)
+                        (if (= (fixture_starter_workspace owner) -50) 0 52)
+                        51))
+                50))
+        49))
+
+(defn session_fixture_starter_gate ((fd :i64) (state :i64)) :i64
+    (let ((mode (word_buffer_set state 0 16 0)))
+        (if (= mode 0)
+            (if (= (fixture_start fd state) 0)
+                (let ((owner (word_buffer_get state 1 16)))
+                    (let ((result (session_fixture_starter_scope owner state)))
+                        (if (= (fixture_destroy owner) 0) result 53)))
+                54)
+            55)))
+
 (defn session_fixture_main ((argc :i64) (argv :i64)) :i64
     (if (= argc 2)
         (let ((fd (fixture_open (word_buffer_get argv 1 2)))
@@ -99,5 +129,6 @@
                                     (if (session_fixture_bad_sink fd state) (session_fixture_live fd state) 2)
                                     1)))
                     (let ((checked (if (= status 0) (session_fixture_role_gate fd state) status)))
-                        (let ((closed (fixture_close fd))) checked)))))
+                        (let ((scoped (if (= checked 0) (session_fixture_starter_gate fd state) checked)))
+                            (let ((closed (fixture_close fd))) scoped))))))
         24))
