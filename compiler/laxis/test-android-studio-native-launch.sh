@@ -622,13 +622,17 @@ if [[ ${1:-} == --stock-console-managed-named-load ]]; then
         eval '(load "named.lxc" 19 7)' '' \
         eval '(load "named.lxc" 7 19)' '' \
         eval '(let ((- (fn (a b) 77))) (load "named.lxc" 19 7))' '' \
+        eval '(load "named.lxc" 19 7)' '' \
         eval '(let ((+ (fn (a b) 77))) (load "named.lxc" 19 7))' '' \
+        eval '(load "named.lxc" 19 7)' '' \
         eval '(load "stale.lxc" 19 7)' '' \
         eval '(load "named.lxc" true 7)' '' \
         eval '(load "multiply.lxc" 19 7)' '' \
         eval '(let ((* (fn (a b) 77))) (load "multiply.lxc" 19 7))' '' \
+        eval '(load "multiply.lxc" 19 7)' '' \
         eval '(load "add.lxc" 19 7)' '' \
         eval '(let ((+ (fn (a b) 77))) (load "add.lxc" 19 7))' '' \
+        eval '(load "add.lxc" 19 7)' '' \
         eval '(+ 1 1)' '' > "$work/reply.lxd"
     "$bootstrap" call-task "$work/verify.lxs" verify-stock-console-managed-load "$work/reply.lxd" named
     exit 0

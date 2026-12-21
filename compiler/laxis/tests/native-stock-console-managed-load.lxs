@@ -3,19 +3,21 @@
     (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
         (cond
             ((eq? variant "named")
-                (assert-equal 13 (length rows))
-                (for/list ((check '((2 "\n12\n") (3 "\n-12\n") (5 "\n12\n") (8 "\n133\n"))))
+                (assert-equal 17 (length rows))
+                ; Rows 5, 7, 12 and 15 repeat the exact file and operands
+                ; after the shadowing scope has ended, in the same Console.
+                (for/list ((check '((2 "\n12\n") (3 "\n-12\n")
+                                    (5 "\n12\n") (6 "\n12\n") (7 "\n12\n")
+                                    (10 "\n133\n") (12 "\n133\n")
+                                    (13 "\n26\n") (15 "\n26\n"))))
                     (let ((console (condition-editor-console (at rows (car check)))))
                         (if (condition-editor-ends-with? console (car (cdr check))) true
                             (error (text+ "Unexpected named load result: " console)))))
-                (let ((console (condition-editor-console (at rows 10))))
-                    (if (condition-editor-ends-with? console "\n26\n") true
-                        (error (text+ "Unexpected named addition result: " console))))
                 (for/list ((check '((4 "native load requires the original binding")
-                                    (6 "compiled file does not match the saved source")
-                                    (7 "native named load expects two signed integers")
-                                    (9 "native load requires the original binding")
-                                    (11 "native load requires the original binding"))))
+                                    (8 "compiled file does not match the saved source")
+                                    (9 "native named load expects two signed integers")
+                                    (11 "native load requires the original binding")
+                                    (14 "native load requires the original binding"))))
                     (let ((console (condition-editor-console (at rows (car check)))))
                         (if (text-contains? console (car (cdr check))) true
                             (error (text+ "Unexpected named load refusal: " console))))))
