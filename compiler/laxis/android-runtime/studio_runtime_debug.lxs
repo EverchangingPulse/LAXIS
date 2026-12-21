@@ -749,20 +749,24 @@
                     (studio-debug-direct-note (text+ "Direct call => " (at reply 1))))))))
 
 (defn studio-debug-direct-step-mode (action)
-    (if (null? (studio-debug-pending-top))
-        (studio-debug-direct-step-with action nil)
-        (studio-debug-owned-top-action action nil)))
+    (let ((origin studio-debug-origin))
+        (cond
+            ((if (null? origin) false (not (studio-debug-source-current? origin)))
+                (studio-debug-direct-note "Debug source changed. Return to the pinned source or restart Debug."))
+            ((null? (studio-debug-pending-top))
+                (studio-debug-direct-step-with action nil))
+            (else (studio-debug-owned-top-action action nil)))))
 
 (defn studio-debug-direct-resume ()
     (let ((origin studio-debug-origin))
         (cond
+            ((if (null? origin) false (not (studio-debug-source-current? origin)))
+                (studio-debug-direct-note "Debug source changed. Return to the pinned source or restart Debug."))
             ((not (null? (studio-debug-pending-top)))
                 (let ((data (studio-debug-direct-point-inputs)))
                     (studio-debug-owned-top-action "resume-to"
                         (if (null? data) (list origin nil) data))))
             ((null? origin) (studio-debug-direct-resume-plain))
-            ((not (studio-debug-source-current? origin))
-                (studio-debug-direct-note "Debug source changed. Return to the pinned source or restart Debug."))
             (else
                 (studio-debug-direct-step-with "resume-to" (studio-debug-direct-step-inputs))))))
 

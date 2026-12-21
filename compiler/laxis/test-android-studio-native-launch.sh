@@ -2860,19 +2860,22 @@ if [[ ${1:-} == --production-debug-top-level-call-breakpoint ]]; then
   (+ amount 1))
 (child (do (set args-ran (+ args-ran 1)) 41))
 123'
+    edited=${source/123/124}
     timeout 90 "$qemu" "$cli" studio-request "$work" debug-source-breakpoint $'4\nsrc/main.lxs' "$source" \
         debug-start '' "$source" debug-step '' "$source" debug-step '' "$source" debug-step '' "$source" \
-        debug-step '' "$source" debug-watch amount "$source" debug-continue '' "$source" \
+        debug-step '' "$source" debug-watch amount "$source" debug-continue '' "$edited" debug-continue '' "$source" \
         debug-watch args-ran "$source" debug-watch body-ran "$source" debug-step '' "$source" > "$work/replies.lxd"
-    [[ $(wc -l < "$work/replies.lxd") == 11 ]]
+    [[ $(wc -l < "$work/replies.lxd") == 12 ]]
     sed -n '6p' "$work/replies.lxd" | grep -Fq 'Paused at source breakpoint.'
     sed -n '6p' "$work/replies.lxd" | grep -Fq 'Next: 4 / 5'
     sed -n '7p' "$work/replies.lxd" | grep -Fq 'amount = 41'
-    sed -n '8p' "$work/replies.lxd" | grep -Fq 'Next: 5 / 5'
-    sed -n '8p' "$work/replies.lxd" | grep -Fq '=> 42'
-    sed -n '10p' "$work/replies.lxd" | grep -Fq 'args-ran = 1'
-    sed -n '10p' "$work/replies.lxd" | grep -Fq 'body-ran = 1'
-    sed -n '11p' "$work/replies.lxd" | grep -Fq '=> 123'
+    sed -n '8p' "$work/replies.lxd" | grep -Fq 'Debug source changed. Return to the pinned source or restart Debug.'
+    sed -n '8p' "$work/replies.lxd" | grep -Fq 'Next: 4 / 5'
+    sed -n '9p' "$work/replies.lxd" | grep -Fq 'Next: 5 / 5'
+    sed -n '9p' "$work/replies.lxd" | grep -Fq '=> 42'
+    sed -n '11p' "$work/replies.lxd" | grep -Fq 'args-ran = 1'
+    sed -n '11p' "$work/replies.lxd" | grep -Fq 'body-ran = 1'
+    sed -n '12p' "$work/replies.lxd" | grep -Fq '=> 123'
     echo 'PASS: ordinary Studio Debug retains the paused top-level call, then advances once without replay'
     exit 0
 fi
@@ -3038,6 +3041,17 @@ if [[ ${1:-} == --production-debug-nested-step ]]; then
         exit 1
     fi
     echo 'PASS: stock Editor displays and clears the current-line annotation'
+    mkdir -- "$work/changed"
+    edited=${source/42/43}
+    timeout 90 "$qemu" "$cli" studio-request "$work/changed" debug-start '' "$source" \
+        debug-step '' "$source" debug-step '' "$source" debug-step '' "$source" \
+        debug-step '' "$source" debug-step '' "$source" debug-enter-call '(outer ())' "$source" \
+        debug-step-into '' "$edited" debug-step-into '' "$source" debug-watch value "$source" \
+        > "$work/changed/replies.lxd"
+    [[ $(wc -l < "$work/changed/replies.lxd") == 10 ]]
+    sed -n '8p' "$work/changed/replies.lxd" | grep -Fq 'Debug source changed. Return to the pinned source or restart Debug.'
+    sed -n '10p' "$work/changed/replies.lxd" | grep -Fq 'value = 7'
+    echo 'PASS: stale Step Into keeps the paused call until the exact source returns'
     mkdir -- "$work/numbered"
     numbered=$'(def a 41)\n(+ a 1)'
     timeout 25 "$qemu" "$cli" studio-request "$work/numbered" debug-start '' "$numbered" \
@@ -3062,7 +3076,7 @@ if [[ ${1:-} == --production-debug-nested-step ]]; then
         > "$work/siblings/replies.lxd"
     sed -n '7p' "$work/siblings/replies.lxd" | grep -Fq 'tag = 1'
     sed -n '9p' "$work/siblings/replies.lxd" | grep -Fq 'tag = 3'
-    sed -n '11p' "$work/siblings/replies.lxd" | grep -Fq 'Direct call => 1246'
+    sed -n '11p' "$work/siblings/replies.lxd" | grep -Fq 'Direct call → 1246'
     sed -n '12p' "$work/siblings/replies.lxd" | grep -Fq 'events = 1234'
     echo 'PASS: stock Studio Step Into pauses in sibling calls without repeating effects'
     mkdir -- "$work/if-arm"
@@ -3082,7 +3096,7 @@ if [[ ${1:-} == --production-debug-nested-step ]]; then
         > "$work/if-arm/replies.lxd"
     sed -n '7p' "$work/if-arm/replies.lxd" | grep -Fq 'tag = 4'
     sed -n '8p' "$work/if-arm/replies.lxd" | grep -Fq 'events = Unavailable in this frame'
-    sed -n '9p' "$work/if-arm/replies.lxd" | grep -Fq 'Direct call => 155'
+    sed -n '9p' "$work/if-arm/replies.lxd" | grep -Fq 'Direct call → 155'
     sed -n '9p' "$work/if-arm/replies.lxd" | grep -Fq 'events = 145'
     echo 'PASS: stock Studio Step Into enters only the selected if arm, with no replay'
     exit 0
