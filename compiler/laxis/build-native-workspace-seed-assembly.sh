@@ -213,7 +213,8 @@ if [[ ${1:-} == --starter-journal-companion ]]; then
         android/app/src/main/assets/docs/standalone-app-plan.lxs \
         compiler/laxis/studio_starter_companion_source.lxs \
         compiler/laxis/android-runtime/native_request_sha256.lxs \
-        compiler/laxis/android-runtime/studio_starter_live_workspace.lxs; do
+        compiler/laxis/android-runtime/studio_starter_live_workspace.lxs \
+        compiler/laxis/android-runtime/studio_starter_wire.lxs; do
         pin_starter_source "$path"
     done
     for unit in project_dependency project_export android_starter starter_owner_plan starter_owned_request \

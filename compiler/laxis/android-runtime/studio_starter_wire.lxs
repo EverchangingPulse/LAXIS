@@ -1,0 +1,61 @@
+; Private transport for the fixed starter action. No boxed value or buffer
+; borrowed from this disposable owner escapes through the Android adapter.
+(defn starter_wire_request_shape ((mode :i64) (arg :i64) (length :i64)
+        (id :i64) (id_length :i64)) :i64
+    (let ((has_arg (if (= arg 0) 0 (if (< 0 length) (< length 4097) 0)))
+          (has_id (if (= id 0) 0 (= id_length 32))))
+        (if (= mode 0)
+            (if has_arg (= id_length 0) 0)
+            (if (= mode 1)
+                (if has_arg has_id 0)
+                (if (= mode 2)
+                    (if (= length 0) has_id 0)
+                    0)))))
+
+(defn starter_wire_output_ready ((out :i64)) :i64
+    (if (word_buffer_valid out 3)
+        (let ((cleared (starter_wire_clear out))
+              (bytes (starter_wire_data out)) (capacity (starter_wire_capacity out)))
+            (if (= bytes 0) 0 (if (< 0 capacity) (< capacity 16385) 0)))
+        0))
+
+(defn starter_wire_call ((session :i64) (owner :i64) (scratch :i64)
+        (input :i64) (out :i64)) :i64
+    (let ((arena (+ scratch 20480)))
+        (if (if (= (starter_wire_arena_init arena 1048576 16384 262144) 0)
+                (= (word_buffer_set scratch 0 1 arena) 0) 0)
+            (let ((mode (word_buffer_get input 0 5))
+                  (arg_size (word_buffer_get input 2 5))
+                  (id_size (word_buffer_get input 4 5)))
+                (let ((arg (if (= arg_size 0) 0
+                               (starter_wire_text arena (word_buffer_get input 1 5) arg_size)))
+                      (id (if (= id_size 0) 0
+                              (starter_wire_text arena (word_buffer_get input 3 5) id_size))))
+                    (if (if (< arg 0) 0 (< -1 id))
+                        (let ((reply (studio_starter_workspace_session_request session owner scratch mode arg id)))
+                            (if (< 0 reply) (starter_wire_serialize arena reply out)
+                                (if (= reply 0) -52 reply)))
+                        -53)))
+            -53)))
+
+; Input is (mode, argument bytes, argument length, public ID bytes, ID
+; length), copied and bounded by the caller. Output is the existing Studio
+; JSON envelope; failed admission never leaves old or partial reply bytes.
+(defn studio_starter_workspace_request_wire ((session :i64) (owner :i64)
+        (input :i64) (out :i64)) :i64
+    (if (starter_wire_output_ready out)
+        (if (if (word_buffer_valid input 5)
+                (starter_wire_request_shape (word_buffer_get input 0 5)
+                    (word_buffer_get input 1 5) (word_buffer_get input 2 5)
+                    (word_buffer_get input 3 5) (word_buffer_get input 4 5))
+                0)
+            (let ((scratch (starter_live_map 0 1069056 3 34 -1 0)))
+                (if (< 0 scratch)
+                    (let ((result (starter_wire_call session owner scratch input out)))
+                        (let ((released (starter_live_unmap scratch 1069056)))
+                            (if (< result 0)
+                                (let ((cleared (starter_wire_clear out))) result)
+                                result)))
+                    -53))
+            -51)
+        -51))

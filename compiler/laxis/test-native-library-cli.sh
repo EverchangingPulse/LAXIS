@@ -2537,6 +2537,9 @@ main:
   addr x1,changed_command
   ldr x2,=changed_command_end-changed_command
 1:
+  addr x9,wire_input
+  stp x21,x1,[x9]
+  str x2,[x9,#16]
   mov x0,x24
   bl laxis_arena_text
   chk 15
@@ -2545,6 +2548,8 @@ main:
   cbz w21,go
   ldr x1,[x20,#16]
   mov x2,#32
+  addr x9,wire_input
+  stp x1,x2,[x9,#24]
   mov x0,x24
   bl laxis_arena_text
   chk 16
@@ -2598,6 +2603,10 @@ go:
   b.ne .Llive_result
   ldr x10,[x20,#24]
   ldrb w10,[x10]
+  cmp w10,#113                 // queued-wire
+  b.eq .Lwire_reply
+  cmp w10,#122                 // zero-bad
+  b.eq .Lwire_invalid
   cmp w10,#117
   b.ne .Llive_check_inode
   cmn x19,#50
@@ -2618,6 +2627,26 @@ go:
   cmn x19,#13
   b.ne .Llive_result
 .Llive_expected_denial:
+  mov x0,#0
+  b exit
+.Lwire_invalid:
+  cmn x19,#51
+  b.ne .Llive_result
+  addr x9,wire_output
+  ldr x9,[x9,#16]
+  mov x0,#0
+  mov x10,#26
+  cmp x9,#0
+  csel x0,x0,x10,eq
+  b exit
+.Lwire_reply:
+  cbnz x19,.Llive_result
+  addr x9,wire_output
+  ldp x1,x2,[x9,#8]
+  ldr x1,[x9]
+  mov x0,#1
+  mov x8,#64
+  svc #0
   mov x0,#0
   b exit
 .Llive_result:
@@ -2690,6 +2719,10 @@ live_sink:
   b.eq .Lbound_open
   cmp w9,#98                  // bound-claim
   b.eq .Lbound_open
+  cmp w9,#113                 // queued-wire
+  b.eq .Lbound_open
+  cmp w9,#122                 // zero-bad
+  b.eq .Lbound_open
   addr x1,private_journal
   ldr x2,[x19,#16]
   ldr x5,[x19,#40]
@@ -2741,6 +2774,11 @@ live_sink:
   cmp x0,#0
   b.le .Lpermit_result
   str x0,[sp,#24]
+  ldr x9,[x19,#48]
+  cmp w9,#113
+  b.eq .Lbound_wire
+  cmp w9,#122
+  b.eq .Lbound_wire
   mov x1,x20
   ldr x2,[x19,#8]
   ldp x3,x4,[x19,#16]
@@ -2767,6 +2805,30 @@ live_sink:
   mov x3,#1
   ldr x4,[x19,#24]
   bl laxis_reader_studio_starter_workspace_session_request
+  b .Lbound_close
+.Lbound_wire:
+  addr x0,wire_output
+  addr x1,wire_bytes
+  mov x2,#4096
+  bl laxis_studio_wire_init
+  addr x2,wire_input
+  ldr x9,[x2]
+  cmp x9,#2
+  b.ne .Lwire_check_bad
+  stp xzr,xzr,[x2,#8]
+.Lwire_check_bad:
+  addr x3,wire_output
+  ldr x9,[x19,#48]
+  cmp w9,#122
+  b.ne .Lwire_send
+  mov x9,#4097
+  str x9,[x2,#16]
+  mov x9,#1
+  str x9,[x3,#16]               // exercise clearing a stale reply
+.Lwire_send:
+  ldr x0,[sp,#24]
+  mov x1,x20
+  bl laxis_reader_studio_starter_workspace_request_wire
   b .Lbound_close
 .Lbound_bad_reply:
   mov x0,#-52
@@ -2800,6 +2862,9 @@ permit: .zero 48
 .align 3
 live_owner: .zero 8
 live_root_fd: .zero 8
+wire_input: .zero 40
+wire_output: .zero 24
+wire_bytes: .zero 4096
 private_journal: .zero 24
 session_a: .zero 32
 session_b: .zero 32
@@ -2882,6 +2947,22 @@ ASM
     [[ $("$qemu" ./probe.lxc 0 unused bound-claim) == committed ]]
     [[ -s workspace/projects/bound-counter/app.lxd && -s workspace/projects/bound-counter/src/project-entry.lxs ]]
     echo 'PASS: the same live starter session can publish; a restarted session can only recover its predecessor'
+    wire_result=$("$qemu" ./probe.lxc 0 unused queued-wire)
+    wire_id=$(python3 - "$wire_result" <<'PYJSON'
+import json,re,sys
+assert (reply := json.loads(sys.argv[1]))[0] is True
+assert reply[1][0] is True and re.fullmatch(r"[a-f0-9]{32}", reply[1][1])
+print(reply[1][1])
+PYJSON
+    )
+    [[ -f "$journal/$wire_id.lxd" ]]
+    [[ $("$qemu" ./probe.lxc 1 "$wire_id" queued-wire) == '[true,["unauthorized","No verified starter receipt is available."]]' ]]
+    wire_recovered=$("$qemu" ./probe.lxc 2 "$wire_id" queued-wire)
+    [[ $wire_recovered == '[true,["not-started",'* ]]
+    count_before_bad_wire=$(find "$journal" -maxdepth 1 -type f | wc -l)
+    [[ -z $("$qemu" ./probe.lxc 0 unused zero-bad) ]]
+    [[ $(find "$journal" -maxdepth 1 -type f | wc -l) == "$count_before_bad_wire" ]]
+    echo 'PASS: starter transport copies only JSON replies and clears output on oversized input'
     before_journal_count=$(find "$journal" -maxdepth 1 -type f | wc -l)
     printf '%s' 'broken-owner' > "$owner_record"
     if "$qemu" ./probe.lxc 0 > rejected.lxd; then exit 1; fi

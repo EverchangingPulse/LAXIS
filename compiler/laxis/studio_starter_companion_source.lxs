@@ -66,7 +66,9 @@
                         (starter-companion-forms "repo/compiler/laxis/android-runtime/native_request_sha256.lxs")
                         '((native_buffer_capability 0 "")))
                     (arm64-standalone-reader-unit
-                        (starter-companion-forms "repo/compiler/laxis/android-runtime/studio_starter_live_workspace.lxs")
+                        (append
+                            (starter-companion-forms "repo/compiler/laxis/android-runtime/studio_starter_live_workspace.lxs")
+                            (starter-companion-forms "repo/compiler/laxis/android-runtime/studio_starter_wire.lxs"))
                         '((native_buffer_capability 0 "")
                           (starter_live_workspace_fd 1 "laxis_reader_session_owner_starter_workspace")
                           (starter_live_fstat 2 "fstat")
@@ -86,7 +88,13 @@
                           (starter_live_identity_leaf_size 0 "laxis_starter_identity_leaf_size")
                           (starter_live_owner_key 0 "laxis_starter_owner_key")
                           (starter_live_journal_io 8 "laxis_starter_journal_io")
-                          (starter_live_mint 2 "laxis_starter_journal_mint_id")))
+                          (starter_live_mint 2 "laxis_starter_journal_mint_id")
+                          (starter_wire_clear 1 "laxis_studio_wire_clear")
+                          (starter_wire_data 1 "laxis_studio_wire_data")
+                          (starter_wire_capacity 1 "laxis_studio_wire_capacity")
+                          (starter_wire_arena_init 4 "laxis_app_arena_init")
+                          (starter_wire_text 3 "laxis_arena_text")
+                          (starter_wire_serialize 3 "laxis_studio_json_consume")))
                     "\n.text\n.p2align 2\nlaxis_starter_private_leaf:\n"
                     "    adrp x0, .Lstarter_private_leaf\n"
                     "    add x0, x0, :lo12:.Lstarter_private_leaf\n    ret\n"
@@ -104,6 +112,10 @@
                     "    .ascii \"laxis-starter-journal\"\n.Lstarter_private_leaf_end:\n"
                     ".Lstarter_identity_leaf:\n    .ascii \"laxis-starter-identity\"\n.Lstarter_identity_leaf_end:\n"
                     ".Lstarter_owner_key:\n    .fill 32,1,48\n.popsection\n"
+                    ".hidden laxis_reader_studio_starter_workspace_request_wire\n"
+                    ".hidden laxis_reader_starter_wire_request_shape\n"
+                    ".hidden laxis_reader_starter_wire_output_ready\n"
+                    ".hidden laxis_reader_starter_wire_call\n"
                     ".hidden laxis_reader_studio_starter_open_workspace_session\n"
                     ".hidden laxis_reader_studio_starter_close_workspace_session\n"
                     ".hidden laxis_reader_studio_starter_workspace_session_request\n"
