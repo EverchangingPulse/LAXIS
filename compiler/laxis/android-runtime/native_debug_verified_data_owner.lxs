@@ -54,6 +54,11 @@
                 receipt))
         0))
 
+(defn debug_verified_data_mark_failed ((slot :i64)) :i64
+    ; Keep lane identities owned until the coordinator calls retire.
+    ; Neither caller nor this slot can now publish a receipt.
+    (let ((phase (debug_verified_data_put slot 9 4))) -54))
+
 (defn debug_verified_data_verify_locked ((slot :i64)) :i64
     (let ((memory (debug_verified_data_get slot 3))
           (size (debug_verified_data_get slot 8)))
@@ -65,8 +70,7 @@
                     (debug_verified_data_publish_locked slot))
                 ; Sticky ownership must not recopy proof bytes on a busy retry.
                 (if (= verified -50) 0
-                    (let ((closed (debug_verified_data_discard_locked slot)))
-                        (if (= closed 0) verified -54)))))))
+                    (debug_verified_data_mark_failed slot))))))
 
 (defn debug_verified_data_stage ((slot :i64) (scope :i64) (cg :i64) (ct :i64)
                                 (pg :i64) (pt :i64) (size :i64)) :i64
@@ -79,8 +83,7 @@
                 (let ((copied (debug_canonical_owner_copy pg pt (+ memory 1048576) size)))
                     (if (= copied size)
                         (debug_verified_data_verify_locked slot)
-                        (let ((closed (debug_verified_data_discard_locked slot)))
-                            (if (= closed 0) -53 -54)))))
+                        (debug_verified_data_mark_failed slot))))
             -53)))
 
 (defn debug_verified_data_prepare_locked ((slot :i64) (scope :i64) (cg :i64) (ct :i64)
@@ -109,7 +112,8 @@
                                (let ((phase (debug_verified_data_get slot 9)))
                                    (if (= phase 1) (debug_verified_data_verify_locked slot)
                                        (if (= phase 2) (debug_verified_data_publish_locked slot)
-                                           (if (= phase 3) (debug_verified_data_get slot 10) -50))))
+                                           (if (= phase 3) (debug_verified_data_get slot 10)
+                                               (if (= phase 4) -54 -50)))))
                                -50)))
                 (let ((released (debug_owner_unlock slot))) result))
             -50)))

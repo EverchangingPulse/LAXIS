@@ -80,6 +80,47 @@
                     -4))
             -3)))
 
+(defn debug_receipt_probe_wrong_proof ((arena :i64)) :i64
+    (let ((bytes (static_word_buffer 5)))
+        (let ((copied (library_owner_copy bytes (debug_owner_probe_source) 35)))
+            ; One byte in the export name changes from 'c' to 'b'.
+            ; Both inputs are ordinary valid packages with the same width.
+            (let ((changed (word_buffer_set bytes 0 5
+                              (- (word_buffer_get bytes 0 5) 281474976710656))))
+                (debug_owner_probe_arena_text arena bytes 35)))))
+
+(defn debug_receipt_probe_refused ((cg :i64) (ct :i64) (pg :i64) (pt :i64)) :i64
+    (if (= (debug_verified_data_prepare 43 cg ct pg pt) -54)
+        (if (if (= (debug_verified_data_retry 43) -54)
+                (= (debug_verified_data_retry 44) -50) 0)
+            (if (= (debug_verified_data_retire 43) 0)
+                (if (if (= (debug_compile_owner_poll cg ct) -50)
+                        (if (= (debug_canonical_owner_poll pg pt) -50)
+                            (= (debug_verified_data_retire 43) -50) 0) 0)
+                    0 24)
+                23)
+            22)
+        21))
+
+(defn debug_receipt_probe_mismatched ((arena :i64) (source :i64) (different :i64)) :i64
+    (let ((cg (debug_receipt_probe_open 0 1000000)))
+        (if (< 0 cg)
+            (let ((ct (debug_compile_owner_submit cg arena source)))
+                (if (< 0 ct)
+                    (let ((size (debug_owner_probe_pending cg ct)))
+                        (if (< 24 size)
+                            (let ((pg (debug_receipt_probe_open 1 1000000)))
+                                (if (< 0 pg)
+                                    (let ((pt (debug_canonical_owner_submit pg arena different)))
+                                        (if (< 0 pt)
+                                            (if (= (debug_canonical_probe_wait pg pt 1000000) size)
+                                                (debug_receipt_probe_refused cg ct pg pt) 20)
+                                            19))
+                                    18))
+                            17))
+                    16))
+            15)))
+
 (defn debug_owner_probe_receipt_main ((argc :i64)) :i64
     (let ((arena (static_word_buffer 512)))
         (if (= (debug_owner_probe_arena_init arena 4096 16 2048) 0)
@@ -88,7 +129,12 @@
                     (let ((first (debug_receipt_probe_run 41 0 arena source)))
                         (if (< 0 first)
                             (let ((next (debug_receipt_probe_run 42 first arena source)))
-                                (if (< first next) 0 (- 0 next)))
+                                (if (< first next)
+                                    (let ((different (debug_receipt_probe_wrong_proof arena)))
+                                        (if (< 0 different)
+                                            (debug_receipt_probe_mismatched arena source different)
+                                            25))
+                                    (- 0 next)))
                             (- 0 first)))
                     2))
             1)))
