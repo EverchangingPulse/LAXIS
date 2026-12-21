@@ -575,6 +575,8 @@ function(laxis_generate_workspace_seed target)
                 OR seed_PROJECT_COMPILE_ONLY OR seed_PROJECT_NAMED_COMPILE_ONLY
                 OR seed_PROJECT_NAMED_NATIVE_RUN))
             list(APPEND profile --with-stock-project-module-set)
+            list(APPEND stage_policy
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_project_linked_test.lxs")
             set(module_set_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/..")
             file(GLOB_RECURSE module_set_compiler_inputs CONFIGURE_DEPENDS
                 "${module_set_root}/integrated/*.lxs")

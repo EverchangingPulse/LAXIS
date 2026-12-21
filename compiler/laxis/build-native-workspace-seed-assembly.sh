@@ -619,6 +619,9 @@ LXS
     fi
     cp "$root/android-runtime/studio_native_task.lxs" native-task.lxs
     cp "$root/android-runtime/studio_project_test.lxs" project-test.lxs
+    if [[ $stock_project_module_set == true ]]; then
+        cp "$root/android-runtime/studio_project_linked_test.lxs" project-linked-test.lxs
+    fi
     cp "$root/android-runtime/studio-test-explorer-discovery.lxs" test-explorer-discovery.lxs
     cp "$root/android-runtime/studio-test-explorer-run.lxs" test-explorer-run.lxs
     cp "$root/android-runtime/studio-test-explorer-named.lxs" test-explorer-named.lxs
@@ -1651,6 +1654,13 @@ fi
                       ((eq? name 'studio-debug-do-span-node) 4164)
                       ((eq? name 'studio-debug-do-span-tree) 4165)
                       ((eq? name 'studio-debug-do-tree-site) 4166)
+                      ((eq? name 'studio-project-test-task-by) 4167)
+                      ((eq? name 'studio-project-linked-test-capture) 4168)
+                      ((eq? name 'studio-project-linked-test-pair?) 4169)
+                      ((eq? name 'studio-project-linked-test-assertion) 4170)
+                      ((eq? name 'studio-project-linked-test-next) 4171)
+                      ((eq? name 'studio-project-linked-test-file) 4172)
+                      ((eq? name 'studio-project-linked-test-task) 4173)
                       (else -1)))
             -1)
         -1))
@@ -1755,6 +1765,9 @@ fi
                                                     ((if (launch-stock-project-module-set?)
                                                          (eq? name 'studio-project-stock-linked-run) false)
                                                         '((studio-project-compile-stock-linked 2 2163)))
+                                                    ((if (launch-stock-project-module-set?)
+                                                         (eq? name 'studio-project-test-task) false)
+                                                        '((studio-project-compile-stock-assertion 3 2173)))
                                                     ((if (launch-project-linked-build?)
                                                          (eq? name 'studio-linked-build-result) false)
                                                         '((studio-linked-build-native 2 2166)))
@@ -4167,10 +4180,28 @@ fi
                          (fn (snapshot) (studio-project-stock-linked-run snapshot)))))
                 (list form))) forms))))
 
+(defn launch-stock-linked-test-definitions (forms)
+    (let ((original '(defn studio-project-test-task (root selected)
+                        (studio-project-test-task-by root selected nil))))
+        (arm64-require (= (length (filter (fn (form) (= form original)) forms)) 1)
+            "Stock Project Test expected exactly one matching entry")
+        (let ((linked (read (text+ "(" (read-text-file "project-linked-test.lxs") "\n)"))))
+            (apply append (map (fn (form)
+                (if (= form original)
+                    (append linked
+                      '((defn studio-project-test-task (root selected)
+                          (studio-project-test-task-by root selected
+                              (fn (test-root test-selected)
+                                  (studio-project-linked-test-task test-root test-selected
+                                      (fn (snapshot assertion)
+                                          (studio-project-compile-stock-assertion test-root snapshot assertion))
+                                      (fn (listing) (studio-run-owned-restart-listing listing))))))))
+                    (list form))) forms)))))
+
 (defn launch-stock-project-module-set-alias (targets)
     (if (launch-stock-project-module-set?)
         (do
-            (arm64-require (null? (filter (fn (row) (= (at row 2) 2163)) targets))
+            (arm64-require (null? (filter (fn (row) (arm64-control-name-member? (at row 2) '(2163 2173))) targets))
                 "Stock Project Module Set label overlaps another helper")
             (text+ ".text\n.Llinked_boxed_2163:\n"
                 "    stp x29,x30,[sp,#-16]!\n"
@@ -4180,7 +4211,12 @@ fi
                 "    cmn x0,#51\n    b.eq 1f\n"
                 "    cmn x0,#52\n    b.eq 1f\n"
                 "    cmn x0,#53\n    b.ne 2f\n"
-                "1:  mov x0,#0\n2:  ret\n"))
+                "1:  mov x0,#0\n2:  ret\n"
+                ".p2align 2\n.Llinked_boxed_2173:\n"
+                "    stp x29,x30,[sp,#-16]!\n"
+                "    bl laxis_project_compile_module_assertion\n"
+                "    ldp x29,x30,[sp],#16\n"
+                "    cmp x0,#0\n    csel x0,x0,xzr,gt\n    ret\n"))
         ""))
 
 (defn launch-macro-declarations (forms)
@@ -5321,7 +5357,10 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                        (launch-renderer-declarations forms '(ps-test-path ps-test-paths) "project test paths")
                        (let ((tests (read (text+ "(" (read-text-file "project-test.lxs") "\n)"))))
                            ; Preview has no compiled service selection catalogue.
-                           (if production? tests
+                           (if production?
+                               (if (launch-stock-project-module-set?)
+                                   (launch-stock-linked-test-definitions tests)
+                                   tests)
                                (map (fn (form)
                                    (if (eq? (at form 1) 'studio-native-test-word)
                                        '(defn studio-native-test-word (form) (studio-scalar-run-form form))

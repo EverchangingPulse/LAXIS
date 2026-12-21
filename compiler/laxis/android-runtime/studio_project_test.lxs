@@ -61,9 +61,9 @@
                                 (let ((prelude (studio-scalar-run-source (host-read (car source-paths)))))
                                     (if (car prelude)
                                         (list true (ps-test-paths root doc))
-                                        (list false "No linked native image for this project test.")))
-                                (list false "No linked native image for this project test."))))
-                    (list false "No linked native image for this project test.")))
+                                        (list false "No linked native image for this project test." 'linked-needed)))
+                                (list false "No linked native image for this project test." 'linked-needed))))
+                    (list false "No linked native image for this project test." 'linked-needed)))
             plan)))
 
 (defn studio-project-test-file (path files)
@@ -75,7 +75,7 @@
     (apply text+ (map (fn (row)
         (text+ (if (car row) "PASS " "FAIL ") (at row 1) "\n" (at row 2) "\n")) results)))
 
-(defn studio-project-test-task (root selected)
+(defn studio-project-test-task-by (root selected linked-task)
     (let ((files (host-files)))
         (let ((checked (studio-project-test-input root files)))
             (if (car checked)
@@ -88,7 +88,13 @@
                                                 (list (car r) path (at r 1)))) paths)))
                                 (let ((passed (length (filter car results))) (total (length results)))
                                     (list (= passed total) (studio-project-test-report results) passed total))))))
-                (list false (text+ "FAIL " (at checked 1)) 0 0)))))
+                (if (if (null? linked-task) false
+                        (if (= (length checked) 3) (eq? (at checked 2) 'linked-needed) false))
+                    (funcall linked-task root selected)
+                    (list false (text+ "FAIL " (at checked 1)) 0 0))))))
+
+(defn studio-project-test-task (root selected)
+    (studio-project-test-task-by root selected nil))
 
 (defn ps-test-plan (root)
     (let ((r (studio-project-test-task root "")))

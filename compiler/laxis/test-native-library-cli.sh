@@ -1,6 +1,79 @@
 #!/usr/bin/env bash
 # Accept a command prefix such as qemu-aarch64 followed by the Android CLI.
 set -euo pipefail
+if [[ ${1:-} == --verify-studio-linked-project-test ]]; then
+    (( $# == 2 )) || { echo 'Usage: --verify-studio-linked-project-test LAXIS_BOOTSTRAP' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/integrated/managed/arm64-require.lxs" > "$work/project-lower.lxs"
+    sed -n '/^(defn launch-stock-linked-test-definitions /,/^(defn launch-stock-project-module-set-alias /{
+        /^(defn launch-stock-project-module-set-alias /!p;
+    }' "$root/build-native-workspace-seed-assembly.sh" >> "$work/project-lower.lxs"
+    cat >> "$work/project-lower.lxs" <<'LXS'
+(defn emit-linked-test-route (path)
+    (let ((forms (read (text+ "(" (read-text-file path) "\n)"))))
+        (list true (apply text+ (map (fn (form) (text+ form "\n"))
+            (launch-stock-linked-test-definitions forms))))))
+LXS
+    cp "$root/android-runtime/studio_project_linked_test.lxs" "$work/project-linked-test.lxs"
+    (cd "$work"; "$bootstrap" call-task "$work/project-lower.lxs" emit-linked-test-route \
+        "$root/android-runtime/studio_project_test.lxs") > "$work/project-dispatch.lxs"
+    {
+        sed -n '/^(defn member[?] /p' "$root/../../android/app/src/main/assets/studio.lxs"
+        sed -n '/^(defn text-suffix[?] /p; /^(defn sequence-all[?] /p' \
+            "$root/../../tests/studio_project_run_receipt_real_plan.lxs"
+        sed '/^(defn studio-project-run-receipt-inputs /,$d' "$root/android-runtime/studio_project_run_inputs.lxs"
+        cat "$work/project-dispatch.lxs" "$root/../../tests/studio_project_linked_test_unit.lxs"
+    } > "$work/project-suite.lxs"
+    "$bootstrap" run "$work/project-suite.lxs"
+    exit 0
+fi
+if [[ ${1:-} == --verify-stock-linked-project-test ]]; then
+    (( $# == 4 )) || { echo 'Usage: --verify-stock-linked-project-test LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    project="$work/workspace/projects/cli"
+    mkdir -p -- "$project/src" "$project/modules/math" "$project/modules/transform" "$project/tests"
+    fixture="$root/tests/native-stock-project-module-set.lxs"
+    write_fixture() { "$bootstrap" call-task "$fixture" emit-stock-project-module-set-file "$1" > "$project/$2"; }
+    write_fixture project cli.lxp
+    sed -i 's|(tests ())|(tests ("tests/linked.lxs"))|' "$project/cli.lxp"
+    write_fixture math-module modules/math/math.lxd
+    write_fixture transform-module modules/transform/transform.lxd
+    write_fixture base src/math.lxs
+    write_fixture transform src/transform.lxs
+    write_fixture entry src/main.lxs
+    edited=$(cat -- "$project/src/main.lxs"; printf .); edited=${edited%.}
+    run_test() {
+        timeout 120 "$qemu" "$cli" studio-request "$work/workspace" \
+            switch-project cli '' project-menu '' "$edited" \
+            file-command project-tests "$edited" panel Tests "$edited" > "$work/reply.lxd"
+        [[ $(wc -l < "$work/reply.lxd") == 4 ]]
+    }
+    printf '%s\n' '(assert-equal 42 (main))' > "$project/tests/linked.lxs"
+    run_test
+    grep -Fq 'PASS projects/cli/tests/linked.lxs' "$work/reply.lxd"
+    grep -Fq '1 native assertions passed' "$work/reply.lxd"
+    printf '%s\n' '(assert-equal 43 (main))' > "$project/tests/linked.lxs"
+    run_test
+    grep -Fq 'FAIL projects/cli/tests/linked.lxs' "$work/reply.lxd"
+    grep -Fq 'Expected 43, got 42' "$work/reply.lxd"
+    echo 'PASS: stock configured Test runs linked assertion and reports actual mismatch'
+    write_fixture scalar-project cli.lxp
+    sed -i 's|(tests ())|(tests ("tests/linked.lxs"))|' "$project/cli.lxp"
+    write_fixture scalar-entry src/main.lxs
+    edited=$(cat -- "$project/src/main.lxs"; printf .); edited=${edited%.}
+    printf '%s\n' '(assert-equal 42 (* 6 7))' > "$project/tests/linked.lxs"
+    run_test
+    grep -Fq 'PASS projects/cli/tests/linked.lxs' "$work/reply.lxd"
+    grep -Fq '1 native assertions passed' "$work/reply.lxd"
+    echo 'PASS: stock scalar configured Test still runs without a linked project'
+    exit 0
+fi
 if [[ ${1:-} == --emit-run-library-seccomp-fixtures ]]; then
     (( $# == 3 )) || { echo 'Usage: --emit-run-library-seccomp-fixtures LAXIS_BOOTSTRAP EXISTING_OUTPUT_DIR' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)
