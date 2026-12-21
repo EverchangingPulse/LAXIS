@@ -57,6 +57,8 @@
         ((eq? kind "dispatch") (list (class-module-compiled-dispatch-fixture) "\n100\n"))
         ((eq? kind "fallback") (list (class-module-fallback-fixture 'original) "\n17\n"))
         ((eq? kind "reverse-fallback") (list (class-module-fallback-fixture 'reverse) "\n17\n"))
+        ((eq? kind "chain-fallback") (list (class-module-chain-default-fixture 'original) "\n17\n"))
+        ((eq? kind "reverse-chain-fallback") (list (class-module-chain-default-fixture 'reverse) "\n17\n"))
         ((eq? kind "inherit-read") (list (class-module-inherited-read-fixture) "\n160\n"))
         ((eq? kind "inherit-write") (list (class-module-inherited-write-fixture) "\n145\n"))
         ((eq? kind "clear-policy") (list (class-module-cleared-policy-fixture) "\n238\n"))
