@@ -50,7 +50,7 @@
 ; belongs to this private state and cannot race another request.
 (defn %studio-debug-proof-state ()
     (let ((phase 'new) (busy false) (stop-requested false) (wanted-size 0)
-          (retirement nil))
+          (retirement nil) (receipt nil))
         (fn (field value)
             (cond
                 ((eq? field 'phase) phase)
@@ -63,6 +63,8 @@
                 ((eq? field 'size!) (set wanted-size value))
                 ((eq? field 'retirement) retirement)
                 ((eq? field 'retirement!) (set retirement value))
+                ((eq? field 'receipt) receipt)
+                ((eq? field 'receipt!) (set receipt value))
                 (else nil)))))
 
 (defn %studio-debug-proof-poll (state live? retire launch candidate proof)
@@ -97,7 +99,10 @@
                                 ((if (%studio-debug-proof-positive-i64? reply) true
                                       (if (eq? reply 0) true (eq? reply -54)))
                                     (funcall state 'retirement! data)
-                                    (funcall state 'phase! 'transferred)
+                                    (if (%studio-debug-proof-positive-i64? reply)
+                                        (do (funcall state 'receipt! reply)
+                                            (funcall state 'phase! 'receipt))
+                                        (funcall state 'phase! 'owned-pending))
                                     (if (funcall live?) (list 'transferred reply)
                                         (funcall retire 'stale)))
                                 ((if (eq? reply -50) true (eq? reply -53))
@@ -110,18 +115,70 @@
                         (list 'refused)))
                 (list 'refused)))))
 
+(defn %studio-debug-proof-owned-poll (state live? retire)
+    (let ((owned (funcall state 'retirement nil)))
+        (let ((reply (%studio-debug-proof-call (at owned 1) 'retry (car owned))))
+            (cond
+                ((not (funcall live?)) (funcall retire 'stale))
+                ((%studio-debug-proof-positive-i64? reply)
+                    (funcall state 'receipt! reply)
+                    (funcall state 'phase! 'receipt)
+                    (list 'receipt reply))
+                ((eq? reply 0) (list 'pending))
+                ((eq? reply -50) (list 'uncertain))
+                (else (funcall retire 'failed))))))
+
+(defn %studio-debug-proof-ack (state live? retire)
+    (let ((owned (funcall state 'retirement nil)))
+        (let ((reply (%studio-debug-proof-call (at owned 1) 'ack
+                     (list (car owned) (funcall state 'receipt nil)))))
+            (cond
+                ((eq? reply 0)
+                    ; Once settled, neither the raw nor transferred owner
+                    ; should receive a second structural cleanup request.
+                    (funcall state 'retirement! nil)
+                    (funcall state 'receipt! nil)
+                    (funcall state 'phase! 'consumed)
+                    (if (funcall live?) (list 'consumed (funcall state 'size nil))
+                        (list 'consumed-discarded)))
+                ((not (funcall live?)) (funcall retire 'stale))
+                ((if (eq? reply -50) true (eq? reply -54)) (list 'ack-pending reply))
+                (else (funcall retire 'ack-failed))))))
+
+; The trusted callback owns its destination. It may keep a private copy,
+; but must not publish or invoke it on anything except a consumed outcome.
+(defn %studio-debug-proof-consume (state live? retire)
+    (let ((owned (funcall state 'retirement nil)))
+        (let ((size (%studio-debug-proof-call (at owned 1) 'consume
+                     (list (car owned) (funcall state 'receipt nil)))))
+            (cond
+                ((not (funcall live?)) (funcall retire 'stale))
+                ((eq? size (funcall state 'size nil))
+                    (funcall state 'phase! 'ack-pending)
+                    (%studio-debug-proof-ack state live? retire))
+                (else (funcall retire 'consume-refused))))))
+
 (defn %studio-debug-proof-step (action state live? retire launch candidate proof)
     (let ((phase (funcall state 'phase nil)))
         (cond
+            ((eq? phase 'consumed)
+                (if (eq? action 'stop)
+                    (do (funcall state 'phase! 'retired) (list 'stopped)) (list 'refused)))
             ((if (eq? action 'stop) true (eq? phase 'retiring))
                 (do (funcall state 'stop! nil) (funcall retire 'stopped)))
             ((not (funcall live?)) (funcall retire 'stale))
             ((eq? action 'start)
                 (if (eq? phase 'new) (funcall launch candidate 'candidate) (list 'refused)))
+            ((eq? action 'consume)
+                (if (eq? phase 'receipt) (%studio-debug-proof-consume state live? retire) (list 'refused)))
+            ((eq? action 'ack)
+                (if (eq? phase 'ack-pending) (%studio-debug-proof-ack state live? retire) (list 'refused)))
             ((eq? action 'poll)
-                (if (if (eq? phase 'candidate) true (eq? phase 'proof))
-                    (%studio-debug-proof-poll state live? retire launch candidate proof)
-                    (list 'refused)))
+                (cond
+                    ((eq? phase 'owned-pending) (%studio-debug-proof-owned-poll state live? retire))
+                    ((if (eq? phase 'candidate) true (eq? phase 'proof))
+                        (%studio-debug-proof-poll state live? retire launch candidate proof))
+                    (else (list 'refused))))
             (else (list 'refused)))))
 
 ; A reentrant Stop records intent without interrupting an owner callback.

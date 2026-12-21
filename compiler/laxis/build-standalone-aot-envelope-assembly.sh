@@ -30,6 +30,7 @@ if [[ ${1:-} == --closed-library-verify ]]; then profile=closed-library-verify; 
 if [[ ${1:-} == --closed-library-activation ]]; then profile=closed-library-activation; shift; fi
 if [[ ${1:-} == --closed-library-worker-data ]]; then profile=closed-library-worker-data; shift; fi
 if [[ ${1:-} == --debug-compile-owner-data ]]; then profile=debug-compile-owner-data; shift; fi
+if [[ ${1:-} == --debug-compile-owner-verified-data ]]; then profile=debug-compile-owner-verified-data; shift; fi
 if [[ ${1:-} == --debug-compile-owner-probe ]]; then profile=debug-compile-owner-probe; shift; fi
 if [[ ${1:-} == --debug-compile-owner-activation-probe ]]; then profile=debug-compile-owner-activation-probe; shift; fi
 if [[ ${1:-} == --debug-compile-owner-canonical-probe ]]; then profile=debug-compile-owner-canonical-probe; shift; fi
@@ -68,7 +69,7 @@ if [[ ${1:-} == --git-staged-reply-proof ]]; then profile=git-staged-reply-proof
 if [[ ${1:-} == --git-staged-cli-owner ]]; then profile=git-staged-cli-owner; shift; fi
 if [[ ${1:-} == --git-staged-reply-decoder-proof ]]; then profile=git-staged-reply-decoder-proof; shift; fi
 if [[ ${1:-} == --git-staged-scope-proof ]]; then profile=git-staged-scope-proof; shift; fi
-if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--boxed-isolated-candidate-stage|--compiled-cli|--compiled-cli-joint-run|--closed-library-package-data|--debug-compile-worker-data|--debug-compile-worker-probe|--debug-compile-owner-data|--debug-compile-owner-probe|--debug-compile-owner-activation-probe|--debug-compile-owner-close-latch|--debug-compile-owner-close-latch-probe|--closed-library-worker-data|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--standalone-app-session-jni|--standalone-app-session-jni-test|--closed-library-owner|--studio-jni|--studio-preview-jni|--studio-apk-asset-capture|--studio-sdk-asset-owner|--studio-git-local-refs|--git-index-v2-proof|--git-loose-object-proof|--git-staged-proof|--git-pack-index-proof|--git-packed-object-proof|--git-delta-proof|--git-pack-catalogue-proof|--git-pack-lookup-proof|--git-stage-object-proof|--git-staged-v2-proof|--git-object-format-proof|--git-staged-reply-proof|--git-staged-cli-owner|--git-staged-reply-decoder-proof|--git-staged-scope-proof] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 2 )); then echo "Usage: $0 [--boxed-link|--boxed-restart-abi|--boxed-isolated-candidate-stage|--compiled-cli|--compiled-cli-joint-run|--closed-library-package-data|--debug-compile-worker-data|--debug-compile-worker-probe|--debug-compile-owner-data|--debug-compile-owner-verified-data|--debug-compile-owner-probe|--debug-compile-owner-activation-probe|--debug-compile-owner-close-latch|--debug-compile-owner-close-latch-probe|--closed-library-worker-data|--closed-library-verify|--closed-library-activation|--studio-apk-cli|--standalone-app-jni|--standalone-app-session-jni|--standalone-app-session-jni-test|--closed-library-owner|--studio-jni|--studio-preview-jni|--studio-apk-asset-capture|--studio-sdk-asset-owner|--studio-git-local-refs|--git-index-v2-proof|--git-loose-object-proof|--git-staged-proof|--git-pack-index-proof|--git-packed-object-proof|--git-delta-proof|--git-pack-catalogue-proof|--git-pack-lookup-proof|--git-stage-object-proof|--git-staged-v2-proof|--git-object-format-proof|--git-staged-reply-proof|--git-staged-cli-owner|--git-staged-reply-decoder-proof|--git-staged-scope-proof] LAXIS_BOOTSTRAP OUTPUT_ASSEMBLY" >&2; exit 2; fi
 if [[ ${1:-} == --git-loose-object-proof ]]; then profile=git-loose-object-proof; shift; fi
 if [[ ${1:-} == --git-index-v2-proof ]]; then profile=git-index-v2-proof; shift; fi
 if [[ ${1:-} == --git-loose-object-proof ]]; then profile=git-loose-object-proof; shift; fi
@@ -172,6 +173,13 @@ if [[ $profile == debug-compile-owner-* ]]; then
     cat "$root"/android-runtime/native_debug_compile_{owner,verified_copy}.lxs > debug-owner.lxs
     if [[ $profile == debug-compile-owner-close-latch* ]]; then
         cat "$root/android-runtime/native_debug_compile_close_latch.lxs" >> debug-owner.lxs
+    fi
+    if [[ $profile == debug-compile-owner-verified-data ]]; then
+        cat "$root/android-runtime/native_debug_canonical_owner.lxs" \
+            "$root/android-runtime/native_debug_verified_data_owner.lxs" >> debug-owner.lxs
+        sed -n '/^(defn debug_box_owner_call /q;p' \
+            "$root/android-runtime/native_debug_compile_boxed_bridge.lxs" >> debug-owner.lxs
+        cat "$root/android-runtime/native_debug_verified_boxed_bridge.lxs" >> debug-owner.lxs
     fi
     if [[ $profile == debug-compile-owner-probe || $profile == debug-compile-owner-activation-probe ||
           $profile == debug-compile-owner-canonical-probe || $profile == debug-compile-owner-receipt-probe || $profile == debug-compile-owner-boxed-receipt-probe ]]; then
@@ -325,6 +333,7 @@ elif [[ $profile == closed-library-package-data ]]; then
 elif [[ $profile == debug-compile-owner-* ]]; then
     entry=emit-debug-compile-owner
     case "$profile" in
+        debug-compile-owner-verified-data) entry=emit-debug-compile-owner-verified-data ;;
         debug-compile-owner-probe) entry=emit-debug-compile-owner-probe ;;
         debug-compile-owner-activation-probe) entry=emit-debug-compile-owner-activation-probe ;;
         debug-compile-owner-canonical-probe) entry=emit-debug-compile-owner-canonical-probe ;;
@@ -523,6 +532,11 @@ elif [[ $profile == closed-library-activation || $profile == closed-library-owne
         $ {/^[[:space:]]*$/d;}' generated.S > "$out"
 elif [[ $profile == closed-library-worker-data ]]; then
     sed -E '/^\.global laxis_reader_(closed_library_run_in_worker|library_activation_checked_name)$/p;
+        s/^\.global (laxis_reader_)/.hidden \1/' generated.S > "$out"
+elif [[ $profile == debug-compile-owner-verified-data ]]; then
+    # Linkable only within a trusted owner image. Do not export the raw
+    # canonical lane, receipt slot, or memory ownership helpers.
+    sed -E '/^\.global laxis_reader_debug_(compile_owner_(open|submit|poll|stop|close)|compile_verified_boxed_dispatch|verified_data_take)$/ {p;s/^\.global /.hidden /;b;};
         s/^\.global (laxis_reader_)/.hidden \1/' generated.S > "$out"
 elif [[ $profile == debug-compile-owner-close-latch* ]]; then
     # The latch mode deliberately excludes legacy open, Stop and close.
