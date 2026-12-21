@@ -49,7 +49,8 @@
 ; Keep the dispatch closure within the native capture budget. Mutation
 ; belongs to this private state and cannot race another request.
 (defn %studio-debug-proof-state ()
-    (let ((phase 'new) (busy false) (stop-requested false) (wanted-size 0))
+    (let ((phase 'new) (busy false) (stop-requested false) (wanted-size 0)
+          (retirement nil))
         (fn (field value)
             (cond
                 ((eq? field 'phase) phase)
@@ -60,6 +61,8 @@
                 ((eq? field 'stop!) (set stop-requested true))
                 ((eq? field 'size) wanted-size)
                 ((eq? field 'size!) (set wanted-size value))
+                ((eq? field 'retirement) retirement)
+                ((eq? field 'retirement!) (set retirement value))
                 (else nil)))))
 
 (defn %studio-debug-proof-poll (state live? retire launch candidate proof)
@@ -78,6 +81,34 @@
                     (funcall state 'phase! 'delivered)
                     (list 'ready (funcall candidate 'address nil)
                                  (funcall proof 'address nil) size))))))
+
+(defn %studio-debug-proof-transfer (data state live? retire candidate proof)
+    (if (not (eq? (funcall state 'phase nil) 'delivered)) (list 'refused)
+        (if (not (funcall live?)) (funcall retire 'stale)
+            (if (if (list? data) (= (length data) 2) false)
+                (let ((scope (car data)) (owner (at data 1)))
+                    (if (if (%studio-debug-proof-positive-i64? scope)
+                            (function? owner) false)
+                        (let ((reply (%studio-debug-proof-call owner 'prepare
+                                     (list scope (funcall candidate 'address nil)
+                                                 (funcall proof 'address nil)
+                                                 (funcall state 'size nil)))))
+                            (cond
+                                ((if (%studio-debug-proof-positive-i64? reply) true
+                                      (if (eq? reply 0) true (eq? reply -54)))
+                                    (funcall state 'retirement! data)
+                                    (funcall state 'phase! 'transferred)
+                                    (if (funcall live?) (list 'transferred reply)
+                                        (funcall retire 'stale)))
+                                ((if (eq? reply -50) true (eq? reply -53))
+                                    (if (funcall live?) (list 'refused reply)
+                                        (funcall retire 'stale)))
+                                (else
+                                    ; An invalid reply does not authorize either cleanup path.
+                                    (funcall state 'phase! 'ownership-unknown)
+                                    (list 'uncertain))))
+                        (list 'refused)))
+                (list 'refused)))))
 
 (defn %studio-debug-proof-step (action state live? retire launch candidate proof)
     (let ((phase (funcall state 'phase nil)))
@@ -107,11 +138,18 @@
                         (not (funcall state 'stopped? nil)) false))))
               (retire (fn (reason)
                 (funcall state 'phase! 'retiring)
-                (let ((candidate-done (funcall candidate 'retire nil))
-                      (proof-done (funcall proof 'retire nil)))
-                    (if (if candidate-done proof-done false)
-                        (do (funcall state 'phase! 'retired) (list reason))
-                        (list 'retiring reason))))))
+                (let ((transferred (funcall state 'retirement nil)))
+                    (let ((done
+                           (if (null? transferred)
+                               (let ((candidate-done (funcall candidate 'retire nil))
+                                     (proof-done (funcall proof 'retire nil)))
+                                   (if candidate-done proof-done false))
+                               (eq? (%studio-debug-proof-call (at transferred 1)
+                                       'retire (car transferred)) 0))))
+                        (if done
+                            (do (funcall state 'retirement! nil)
+                                (funcall state 'phase! 'retired) (list reason))
+                            (list 'retiring reason)))))))
             (let ((launch (fn (lane next)
                     (if (funcall lane 'open nil)
                         (if (funcall live?)
@@ -122,15 +160,18 @@
                                 (funcall retire 'failed))
                             (funcall retire 'stale))
                         (funcall retire 'failed)))))
-                (fn (action ignored)
+                (fn (action data)
                     (cond
                         ((funcall state 'busy? nil)
                             (if (eq? action 'stop)
                                 (do (funcall state 'stop! nil) (list 'retiring))
                                 (list 'uncertain)))
                         ((eq? (funcall state 'phase nil) 'retired) (list 'inactive))
+                        ((eq? (funcall state 'phase nil) 'ownership-unknown) (list 'uncertain))
                         (else
                             (funcall state 'busy! true)
                             (unwind-protect
-                                (%studio-debug-proof-step action state live? retire launch candidate proof)
+                                (if (eq? action 'transfer)
+                                    (%studio-debug-proof-transfer data state live? retire candidate proof)
+                                    (%studio-debug-proof-step action state live? retire launch candidate proof))
                                 (funcall state 'busy! false)))))))))
