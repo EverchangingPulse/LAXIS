@@ -4632,6 +4632,78 @@ PYTHON
     exit 0
 fi
 
+if [[ ${1:-} == --linked-move-preview-replay ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --linked-move-preview-replay LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; }
+    python3 - "$(realpath -- "$3")" "$(realpath -- "$2")" <<'PYTHON'
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+qemu, cli = sys.argv[1:]
+prefix = "projects/move/"
+origin = prefix + "src/helper.lxs"
+target = prefix + "src/offset.lxs"
+main = prefix + "src/main.lxs"
+manifest = prefix + "move.lxp"
+manifest_text = ('(project (name "move") (version "1.0.0") (entry "src/main.lxs")\n'
+                 '  (sources ("src/helper.lxs" "src/main.lxs")) (dependencies nil) (modules nil)\n'
+                 '  (profiles ((Debug interpreted) (Release interpreted))) (exports nil) (tests nil))\n')
+head = "; keep π\r\n(defn base (x) (+ x 1))\r\n"
+picked = "(defn offset (x) (+ (base x) 1))"
+source = head + picked + "\n"
+initial = {origin: source, main: "(offset 40)\n", manifest: manifest_text}
+start = len(head.encode("utf-8"))
+argument = json.dumps([origin, start, start + len(picked), "src/offset.lxs"])
+
+def run(work, event, edited):
+    # Open carries the outgoing entry buffer, not the target text.
+    result = subprocess.run([qemu, cli, "studio-request", str(work),
+                             "switch-project", "move", "",
+                             "open", origin, initial[main],
+                             event, argument, edited],
+                            text=True, capture_output=True, timeout=90)
+    assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
+    lines = result.stdout.splitlines()
+    assert len(lines) == 3, (result.stdout, result.stderr)
+    return json.loads(lines[-1])
+
+with tempfile.TemporaryDirectory() as tmp:
+    work = pathlib.Path(tmp)
+    (work / origin).parent.mkdir(parents=True)
+    for path, contents in initial.items():
+        (work / path).write_bytes(contents.encode())
+    good = run(work, "move-entity-preview", source)
+    assert good[0] is True and good[1][0] is True, good
+    plan = good[1][1]
+    assert plan[0] == "ok" and len(plan[1]) == 3, plan
+    assert [row[1] for row in plan[1]] == [origin, manifest, target], plan
+    updated_manifest = manifest_text.replace('"src/helper.lxs"', '"src/helper.lxs" "src/offset.lxs"', 1)
+    assert plan[1] == [
+        ["replace", origin, source, head[:-1]],
+        ["replace", manifest, manifest_text, updated_manifest],
+        ["create", target, picked + "\n"],
+    ], plan
+    # The loader inserts LF after each companion. The CRLF split must
+    # reproduce the exact compiler input, even with a multibyte comment.
+    assert plan[1][0][3] + "\n" + plan[1][2][2] == source, plan
+    assert plan[2] == [[origin, source], [main, initial[main]]], plan
+    unsaved = run(work, "move-entity-preview", source + "; unsaved")
+    assert unsaved[0] is True and unsaved[1][0] is False and "Save" in unsaved[1][1], unsaved
+    refusal = run(work, "move-entity-apply", source)
+    assert refusal[0] is True and refusal[1][0] is False, refusal
+    assert not (work / target).exists()
+    (work / target).write_text("; occupied")
+    occupied = run(work, "move-entity-preview", source)
+    assert occupied[0] is True and occupied[1][0] is False and "target" in occupied[1][1], occupied
+    assert (work / target).read_text() == "; occupied"
+    for path, contents in initial.items():
+        assert (work / path).read_bytes() == contents.encode(), path
+print("PASS: native Move dispatcher previews exact saved files and refuses unsaved, occupied or Apply requests")
+PYTHON
+    exit 0
+fi
 if [[ ${1:-} == --production-extract-method ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --production-extract-method LINKED_STUDIO_CLI QEMU_AARCH64" >&2; exit 2; }
     python3 - "$(realpath -- "$3")" "$(realpath -- "$2")" <<'PYTHON'

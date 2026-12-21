@@ -509,6 +509,13 @@ if [[ ${1:-} == --with-retained-console-collect ]]; then
     retained_console_collect=true
     shift
 fi
+move_preview_replay=false
+if [[ ${1:-} == --with-move-preview-replay ]]; then
+    [[ $stock_project_module_set == true && $joint_call_task == true && $assets == false ]] ||
+        { echo "Move preview replay requires the normal stock project owner" >&2; exit 2; }
+    move_preview_replay=true
+    shift
+fi
 debug_compile_only=false
 debug_compile_close_latch=false
 debug_compile_fixture=false
@@ -522,7 +529,7 @@ if [[ ${1:-} == --with-debug-compile-only-admission-replay ||
     if [[ $1 == --with-debug-compile-fixture-data-replay ]]; then debug_compile_fixture=true; fi
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only | --with-project-named-native-run | --with-project-linked-build | --with-condition-selected-run] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-stock-project-module-set] [--with-window-preview-owner] [--with-native-random] [--with-retained-console-roots [--with-retained-console-collect]] [--with-debug-compile-only-admission-replay | --with-debug-compile-only-close-latch-replay | --with-debug-compile-fixture-data-replay] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only | --with-project-named-native-run | --with-project-linked-build | --with-condition-selected-run] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-stock-project-module-set] [--with-window-preview-owner] [--with-native-random] [--with-retained-console-roots [--with-retained-console-collect]] [--with-move-preview-replay] [--with-debug-compile-only-admission-replay | --with-debug-compile-only-close-latch-replay | --with-debug-compile-fixture-data-replay] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 # The stock retained Console owns Window resources. Borrowed and
 # asset-enabled session families keep their existing interpreter layout.
 window_console=false
@@ -760,6 +767,14 @@ fi
     done
     cat "$managed/arm64-studio-first-stage-emitter.lxs"; printf '\n'
     cat "$managed/arm64-studio-refactor-emitter.lxs"; printf '\n'
+    if [[ $move_preview_replay == true ]]; then
+        cp "$root/../../ide/editor-refactor-move.lxs" refactor-move-reference.lxs
+        cp "$root/android-runtime/studio_refactor_move_scope.lxs" refactor-move-scope.lxs
+        cp "$root/android-runtime/studio_refactor_move_wire.lxs" refactor-move-wire.lxs
+        printf '%s\n' '(defn launch-move-preview-replay? () true)'
+    else
+        printf '%s\n' '(defn launch-move-preview-replay? () false)'
+    fi
     cat "$managed/arm64-studio-console-transcript-abi.lxs"; printf '\n'
     cat "$root/android-runtime/studio-console-transcript-policy.lxs"; printf '\n'
     # Output ownership is independent of permission to read project assets.
@@ -1677,6 +1692,19 @@ fi
             -1)
         -1))
 
+; Move replay has direct-call-only helpers. Allocate them outside stock
+; labels and the published callable-value range, without shifting stock.
+(defn launch-move-preview-helper? (form start limit)
+    (if (if (= start 2) (if (= limit 2048) (launch-move-preview-replay?) false) false)
+        (if (if (cons? form) (cons? (cdr form)) false)
+            (let ((name (text+ (at form 1))))
+                (if (text-prefix? name "rf-move-") true
+                    (if (text-prefix? name "studio-refactor-move-") true
+                        (if (eq? name "studio-move-stock-reserved") true
+                            (if (eq? name "rf-unreserved?") true (eq? name "rf-stable-operator?"))))))
+            false)
+        false))
+
 (defn launch-helper-plan-lane (definitions bindings private start limit first-slot slot-limit)
     ; Helper labels 2..2047 are distinct from the fixed startup labels.
     ; Direct calls never reserve runtime slots. A function used as a value
@@ -1685,10 +1713,12 @@ fi
         (< (length (filter (fn (form)
                 (if (launch-class-chain-helper? form start limit) false
                     (if (launch-debug-admission-helper? form start limit) false
-                        (< (launch-scoped-compiler-helper-index form start limit) 0)))) definitions))
+                        (if (launch-move-preview-helper? form start limit) false
+                            (< (launch-scoped-compiler-helper-index form start limit) 0))))) definitions))
             (+ (- limit start) 1)) false)
         "Native launch unit overlaps the reserved startup label range")
-    (let ((plan nil) (seen nil) (index start) (chain-index 4096) (debug-index 4128) (next-callable first-slot))
+    (let ((plan nil) (seen nil) (index start) (chain-index 4096) (debug-index 4128)
+          (move-index 4200) (next-callable first-slot))
         (for/list ((form definitions))
             (arm64-require (if (list? form)
                     (if (arm64-source-head? form 'defn) (< 3 (length form)) false) false)
@@ -1708,9 +1738,11 @@ fi
                 (if (if (eq? name 'studio-entry) false (not (eq? name 'studio-dispatch)))
                     (let ((slot nil) (chain? (launch-class-chain-helper? form start limit))
                           (debug? (launch-debug-admission-helper? form start limit))
+                          (move? (launch-move-preview-helper? form start limit))
                           (scoped (launch-scoped-compiler-helper-index form start limit)))
                         (arm64-require (cond (chain? (< chain-index 4128))
                                             (debug? (< debug-index 4160))
+                                            (move? (< move-index 4288))
                                             ((< 0 scoped) true)
                                             (else (< index limit)))
                             "Native helper overlaps a reserved startup label")
@@ -1724,11 +1756,12 @@ fi
                                 unit)
                             slot)))
                             (set plan (cons (list (list name (length params)
-                                (cond (chain? chain-index) (debug? debug-index)
+                                (cond (chain? chain-index) (debug? debug-index) (move? move-index)
                                       ((< 0 scoped) scoped) (else index))
                                 assign) form) plan))
                             (cond (chain? (set chain-index (+ chain-index 1)))
                                   (debug? (set debug-index (+ debug-index 1)))
+                                  (move? (set move-index (+ move-index 1)))
                                   ((< 0 scoped) unit)
                                   (else (set index (+ index 1))))))
                     unit)))
@@ -4837,6 +4870,7 @@ fi
         (read (text+ "(" (read-text-file "refactor-refresh.lxs") "\n)"))
         (launch-refactor-function-declarations)
         (launch-refactor-method-declarations)
+        (launch-move-preview-declarations)
         (launch-renderer-declarations
             (read (text+ "(" (read-text-file "refactor-class-reference.lxs") "\n)"))
             '(rfc-ascii-letter? rfc-name-character? rfc-class-name-tail? rfc-class-name?)
@@ -4863,6 +4897,7 @@ fi
                 '((studio-macro-roots-first) (studio-macro-roots-second)
                   (set git-history-page-edges (list "" "")) (set layout-style-edit-key 'button-radius)
                   (studio-layout-initialize) (chat-load-access) unit))
+            (launch-move-preview-dispatch
             '(defn studio-dispatch (event argument edited)
                 (if (eq? event "refactor-refresh") (studio-refactor-refresh argument)
                     (if (if (eq? event "extract-class-preview") true (eq? event "extract-class-lease"))
@@ -4876,7 +4911,7 @@ fi
                                 (if (if (eq? event "test-explorer-discover") true
                                         (if (eq? event "test-explorer-run") true (eq? event "test-explorer-failures")))
                                     (studio-test-explorer-request event argument edited)
-                                    (dispatch event argument edited))))))))))))
+                                    (dispatch event argument edited)))))))))))))
 
 (defn launch-private-restart ()
     (arm64-standalone-reader-unit
@@ -5542,6 +5577,9 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                              studio-project-candidate-source-paths studio-project-candidate-deps
                              studio-project-candidate-record studio-project-candidate-order
                              studio-project-candidate-visit studio-project-candidate-plan))
+                            (if (launch-move-preview-replay?)
+                                '((rf-move-values? rf-move-call? rf-move-value?))
+                                nil)
                             (if production?
                                 (list '(git-watch-command git-file-fingerprint-command) '(ps-tree-entry ps-tree) '(g-wiki %g-wiki-open-resolved)
                                     '(diagnostic-walk-expression diagnostic-walk-children diagnostic-walk-if

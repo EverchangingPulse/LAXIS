@@ -10,6 +10,14 @@
 
 (assert-equal (list true mfo-preview-saved) (mfw-request "move-entity-preview" mfw-valid move-text))
 (assert-equal -61 (studio-test-explorer-read mfo-target-path))
+(assert-equal (list true mfo-preview-saved)
+  (studio-refactor-move-request "move-entity-preview" mfw-valid move-text
+    '(stock-vocabulary "\n+\ndefn\nset\noffset-other\n") move-stable))
+(assert-equal '(false "A definition shadows an existing or reserved binding.")
+  (studio-refactor-move-request "move-entity-preview" mfw-valid move-text
+    '(stock-vocabulary "\n+\ndefn\nset\noffset\n") move-stable))
+(assert-equal false (car (studio-refactor-move-request "move-entity-preview" mfw-valid move-text
+    '(stock-vocabulary) move-stable)))
 (for/list ((invalid (list "" "{}" "[null,0,1,\"src/new.lxs\"]"
                         "[\"src/main.lxs\",1,1,\"src/new.lxs\"]"
                         "[\"src/main.lxs\",-1,7,\"src/new.lxs\"]"

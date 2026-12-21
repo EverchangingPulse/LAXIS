@@ -1976,7 +1976,7 @@ if [[ ${1:-} == --verify-studio-linked-build-menu ]]; then
             launch-project-manifest-with-field-scan launch-project-manifest-with-key-scan \
             launch-helper-name? launch-private-helper-name? launch-class-chain-helper-names \
             launch-class-chain-helper? launch-debug-admission-helper? \
-            launch-scoped-compiler-helper-index launch-helper-plan-lane; do
+            launch-scoped-compiler-helper-index launch-move-preview-helper? launch-helper-plan-lane; do
         awk -v name="$name" '
             /^[(]defn / { taking = ($2 == name); if (taking) found++ }
             taking && /^;/ { taking = 0 }

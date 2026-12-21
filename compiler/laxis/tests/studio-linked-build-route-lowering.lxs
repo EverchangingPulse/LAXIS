@@ -53,6 +53,8 @@
             (launch-project-plan forms))))))))
 
 (defn launch-debug-compile-only? () false)
+(def helper-move-replay false)
+(defn launch-move-preview-replay? () helper-move-replay)
 
 (defn verify-studio-helper-label-ranges ()
     (let ((forms '((defn first-helper () 0)
@@ -83,7 +85,22 @@
             (assert-equal "Native launch unit overlaps the reserved startup label range"
                 (try (do (launch-helper-plan-lane forms nil nil 2 9 0 768) "accepted")
                      (catch error c (ex-message c))))
-            (list true "PASS: exact compiler helpers leave normal Studio labels and other lanes unchanged"))))
+            (let ((move-forms '((defn first-helper () 0)
+                                (defn rf-move-preview () 0)
+                                (defn studio-refactor-move-request () 0)
+                                (defn second-helper () 0))))
+                (assert-equal '(2 3 4 5)
+                    (map (fn (row) (at (car row) 2))
+                        (launch-helper-plan-lane move-forms nil nil 2 2048 0 768)))
+                (set helper-move-replay true)
+                (assert-equal '(2 4200 4201 3)
+                    (map (fn (row) (at (car row) 2))
+                        (launch-helper-plan-lane move-forms nil nil 2 2048 0 768)))
+                (assert-equal '(2200 2201 2202 2203)
+                    (map (fn (row) (at (car row) 2))
+                        (launch-helper-plan-lane move-forms nil nil 2200 2220 0 768)))
+                (set helper-move-replay false))
+            (list true "PASS: exact compiler and opt-in Move helpers leave stock labels and other lanes unchanged"))))
 
 ; Exercise the exact declarations rewritten for the compiled Studio picker,
 ; leaving the standalone source and named-profile matcher unchanged.

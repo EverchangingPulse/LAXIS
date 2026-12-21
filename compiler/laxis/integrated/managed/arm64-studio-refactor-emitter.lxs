@@ -68,3 +68,35 @@
                         (read-text-file "refactor-function-lease.lxs") "\n"
                         (read-text-file "refactor-function-authority.lxs") "\n"
                         (read-text-file "refactor-function-wire.lxs") "\n)"))))
+
+; Opt-in native replay owns read-only Move preview, not production Apply.
+(defn launch-move-preview-declarations ()
+    (if (launch-move-preview-replay?)
+        (let ((guard (launch-renderer-declarations
+                       (read (text+ "(" (read-text-file "refactor-function-reference.lxs") "\n)"))
+                       '(rf-unreserved? rf-stable-operator?) "Move lexical name guard"))
+              (move (read (text+ "(" (read-text-file "refactor-move-reference.lxs") "\n"
+                                 (read-text-file "refactor-move-scope.lxs") "\n"
+                                 (read-text-file "refactor-move-wire.lxs") "\n)"))))
+            (let ((definitions (append guard
+                        '((defn studio-move-stock-reserved ()
+                            (cons 'stock-vocabulary (studio-refactor-stock-reserved))))
+                        move)))
+                (for/list ((definition definitions))
+                    (arm64-require (< (length (at definition 2)) 9)
+                        (text+ "Move native entry takes more than eight arguments: " (at definition 1))))
+                definitions))
+        nil))
+
+(defn launch-move-preview-dispatch (definition)
+    (if (launch-move-preview-replay?)
+        (let ((wire (launch-rewrite-exact definition
+                        '(dispatch event argument edited)
+                        '(if (if (eq? event "move-entity-preview") true
+                                     (eq? event "move-entity-apply"))
+                             (studio-refactor-move-request event argument edited
+                                 (studio-move-stock-reserved) '(+ - * = < >))
+                             (dispatch event argument edited)))))
+            (arm64-require (not (= wire definition)) "Stock Move dispatch seam changed")
+            wire)
+        definition))

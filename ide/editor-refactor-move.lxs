@@ -77,10 +77,25 @@
       (if (eq? name (car (car definitions))) (car definitions)
           (rf-move-signature name (cdr definitions)))))
 
+; Stock owners already carry the full binding vocabulary in bounded text
+; chunks. Keep exact newline-delimited membership without emitting an
+; oversized quoted list or weakening the portable symbol-list policy.
+(defn rf-move-stock-name-free? (needle chunks)
+  (if (null? chunks) true
+      (if (if (string? (car chunks)) (not (text-contains? (car chunks) needle)) false)
+          (rf-move-stock-name-free? needle (cdr chunks))
+          false)))
+
+(defn rf-move-unreserved? (name reserved)
+  (if (if (cons? reserved) (eq? (car reserved) 'stock-vocabulary) false)
+      (if (null? (cdr reserved)) false
+          (rf-move-stock-name-free? (text+ "\n" name "\n") (cdr reserved)))
+      (rf-unreserved? name reserved)))
+
 (defn rf-move-defn-name? (name reserved)
   (if (if (symbol? name) (rf-identifier? (text+ name)) false)
       (if (rf-member? name '(defn if quote unit true false nil)) false
-          (rf-unreserved? (text+ name) reserved))
+          (rf-move-unreserved? (text+ name) reserved))
       false))
 
 (defn rf-move-signatures (file-forms reserved result)
