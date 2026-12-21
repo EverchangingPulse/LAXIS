@@ -36,6 +36,16 @@
     (defn answer () (deep-value (new c8 31 1)))
     (answer)))
 
+(defn class-editor-nested-alias-fixture ()
+  (class-module-local-class-alias-fixture
+    '(let ((target rank-leaf))
+       (let ((inner (let ((target rank-root))
+                      (if (eq? (class-of receiver) target) 0
+                          (if (instance? receiver target) 11 0)))))
+         (if (eq? (class-of receiver) target)
+             (+ inner 31)
+             0)))))
+
 (defn class-editor-expectation (kind)
   (cond ((eq? kind "read") (list (class-module-read-policy-fixture) "\n142\n"))
         ((eq? kind "cond-selected") (list (class-module-cond-result-fixture 19) "\n41\n"))
@@ -84,6 +94,7 @@
         ((eq? kind "chain-cleared-write") (list (class-module-three-level-policy-fixture true true) "\n46\n"))
         ((eq? kind "chain-local-alias")
             (list (class-module-local-class-alias-fixture (class-module-local-class-alias-source)) "\n31\n"))
+        ((eq? kind "chain-nested-alias") (list (class-editor-nested-alias-fixture) "\n42\n"))
         ((eq? kind "chain-alias-shadow")
             (list (class-module-local-class-alias-fixture (class-module-local-class-alias-shadow-source)) "\n71\n"))
         ((eq? kind "invalid-sequence") (list (class-editor-invalid-sequence-fixture)

@@ -756,7 +756,7 @@ if [[ ${1:-} == --stock-class-editor-run || ${1:-} == --stock-class-editor-insta
         variants=(chain-fallback reverse-chain-fallback)
     fi
     if [[ $1 == --stock-class-editor-chain ]]; then
-        variants=(chain-nearest chain-inherited chain-read chain-cleared-read chain-write chain-cleared-write chain-local-alias chain-alias-shadow chain-eight)
+        variants=(chain-nearest chain-inherited chain-read chain-cleared-read chain-write chain-cleared-write chain-local-alias chain-alias-shadow chain-nested-alias chain-eight)
     fi
     if [[ $1 == --stock-class-editor-instance ]]; then variants=(instance); fi
     if [[ $1 == --stock-class-editor-identity ]]; then variants=(class-identity); fi
