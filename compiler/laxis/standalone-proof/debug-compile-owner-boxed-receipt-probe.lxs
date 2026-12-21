@@ -25,7 +25,7 @@
 
 (defn debug_verified_box_probe_prepare ((env :i64) (arena :i64) (args :i64)
                                        (size :i64) (source :i64)) :i64
-    (let ((scope (debug_box_new_i64 env 77)) (out (static_word_buffer 512)))
+    (let ((scope (debug_compile_verified_boxed_dispatch env 0 0 9)) (out (static_word_buffer 512)))
         ; A text handle at the scope position must not consume either job.
         (let ((bad (word_buffer_set args 0 5 source)))
             (let ((refused (debug_compile_verified_boxed_dispatch env args 5 5)))
@@ -36,7 +36,7 @@
                             (let ((boxed (debug_compile_verified_boxed_dispatch env args 5 5)))
                                 (let ((receipt (debug_box_id arena boxed)))
                                     (if (if (< 0 receipt)
-                                            (= (debug_verified_data_take 77 receipt out 4096) size) 0)
+                                            (= (debug_verified_data_take (debug_box_id arena scope) receipt out 4096) size) 0)
                                         (if (debug_receipt_probe_check_bytes out size)
                                             (debug_verified_box_probe_ack env arena args boxed source) 14)
                                         13)))

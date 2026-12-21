@@ -3,7 +3,7 @@
 ; independently produced spans under the slot lock until activation returns.
 (defn debug_verified_activation_external_span
     ((slot :i64) (memory :i64) (address :i64) (size :i64)) :i64
-    (if (library_envelope_disjoint slot 88 address size)
+    (if (library_envelope_disjoint slot (debug_verified_data_slot_bytes) address size)
         (library_envelope_disjoint memory (debug_verified_data_bytes) address size) 0))
 
 (defn debug_verified_activation_current

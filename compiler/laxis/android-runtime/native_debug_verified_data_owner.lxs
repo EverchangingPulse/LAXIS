@@ -4,16 +4,32 @@
 ; owner accepted the lanes but is still working; -54 means retry retire.
 ; A -50 from prepare declines admission without taking ownership.
 ; [lock, serial, scope, map, candidate-gen, candidate-ticket,
-;  canonical-gen, canonical-ticket, size, phase, receipt].
+;  canonical-gen, canonical-ticket, size, phase, receipt, scope-serial, last-admitted-scope].
 ; Phases: 0 empty, 1 proof staged, 2 candidate verified, 3 ready,
 ; 4 discarding/retiring, 5 copied and awaiting acknowledgment.
 ; Only phase 3 permits a copy. Phase 5 retains just enough identity to ack.
-(defn debug_verified_data_slot () :i64 (static_word_buffer 11))
+(defn debug_verified_data_slot () :i64 (static_word_buffer 13))
 (defn debug_verified_data_bytes () :i64 2097472)
 (defn debug_verified_data_get ((slot :i64) (field :i64)) :i64
-    (word_buffer_get slot field 11))
+    (word_buffer_get slot field 13))
 (defn debug_verified_data_put ((slot :i64) (field :i64) (value :i64)) :i64
-    (word_buffer_set slot field 11 value))
+    (word_buffer_set slot field 13 value))
+
+(defn debug_verified_data_slot_bytes () :i64 104)
+
+; Once a new scope is minted, earlier unadmitted scopes cannot publish.
+; A scope becomes spent only when the owner accepts and stages its lanes.
+(defn debug_verified_data_scope_open () :i64
+    (let ((slot (debug_verified_data_slot)))
+        (if (= (debug_owner_claim slot) 1)
+            (let ((last (debug_verified_data_get slot 11)))
+                (let ((result (if (if (= (debug_verified_data_get slot 9) 0)
+                                        (< last 9223372036854775807) 0)
+                                   (let ((next (+ last 1)))
+                                       (if (= (debug_verified_data_put slot 11 next) 0) next -50))
+                                   -50)))
+                    (let ((released (debug_owner_unlock slot))) result)))
+            -50)))
 
 (defn debug_verified_data_close_candidate ((slot :i64)) :i64
     (let ((generation (debug_verified_data_get slot 4)))
@@ -81,7 +97,8 @@
             (let ((a (debug_verified_data_put slot 2 scope)) (b (debug_verified_data_put slot 3 memory))
                   (c (debug_verified_data_put slot 4 cg)) (d (debug_verified_data_put slot 5 ct))
                   (e (debug_verified_data_put slot 6 pg)) (f (debug_verified_data_put slot 7 pt))
-                  (g (debug_verified_data_put slot 8 size)) (h (debug_verified_data_put slot 9 1)))
+                  (g (debug_verified_data_put slot 8 size)) (h (debug_verified_data_put slot 9 1))
+                  (spent (debug_verified_data_put slot 12 scope)))
                 (let ((copied (debug_canonical_owner_copy pg pt (+ memory 1048576) size)))
                     (if (= copied size)
                         (debug_verified_data_verify_locked slot)
@@ -91,7 +108,9 @@
 (defn debug_verified_data_prepare_locked ((slot :i64) (scope :i64) (cg :i64) (ct :i64)
                                          (pg :i64) (pt :i64)) :i64
     (if (if (= (debug_verified_data_get slot 9) 0)
-            (if (< 0 scope) (< (debug_verified_data_get slot 1) 9223372036854775807) 0) 0)
+            (if (if (= scope (debug_verified_data_get slot 11))
+                    (< (debug_verified_data_get slot 12) scope) 0)
+                (< (debug_verified_data_get slot 1) 9223372036854775807) 0) 0)
         (let ((size (debug_compile_owner_poll cg ct)))
             (if (if (< 24 size) (< size 1048577) 0)
                 (if (= (debug_canonical_owner_poll pg pt) size)
@@ -130,7 +149,7 @@
                     (if (< capacity 1048577) (word_buffer_valid out (word_div (+ capacity 7) 8)) 0)
                     0)
                 (if (if (library_envelope_disjoint memory (debug_verified_data_bytes) out capacity)
-                        (library_envelope_disjoint slot 88 out capacity) 0)
+                        (library_envelope_disjoint slot (debug_verified_data_slot_bytes) out capacity) 0)
                     (let ((copied (library_owner_copy out memory size)))
                         (let ((taken (debug_verified_data_put slot 9 5))) size))
                     -52)
