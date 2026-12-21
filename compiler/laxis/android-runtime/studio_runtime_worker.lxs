@@ -221,6 +221,41 @@
                   (else nil))))
         nil))
 
+; Retain this with the Studio owner, not with a particular connection.
+; Only authenticated replies reach this serialized state. Disconnect drops
+; the pending call without recycling its ID; Close permanently retires it.
+(defn %studio-debug-native-reply-owner (last-id)
+    (if (if (%li-debug-native-i64? last-id) (not (< last-id 0)) false)
+        (let ((issued last-id) (pending nil) (open true))
+            (fn (action data)
+                (cond
+                    ((not open) nil)
+                    ((if (eq? action 'close) (null? data) false)
+                        (let ((old pending))
+                            (set open false)
+                            (set pending nil)
+                            (if (null? old) unit (funcall old 'stop nil))
+                            true))
+                    ((if (eq? action 'disconnect) (null? data) false)
+                        (let ((old pending))
+                            (set pending nil)
+                            (if (null? old) nil (funcall old 'stop nil))))
+                    ((if (eq? action 'begin)
+                         (if (null? data) (null? pending) false) false)
+                        (if (< issued 9223372036854775807)
+                            (let ((id (+ issued 1)))
+                                (let ((receipt (%studio-debug-native-reply-receipt id)))
+                                    (if (funcall receipt 'start nil)
+                                        (do (set issued id) (set pending receipt) id)
+                                        nil)))
+                            nil))
+                    ((if (eq? action 'complete) (not (null? pending)) false)
+                        (let ((result (funcall pending 'complete data)))
+                            (if (null? result) unit (set pending nil))
+                            result))
+                    (else nil))))
+        nil))
+
 ; Single bounded cache slot for the persistent Debug root. Direct calls
 ; open and close their own frames without owning the prepared artifact.
 (defn %studio-debug-native-entry-cache (retire)
