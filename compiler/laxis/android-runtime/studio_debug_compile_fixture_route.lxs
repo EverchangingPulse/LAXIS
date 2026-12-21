@@ -3,7 +3,7 @@
 ; No guest bindings, loader, executable address, or arbitrary path.
 (defn studio-debug-fixture-canonical (expected)
     (if (= (at expected 4) "(defn mark ((n :i64)) :i64\n  n)")
-        'studio-debug-fixture-canonical-v1 nil))
+        (list expected 'studio-debug-fixture-canonical-v1) nil))
 
 (defn studio-debug-fixture-copy (generation ticket size proof)
     (if (eq? proof 'studio-debug-fixture-canonical-v1)

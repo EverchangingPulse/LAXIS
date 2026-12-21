@@ -19,6 +19,8 @@
 
 ; Only a validated, privately owned data receipt may be returned by
 ; copy-data. It reports (size receipt), after it verifies the envelope.
+; read-canonical returns (exact-live-snapshot independent-proof). It must
+; supply the key that the proof belongs to, not invent one from the lookup.
 ; A mismatch, a stale snapshot, or an uncertain one-shot copy ends
 ; delivery. The caller must retire the private job on 'discard.
 (defn %studio-compile-handoff-read (expected read-live poll read-canonical copy-data)
@@ -40,9 +42,12 @@
                                          (catch condition failure nil))))
                             (cond
                                 ((not (%studio-compile-handoff-current? expected read-live)) '(discard))
-                                ((null? proof) '(awaiting-canonical))
+                                ((not (if (if (list? proof) (= (length proof) 2) false)
+                                            (if (%studio-compile-handoff-same? expected (car proof))
+                                                (not (null? (at proof 1))) false)
+                                            false)) '(awaiting-canonical))
                                 (else
-                                    (let ((copy (try (funcall copy-data generation ticket size proof)
+                                    (let ((copy (try (funcall copy-data generation ticket size (at proof 1))
                                                     (catch condition failure nil))))
                                         (if (if (list? copy) (= (length copy) 2) false)
                                             (if (if (eq? (car copy) size) (not (null? (at copy 1))) false)
