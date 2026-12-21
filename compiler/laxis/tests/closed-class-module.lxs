@@ -1228,3 +1228,22 @@
         (class-module-must-refuse (with-at forms 4
             '(defmethod rank ((a leaf) (a middle) (c middle)) 31))))
     (list true "PASS: trinary method order is stable and invalid specializers are refused"))
+
+(defn class-module-third-slot-fixture (slot-name)
+    (append
+        '((defclass root () (x y))
+          (defclass middle (root) ())
+          (defclass leaf (middle) ())
+          (defgeneric rank (a b c)))
+        (list (list 'defmethod 'rank '((a leaf) (b middle) (c leaf))
+                    (list 'raw-slot 'c (list 'quote slot-name))))
+        '((defn answer ()
+            (rank (new leaf 1 2) (new middle 3 4) (new leaf 31 22)))
+          (answer))))
+
+(defn emit-class-module-third-slot ()
+    (list true (arm64-class-module-assembly (class-module-third-slot-fixture 'y))))
+
+(defn class-module-third-slot-refusal ()
+    (class-module-must-refuse (class-module-third-slot-fixture 'missing))
+    (list true "PASS: undeclared slot on the third specializer is refused"))

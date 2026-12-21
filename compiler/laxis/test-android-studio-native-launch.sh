@@ -690,6 +690,8 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
             class_run "$emission" 22 fallthrough "$direction"
             class_run "$emission" no-method miss "$direction"
         done
+        "$bootstrap" call-task "$work/compiler.lxs" class-module-third-slot-refusal
+        class_run emit-class-module-third-slot 22
         exit 0
     fi
     if [[ $1 == --compiled-class-binary-dispatch ]]; then
