@@ -987,7 +987,7 @@ if [[ ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-mani
         printf '%s\n' '(load "projects/cli/src/transform.lxs")' '(defn main () (g))' > "$project/src/main.lxs"
         edited=$(cat -- "$project/src/main.lxs"; printf .); edited=${edited%.}
         requests=(switch-project cli '' project-menu '' "$edited")
-        for ((i=0; i<4; i++)); do
+        for ((i=0; i<12; i++)); do
             requests+=(file-command run-project-plan "$edited" panel Console "$edited")
         done
         timeout 120 "$qemu" "$cli" studio-request "$work/workspace" \
