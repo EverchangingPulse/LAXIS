@@ -1,9 +1,9 @@
 ; Exercise the default Project menu without a direct compiler/loader call.
 ; Captured sources are workspace-relative paths, not host paths.
-(defn stock-project-test-manifest (modules)
+(defn stock-project-test-manifest (modules tests)
     (list 'project '(name "cli") '(version "1.0.0") '(entry "src/main.lxs")
         '(sources ("src/main.lxs")) '(dependencies ()) (list 'modules modules)
-        '(exports ()) '(profiles ((Debug mixed) (Release mixed))) '(tests ())))
+        '(exports ()) '(profiles ((Debug mixed) (Release mixed))) (list 'tests tests)))
 
 (defn stock-project-test-module (name source)
     (list 'lxd '(kind module) (list 'name name)
@@ -14,9 +14,11 @@
 (defn emit-stock-project-module-set-file (kind)
     (list true
         (cond
-            ((eq? kind "project") (text+ (stock-project-test-manifest '("math" "transform"))))
-            ((eq? kind "missing-module-project") (text+ (stock-project-test-manifest '("math" "missing"))))
-            ((eq? kind "scalar-project") (text+ (stock-project-test-manifest nil)))
+            ((eq? kind "project") (text+ (stock-project-test-manifest '("math" "transform") nil)))
+            ((eq? kind "missing-module-project") (text+ (stock-project-test-manifest '("math" "missing") nil)))
+            ((eq? kind "test-project") (text+ (stock-project-test-manifest '("math" "transform")
+                '("tests/failing.lxs" "tests/passing.lxs"))))
+            ((eq? kind "scalar-project") (text+ (stock-project-test-manifest nil nil)))
             ((eq? kind "math-module") (text+ (stock-project-test-module "math" "src/math.lxs")))
             ((eq? kind "transform-module") (text+ (stock-project-test-module "transform" "src/transform.lxs")))
             ((eq? kind "entry") (text+ "(load \"projects/cli/src/math.lxs\")\n"
@@ -72,3 +74,13 @@
             "Missing manifest: projects/cli/modules/missing/missing.lxd\n"))
         (assert-equal true (named-project-workspace-console? (at rows 9) "42\n"))
         (list true "PASS: same Studio session rejects a missing module and uses the repaired manifest")))
+
+(defn verify-stock-project-test-order (reply)
+    (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
+        (assert-equal 4 (length rows))
+        (assert-equal true (named-project-workspace-console? (at rows 3)
+            (text+ "FAIL projects/cli/tests/failing.lxs\n"
+                   "Assertion 1 at byte 0: Expected 43, got 42\n"
+                   "PASS projects/cli/tests/passing.lxs\n"
+                   "1 native assertions passed\n")))
+        (list true "PASS: configured Project Test continues after a failed file without changing input bytes")))

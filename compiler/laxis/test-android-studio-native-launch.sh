@@ -1037,8 +1037,8 @@ if [[ ${1:-} == --stock-console-managed-load ]]; then
     check stale eval '(load "unit.lxc")' ''
     exit 0
 fi
-if [[ ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-manifest-read-status || ${1:-} == --stock-project-repeat-cli || ${1:-} == --stock-project-edit-between-runs-cli || ${1:-} == --stock-project-switch-cli || ${1:-} == --stock-project-repair-manifest-cli ]]; then
-    (( $# == 4 )) || { echo "Usage: $0 --stock-project-module-set-cli|--stock-project-manifest-read-status|--stock-project-repeat-cli|--stock-project-edit-between-runs-cli|--stock-project-switch-cli|--stock-project-repair-manifest-cli LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
+if [[ ${1:-} == --stock-project-test-order-cli || ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-manifest-read-status || ${1:-} == --stock-project-repeat-cli || ${1:-} == --stock-project-edit-between-runs-cli || ${1:-} == --stock-project-switch-cli || ${1:-} == --stock-project-repair-manifest-cli ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-project-test-order-cli|--stock-project-module-set-cli|--stock-project-manifest-read-status|--stock-project-repeat-cli|--stock-project-edit-between-runs-cli|--stock-project-switch-cli|--stock-project-repair-manifest-cli LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
@@ -1055,6 +1055,27 @@ if [[ ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-mani
     write_fixture transform-module "$project/modules/transform/transform.lxd"
     write_fixture transform "$project/src/transform.lxs"
     write_fixture entry "$project/src/main.lxs"
+    if [[ $1 == --stock-project-test-order-cli ]]; then
+        mkdir -- "$project/tests"
+        write_fixture test-project "$project/cli.lxp"
+        write_fixture base "$project/src/math.lxs"
+        printf '%s\n' '(assert-equal 43 (main))' > "$project/tests/failing.lxs"
+        printf '%s\n' '(assert-equal 42 (main))' > "$project/tests/passing.lxs"
+        # Studio may save the active buffer. The fixture checks that the
+        # input bytes remain identical, not that no save callback executes.
+        input_hashes() {
+            (cd "$project"; find . -type f -print0 | sort -z | xargs -0 sha256sum)
+        }
+        input_hashes > "$work/inputs.lxd"
+        edited=$(cat -- "$project/src/main.lxs"; printf .); edited=${edited%.}
+        timeout 120 "$qemu" "$cli" studio-request "$work/workspace" \
+            switch-project cli '' project-menu '' "$edited" \
+            file-command project-tests "$edited" panel Tests "$edited" > "$work/reply.lxd"
+        input_hashes > "$work/after.lxd"
+        cmp -- "$work/inputs.lxd" "$work/after.lxd"
+        "$bootstrap" call-task "$work/verify.lxs" verify-stock-project-test-order "$work/reply.lxd"
+        exit 0
+    fi
     if [[ $1 == --stock-project-repeat-cli ]]; then
         printf '%s\n' '(defn f () 60)' > "$project/src/math.lxs"
         printf '%s\n' '(load "projects/cli/src/math.lxs")' '(defn g () (f))' > "$project/src/transform.lxs"
