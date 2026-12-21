@@ -274,3 +274,32 @@
 (assert-equal 0 cap-compiles)
 (assert-equal 0 cap-executes)
 (print "PASS: configured linked Test runs exactly 32 assertions and refuses 33 before execution")
+
+; The native reader separately proves physical symlink refusal. At this
+; boundary a reader refusal must not poison a later selection of that path.
+(def linked-path-refused true)
+(def linked-path-reads 0)
+(defn studio-test-explorer-read (path)
+    (cond
+        ((eq? path manifest) "(project demo)")
+        ((eq? path source) "(defn main () 42)")
+        ((eq? path other-test-path)
+            (do (set linked-path-reads (+ linked-path-reads 1))
+                (if linked-path-refused -63 other-test-text)))
+        (else -61)))
+
+(assert-equal (list false
+    (text+ "FAIL " other-test-path ": Could not capture Project Run input.") 0 0)
+    (studio-project-linked-test-task manifest other-test-path
+        (fn (receipt expression) (error "Reader refusal reached compilation"))
+        (fn (listing) (error "Reader refusal reached execution"))))
+(assert-equal 1 linked-path-reads)
+(set linked-path-refused false)
+(set linked-path-reads 0)
+(let ((retry (studio-project-linked-test-capture manifest other-test-path plan (host-files))))
+    (assert-equal true (car retry))
+    (assert-equal (list (list other-test-path other-test-text)) (at retry 2)))
+(assert-equal 2 linked-path-reads)
+(defn studio-source-spans (text) (list true (list (list 0 (text-length text)))))
+(assert-only-selected-test other-test-path other-test-text)
+(print "PASS: configured linked Test refuses unreadable listed inputs and retries the same path")
