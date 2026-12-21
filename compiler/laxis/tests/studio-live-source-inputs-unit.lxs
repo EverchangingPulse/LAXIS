@@ -136,6 +136,18 @@
         (set live-manifest "(\"ide/modules/native.lxs\" \"ide/modules/a.lisp\")")
         (assert-equal false (studio-live-source-snapshot-current? capture)))
 
+    ; A stable save is not permission to activate it. A race needs a
+    ; different diagnostic, so the caller knows a fresh capture can help.
+    (live-snapshot-reset)
+    (assert-equal
+        "Live Reload requires a verified native Studio image. The running image was not changed."
+        (studio-live-source-check))
+    (live-snapshot-reset)
+    (set live-race-path "ide/modules/native.lxs")
+    (set live-race-source "(defn native () 99)")
+    (assert-equal "Saved Live Reload inputs changed during capture. Try again."
+        (studio-live-source-check))
+
     (live-verify-snapshot-limits)
 
     ; 128 KiB belongs to the manifest reader, not to an ordinary source row.
