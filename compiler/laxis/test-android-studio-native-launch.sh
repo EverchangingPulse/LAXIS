@@ -690,6 +690,11 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         class_run "$emission" 12 slot-bypass
         class_run "$emission" 22 same-object
         class_run "$emission" 11 different-object
+        class_run "$emission" 22 default-hit
+        class_run "$emission" 22 default-hit-reversed
+        class_run "$emission" 7 default-miss
+        class_run "$emission" 7 default-miss-reversed
+        class_run "$emission" quoted-nil default-nil
         exit 0
     fi
     class_run "$emission" "$expected"

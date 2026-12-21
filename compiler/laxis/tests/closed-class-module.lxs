@@ -1143,11 +1143,29 @@
             (else
                 '((defn answer () (choose (new rank-child 19 0) (new rank-child 19 0))) (answer))))))
 
+(defn class-module-binary-default-fixture (kind)
+    (let ((forward (class-module-binary-fixture "forward"))
+          (miss (if (eq? kind "default-hit") false (not (eq? kind "default-hit-reversed"))))
+          (fallback (list 'defmethod 'choose '(left right)
+                          (if (eq? kind "default-nil") nil 7))))
+        (let ((head (list (at forward 0) (at forward 1) (at forward 2)))
+              (methods (if (arm64-control-name-member? kind '("default-miss-reversed" "default-hit-reversed"))
+                           (list (at forward 4) fallback (at forward 3))
+                           (list fallback (at forward 3) (at forward 4))))
+              (entry (if miss (class-module-binary-fixture "none") forward)))
+            (append head methods
+                (if (eq? kind "duplicate-default") (list fallback) nil)
+                (list (at entry 5) (at entry 6))))))
+
 (defn emit-class-module-binary (kind)
     (list true (arm64-class-module-assembly
-        (if (arm64-control-name-member? kind '("slot-bypass" "same-object" "different-object"))
-            (class-module-binary-body-fixture kind)
-            (class-module-binary-fixture kind)))))
+        (cond
+            ((arm64-control-name-member? kind '("slot-bypass" "same-object" "different-object"))
+                (class-module-binary-body-fixture kind))
+            ((arm64-control-name-member? kind
+                '("default-hit" "default-hit-reversed" "default-miss" "default-miss-reversed" "default-nil"))
+                (class-module-binary-default-fixture kind))
+            (else (class-module-binary-fixture kind))))))
 
 (defn class-module-binary-checks ()
     (let ((forward (class-module-binary-fixture "forward")))
@@ -1167,4 +1185,11 @@
               (end (list (at forward 5) (at forward 6))))
             (class-module-must-refuse
                 (append prefix (map (fn (unused) (at forward 3)) '(1 2 3 4 5 6 7 8 9)) end))))
+    (let ((default-plan (arm64-class-module-plan (class-module-binary-default-fixture "default-miss")))
+          (nil-plan (arm64-class-module-plan (class-module-binary-default-fixture "default-nil"))))
+        (assert-equal default-plan
+            (arm64-class-module-plan (class-module-binary-default-fixture "default-miss-reversed")))
+        (assert-equal 7 (at (car default-plan) 3))
+        (assert-equal nil (at (car nil-plan) 3))
+        (class-module-must-refuse (class-module-binary-default-fixture "duplicate-default")))
     (list true "PASS: binary class plans preserve order, no-method and bounded sealed inputs"))

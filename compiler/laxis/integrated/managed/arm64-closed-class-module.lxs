@@ -735,44 +735,60 @@
                         (cons op (map (fn (arg) (arm64-class-binary-expression arg bindings next)) args)))
                     (else (error "Unsupported effect or call in closed binary method")))))))
 
-(defn arm64-class-binary-method-prefix (tail generic owners rows methods count)
+(defn arm64-class-binary-default-parameters? (parameters)
+    (if (if (list? parameters) (= (length parameters) 2) false)
+        (if (symbol? (car parameters)) (symbol? (at parameters 1)) false)
+        false))
+
+(defn arm64-class-binary-specialized-row (parameters body generic owners rows)
+    (arm64-require (if (if (list? parameters) (= (length parameters) 2) false)
+        (if (arm64-class-binary-parameter? (car parameters))
+            (arm64-class-binary-parameter? (at parameters 1)) false) false)
+        "Expected two class-specialized method arguments")
+    (arm64-require (arm64-class-module-names? (map car parameters) (cons generic owners))
+        "Closed binary method arguments must be distinct and unreserved")
+    (let ((first (arm64-class-binary-position (at (car parameters) 1) owners 0))
+          (second (arm64-class-binary-position (at (at parameters 1) 1) owners 0)))
+        (arm64-require (if (integer? first) (integer? second) false)
+            "Closed binary method requires two module class specializers")
+        (let ((bindings
+            (list (list (car (car parameters)) 'native-class-dispatch-receiver (at (at rows first) 2))
+                  (list (car (at parameters 1)) 'native-class-module-parent (at (at rows second) 2)))))
+            (list first second (arm64-class-binary-expression body bindings 0)))))
+
+(defn arm64-class-binary-method-prefix (tail generic owners rows methods fallback count)
     (if (arm64-class-module-form? (car tail) 'defmethod 4)
         (let ((form (car tail)))
             (let ((parameters (at form 2)) (body (at form 3)))
                 (arm64-require (if (eq? (at form 1) generic) (< count 8) false)
                     "Closed binary generic permits up to eight methods for its own name")
-                (arm64-require (if (list? parameters)
-                    (if (= (length parameters) 2)
-                        (if (arm64-class-binary-parameter? (car parameters))
-                            (arm64-class-binary-parameter? (at parameters 1)) false) false) false)
-                    "Expected two class-specialized method arguments")
-                (arm64-require (arm64-class-module-names? (map car parameters) (cons generic owners))
-                    "Closed binary method arguments must be distinct and unreserved")
-                (let ((first (arm64-class-binary-position (at (car parameters) 1) owners 0))
-                      (second (arm64-class-binary-position (at (at parameters 1) 1) owners 0)))
-                    (arm64-require (if (integer? first) (integer? second) false)
-                        "Closed binary method requires two module class specializers")
-                    (let ((bindings
-                        (list (list (car (car parameters)) 'native-class-dispatch-receiver
-                                    (at (at rows first) 2))
-                              (list (car (at parameters 1)) 'native-class-module-parent
-                                    (at (at rows second) 2)))))
+                (if (arm64-class-binary-default-parameters? parameters)
+                    (do
+                        (arm64-require (arm64-class-module-names? parameters (cons generic owners))
+                            "Closed binary default arguments must be distinct and unreserved")
+                        (arm64-require (null? fallback) "Closed binary generic permits one default method")
+                        (arm64-require (arm64-class-module-scalar-literal? body)
+                            "Closed binary default method requires a scalar literal")
+                        ; A one-item list distinguishes an explicit nil default from absence.
                         (arm64-class-binary-method-prefix (cdr tail) generic owners rows
-                            (arm64-class-binary-insert
-                                (list first second (arm64-class-binary-expression body bindings 0)) methods)
-                            (+ count 1))))))
+                            methods (list body) (+ count 1)))
+                    (arm64-class-binary-method-prefix (cdr tail) generic owners rows
+                        (arm64-class-binary-insert
+                            (arm64-class-binary-specialized-row parameters body generic owners rows) methods)
+                        fallback (+ count 1)))))
         (do (arm64-require (cons? methods) "Closed binary generic requires a specialized method")
-            (list methods tail))))
+            (list (list methods fallback) tail))))
 
-(defn arm64-class-binary-dispatch-entries (rows methods names)
+(defn arm64-class-binary-dispatch-entries (rows methods names fallback)
     (let ((params '(native-class-module-owner native-class-dispatch-receiver native-class-module-parent))
           (name (car names)))
         (if (null? methods)
-            (list (list 'defn name params '(error "no applicable method")))
+            (list (list 'defn name params
+                (if (null? fallback) '(error "no applicable method") (car fallback))))
             (let ((row (car methods)))
                 (let ((first (at (at rows (car row)) 3))
                       (second (at (at rows (at row 1)) 3)))
-                    (append (arm64-class-binary-dispatch-entries rows (cdr methods) (cdr names))
+                    (append (arm64-class-binary-dispatch-entries rows (cdr methods) (cdr names) fallback)
                         (list (list 'defn name params
                             (list 'if
                                 (list 'if (list 'instance? (at params 1) first)
@@ -780,13 +796,13 @@
                                 (at row 2)
                                 (cons (at names 1) params))))))))))
 
-(defn arm64-class-binary-dispatch (rows methods generic known)
+(defn arm64-class-binary-dispatch (rows methods generic known fallback)
     (let ((steps '(native-class-binary-step-1 native-class-binary-step-2 native-class-binary-step-3
                    native-class-binary-step-4 native-class-binary-step-5 native-class-binary-step-6
                    native-class-binary-step-7 native-class-binary-step-8)))
         (arm64-require (arm64-class-module-names? steps known)
             "Binary class dispatch helper conflicts with a module name")
-        (arm64-class-binary-dispatch-entries rows methods (cons generic steps))))
+        (arm64-class-binary-dispatch-entries rows methods (cons generic steps) fallback)))
 
 (defn arm64-class-binary-generic? (forms)
     (let ((form (car forms)))
@@ -816,7 +832,7 @@
                         "Expected one or two distinct unreserved generic arguments")
                     (let ((binary? (= (length parameters) 2)))
                         (let ((methods (if binary?
-                            (arm64-class-binary-method-prefix (cdr declarations) generic owners rows nil 0)
+                            (arm64-class-binary-method-prefix (cdr declarations) generic owners rows nil nil 0)
                             (arm64-class-chain-method-prefix (cdr declarations) generic owners nil))))
                             (arm64-class-module-program
                                 (list (car owners) (at (car rows) 2) owners nil
@@ -853,7 +869,7 @@
             (let ((known (append reserved (map car peers))))
                 (let ((method (if (arm64-class-chain-shape? class)
                     (if (arm64-class-binary-shape? class)
-                        (arm64-class-binary-dispatch (at class 1) method-form generic known)
+                        (arm64-class-binary-dispatch (at class 1) (car method-form) generic known (at method-form 1))
                         (arm64-class-chain-method (at class 1) method-form generic known policies))
                     (if (cons? class)
                     (arm64-class-module-paired-method (car method-form) (at method-form 1) shape generic known policies)
