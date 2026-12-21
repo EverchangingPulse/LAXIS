@@ -1,0 +1,59 @@
+; The linked test never takes or copies the verified receipt. It invokes
+; directly from the two private, independently compiled spans.
+(defn debug_retained_probe_call ((scope :i64) (receipt :i64)
+                               (args :i64) (scratch :i64) (n :i64)) :i64
+    (let ((input (word_buffer_set args 2 10 n)))
+        (if (= (debug_verified_data_activate scope receipt
+                    (debug_owner_probe_export) 4 args scratch) 0)
+            (= (word_buffer_get args 1 10) n) 0)))
+
+(defn debug_retained_probe_refusals ((scope :i64) (receipt :i64)
+                                   (args :i64) (scratch :i64)) :i64
+    (let ((name (debug_owner_probe_export)) (wrong_name (static_word_buffer 1)))
+        (word_buffer_set wrong_name 0 1 1668047202)
+        (if (= (debug_verified_data_activate (+ scope 1) receipt name 4 args scratch) -50)
+            (if (= (debug_verified_data_activate scope (+ receipt 1) name 4 args scratch) -50)
+                (if (= (debug_verified_data_activate scope receipt wrong_name 4 args scratch) -54)
+                    (if (= (debug_verified_data_activate scope receipt name 4 args scratch) -55)
+                        (= (word_buffer_get args 1 10) 123) 0) 0) 0) 0)))
+
+(defn debug_retained_probe_run ((scope :i64) (receipt :i64)) :i64
+    (let ((args (static_word_buffer 10)) (scratch (static_word_buffer 40)))
+        (let ((zero (word_buffer_set args 0 10 0)) (sentinel (word_buffer_set args 1 10 123)))
+            (if (debug_retained_probe_refusals scope receipt args scratch)
+                (let ((arity (word_buffer_set args 0 10 1)))
+                    (if (debug_retained_probe_call scope receipt args scratch -9223372036854775808)
+                        (if (debug_retained_probe_call scope receipt args scratch 9223372036854775807)
+                            (if (= (debug_verified_data_retire scope) 0)
+                                (if (= (debug_verified_data_activate scope receipt
+                                            (debug_owner_probe_export) 4 args scratch) -50)
+                                    (= (word_buffer_get args 1 10) 9223372036854775807) 0) 0)
+                            0)
+                        0))
+                0))))
+
+(defn debug_retained_probe_prepare ((arena :i64) (source :i64) (cg :i64) (ct :i64)) :i64
+    (let ((size (debug_owner_probe_pending cg ct))
+          (pg (debug_receipt_probe_open 1 1000000)))
+        (if (if (< 24 size) (< 0 pg) 0)
+            (let ((pt (debug_canonical_owner_submit pg arena source)))
+                (if (if (< 0 pt) (= (debug_canonical_probe_wait pg pt 1000000) size) 0)
+                    (let ((initial (debug_verified_data_prepare 44 cg ct pg pt)))
+                        (let ((receipt (if (= initial 0)
+                                           (debug_receipt_probe_retry 44 1000000) initial)))
+                            (if (< 0 receipt)
+                                (if (debug_retained_probe_run 44 receipt) 0 4)
+                                3)))
+                    2))
+            1)))
+
+(defn debug_owner_probe_retained_activation_main () :i64
+    (let ((arena (static_word_buffer 512)))
+        (if (= (debug_owner_probe_arena_init arena 4096 16 2048) 0)
+            (let ((source (debug_owner_probe_arena_text arena (debug_owner_probe_source) 35))
+                  (cg (debug_receipt_probe_open 0 1000000)))
+                (if (if (< 0 source) (< 0 cg) 0)
+                    (let ((ct (debug_compile_owner_submit cg arena source)))
+                        (if (< 0 ct) (debug_retained_probe_prepare arena source cg ct) 7))
+                    6))
+            5)))

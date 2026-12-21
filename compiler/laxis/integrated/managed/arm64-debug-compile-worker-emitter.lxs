@@ -252,6 +252,17 @@
     (emit-debug-compile-owner-probe-profile worker transport src false
         "laxis_reader_debug_owner_probe_receipt_main" nil))
 
+(defn emit-debug-compile-owner-retained-activation-data (worker transport src)
+    (list true (debug-compile-owner-assembly worker transport src
+        "laxis_reader_debug_proof_transport_launch" "pthread_create"
+        "laxis_reader_worker_transport_join_retry"
+        (append (debug-compile-owner-imports) (debug-compile-owner-boxed-imports)
+            '((closed_library_owner_activate 8 "laxis_reader_closed_library_owner_activate"))))))
+
+(defn emit-debug-compile-owner-retained-activation-probe (worker transport src)
+    (emit-debug-compile-owner-probe-profile worker transport src true
+        "laxis_reader_debug_owner_probe_retained_activation_main" nil))
+
 (defn emit-debug-compile-owner-boxed-receipt-probe (worker transport src)
     (emit-debug-compile-owner-probe-profile worker transport src false
         "laxis_reader_debug_owner_probe_boxed_receipt_main"

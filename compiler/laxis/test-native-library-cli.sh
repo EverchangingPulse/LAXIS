@@ -1089,6 +1089,14 @@ if [[ ${1:-} == --verify-debug-compile-owner-boxed-receipt-probe ]]; then
     echo 'PASS: private boxed Debug commands reject invalid arguments and reserve replies before native data ownership'
     exit
 fi
+if [[ ${1:-} == --verify-debug-compile-owner-retained-activation-probe ]]; then
+    (( $# == 3 )) || { echo "Usage: $1 LINKED_PROBE QEMU_AARCH64" >&2; exit 2; }
+    program=$(realpath -- "$2")
+    qemu=$(realpath -- "$3")
+    timeout 30 "$qemu" "$program"
+    echo 'PASS: exact scoped Debug receipt invokes both signed extremes from retained independent code and refuses stale scope, export, and arity'
+    exit
+fi
 if [[ ${1:-} == --verify-debug-compile-owner-receipt-probe ]]; then
     (( $# == 3 )) || { echo "Usage: $1 LINKED_PROBE QEMU_AARCH64" >&2; exit 2; }
     program=$(realpath -- "$2")
