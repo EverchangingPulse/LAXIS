@@ -837,7 +837,7 @@
                         (let ((methods
                                 (cond
                                     ((= arity 3)
-                                        (arm64-class-trinary-method-prefix (cdr declarations) generic owners rows nil 0))
+                                        (arm64-class-trinary-method-prefix (cdr declarations) generic owners rows (list nil nil) 0))
                                     ((= arity 2)
                                         (arm64-class-binary-method-prefix (cdr declarations) generic owners rows nil nil 0))
                                     (else (arm64-class-chain-method-prefix (cdr declarations) generic owners nil)))))
@@ -992,31 +992,49 @@
                           (at (at rows (at positions index)) 2)))))
             (append positions (list (arm64-class-binary-expression body bindings 0))))))
 
-(defn arm64-class-trinary-method-prefix (tail generic owners rows methods count)
-    (if (arm64-class-module-form? (car tail) 'defmethod 4)
-        (let ((form (car tail)))
-            (arm64-require (if (eq? (at form 1) generic) (< count 8) false)
-                "Closed trinary generic permits up to eight methods for its own name")
-            (arm64-class-trinary-method-prefix (cdr tail) generic owners rows
-                (arm64-class-trinary-insert
-                    (arm64-class-trinary-specialized-row (at form 2) (at form 3) generic owners rows)
-                    methods)
-                (+ count 1)))
-        (do (arm64-require (cons? methods) "Closed trinary generic requires a specialized method")
-            (list methods tail))))
+(defn arm64-class-trinary-method-prefix (tail generic owners rows parsed count)
+    (let ((methods (car parsed)) (fallback (at parsed 1)))
+        (if (arm64-class-module-form? (car tail) 'defmethod 4)
+            (let ((form (car tail)))
+                (let ((parameters (at form 2)) (body (at form 3)))
+                    (arm64-require (if (eq? (at form 1) generic) (< count 8) false)
+                        "Closed trinary generic permits up to eight methods for its own name")
+                    (if (if (if (list? parameters) (= (length parameters) 3) false)
+                            (if (symbol? (car parameters))
+                                (if (symbol? (at parameters 1)) (symbol? (at parameters 2)) false)
+                                false)
+                            false)
+                        (do
+                            (arm64-require (arm64-class-module-names? parameters (cons generic owners))
+                                "Closed trinary default arguments must be distinct and unreserved")
+                            (arm64-require (null? fallback) "Closed trinary generic permits one default method")
+                            (arm64-require (arm64-class-module-scalar-literal? body)
+                                "Closed trinary default method requires a scalar literal")
+                            ; Keep explicit nil distinct from no default.
+                            (arm64-class-trinary-method-prefix (cdr tail) generic owners rows
+                                (list methods (list body)) (+ count 1)))
+                        (arm64-class-trinary-method-prefix (cdr tail) generic owners rows
+                            (list (arm64-class-trinary-insert
+                                    (arm64-class-trinary-specialized-row parameters body generic owners rows)
+                                    methods)
+                                  fallback)
+                            (+ count 1)))))
+            (do (arm64-require (cons? methods) "Closed trinary generic requires a specialized method")
+                (list parsed tail)))))
 
-(defn arm64-class-trinary-dispatch-entries (rows methods names)
+(defn arm64-class-trinary-dispatch-entries (rows parsed names)
     (let ((params '(native-class-module-owner native-class-dispatch-receiver
                     native-class-module-parent native-class-trinary-third))
-          (name (car names)))
+          (name (car names)) (methods (car parsed)) (fallback (at parsed 1)))
         (if (null? methods)
-            (list (list 'defn name params '(error "no applicable method")))
+            (list (list 'defn name params
+                (if (null? fallback) '(error "no applicable method") (car fallback))))
             (let ((row (car methods)))
                 (let ((guards
                         (for/list ((index '(0 1 2)))
                             (list 'instance? (at params (+ index 1))
                                 (at (at rows (at row index)) 3)))))
-                    (append (arm64-class-trinary-dispatch-entries rows (cdr methods) (cdr names))
+                    (append (arm64-class-trinary-dispatch-entries rows (list (cdr methods) fallback) (cdr names))
                         (list (list 'defn name params
                             (list 'if
                                 (list 'if (car guards) (list 'if (at guards 1) (at guards 2) false) false)

@@ -692,6 +692,13 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         done
         "$bootstrap" call-task "$work/compiler.lxs" class-module-third-slot-refusal
         class_run emit-class-module-third-slot 22
+        "$bootstrap" call-task "$work/compiler.lxs" class-module-trinary-default-refusals
+        for direction in forward reverse; do
+            class_run emit-class-module-trinary-default 31 hit "$direction"
+            class_run emit-class-module-trinary-default 7 miss "$direction"
+        done
+        class_run emit-class-module-trinary-default quoted-nil nil forward
+        class_run emit-class-module-trinary-default no-method absent forward
         exit 0
     fi
     if [[ $1 == --compiled-class-binary-dispatch ]]; then
