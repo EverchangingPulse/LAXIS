@@ -134,7 +134,7 @@
         "laxis_reader_debug_proof_transport_launch" "pthread_create"
         "laxis_reader_worker_transport_join_retry" (debug-compile-owner-imports))))
 
-(defn emit-debug-compile-owner-probe (worker transport src)
+(defn emit-debug-compile-owner-probe-with-activation (worker transport src activation?)
     (list true (text+
         (debug-compile-owner-assembly worker transport src
             "laxis_reader_debug_owner_probe_launch" "laxis_reader_debug_owner_probe_create"
@@ -160,7 +160,35 @@
                   (debug_owner_probe_source 0 ".Ldebug_compile_owner_probe_bytes_address")
                   (debug_owner_probe_yield 0 "sched_yield")
                   (debug_owner_probe_arena_init 4 "laxis_arena_init")
-                  (debug_owner_probe_arena_text 3 "laxis_arena_text"))))
+                  (debug_owner_probe_arena_text 3 "laxis_arena_text"))
+                (if activation?
+                    '((closed_library_owner_activate 8 "laxis_reader_closed_library_owner_activate")
+                      (debug_owner_probe_export 0 ".Ldebug_owner_probe_export")
+                      (debug_owner_probe_announce 0 ".Ldebug_owner_probe_announce"))
+                    nil)))
+        (if activation?
+            ".text
+.p2align 2
+.Ldebug_owner_probe_export:
+    adrp x0,.Ldebug_owner_probe_export_name
+    add x0,x0,:lo12:.Ldebug_owner_probe_export_name
+    ret
+.Ldebug_owner_probe_announce:
+    mov x0,#1
+    adrp x1,.Ldebug_owner_probe_message
+    add x1,x1,:lo12:.Ldebug_owner_probe_message
+    mov x2,#(.Ldebug_owner_probe_message_end-.Ldebug_owner_probe_message)
+    b write
+.pushsection .rodata
+.balign 8
+.Ldebug_owner_probe_export_name:
+    .ascii \"calc\"
+.Ldebug_owner_probe_message:
+    .ascii \"verified-copied-activation\\n\"
+.Ldebug_owner_probe_message_end:
+.popsection
+"
+            "")
         ".text
 .global main
 .set main,laxis_reader_debug_owner_probe_main
@@ -195,3 +223,9 @@
     .ascii \"=> 42\"
 .popsection
 ")))
+
+(defn emit-debug-compile-owner-probe (worker transport src)
+    (emit-debug-compile-owner-probe-with-activation worker transport src false))
+
+(defn emit-debug-compile-owner-activation-probe (worker transport src)
+    (emit-debug-compile-owner-probe-with-activation worker transport src true))

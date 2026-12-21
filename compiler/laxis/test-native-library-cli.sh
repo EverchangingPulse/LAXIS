@@ -999,15 +999,20 @@ PY
     fi
     exit
 fi
-if [[ ${1:-} == --verify-debug-compile-owner-probe ]]; then
-    (( $# == 3 )) || { echo 'Usage: --verify-debug-compile-owner-probe LINKED_PROBE QEMU_AARCH64' >&2; exit 2; }
+if [[ ${1:-} == --verify-debug-compile-owner-probe || ${1:-} == --verify-debug-compile-owner-activation-probe ]]; then
+    (( $# == 3 )) || { echo "Usage: $1 LINKED_PROBE QEMU_AARCH64" >&2; exit 2; }
     program=$(realpath -- "$2")
     qemu=$(realpath -- "$3")
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
     mkdir "$work/unsealed" "$work/corrupt"
-    (cd "$work/unsealed"; timeout 30 "$qemu" "$program")
-    (cd "$work/corrupt"; timeout 30 "$qemu" "$program" corrupt)
+    (cd "$work/unsealed"; timeout 30 "$qemu" "$program") > "$work/unsealed.lxd"
+    (cd "$work/corrupt"; timeout 30 "$qemu" "$program" corrupt) > "$work/corrupt.lxd"
+    if [[ $1 == --verify-debug-compile-owner-activation-probe ]]; then
+        grep -Fxq 'verified-copied-activation' "$work/unsealed.lxd"
+        grep -Fxq 'verified-copied-activation' "$work/corrupt.lxd"
+        echo 'PASS: standalone ARM64 process activates the copied result after worker close and returns both signed i64 extrema'
+    fi
     echo 'PASS: corrupt pthread receipt quarantined without a join; duplicate sealed receipt was rejected'
     echo 'PASS: compile-only owner copies bytes and retires failure; stale generation and reuse refused while reaper was held; Studio Debug interpreted 42'
     echo 'PASS: sealed started and never-started admissions recover separately; missing provenance remains quarantined'

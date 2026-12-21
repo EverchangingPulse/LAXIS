@@ -1,0 +1,22 @@
+
+; Only this standalone test process calls the verified entry. The compiler
+; worker and ordinary Studio continue to handle compiled bytes as data.
+(defn debug_owner_probe_activate_copy ((copy :i64) (canonical :i64) (size :i64)
+                                       (n :i64)) :i64
+    (let ((args (static_word_buffer 10)) (check (static_word_buffer 40)))
+        (let ((arity (word_buffer_set args 0 10 1))
+              (result (word_buffer_set args 1 10 123))
+              (input (word_buffer_set args 2 10 n)))
+            (if (if (= arity 0) (if (= result 0) (= input 0) 0) 0)
+                (if (= (closed_library_owner_activate copy size canonical size
+                           (debug_owner_probe_export) 4 args check) 0)
+                    (= (word_buffer_get args 1 10) n)
+                    0)
+                0))))
+
+(defn debug_owner_probe_after_close ((copy :i64) (canonical :i64) (size :i64)) :i64
+    (if (if (debug_owner_probe_activate_copy copy canonical size -9223372036854775808)
+            (debug_owner_probe_activate_copy copy canonical size 9223372036854775807)
+            0)
+        (if (= (debug_owner_probe_announce) 27) 0 1)
+        1))

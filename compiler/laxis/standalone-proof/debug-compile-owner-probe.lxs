@@ -229,7 +229,9 @@
                                             copy canonical arena input)))
                                 (if (= sealed 0)
                                     (if (= (debug_compile_owner_close generation) 0)
-                                        (debug_owner_probe_test_failure arena input bad fd) 22)
+                                        (if (= (debug_owner_probe_after_close copy canonical length) 0)
+                                            (debug_owner_probe_test_failure arena input bad fd) 46)
+                                        22)
                                     sealed)) 18) 17)
                     16)))))
 
