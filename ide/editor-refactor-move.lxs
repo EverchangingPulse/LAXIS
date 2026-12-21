@@ -303,3 +303,63 @@
             fresh
             (rf-fail "Move inputs changed; preview the move again."))
         fresh)))
+
+(defn rf-move-index (value rows index)
+  (if (null? rows) -1
+      (if (rf-ast=? value (car rows)) index
+          (rf-move-index value (cdr rows) (+ index 1)))))
+
+(defn rf-move-child-ranges? (source rows after limit)
+  (if (null? rows) true
+      (let ((span (car rows)))
+        (if (if (rf-move-span? source (car span) (at span 1))
+                (if (not (< (car span) after)) (< (at span 1) limit) false) false)
+            (rf-move-child-ranges? source (cdr rows) (at span 1) limit)
+            false))))
+
+(defn rf-move-child-ranges (source range count direct-spans)
+  (let ((first (car range)) (after (at range 1)))
+    (if (rf-move-span? source first after)
+        (let ((scope (funcall direct-spans source first after)))
+          (if (if (< -1 (car scope)) (not (at scope 1)) false)
+              (let ((rows (at scope 2)))
+                (if (if (= (length rows) count)
+                        (rf-move-child-ranges? source rows (+ first 1) after) false)
+                    rows nil))
+              nil))
+        nil)))
+
+(defn rf-move-origin-range-in-field (source field-range paths origin direct-spans)
+  (let ((parts (rf-move-child-ranges source field-range 2 direct-spans))
+        (index (rf-move-index origin paths 0)))
+    (if (if (< -1 index) (not (null? parts)) false)
+        (let ((entries (rf-move-child-ranges source (at parts 1) (length paths) direct-spans)))
+          (if (null? entries) nil
+              (let ((span (at entries index)))
+                (if (eq? (text-utf8-slice source (car span) (at span 1)) (text+ "\"" origin "\""))
+                    span nil))))
+        nil)))
+
+; Use the stock reader's tree and direct-child spans, not a string search.
+; The input primitives have Studio's source-forms / structural-spans
+; shapes. They must describe the same immutable manifest bytes.
+(defn rf-move-sources-anchor (manifest origin source-forms direct-spans)
+  (try
+    (if (if (rf-move-text? manifest) (rf-move-src? origin) false)
+        (let ((parsed (funcall source-forms manifest)))
+          (if (if (car parsed) (= (length (at parsed 1)) 1) false)
+              (let ((root (car (at parsed 1))))
+                (let ((doc (at root 2)))
+                  (if (if (if (cons? doc) (list? doc) false) (eq? (car doc) 'project) false)
+                      (let ((field (rf-move-fields (cdr doc) 'sources nil)))
+                        (if (if (null? field) false (rf-move-paths? (at field 1) nil))
+                            (let ((fields (rf-move-child-ranges manifest root (length doc) direct-spans)))
+                              (if (null? fields) nil
+                                  (rf-move-origin-range-in-field manifest
+                                    (at fields (rf-move-index field doc 0))
+                                    (at field 1) origin direct-spans)))
+                            nil))
+                      nil)))
+              nil))
+        nil)
+    (catch condition failure nil)))
