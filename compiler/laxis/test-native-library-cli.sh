@@ -71,6 +71,13 @@ if [[ ${1:-} == --verify-stock-linked-project-test ]]; then
     grep -Fq 'FAIL projects/cli/tests/type-mismatch.lxs' "$work/reply.lxd"
     grep -Fq 'Expected true, got 1' "$work/reply.lxd"
     echo 'PASS: one configured run reports both immutable-data success and Boolean/integer mismatch'
+    printf '%s\n' '(assert-equal (quote linked-symbol) (quote linked-symbol))' > "$project/tests/linked.lxs"
+    printf '%s\n' '(assert-equal (quote linked-symbol) "linked-symbol")' > "$project/tests/type-mismatch.lxs"
+    run_test
+    grep -Fq 'PASS projects/cli/tests/linked.lxs' "$work/reply.lxd"
+    grep -Fq 'FAIL projects/cli/tests/type-mismatch.lxs' "$work/reply.lxd"
+    grep -Fq 'Expected linked-symbol, got \"linked-symbol\"' "$work/reply.lxd"
+    echo 'PASS: stock configured multi-file Test compares exact quoted symbol data'
     write_fixture scalar-project cli.lxp
     sed -i 's|(tests ())|(tests ("tests/linked.lxs"))|' "$project/cli.lxp"
     write_fixture scalar-entry src/main.lxs

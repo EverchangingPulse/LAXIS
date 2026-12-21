@@ -43,15 +43,18 @@
         ((eq? mode "data")
             '(assert-equal (list true "tag" (list false nil) 42)
                            (list (< (scale 2) 7) "tag" (list false nil) (main))))
+        ((eq? mode "symbol") '(assert-equal (quote linked-symbol) (quote linked-symbol)))
         (else '(assert-equal (+ (transform 10) (scale 8)) (main)))))
 
 (defn emit-linked-assertion (mode)
-    (arm64-require (arm64-control-name-member? mode '("pass" "fail" "data"))
+    (arm64-require (arm64-control-name-member? mode '("pass" "fail" "data" "symbol"))
         "Unsupported native linked Project assertion test mode")
     (let ((capture (linked-project-test-capture "base")))
         (for/list ((bad '((assert-equal 1 (not-in-scope 2))
                           (assert-equal 1 (host-read "must-not-read"))
-                          (assert-equal 1))))
+                          (assert-equal 1)
+                          (assert-equal (quote) (quote linked-symbol))
+                          (assert-equal (quote (1 2)) (quote linked-symbol)))))
             (assert-equal true (linked-project-assertion-refused? capture bad)))
         (for/list ((bad '("stale" "not-imported")))
             (assert-equal true (linked-project-assertion-refused?
@@ -150,12 +153,12 @@
         (if (symbol? value) (list 'quote value) value)))
 
 (defn linked-project-test-runner-assembly (fixture listing mode native?)
-    (arm64-require (arm64-control-name-member? mode '("base" "updated" "assert-pass" "assert-fail" "assert-data"))
+    (arm64-require (arm64-control-name-member? mode '("base" "updated" "assert-pass" "assert-fail" "assert-data" "assert-symbol"))
         "Unsupported native linked Project test mode")
     (let ((forms (filter (fn (form) (text-prefix? (text+ (at form 1)) "linked_project_fixture_"))
                       (read (text+ "(" (read-text-file fixture) "\n)"))))
           (reference (read-text-file listing))
-          (assertion? (arm64-control-name-member? mode '("assert-pass" "assert-fail" "assert-data"))))
+          (assertion? (arm64-control-name-member? mode '("assert-pass" "assert-fail" "assert-data" "assert-symbol"))))
         ; call-task adds a newline after the returned assembly value.
         (arm64-require (eq? (text-slice reference (- (text-length reference) 1) (text-length reference)) "\n")
             "Missing compiler output framing")
@@ -192,6 +195,7 @@
                                 (linked-project-test-literal (linked-project-assertion-datum
                                     (cond ((eq? mode "assert-fail") "fail")
                                           ((eq? mode "assert-data") "data")
+                                          ((eq? mode "assert-symbol") "symbol")
                                           (else "pass"))))) 31 nil nil)
                         "")
                     ".text\n.Llinked_project_listing:\n"
@@ -236,11 +240,13 @@
             "    adrp x1,.Llinked_project_bytes\n    add x1,x1,:lo12:.Llinked_project_bytes\n"
             "    ldr x2,=.Llinked_project_bytes_end-.Llinked_project_bytes\n"
             "    b laxis_native_startup_literal_text\n"
-            (if (eq? mode "assert-data")
+            (if (arm64-control-name-member? mode '("assert-data" "assert-symbol"))
                 (text+ (arm64-boxed-linked-entry-with-state
                            (list 'defn 'linked-project-fixture-expected-data nil
                                (linked-project-test-literal
-                                   '((true "tag" (false nil) 42) (true "tag" (false nil) 42))))
+                                   (if (eq? mode "assert-symbol")
+                                       '(linked-symbol linked-symbol)
+                                       '((true "tag" (false nil) 42) (true "tag" (false nil) 42)))))
                            32 nil nil)
                        ".text\n.Llinked_project_expected_data:\n"
                        "    mov x1,#0\n    mov x2,#0\n    b .Llinked_boxed_32\n")
@@ -249,6 +255,7 @@
                 ((eq? mode "assert-pass") -42)
                 ((eq? mode "assert-fail") -6)
                 ((eq? mode "assert-data") -2)
+                ((eq? mode "assert-symbol") -2)
                 (else 60)) "\n    ret\n"
             ".Llinked_project_debug:\n    mov x1,x0\n    adr x0,.Llinked_project_failure\n    b printf\n"
             ".Llinked_project_failure: .asciz \"Unexpected linked Project reply: %ld\\n\"\n"

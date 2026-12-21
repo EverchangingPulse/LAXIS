@@ -218,6 +218,13 @@
                     (if (< (length (cdr value)) 33)
                         (studio-project-linked-test-operands? (cdr value) targets (+ depth 1)) false)
                     false))
+            ; Quoted symbols are closed immutable assertion data. Keep the
+            ; shape exact and let the startup emitter enforce its name limit.
+            ((arm64-phase-form? value 'quote 2)
+                (if (symbol? (at value 1))
+                    (if (syntax-contextual? (at value 1)) false
+                        (arm64-startup-name? (at value 1)))
+                    false))
             (else (studio-project-module-expression? value nil targets 0)))))
 
 (defn studio-project-linked-test-operands? (values targets depth)
