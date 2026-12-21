@@ -100,7 +100,8 @@
                     (else
                         (let ((peer (arm64-class-module-peer op peers)))
                             (arm64-require (if (if (symbol? generic) (eq? op generic) false)
-                                (= (length args) (if (arm64-class-binary-shape? class) 2 1))
+                                (= (length args) (cond ((arm64-class-trinary-shape? class) 3)
+                                      ((arm64-class-binary-shape? class) 2) (else 1)))
                                 (if (null? peer) false (= (length args) (at peer 1))))
                                 (text+ "Unsupported closed class module call or arity: " op))
                             (cons op (cons 'native-class-module-owner
@@ -526,7 +527,9 @@
 (defn arm64-class-chain-shape? (class)
     (if (cons? class)
         (if (eq? (car class) 'sealed-chain)
-            (if (= (length class) 2) true (arm64-class-binary-shape? class)) false)
+            (cond ((= (length class) 2) true)
+                ((arm64-class-binary-shape? class) true)
+                (else (arm64-class-trinary-shape? class))) false)
         false))
 
 (defn arm64-class-binary-shape? (class)
@@ -827,16 +830,20 @@
                         (arm64-require (arm64-class-module-names? (at row 2) (cons generic owners))
                             "Duplicate or shadowing class slot"))
                     (arm64-require (if (list? parameters)
-                        (if (if (= (length parameters) 1) true (= (length parameters) 2))
+                        (if (if (< 0 (length parameters)) (< (length parameters) 4) false)
                             (arm64-class-module-names? parameters (cons generic owners)) false) false)
-                        "Expected one or two distinct unreserved generic arguments")
-                    (let ((binary? (= (length parameters) 2)))
-                        (let ((methods (if binary?
-                            (arm64-class-binary-method-prefix (cdr declarations) generic owners rows nil nil 0)
-                            (arm64-class-chain-method-prefix (cdr declarations) generic owners nil))))
+                        "Expected one to three distinct unreserved generic arguments")
+                    (let ((arity (length parameters)))
+                        (let ((methods
+                                (cond
+                                    ((= arity 3)
+                                        (arm64-class-trinary-method-prefix (cdr declarations) generic owners rows nil 0))
+                                    ((= arity 2)
+                                        (arm64-class-binary-method-prefix (cdr declarations) generic owners rows nil nil 0))
+                                    (else (arm64-class-chain-method-prefix (cdr declarations) generic owners nil)))))
                             (arm64-class-module-program
                                 (list (car owners) (at (car rows) 2) owners nil
-                                    (if binary? (list 'sealed-chain rows 2) (list 'sealed-chain rows)) nil
+                                    (if (= arity 1) (list 'sealed-chain rows) (list 'sealed-chain rows arity)) nil
                                     (arm64-class-chain-environment (reverse rows) false))
                                 generic (car methods) (at methods 1) false))))))))
 
@@ -868,9 +875,12 @@
                     (set peers (cons (list name (length parameters)) peers))))
             (let ((known (append reserved (map car peers))))
                 (let ((method (if (arm64-class-chain-shape? class)
-                    (if (arm64-class-binary-shape? class)
-                        (arm64-class-binary-dispatch (at class 1) (car method-form) generic known (at method-form 1))
-                        (arm64-class-chain-method (at class 1) method-form generic known policies))
+                    (cond
+                        ((arm64-class-trinary-shape? class)
+                            (arm64-class-trinary-dispatch (at class 1) method-form generic known))
+                        ((arm64-class-binary-shape? class)
+                            (arm64-class-binary-dispatch (at class 1) (car method-form) generic known (at method-form 1)))
+                        (else (arm64-class-chain-method (at class 1) method-form generic known policies)))
                     (if (cons? class)
                     (arm64-class-module-paired-method (car method-form) (at method-form 1) shape generic known policies)
                     (if (arm64-class-module-form? method-form 'defmethod 4)
@@ -897,9 +907,11 @@
         "Closed class module requires a class, generic, method and functions")
     (arm64-class-module-budget forms 2048 0)
     (if (if unit? false
-            (if (arm64-class-binary-generic? forms) true
-                (if (arm64-class-module-form? (at forms 1) 'defclass 4)
-                    (arm64-class-module-form? (at forms 2) 'defclass 4) false)))
+            (cond ((arm64-class-binary-generic? forms) true)
+                  ((arm64-class-trinary-generic? forms) true)
+                  ((arm64-class-module-form? (at forms 1) 'defclass 4)
+                      (arm64-class-module-form? (at forms 2) 'defclass 4))
+                  (else false)))
         (arm64-class-chain-checked forms)
         (let ((root (car forms)) (next (at forms 1)))
         (arm64-require (arm64-class-module-form? root 'defclass 4) "Expected one leading defclass")
@@ -941,3 +953,89 @@
         (arm64-class-module-listing-body forms)
         "\n.text\n.global laxis_studio_selection_entry\n"
         ".set laxis_studio_selection_entry,.Llinked_boxed_1\n"))
+
+; A separate bounded arity-three lane preserves unary and binary plans.
+; Positions count from the most specialized class, so smaller comes first.
+(defn arm64-class-trinary-shape? (class)
+    (if (list? class)
+        (if (= (length class) 3)
+            (if (eq? (car class) 'sealed-chain) (= (at class 2) 3) false) false)
+        false))
+
+(defn arm64-class-trinary-before? (left right)
+    (cond
+        ((not (= (car left) (car right))) (< (car left) (car right)))
+        ((not (= (at left 1) (at right 1))) (< (at left 1) (at right 1)))
+        (else (< (at left 2) (at right 2)))))
+
+(defn arm64-class-trinary-insert (row rows)
+    (cond
+        ((null? rows) (list row))
+        ((arm64-class-trinary-before? row (car rows)) (cons row rows))
+        (else (cons (car rows) (arm64-class-trinary-insert row (cdr rows))))))
+
+(defn arm64-class-trinary-specialized-row (parameters body generic owners rows)
+    (arm64-require (if (list? parameters) (= (length parameters) 3) false)
+        "Expected three class-specialized method arguments")
+    (for/list ((parameter parameters))
+        (arm64-require (arm64-class-binary-parameter? parameter)
+            "Expected three class-specialized method arguments"))
+    (arm64-require (arm64-class-module-names? (map car parameters) (cons generic owners))
+        "Closed trinary method arguments must be distinct and unreserved")
+    (let ((positions (map (fn (parameter) (arm64-class-binary-position (at parameter 1) owners 0)) parameters))
+          (receivers '(native-class-dispatch-receiver native-class-module-parent native-class-trinary-third)))
+        (for/list ((position positions))
+            (arm64-require (integer? position) "Closed trinary method requires three module class specializers"))
+        (let ((bindings
+                (for/list ((index '(0 1 2)))
+                    (list (car (at parameters index)) (at receivers index)
+                          (at (at rows (at positions index)) 2)))))
+            (append positions (list (arm64-class-binary-expression body bindings 0))))))
+
+(defn arm64-class-trinary-method-prefix (tail generic owners rows methods count)
+    (if (arm64-class-module-form? (car tail) 'defmethod 4)
+        (let ((form (car tail)))
+            (arm64-require (if (eq? (at form 1) generic) (< count 8) false)
+                "Closed trinary generic permits up to eight methods for its own name")
+            (arm64-class-trinary-method-prefix (cdr tail) generic owners rows
+                (arm64-class-trinary-insert
+                    (arm64-class-trinary-specialized-row (at form 2) (at form 3) generic owners rows)
+                    methods)
+                (+ count 1)))
+        (do (arm64-require (cons? methods) "Closed trinary generic requires a specialized method")
+            (list methods tail))))
+
+(defn arm64-class-trinary-dispatch-entries (rows methods names)
+    (let ((params '(native-class-module-owner native-class-dispatch-receiver
+                    native-class-module-parent native-class-trinary-third))
+          (name (car names)))
+        (if (null? methods)
+            (list (list 'defn name params '(error "no applicable method")))
+            (let ((row (car methods)))
+                (let ((guards
+                        (for/list ((index '(0 1 2)))
+                            (list 'instance? (at params (+ index 1))
+                                (at (at rows (at row index)) 3)))))
+                    (append (arm64-class-trinary-dispatch-entries rows (cdr methods) (cdr names))
+                        (list (list 'defn name params
+                            (list 'if
+                                (list 'if (car guards) (list 'if (at guards 1) (at guards 2) false) false)
+                                (at row 3)
+                                (cons (at names 1) params))))))))))
+
+(defn arm64-class-trinary-dispatch (rows methods generic known)
+    (let ((steps '(native-class-trinary-step-1 native-class-trinary-step-2 native-class-trinary-step-3
+                   native-class-trinary-step-4 native-class-trinary-step-5 native-class-trinary-step-6
+                   native-class-trinary-step-7 native-class-trinary-step-8)))
+        (arm64-require (arm64-class-module-names? (cons 'native-class-trinary-third steps) known)
+            "Trinary class dispatch helper conflicts with a module name")
+        (arm64-class-trinary-dispatch-entries rows methods (cons generic steps))))
+
+(defn arm64-class-trinary-generic? (forms)
+    (let ((form (car forms)))
+        (if (arm64-class-module-form? form 'defclass 4)
+            (arm64-class-trinary-generic? (cdr forms))
+            (if (arm64-class-module-form? form 'defgeneric 3)
+                (let ((parameters (at form 2)))
+                    (if (list? parameters) (= (length parameters) 3) false))
+                false))))

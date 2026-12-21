@@ -1193,3 +1193,38 @@
         (assert-equal nil (at (car nil-plan) 3))
         (class-module-must-refuse (class-module-binary-default-fixture "duplicate-default")))
     (list true "PASS: binary class plans preserve order, no-method and bounded sealed inputs"))
+
+(defn class-module-trinary-fixture (reverse-methods? case)
+    (let ((methods
+        '((defmethod rank ((a leaf) (b middle) (c middle)) 31)
+          (defmethod rank ((a middle) (b leaf) (c leaf)) 22))))
+        (append
+            '((defclass root () (x y))
+              (defclass middle (root) ())
+              (defclass leaf (middle) ())
+              (defgeneric rank (a b c)))
+            (if reverse-methods? (reverse methods) methods)
+            (list
+                (list 'defn 'answer nil
+                    (cond
+                        ((eq? case 'fallthrough) '(rank (new middle 1 2) (new leaf 1 2) (new leaf 1 2)))
+                        ((eq? case 'miss) '(rank (new root 1 2) (new root 1 2) (new root 1 2)))
+                        (else '(rank (new leaf 1 2) (new leaf 1 2) (new leaf 1 2)))))
+                '(answer)))))
+(defn emit-class-module-trinary (what direction)
+    (list true (arm64-class-module-assembly
+        (class-module-trinary-fixture (eq? direction "reverse") (read what)))))
+
+(defn class-module-trinary-checks ()
+    ; The first tuple wins even though its summed distance is larger.
+    (assert-equal '((0 2 2 31) (1 0 0 22))
+        (arm64-class-trinary-insert '(0 2 2 31) '((1 0 0 22))))
+    ; Equal tuples keep source declaration order.
+    (assert-equal '((0 2 2 31) (0 2 2 22))
+        (arm64-class-trinary-insert '(0 2 2 22) '((0 2 2 31))))
+    (let ((forms (class-module-trinary-fixture false 'ranked)))
+        (class-module-must-refuse (with-at forms 4
+            '(defmethod rank ((a leaf) (b middle) (c missing)) 31)))
+        (class-module-must-refuse (with-at forms 4
+            '(defmethod rank ((a leaf) (a middle) (c middle)) 31))))
+    (list true "PASS: trinary method order is stable and invalid specializers are refused"))

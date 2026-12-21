@@ -573,13 +573,13 @@ if [[ ${1:-} == --verify-project-dependency-buffer ]]; then
 fi
 if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inheritance ||
       ${1:-} == --compiled-class-write-policy || ${1:-} == --compiled-class-dispatch ||
-      ${1:-} == --compiled-class-binary-dispatch ||
+      ${1:-} == --compiled-class-binary-dispatch || ${1:-} == --compiled-class-trinary-dispatch ||
       ${1:-} == --compiled-class-inherited-policy || ${1:-} == --compiled-class-paired-policy ||
       ${1:-} == --compiled-class-default-slot || ${1:-} == --compiled-class-instance ||
       ${1:-} == --compiled-class-identity || ${1:-} == --compiled-class-inherited-nil ||
       ${1:-} == --compiled-class-constructor-parent-child ||
       ${1:-} == --compiled-class-reversed-identity || ${1:-} == --compiled-class-quoted-values ]]; then
-    (( $# == 5 )) || { echo "Usage: $0 --compiled-class-read-policy|--compiled-class-inheritance|--compiled-class-write-policy|--compiled-class-dispatch|--compiled-class-binary-dispatch|--compiled-class-inherited-policy|--compiled-class-paired-policy|--compiled-class-default-slot|--compiled-class-instance|--compiled-class-identity|--compiled-class-inherited-nil|--compiled-class-constructor-parent-child|--compiled-class-reversed-identity|--compiled-class-quoted-values BOOTSTRAP LLVM_BIN QEMU STUDIO_ARCHIVE_DIR" >&2; exit 2; }
+    (( $# == 5 )) || { echo "Usage: $0 --compiled-class-read-policy|--compiled-class-inheritance|--compiled-class-write-policy|--compiled-class-dispatch|--compiled-class-binary-dispatch|--compiled-class-trinary-dispatch|--compiled-class-inherited-policy|--compiled-class-paired-policy|--compiled-class-default-slot|--compiled-class-instance|--compiled-class-identity|--compiled-class-inherited-nil|--compiled-class-constructor-parent-child|--compiled-class-reversed-identity|--compiled-class-quoted-values BOOTSTRAP LLVM_BIN QEMU STUDIO_ARCHIVE_DIR" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); llvm=$(realpath -- "$3")
     qemu=$(realpath -- "$4"); build=$(realpath -- "$5")
     work=$(mktemp -d)
@@ -611,6 +611,10 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         verification=class-module-inheritance-checks
         emission=emit-class-module-inheritance
         expected=39
+    elif [[ $1 == --compiled-class-trinary-dispatch ]]; then
+        verification=class-module-trinary-checks
+        emission=emit-class-module-trinary
+        expected=31
     elif [[ $1 == --compiled-class-binary-dispatch ]]; then
         verification=class-module-binary-checks
         emission=emit-class-module-binary
@@ -680,6 +684,14 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         timeout 20 "$qemu" "$work/policy.lxc"
         printf 'PASS: %s native ARM64 returned %s\n' "$entry" "$result"
     }
+    if [[ $1 == --compiled-class-trinary-dispatch ]]; then
+        for direction in forward reverse; do
+            class_run "$emission" 31 ranked "$direction"
+            class_run "$emission" 22 fallthrough "$direction"
+            class_run "$emission" no-method miss "$direction"
+        done
+        exit 0
+    fi
     if [[ $1 == --compiled-class-binary-dispatch ]]; then
         class_run "$emission" 22 forward
         class_run "$emission" 22 reverse
