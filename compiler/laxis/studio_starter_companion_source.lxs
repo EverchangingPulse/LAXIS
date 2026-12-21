@@ -72,8 +72,8 @@
                           (starter_live_fstat 2 "fstat")
                           (starter_live_copy 3 "memcpy")
                           (starter_live_request 5 "laxis_starter_companion_request")
-                          (starter_live_allocate 1 "malloc")
-                          (starter_live_free 1 "free")))
+                          (starter_live_map 6 "mmap")
+                          (starter_live_unmap 2 "munmap")))
                     "\n.hidden laxis_reader_studio_starter_live_workspace_request\n"
                     ".hidden laxis_reader_starter_live_workspace_identity\n"
                     ".hidden laxis_reader_starter_live_workspace_use\n"))))))

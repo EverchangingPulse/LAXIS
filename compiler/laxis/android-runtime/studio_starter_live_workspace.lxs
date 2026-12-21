@@ -23,8 +23,11 @@
         (if (< fd 0) fd
             (if (if (= owner private_env) 0
                     (if (= private_env 0) 0 (word_buffer_valid permit 19)))
-                (let ((scratch (starter_live_allocate 288)))
-                    (if (= scratch 0) -53
+                ; Android malloc may return tagged pointers, which the
+                ; native word-buffer primitives deliberately reject.
+                (let ((scratch (starter_live_map 0 4096 3 34 -1 0)))
+                    (if (< 0 scratch)
                         (let ((result (starter_live_workspace_use fd private_env mode argument id permit scratch)))
-                            (let ((released (starter_live_free scratch))) result))))
+                            (let ((released (starter_live_unmap scratch 4096))) result))
+                        -53))
                 -51))))
