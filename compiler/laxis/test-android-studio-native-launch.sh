@@ -2,6 +2,33 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
+if [[ ${1:-} == --verify-android-debug-event-routing ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --verify-android-debug-event-routing JAVA ANDROID_JAR" >&2; exit 2; }
+    java=$(realpath -- "$2"); android_jar=$(realpath -- "$3")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    sources="$root/../../android/app/src/main/java"
+    # Compile the Android host without the unused legacy source-debugger.
+    # This demonstrates that none of the active Java paths need its JNI.
+    find "$sources" -type f -name '*.java' ! -name EditorSourceDebugger.java -print |
+        sort | sed 's/.*/"&"/' > "$work/sources.lxd"
+    "$java" -m jdk.compiler/com.sun.tools.javac.Main -Xlint:-options \
+        -source 17 -target 17 -cp "$android_jar" -d "$work/classes" @"$work/sources.lxd"
+    "$java" -m jdk.jdeps/com.sun.tools.javap.Main -cp "$work/classes" -p -c \
+        org.nativelisp.studio.StudioActivity 'org.nativelisp.studio.StudioActivity$CodeEditor' > "$work/bytecode.lxd"
+    if grep -Eq 'EditorSourceDebugger|openSourceDebugger|debugPoll' "$work/bytecode.lxd"; then
+        echo 'Android Studio still references the legacy debugger' >&2
+        exit 1
+    fi
+    # The one host-authored debug-start is the old menu key's translation;
+    # normal renderer button events are passed through untouched.
+    [[ $(grep -c 'String debug-start$' "$work/bytecode.lxd") == 1 ]]
+    grep -A5 'String debug-start$' "$work/bytecode.lxd" | grep -F 'Method request:(Ljava/lang/String;Ljava/lang/String;)V' > /dev/null
+    grep -A12 'String debug-source-breakpoint$' "$work/bytecode.lxd" | grep -F 'Method request:(Ljava/lang/String;Ljava/lang/String;)V' > /dev/null
+    grep -F 'Method nativeRequestLinked:' "$work/bytecode.lxd" > /dev/null
+    echo 'PASS: Android Debug starts through the linked Studio event path without the legacy debugger'
+    exit 0
+fi
 if [[ ${1:-} == --debug-compile-close-latch ]]; then
     (( $# == 6 || $# == 7 )) || {
         echo "Usage: $0 --debug-compile-close-latch BOOTSTRAP LLVM_BIN QEMU STUDIO_BUILD_DIR NINJA [SEED_ASSEMBLY]" >&2

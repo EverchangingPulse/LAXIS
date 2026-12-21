@@ -394,126 +394,9 @@ public final class StudioActivity extends Activity {
         languagePanel.show();
     }
 
-    private EditorSourceDebugger sourceDebugger;
-    private Runnable debugPoll;
-    private boolean debugCommandPending;
-
     private void toggleSourceBreakpoint(CodeEditor edit,int line){
         if(!requiresNativeStartup()||editor!=edit||!edit.isEnabled()||!activeFile.endsWith(".lxs")||line<1)return;
         request("debug-source-breakpoint",line+"\n"+activeFile);
-    }
-
-    private void openSourceDebugger(){
-        if(sourceDebugger==null)sourceDebugger=new EditorSourceDebugger(this);
-        final EditorSourceDebugger debugger=sourceDebugger;
-        final CodeEditor edit=editor instanceof CodeEditor?(CodeEditor)editor:null;
-        final String path=activeFile,source=edit==null?"":edit.getText().toString();
-        LinearLayout view=new LinearLayout(this);
-        view.setOrientation(LinearLayout.VERTICAL);view.setPadding(dp(10),0,dp(10),0);
-        TextView state=text("Checking debugger…","editor",13);
-        view.addView(state,new LinearLayout.LayoutParams(-1,-2));
-        LinearLayout row=new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        HorizontalScrollView bar=new HorizontalScrollView(this);
-        bar.addView(row,new HorizontalScrollView.LayoutParams(-2,-2));
-        view.addView(bar,new LinearLayout.LayoutParams(-1,-2));
-        ScrollView detailsScroll=new ScrollView(this);
-        TextView details=text("","editor",12);details.setTypeface(Typeface.MONOSPACE);details.setTextIsSelectable(true);
-        detailsScroll.addView(details,new ScrollView.LayoutParams(-1,-2));
-        view.addView(detailsScroll,new LinearLayout.LayoutParams(-1,dp(280)));
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Source debugger").setView(view)
-            .setNegativeButton("Close controls",null)
-            .setNeutralButton("Top-level debugger",(d,w)->request("debug-start","")).create();
-        class Controls {
-            final java.util.LinkedHashMap<String,TextView> buttons=new java.util.LinkedHashMap<>();
-            EditorSourceDebugger.State latest;
-            void button(String label,String command){
-                TextView button=text(label,"panel",13);
-                button.setGravity(Gravity.CENTER);button.setBackground(controlSurface(panel,AppearanceStyle.Element.BUTTON,false,appearance));
-                button.setPadding(dp(12),0,dp(12),0);
-                button.setOnClickListener(v->run(command));button.setContentDescription(label);
-                row.addView(button,new LinearLayout.LayoutParams(-2,dp(42)));
-                buttons.put(command,button);
-            }
-            void apply(EditorSourceDebugger.State value){
-                latest=value;
-                state.setText(value.status+(value.reason.isEmpty()?"":" · "+value.reason)
-                    +(value.line>0?"\n"+value.path+":"+value.line+":"+value.column:""));
-                StringBuilder info=new StringBuilder();
-                for(int i=0;i<value.frames.length();i++){
-                    JSONArray f=value.frames.optJSONArray(i);
-                    if(f==null)continue;
-                    info.append(i==0?"▶ ":"  ").append(f.optString(0)).append("  ").append(f.optString(1))
-                        .append(':').append(f.optInt(2)).append('\n');
-                    JSONArray locals=f.optJSONArray(4);
-                    if(locals!=null)for(int j=0;j<locals.length();j++){
-                        JSONArray local=locals.optJSONArray(j);
-                        if(local!=null)info.append("    ").append(local.optString(0)).append(" = ").append(local.optString(1)).append('\n');
-                    }
-                }
-                if(!value.output.isEmpty())info.append("\nConsole\n").append(value.output);
-                if(!value.result.isEmpty())info.append("\nResult: ").append(value.result);
-                if(info.length()==0)info.append("Tap a line number in a source file to set a breakpoint. Start runs until a breakpoint; Start paused stops at the first executable expression.");
-                String update=info.toString();
-                if(!update.contentEquals(details.getText()))details.setText(update);
-                for(Map.Entry<String,TextView> entry:buttons.entrySet()){
-                    String action=entry.getKey();
-                    boolean enabled;
-                    if(action.startsWith("start"))enabled=!value.active()&&edit!=null&&path.endsWith(".lxs");
-                    else if(action.equals("stop"))enabled=value.active();
-                    else if(action.equals("source"))enabled=value.paused()&&value.line>0;
-                    else enabled=value.paused();
-                    entry.getValue().setVisibility(action.startsWith("start")==value.active()?View.GONE:View.VISIBLE);
-                    entry.getValue().setEnabled(enabled);
-                    entry.getValue().setAlpha(enabled?1f:.42f);
-                }
-            }
-            void run(String command){
-                if(debugCommandPending)return;
-                final boolean starting=command.startsWith("start");
-                if(starting&&(edit==null||editor!=edit||!activeFile.equals(path)||!source.contentEquals(edit.getText()))){
-                    refactorNotice("The editor changed. Reopen the debugger to start.");return;
-                }
-                final EditorSourceDebugger.State atClick=latest;
-                debugCommandPending=true;
-                worker.execute(()->{
-                    try{
-                        if(command.equals("source")){
-                            EditorRefactorRun.Location location=atClick==null?null:debugger.location(atClick);
-                            runOnUiThread(()->{
-                                debugCommandPending=false;
-                                if(dialog.isShowing()&&location!=null){dialog.dismiss();navigateTestLocation(location);}
-                            });
-                            return;
-                        }
-                        EditorSourceDebugger.State result=starting?debugger.start(path,source,command.equals("start-paused")):
-                            debugger.command(command);
-                        runOnUiThread(()->{
-                            debugCommandPending=false;
-                            if(dialog.isShowing())apply(result);
-                        });
-                    }catch(Exception|LinkageError failure){runOnUiThread(()->{
-                        debugCommandPending=false;
-                        if(!dialog.isShowing())return;
-                        if(command.equals("status"))state.setText(refactorFailure(failure));
-                        else refactorNotice(refactorFailure(failure));
-                    });}
-                });
-            }
-        }
-        Controls controls=new Controls();
-        controls.button("Next line","step-line");controls.button("Into","step-into");controls.button("Out","step-out");
-        controls.button("Continue","continue");controls.button("Stop","stop");controls.button("Go to source","source");
-        controls.button("Start","start");controls.button("Start paused","start-paused");
-        if(debugPoll!=null)eventHandler.removeCallbacks(debugPoll);
-        debugPoll=new Runnable(){@Override public void run(){
-            if(!dialog.isShowing()||isDestroyed())return;
-            controls.run("status");eventHandler.postDelayed(this,450);
-        }};
-        final Runnable poll=debugPoll;
-        dialog.setOnDismissListener(d->{eventHandler.removeCallbacks(poll);if(debugPoll==poll)debugPoll=null;});
-        dialog.show();
-        poll.run();
     }
 
     private static final int DICTATE_CODE=921;
@@ -2454,7 +2337,7 @@ public final class StudioActivity extends Activity {
         switch(choice){
             case "@standalone-new":standalone().newCounter();return;
             case "@standalone-build":requestStandaloneBuild();return;
-            case "@source-debugger":openSourceDebugger();return;
+            case "@source-debugger":request("debug-start","");return;
             case "@remote-compute":StudioRemoteJobsDialog.show(this);return;
             case "@language-server":showLanguageServer();return;
             case "@history-local":showLocalHistory();return;
@@ -2659,8 +2542,7 @@ public final class StudioActivity extends Activity {
             else b.setAlpha(.5f);
             b.setEnabled(false);b.setClickable(false);b.setFocusable(false);return b;
         }
-        if(value.length()<=3)b.setTextSize(19);applyStudioActionIcon(b,value,role);b.setMaxLines(2);b.setEllipsize(TextUtils.TruncateAt.END);b.setTooltipText(value);b.setClickable(true);b.setFocusable(true);b.setContentDescription(accessibleButton(value,event,arg));b.setTooltipText(accessibleButton(value,event,arg));b.setOnClickListener(v->{if(event.equals("debug-start")&&requiresNativeStartup())openSourceDebugger();
-            else if(event.equals("build")&&hasStandaloneProject())requestStandaloneBuild();
+        if(value.length()<=3)b.setTextSize(19);applyStudioActionIcon(b,value,role);b.setMaxLines(2);b.setEllipsize(TextUtils.TruncateAt.END);b.setTooltipText(value);b.setClickable(true);b.setFocusable(true);b.setContentDescription(accessibleButton(value,event,arg));b.setTooltipText(accessibleButton(value,event,arg));b.setOnClickListener(v->{if(event.equals("build")&&hasStandaloneProject())requestStandaloneBuild();
             else if(event.equals("git-history-copy")&&role.equals("history-link")){
                 if(!arg.matches("(?:[0-9a-f]{40}|[0-9a-f]{64})"))return;
                 ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
@@ -3112,7 +2994,6 @@ public final class StudioActivity extends Activity {
         private int gutterTouchLine=1;
         private void installBreakpointGutter(){
             if(!requiresNativeStartup()||!activeFile.endsWith(".lxs"))return;
-            if(sourceDebugger==null)sourceDebugger=new EditorSourceDebugger(StudioActivity.this);
             gutter.setContentDescription("Line numbers. Tap to toggle a source breakpoint.");
             gutter.setOnTouchListener((v,event)->{
                 if(event.getActionMasked()==MotionEvent.ACTION_DOWN&&gutter.getLayout()!=null){
