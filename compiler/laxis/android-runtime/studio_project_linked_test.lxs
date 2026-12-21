@@ -33,25 +33,28 @@
         false))
 
 ; Callbacks are private capabilities captured by the launcher, never by
-; project data. Revalidate after compilation and before the owned loader.
+; project data. Revalidate at both sides of compilation: an earlier
+; assertion or an external edit can make the captured inputs stale.
 (defn studio-project-linked-test-assertion (capture assertion compile execute)
     (try
-        (let ((listing (funcall compile (at capture 1) assertion)))
-            (cond
-                ((not (string? listing)) (list false "Linked Project test could not compile."))
-                ((not (studio-project-input-current-in? (at capture 3) (host-files)))
-                    (list false "Project test inputs changed during compilation; not run."))
-                (else
-                    (let ((result (funcall execute listing)))
-                        (if (car result)
-                            (let ((values (at result 1)))
-                                (if (studio-project-linked-test-pair? values)
-                                    (if (studio-data-equal? (car values) (at values 1))
-                                        (list true "")
-                                        (list false (text+ "Expected " (studio-data-repr (car values))
-                                                           ", got " (studio-data-repr (at values 1)))))
-                                    (list false "Linked Project test requires exactly two results.")))
-                            result)))))
+        (if (studio-project-input-current-in? (at capture 3) (host-files))
+            (let ((listing (funcall compile (at capture 1) assertion)))
+                (cond
+                    ((not (string? listing)) (list false "Linked Project test could not compile."))
+                    ((not (studio-project-input-current-in? (at capture 3) (host-files)))
+                        (list false "Project test inputs changed during compilation; not run."))
+                    (else
+                        (let ((result (funcall execute listing)))
+                            (if (car result)
+                                (let ((values (at result 1)))
+                                    (if (studio-project-linked-test-pair? values)
+                                        (if (studio-data-equal? (car values) (at values 1))
+                                            (list true "")
+                                            (list false (text+ "Expected " (studio-data-repr (car values))
+                                                               ", got " (studio-data-repr (at values 1)))))
+                                        (list false "Linked Project test requires exactly two results.")))
+                                result)))))
+            (list false "Project test inputs changed before compilation; not run."))
         (catch condition failure (list false (ex-message failure)))))
 
 (defn studio-project-linked-test-next (capture source spans count compile execute)
