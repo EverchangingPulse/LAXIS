@@ -2492,8 +2492,8 @@ main:
   add x2,x22,#56
   bl laxis_reader_studio_starter_restore_private_owner
   chk 22
-  mov x0,x19
-  bl laxis_starter_fs_close
+  addr x9,live_root_fd
+  str x19,[x9]
   cmp x23,#4
   b.ne .Lstable_owner_ready
   ldr x8,[x20,#24]
@@ -2526,6 +2526,12 @@ main:
   b.ne 1f
   ldr x8,[x20,#24]
   ldrb w9,[x8]
+  cmp w9,#98
+  b.ne .Lnot_bound_argument
+  addr x1,bound_command
+  ldr x2,=bound_command_end-bound_command
+  b 1f
+.Lnot_bound_argument:
   cmp w9,#99
   b.ne 1f
   addr x1,changed_command
@@ -2584,6 +2590,9 @@ go:
   ldr x0,[x9]
   bl laxis_studio_owner_destroy
   chk 21
+  addr x9,live_root_fd
+  ldr x0,[x9]
+  bl laxis_starter_fs_close
   mov x0,x19
   cmp x23,#4
   b.ne .Llive_result
@@ -2621,7 +2630,15 @@ go:
   mov x0,#17
   b exit
 result:
+  cmp x23,#4
+  b.ne .Lresult_mode
+  ldr x9,[x20,#24]
+  ldrb w9,[x9]
+  cmp w9,#98
+  b.eq .Lresult_status
+.Lresult_mode:
   cbz w21,issue
+.Lresult_status:
   add x9,x24,x19,lsl #5
   ldr x1,[x9,#8]
   b print
@@ -2668,6 +2685,11 @@ live_sink:
   str x30,[sp,#16]
   mov x19,x2
   mov x20,x0
+  ldr x9,[x19,#48]
+  cmp w9,#108                 // live-bound
+  b.eq .Lbound_open
+  cmp w9,#98                  // bound-claim
+  b.eq .Lbound_open
   addr x1,private_journal
   ldr x2,[x19,#16]
   ldr x5,[x19,#40]
@@ -2711,6 +2733,49 @@ live_sink:
   ldr x3,[x19,#24]
   ldr x4,[x19,#32]
   bl laxis_reader_studio_starter_live_workspace_request
+  b .Lpermit_result
+.Lbound_open:
+  addr x9,live_root_fd
+  ldr x1,[x9]
+  bl laxis_reader_studio_starter_open_workspace_session
+  cmp x0,#0
+  b.le .Lpermit_result
+  str x0,[sp,#24]
+  mov x1,x20
+  ldr x2,[x19,#8]
+  ldp x3,x4,[x19,#16]
+  ldr x5,[x19,#32]
+  bl laxis_reader_studio_starter_workspace_session_request
+  cmp x0,#0
+  b.le .Lbound_close
+  ldr x9,[x19,#48]
+  cmp w9,#98
+  b.ne .Lbound_close
+  // In the same locked native session, extract the admitted ID from the
+  // prepare result and submit it once using that exact generation.
+  ldr x2,[x19,#8]
+  ldr x9,[x2]
+  add x10,x9,x0,lsl #5
+  ldp x11,x12,[x10,#8]
+  add x10,x9,x11,lsl #5
+  ldr x13,[x10,#8]
+  cbz x13,.Lbound_bad_reply
+  add x10,x9,x12,lsl #5
+  ldr x5,[x10,#8]
+  ldr x0,[sp,#24]
+  mov x1,x20
+  mov x3,#1
+  ldr x4,[x19,#24]
+  bl laxis_reader_studio_starter_workspace_session_request
+  b .Lbound_close
+.Lbound_bad_reply:
+  mov x0,#-52
+.Lbound_close:
+  mov x20,x0
+  ldr x0,[sp,#24]
+  bl laxis_reader_studio_starter_close_workspace_session
+  cmp x0,#0
+  csel x0,x20,x0,eq
 .Lpermit_result:
   ldr x30,[sp,#16]
   ldp x19,x20,[sp],#32
@@ -2721,6 +2786,8 @@ ws: .asciz "workspace"
 private_root: .asciz "no-backup"
 command: .ascii "(\"counter\" \"LAXIS Counter\" \"org.example.counter\")"
 command_end:
+bound_command: .ascii "(\"bound-counter\" \"Bound Counter\" \"org.example.boundcounter\")"
+bound_command_end:
 changed_command: .ascii "(\"counter\" \"Changed Counter\" \"org.example.counter\")"
 changed_command_end:
 .data
@@ -2732,6 +2799,7 @@ permit: .zero 48
 .bss
 .align 3
 live_owner: .zero 8
+live_root_fd: .zero 8
 private_journal: .zero 24
 session_a: .zero 32
 session_b: .zero 32
@@ -2807,6 +2875,13 @@ ASM
     [[ $before == "$(sha256sum -- "$project/app.lxd" "$project/counter.lxp" "$project/src/project-entry.lxs" "$project/tests/check-project.lxs")" ]]
     [[ ! -e workspace/projects/.laxis-starter-counter ]]
     cmp -- expected-owner.lxd "$owner_record"
+    bound_id=$("$qemu" ./probe.lxc 0 unused live-bound)
+    [[ $bound_id =~ ^[0-9a-f]{32}$ ]]
+    [[ $("$qemu" ./probe.lxc 1 "$bound_id" live-bound) == unauthorized ]]
+    [[ $("$qemu" ./probe.lxc 2 "$bound_id" live-bound) == not-started ]]
+    [[ $("$qemu" ./probe.lxc 0 unused bound-claim) == committed ]]
+    [[ -s workspace/projects/bound-counter/app.lxd && -s workspace/projects/bound-counter/src/project-entry.lxs ]]
+    echo 'PASS: the same live starter session can publish; a restarted session can only recover its predecessor'
     before_journal_count=$(find "$journal" -maxdepth 1 -type f | wc -l)
     printf '%s' 'broken-owner' > "$owner_record"
     if "$qemu" ./probe.lxc 0 > rejected.lxd; then exit 1; fi

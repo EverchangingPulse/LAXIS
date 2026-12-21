@@ -217,3 +217,75 @@
     (if (word_buffer_valid out 4)
         (starter_live_mint out 32)
         -51))
+
+; The trusted launcher owns this mapping and closes it before retiring its
+; Studio owner. Contents are never exposed to a guest event: journal pin,
+; owner pointer, workspace identity, durable owner, and fresh generation.
+(defn starter_live_session_record ((owner :i64) (workspace :i64) (root :i64) (state :i64)) :i64
+    (let ((stat (+ state 144)))
+        (if (= (starter_live_fstat workspace stat) 0)
+            (let ((a (word_buffer_set state 3 18 owner))
+                  (b (word_buffer_set state 4 18 (word_buffer_get stat 0 16)))
+                  (c (word_buffer_set state 5 18 (word_buffer_get stat 1 16))))
+                (if (= (+ (+ a b) c) 0)
+                    (let ((journal (studio_starter_open_private_journal root workspace state)))
+                        (if (= journal 0)
+                            (let ((identity (studio_starter_restore_private_owner root workspace (+ state 48))))
+                                (let ((result (if (= identity 0)
+                                                  (studio_starter_mint_session_generation (+ state 112)) identity)))
+                                    (if (= result 0) 0
+                                        (let ((closed (starter_live_close (word_buffer_get state 0 3)))) result))))
+                            journal))
+                    -53))
+            -116)))
+
+(defn studio_starter_open_workspace_session ((owner :i64) (root :i64)) :i64
+    (let ((workspace (starter_live_workspace_fd owner)))
+        (if (< workspace 0) workspace
+            (let ((state (starter_live_map 0 4096 3 34 -1 0)))
+                (if (< 0 state)
+                    (let ((status (starter_live_session_record owner workspace root state)))
+                        (if (= status 0) state
+                            (let ((released (starter_live_unmap state 4096))) status)))
+                    -53)))))
+
+; The launcher retires the handle exactly once. No borrowed request can
+; cross this boundary, and callers cannot reconstruct a retired state.
+(defn studio_starter_close_workspace_session ((state :i64)) :i64
+    (if (word_buffer_valid state 18)
+        (let ((closed (starter_live_close (word_buffer_get state 0 3))))
+            (let ((released (starter_live_unmap state 4096)))
+                (if (< released 0) released closed)))
+        -51))
+
+(defn starter_live_session_matches ((state :i64) (owner :i64) (workspace :i64) (stat :i64)) :i64
+    (if (= owner (word_buffer_get state 3 18))
+        (if (= (starter_live_fstat workspace stat) 0)
+            (if (= (word_buffer_get state 4 18) (word_buffer_get stat 0 16))
+                (= (word_buffer_get state 5 18) (word_buffer_get stat 1 16))
+                0)
+            0)
+        0))
+
+(defn starter_live_session_request ((state :i64) (owner :i64) (workspace :i64)
+        (private_env :i64) (mode :i64) (arg :i64) (id :i64) (scratch :i64)) :i64
+    (if (starter_live_session_matches state owner workspace (+ scratch 160))
+        (let ((permit (studio_starter_prepare_workspace_permit owner state mode
+                        (+ state 48) (+ state 112) scratch)))
+            (if (= permit 0)
+                (studio_starter_live_workspace_request owner private_env mode arg id scratch)
+                permit))
+        -116))
+
+(defn studio_starter_workspace_session_request ((state :i64) (owner :i64) (private_env :i64)
+        (mode :i64) (arg :i64) (id :i64)) :i64
+    (if (if (word_buffer_valid state 18) (= owner (word_buffer_get state 3 18)) 0)
+        (let ((workspace (starter_live_workspace_fd owner)))
+            (if (< workspace 0) workspace
+                (let ((scratch (starter_live_map 0 4096 3 34 -1 0)))
+                    (if (< 0 scratch)
+                        (let ((result (starter_live_session_request state owner workspace
+                                        private_env mode arg id scratch)))
+                            (let ((released (starter_live_unmap scratch 4096))) result))
+                        -53))))
+        -116))
