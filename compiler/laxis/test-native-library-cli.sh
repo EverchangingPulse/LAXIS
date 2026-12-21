@@ -1976,6 +1976,8 @@ if [[ ${1:-} == --verify-studio-linked-build-menu ]]; then
             launch-project-manifest-with-field-scan launch-project-manifest-with-key-scan \
             launch-helper-name? launch-private-helper-name? launch-class-chain-helper-names \
             launch-class-chain-helper? launch-debug-admission-helper? \
+            launch-private-debug-helpers launch-debug-fixture-helpers launch-debug-verified-worker-names \
+            launch-debug-verified-route-declarations launch-debug-verified-helpers launch-debug-verified-targets \
             launch-scoped-compiler-helper-index launch-move-preview-helper? launch-helper-plan-lane; do
         awk -v name="$name" '
             /^[(]defn / { taking = ($2 == name); if (taking) found++ }
@@ -1989,6 +1991,8 @@ if [[ ${1:-} == --verify-studio-linked-build-menu ]]; then
     (cd "$work"; "$bootstrap" call-task lower.lxs check-linked-selection \
         "$root/../../android/app/src/main/assets/studio.lxs")
     "$bootstrap" call-task "$work/lower.lxs" verify-studio-helper-label-ranges
+    cp "$root/android-runtime/studio_debug_verified_live.lxs" "$work/debug-verified-route.lxs"
+    (cd "$work"; "$bootstrap" call-task lower.lxs verify-studio-verified-debug-labels)
     "$bootstrap" call-task "$work/lower.lxs" check-streaming-freshness-lowering \
         "$root/android-runtime/studio_project_run_inputs.lxs" > "$work/streaming-freshness.lxd"
     [[ $(grep -c 'bl laxis_native_studio_workspace_source_matches' "$work/streaming-freshness.lxd") == 2 ]]

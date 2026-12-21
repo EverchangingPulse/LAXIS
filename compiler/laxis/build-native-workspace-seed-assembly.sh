@@ -529,7 +529,15 @@ if [[ ${1:-} == --with-debug-compile-only-admission-replay ||
     if [[ $1 == --with-debug-compile-fixture-data-replay ]]; then debug_compile_fixture=true; fi
     shift
 fi
-if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only | --with-project-named-native-run | --with-project-linked-build | --with-condition-selected-run] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-stock-project-module-set] [--with-window-preview-owner] [--with-native-random] [--with-retained-console-roots [--with-retained-console-collect]] [--with-move-preview-replay] [--with-debug-compile-only-admission-replay | --with-debug-compile-only-close-latch-replay | --with-debug-compile-fixture-data-replay] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
+debug_verified_activation=false
+if [[ ${1:-} == --with-debug-verified-activation-replay ]]; then
+    [[ $joint_call_task == true && $mixed_retention == true && $assets == false &&
+       $debug_compile_only == false && $move_preview_replay == false ]] ||
+        { echo "Verified Debug replay requires the retained joint/tasks profile without another Debug or Move replay" >&2; exit 2; }
+    debug_verified_activation=true
+    shift
+fi
+if (( $# != 3 )); then echo "Usage: $0 [--first-stage | --native-launch ENTRY_SOURCE | --production-launch | --production-owned-services | --production-mixed-retention | --production-mixed-retention-worker-assembly | --production-joint-run [--with-console-assets | --with-owned-console-assets | --with-project-compile-only | --with-project-named-native-run | --with-project-linked-build | --with-condition-selected-run] | --production-joint-run-and-tasks [--with-console-assets | --with-owned-console-assets] | --production-console-assets | --production-sparse-queue | --production-sparse-queue-audit | --production-sparse-queue-retire | --production-sparse-queue-silent] [--with-stock-project-module-set] [--with-window-preview-owner] [--with-native-random] [--with-retained-console-roots [--with-retained-console-collect]] [--with-move-preview-replay] [--with-debug-compile-only-admission-replay | --with-debug-compile-only-close-latch-replay | --with-debug-compile-fixture-data-replay | --with-debug-verified-activation-replay] LAXIS_BOOTSTRAP STUDIO_SOURCE OUTPUT_ASSEMBLY" >&2; exit 2; fi
 # The stock retained Console owns Window resources. Borrowed and
 # asset-enabled session families keep their existing interpreter layout.
 window_console=false
@@ -711,6 +719,11 @@ LXS
                     "$root/android-runtime/studio_debug_compile_fixture_route.lxs" > debug-fixture-route.lxs
             fi
         fi
+        if [[ $debug_verified_activation == true ]]; then
+            cat "$root/android-runtime/studio_debug_proof_coordinator.lxs" \
+                "$root/android-runtime/studio_debug_verified_owner_route.lxs" \
+                "$root/android-runtime/studio_debug_verified_live.lxs" > debug-verified-route.lxs
+        fi
         cp "$root/android-runtime/studio_runtime_worker.lxd" studio-runtime-worker.lxd
         cp "$root/android-runtime/studio_runtime_output.lxs" studio-runtime-output.lxs
         cp "$root/android-runtime/studio_runtime_test.lxs" studio-runtime-test.lxs
@@ -857,6 +870,12 @@ fi
         printf '%s\n' '(defn launch-debug-compile-fixture? () true)'
     else
         printf '%s\n' '(defn launch-debug-compile-fixture? () false)'
+    fi
+    if [[ $debug_verified_activation == true ]]; then
+        cat -- "$managed/arm64-debug-compile-boxed-bridge-emitter.lxs"; printf '\n'
+        printf '%s\n' '(defn launch-debug-verified-activation? () true)'
+    else
+        printf '%s\n' '(defn launch-debug-verified-activation? () false)'
     fi
     if [[ $debug_compile_only == true ]]; then
         cat -- "$managed/arm64-debug-compile-boxed-bridge-emitter.lxs"; printf '
@@ -1610,6 +1629,48 @@ fi
           studio-debug-fixture-backend)
         nil))
 
+(defn launch-debug-verified-worker-names ()
+    '(%studio-debug-native-entry-cache %studio-debug-compile-same-key?
+      %studio-debug-compile-reply-data %studio-debug-compile-ready-entry
+      %studio-debug-compile-reply-state %studio-debug-compile-outcome
+      %studio-debug-compile-finish %studio-debug-compile-lane
+      %studio-debug-compile-backend %studio-debug-runtime-with-native-backend))
+
+(defn launch-debug-verified-route-declarations ()
+    (read (text+ "(" (read-text-file "debug-verified-route.lxs") "\n)")))
+
+(defn launch-debug-verified-helpers ()
+    (if (launch-debug-verified-activation?)
+        (append (launch-debug-verified-worker-names)
+            '(%li-debug-native-i64?)
+            (map (fn (form) (at form 1)) (launch-debug-verified-route-declarations)))
+        nil))
+
+(defn launch-debug-verified-targets ()
+    '((studio-debug-verified-native-candidate-open 0 2176)
+      (studio-debug-verified-native-candidate-submit 2 2177)
+      (studio-debug-verified-native-candidate-poll 2 2178)
+      (studio-debug-verified-native-candidate-stop 2 2179)
+      (studio-debug-verified-native-candidate-close 1 2180)
+      (studio-debug-verified-native-canonical-open 0 2181)
+      (studio-debug-verified-native-canonical-submit 2 2182)
+      (studio-debug-verified-native-canonical-poll 2 2183)
+      (studio-debug-verified-native-canonical-stop 2 2184)
+      (studio-debug-verified-native-canonical-close 1 2185)
+      (studio-debug-verified-native-scope 0 2186)
+      (studio-debug-verified-native-prepare 5 2187)
+      (studio-debug-verified-native-retry 1 2188)
+      (studio-debug-verified-native-retire 1 2189)
+      (studio-debug-verified-native-invoke-0 3 2190)
+      (studio-debug-verified-native-invoke-1 4 2191)
+      (studio-debug-verified-native-invoke-2 5 2192)
+      (studio-debug-verified-native-invoke-3 6 2193)
+      (studio-debug-verified-native-invoke-4 7 2194)
+      (studio-debug-verified-native-invoke-5 8 2195)
+      (studio-debug-verified-native-invoke-6 9 2196)
+      (studio-debug-verified-native-invoke-7 10 2197)
+      (studio-debug-verified-native-invoke-8 11 2198)))
+
 (defn launch-private-debug-helpers ()
     '(%studio-debug-run-with-native-cache %studio-debug-compile-same-key? %studio-debug-run-with-compile-lane
       %studio-debug-run-with-compile-only %studio-debug-reset-frame-with
@@ -1627,7 +1688,8 @@ fi
             (if (= (arm64-startup-binding-op "%studio-workspace-capability" bindings) 12)
                 (if (arm64-startup-symbol-in? name private)
                     (if (if (eq? name '%li-compiler-syntax=?) true
-                            (arm64-startup-symbol-in? name (append (launch-private-debug-helpers) (launch-debug-fixture-helpers)))) true
+                            (arm64-startup-symbol-in? name (append (launch-private-debug-helpers) (launch-debug-fixture-helpers)
+                                (launch-debug-verified-helpers)))) true
                         (arm64-boxed-interpreter-root? name (list (list (text+ name) 11)))) false)
                 false))
         false))
@@ -1656,12 +1718,16 @@ fi
 
 ; Keep the compile-only debug replay out of the regular launcher range.
 (defn launch-debug-admission-helper? (form start limit)
-    (if (if (launch-debug-compile-only?) (if (= start 2) (= limit 2048) false) false)
+    (if (if (= start 2) (= limit 2048) false)
         (if (if (cons? form) (cons? (cdr form)) false)
-            (arm64-startup-symbol-in? (at form 1)
-                (append '(%studio-debug-compile-only-backend %studio-debug-runtime-with-native-backend
-                  studio-debug-compile-owner-retry-close studio-debug-compile-owner-open-new
-                  studio-debug-compile-owner-runtime studio-debug-compile-owner-reset) (launch-debug-fixture-helpers)))
+            (if (launch-debug-verified-activation?)
+                (arm64-startup-symbol-in? (at form 1) (launch-debug-verified-helpers))
+                (if (launch-debug-compile-only?)
+                    (arm64-startup-symbol-in? (at form 1)
+                        (append '(%studio-debug-compile-only-backend %studio-debug-runtime-with-native-backend
+                            studio-debug-compile-owner-retry-close studio-debug-compile-owner-open-new
+                            studio-debug-compile-owner-runtime studio-debug-compile-owner-reset)
+                            (launch-debug-fixture-helpers))) false))
             false)
         false))
 
@@ -1717,7 +1783,7 @@ fi
                             (< (launch-scoped-compiler-helper-index form start limit) 0))))) definitions))
             (+ (- limit start) 1)) false)
         "Native launch unit overlaps the reserved startup label range")
-    (let ((plan nil) (seen nil) (index start) (chain-index 4096) (debug-index 4128)
+    (let ((plan nil) (seen nil) (index start) (chain-index 4096) (debug-index (if (launch-debug-verified-activation?) 4400 4128))
           (move-index 4200) (next-callable first-slot))
         (for/list ((form definitions))
             (arm64-require (if (list? form)
@@ -1741,7 +1807,7 @@ fi
                           (move? (launch-move-preview-helper? form start limit))
                           (scoped (launch-scoped-compiler-helper-index form start limit)))
                         (arm64-require (cond (chain? (< chain-index 4128))
-                                            (debug? (< debug-index 4160))
+                                            (debug? (< debug-index (if (launch-debug-verified-activation?) 4480 4160)))
                                             (move? (< move-index 4288))
                                             ((< 0 scoped) true)
                                             (else (< index limit)))
@@ -1826,6 +1892,11 @@ fi
                                                         '((studio-compiler-bigint-octets 1 2164)))
                                                     ((eq? name 'arm64-boxed-float)
                                                         '((studio-compiler-float-bits 1 2165)))
+                                                    ((if (launch-debug-verified-activation?)
+                                                         (arm64-startup-symbol-in? name
+                                                            '(studio-debug-verified-candidate studio-debug-verified-canonical
+                                                              studio-debug-verified-owner studio-debug-verified-invoke)) false)
+                                                        (launch-debug-verified-targets))
                                                     ((if (launch-debug-compile-only?)
                                                          (arm64-startup-symbol-in? name
                                                              '(studio-debug-compile-owner-retry-close
@@ -4730,11 +4801,16 @@ fi
             (arm64-require (not (= source-stage start)) "Stock Debug source parsing changed")
             (arm64-require (not (= step-stage step)) "Stock Debug evaluation bridge changed")
             (let ((start-stage (launch-rewrite-exact source-stage '(host-debug-reset)
-                      (if (launch-debug-compile-only?)
-                          '(do (studio-debug-restore-stored buffer (at (at parsed 2) 1))
-                               (studio-debug-compile-owner-reset (at parsed 2)))
-                          '(do (studio-debug-restore-stored buffer (at (at parsed 2) 1))
-                               (studio-debug-reset-frame (at parsed 2)))))))
+                      (cond
+                          ((launch-debug-verified-activation?)
+                            '(do (studio-debug-restore-stored buffer (at (at parsed 2) 1))
+                                 (studio-debug-verified-reset (at parsed 2))))
+                          ((launch-debug-compile-only?)
+                            '(do (studio-debug-restore-stored buffer (at (at parsed 2) 1))
+                                 (studio-debug-compile-owner-reset (at parsed 2))))
+                          (else
+                            '(do (studio-debug-restore-stored buffer (at (at parsed 2) 1))
+                                 (studio-debug-reset-frame (at parsed 2))))))))
                 (arm64-require (not (= start-stage source-stage)) "Stock Debug session reset changed")
                 (let ((checked (launch-rewrite-exact start-stage
                                 '(do (set debug-active false) (set debug-log (at parsed 1)))
@@ -4749,6 +4825,15 @@ fi
                                 "private compile-only Debug owner")
                               (launch-debug-fixture-owner-route
                                   (read (text+ "(" (read-text-file "debug-compile-only-owner-route.lxs") "\n)"))))
+                            nil)
+                        (if (launch-debug-verified-activation?)
+                            (append (launch-renderer-declarations
+                                    (read (text+ "(" (read-text-file "macro-interpreter.lxs") "\n)"))
+                                    '(%li-debug-native-i64?) "verified Debug signed i64")
+                                (launch-renderer-declarations
+                                    (read (text+ "(" (read-text-file "studio-runtime-worker.lxs") "\n)"))
+                                    (launch-debug-verified-worker-names) "verified Debug compile lane")
+                                (launch-debug-verified-route-declarations))
                             nil)
                         (list checked '(defn debug-step () (studio-debug-top-step)))
                         (let ((navigation (launch-renderer-declarations studio '(debug-continue debug-break debug-watch)
@@ -5535,6 +5620,8 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                             '((def studio-debug-compile-deferred-generation nil)) nil)
                         (if (launch-debug-compile-fixture?)
                             '((def studio-debug-compile-fixture-receipt nil)) nil)
+                        (if (launch-debug-verified-activation?)
+                            '((def studio-debug-verified-deferred nil)) nil)
                         (if (launch-project-linked-build?)
                             '((def studio-linked-build-options nil) (def studio-linked-build-cache-root nil)
                               (def studio-linked-build-cache nil)) nil)
@@ -5598,6 +5685,7 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                                   (git-watch-command git-file-fingerprint-command) (g-wiki %g-wiki-open-resolved))))
                         (if production?
                             (append '(%studio-debug-reset-frame-with)
+                                (launch-debug-verified-helpers)
                                 (if (launch-debug-compile-only?)
                                     (append '(%studio-debug-runtime-with-native-backend %studio-debug-compile-only-backend)
                                             (launch-debug-fixture-helpers))
@@ -5628,6 +5716,15 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                       (if (launch-debug-compile-close-latch?)
                           (arm64-debug-compile-boxed-close-latch-targets 2167 2168 2170)
                           (arm64-debug-compile-boxed-targets 2167 2168 2169 2170))) "")
+              (if (launch-debug-verified-activation?)
+                  (do
+                      (arm64-require (null? (filter (fn (row)
+                          (if (< 2175 (at row 2)) (< (at row 2) 2199) false)) targets))
+                          "Verified Debug bridge label overlaps a Studio helper")
+                      (text+ (arm64-debug-compile-boxed-targets 2176 2177 2179 2180)
+                             (arm64-debug-compile-boxed-poll-target 2178)
+                             (arm64-debug-verified-boxed-targets
+                                 '((2181 0) (2182 1) (2183 2) (2184 3) (2185 4) (2186 9) (2187 5) (2188 6) (2189 7) (2190 -1) (2191 -1) (2192 -1) (2193 -1) (2194 -1) (2195 -1) (2196 -1) (2197 -1) (2198 -1))))) "")
               (if (launch-debug-compile-fixture?)
                   (do
                       (arm64-require (null? (filter (fn (row)

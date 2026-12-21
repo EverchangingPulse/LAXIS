@@ -1,0 +1,74 @@
+; Selected by the retained joint/tasks seed only. These names are
+; assembly-bound placeholders in this unit, not guest capabilities.
+(defn studio-debug-verified-candidate (command data)
+    (cond
+        ((eq? command 'open) (studio-debug-verified-native-candidate-open))
+        ((eq? command 'submit) (studio-debug-verified-native-candidate-submit (car data) (at data 1)))
+        ((eq? command 'poll) (studio-debug-verified-native-candidate-poll (car data) (at data 1)))
+        ((eq? command 'stop) (studio-debug-verified-native-candidate-stop (car data) (at data 1)))
+        ((eq? command 'close) (studio-debug-verified-native-candidate-close data))
+        (else -53)))
+
+(defn studio-debug-verified-canonical (command data)
+    (cond
+        ((eq? command 'open) (studio-debug-verified-native-canonical-open))
+        ((eq? command 'submit) (studio-debug-verified-native-canonical-submit (car data) (at data 1)))
+        ((eq? command 'poll) (studio-debug-verified-native-canonical-poll (car data) (at data 1)))
+        ((eq? command 'stop) (studio-debug-verified-native-canonical-stop (car data) (at data 1)))
+        ((eq? command 'close) (studio-debug-verified-native-canonical-close data))
+        (else -53)))
+
+(defn studio-debug-verified-invoke (entry arguments)
+    (let ((scope (car entry)) (receipt (at entry 1)) (export (at entry 2))
+          (count (length arguments)))
+        (cond
+            ((= count 0) (studio-debug-verified-native-invoke-0 scope receipt export))
+            ((= count 1) (studio-debug-verified-native-invoke-1 scope receipt export (at arguments 0)))
+            ((= count 2) (studio-debug-verified-native-invoke-2 scope receipt export (at arguments 0) (at arguments 1)))
+            ((= count 3) (studio-debug-verified-native-invoke-3 scope receipt export (at arguments 0) (at arguments 1) (at arguments 2)))
+            ((= count 4) (studio-debug-verified-native-invoke-4 scope receipt export (at arguments 0) (at arguments 1) (at arguments 2) (at arguments 3)))
+            ((= count 5) (studio-debug-verified-native-invoke-5 scope receipt export (at arguments 0) (at arguments 1) (at arguments 2) (at arguments 3) (at arguments 4)))
+            ((= count 6) (studio-debug-verified-native-invoke-6 scope receipt export (at arguments 0) (at arguments 1) (at arguments 2) (at arguments 3) (at arguments 4) (at arguments 5)))
+            ((= count 7) (studio-debug-verified-native-invoke-7 scope receipt export (at arguments 0) (at arguments 1) (at arguments 2) (at arguments 3) (at arguments 4) (at arguments 5) (at arguments 6)))
+            ((= count 8) (studio-debug-verified-native-invoke-8 scope receipt export (at arguments 0) (at arguments 1) (at arguments 2) (at arguments 3) (at arguments 4) (at arguments 5) (at arguments 6) (at arguments 7)))
+            (else (error "Verified Debug arguments exceed the native bound")))))
+
+(defn studio-debug-verified-owner (command data)
+    (cond
+        ((eq? command 'scope) (studio-debug-verified-native-scope))
+        ((eq? command 'prepare)
+            (let ((candidate (at data 1)) (proof (at data 2)))
+                (studio-debug-verified-native-prepare (car data)
+                    (car candidate) (at candidate 1) (car proof) (at proof 1))))
+        ((eq? command 'retry) (studio-debug-verified-native-retry data))
+        ((eq? command 'retire) (studio-debug-verified-native-retire data))
+        ((eq? command 'invoke) (studio-debug-verified-invoke (car data) (at data 1)))
+        (else -53)))
+
+(defn studio-debug-verified-reap ()
+    (let ((old studio-debug-verified-deferred))
+        (if (null? old) true
+            (if (funcall old 'drain nil)
+                (do (set studio-debug-verified-deferred nil) true) false))))
+
+(defn studio-debug-verified-current? (origin)
+    (if (eq? origin studio-debug-origin)
+        (studio-debug-source-current? origin) false))
+
+(defn studio-debug-verified-reset (snapshot)
+    (studio-debug-verified-reap)
+    (%studio-debug-reset-frame-with snapshot
+        (fn (bundle hot?)
+            (let ((owner (funcall %studio-console-open bundle hot?)))
+                (%studio-debug-runtime-with-native-backend owner
+                    (%studio-debug-verified-backend
+                        (fn (expected)
+                            (if (studio-debug-verified-current? expected)
+                                (at (studio-debug-direct-step-inputs) 2) false))
+                        (fn (source)
+                            (if (studio-debug-source-current? studio-debug-origin)
+                                (studio-debug-verified-reap) false))
+                        (fn (action data) (studio-debug-verified-candidate action data))
+                        (fn (action data) (studio-debug-verified-canonical action data))
+                        (fn (action data) (studio-debug-verified-owner action data))
+                        (fn (deferred) (set studio-debug-verified-deferred deferred))))))))
