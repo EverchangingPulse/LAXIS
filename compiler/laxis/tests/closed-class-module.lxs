@@ -1149,7 +1149,7 @@
           (fallback (list 'defmethod 'choose '(left right)
                           (if (eq? kind "default-nil") nil 7))))
         (let ((head (list (at forward 0) (at forward 1) (at forward 2)))
-              (methods (if (arm64-control-name-member? kind '("default-miss-reversed" "default-hit-reversed"))
+              (methods (if (if (eq? kind "default-miss-reversed") true (eq? kind "default-hit-reversed"))
                            (list (at forward 4) fallback (at forward 3))
                            (list fallback (at forward 3) (at forward 4))))
               (entry (if miss (class-module-binary-fixture "none") forward)))

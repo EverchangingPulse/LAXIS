@@ -56,6 +56,28 @@
     '((register-slot-policy rank-leaf nil nil))
     (class-module-three-level-entry)))
 
+(defn class-editor-binary-expectation (kind)
+    (cond
+        ((eq? kind "binary-forward") (list (class-module-binary-fixture "forward") 22))
+        ((eq? kind "binary-default-hit") (list (class-module-binary-default-fixture "default-hit") 22))
+        ((eq? kind "binary-default-miss") (list (class-module-binary-default-fixture "default-miss") 7))
+        ((eq? kind "binary-default-miss-reversed") (list (class-module-binary-default-fixture "default-miss-reversed") 7))
+        ((eq? kind "binary-reverse") (list (class-module-binary-fixture "reverse") 22))
+        ((eq? kind "binary-fallthrough") (list (class-module-binary-fixture "fallthrough") 11))
+        ((eq? kind "binary-fallthrough-reverse")
+            (list (with-at (class-module-binary-fixture "reverse") 5
+                          '(defn answer () (choose (new rank-parent) (new rank-child)))) 11))
+        ((eq? kind "binary-slot-bypass") (list (class-module-binary-body-fixture "slot-bypass") 12))
+        ((eq? kind "binary-same-object") (list (class-module-binary-body-fixture "same-object") 22))
+        ((eq? kind "binary-different-object") (list (class-module-binary-body-fixture "different-object") 11))
+        (else (error "Unknown stock binary dispatch case"))))
+
+(defn class-editor-binary-oracle-source (kind)
+    (let ((expected (class-editor-binary-expectation kind)))
+        (let ((forms (reverse (car expected))))
+            (let ((checked (append (reverse (cdr forms)) (list (list 'assert-equal (at expected 1) (car forms))))))
+                (list true (apply text+ (map (fn (form) (text+ form "\n")) checked)))))))
+
 (defn class-editor-expectation (kind)
   (cond ((eq? kind "read") (list (class-module-read-policy-fixture) "\n142\n"))
         ((eq? kind "cond-selected") (list (class-module-cond-result-fixture 19) "\n41\n"))
@@ -92,6 +114,9 @@
             (list (class-module-constructor-parent-child-fixture) "\n41\n"))
         ((eq? kind "inherited-nil") (list (class-module-inherited-nil-fixture) "\n77\n"))
         ((eq? kind "chain-eight") (list (class-editor-eight-level-fixture) "\n31\n"))
+        ((text-prefix? kind "binary-")
+            (let ((expected (class-editor-binary-expectation kind)))
+                (list (car expected) (text+ "\n" (at expected 1) "\n"))))
         ((eq? kind "chain-nearest") (list (class-module-three-level-fixture true) "\n31\n"))
         ((eq? kind "chain-inherited") (list (class-module-three-level-fixture false) "\n21\n"))
         ((eq? kind "chain-root-read") (list (class-module-three-level-root-policy-fixture true) "\n101\n"))

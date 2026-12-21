@@ -773,8 +773,9 @@ if [[ ${1:-} == --stock-class-editor-run || ${1:-} == --stock-class-editor-insta
       ${1:-} == --stock-class-editor-quoted-scalars || ${1:-} == --stock-class-editor-fallback ||
       ${1:-} == --stock-class-editor-chain ||
       ${1:-} == --stock-class-editor-chain-fallback ||
-      ${1:-} == --stock-class-editor-root-policy ]]; then
-    (( $# == 4 )) || { echo "Usage: $0 --stock-class-editor-run|--stock-class-editor-instance|--stock-class-editor-identity|--stock-class-editor-inherited-nil|--stock-class-editor-constructor-parent-child|--stock-class-editor-reversed-identity|--stock-class-editor-cond|--stock-class-editor-value-equality|--stock-class-editor-quoted-symbol|--stock-class-editor-quoted-scalars|--stock-class-editor-fallback|--stock-class-editor-chain|--stock-class-editor-chain-fallback|--stock-class-editor-root-policy LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
+      ${1:-} == --stock-class-editor-root-policy ||
+      ${1:-} == --stock-class-editor-binary-dispatch ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-class-editor-run|--stock-class-editor-instance|--stock-class-editor-identity|--stock-class-editor-inherited-nil|--stock-class-editor-constructor-parent-child|--stock-class-editor-reversed-identity|--stock-class-editor-cond|--stock-class-editor-value-equality|--stock-class-editor-quoted-symbol|--stock-class-editor-quoted-scalars|--stock-class-editor-fallback|--stock-class-editor-chain|--stock-class-editor-chain-fallback|--stock-class-editor-root-policy|--stock-class-editor-binary-dispatch LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
@@ -786,6 +787,11 @@ if [[ ${1:-} == --stock-class-editor-run || ${1:-} == --stock-class-editor-insta
     variants=(read lexical-let lexical-set inclusive-comparison conditional-policy conditional-write-policy
         inherit write raw-write dispatch fallback reverse-fallback inherit-read inherit-write clear-policy default-slot sequence
         instance class-identity reversed-class-identity inherited-nil constructor-parent-child invalid-sequence dynamic duplicate)
+    if [[ $1 == --stock-class-editor-binary-dispatch ]]; then
+        variants=(binary-forward binary-reverse binary-fallthrough binary-fallthrough-reverse
+            binary-slot-bypass binary-same-object binary-different-object
+            binary-default-hit binary-default-miss binary-default-miss-reversed)
+    fi
     if [[ $1 == --stock-class-editor-root-policy ]]; then
         variants=(chain-root-read chain-no-read-policy chain-root-cleared-read chain-no-root-cleared-read chain-root-write chain-no-write-policy)
     fi
@@ -808,6 +814,11 @@ if [[ ${1:-} == --stock-class-editor-run || ${1:-} == --stock-class-editor-insta
     for variant in "${variants[@]}"; do
         source=$("$bootstrap" call-task "$work/verify.lxs" class-editor-source "$variant")
         mkdir -- "$work/$variant"
+        if [[ $1 == --stock-class-editor-binary-dispatch ]]; then
+            "$bootstrap" call-task "$work/verify.lxs" class-editor-binary-oracle-source "$variant" \
+                > "$work/$variant/oracle.lxs"
+            "$bootstrap" run "$work/$variant/oracle.lxs"
+        fi
         requests=(run-mode '' "$source")
         if [[ $variant == sequence ]]; then
             # Reuse the same transcript allocation on the second Run.
