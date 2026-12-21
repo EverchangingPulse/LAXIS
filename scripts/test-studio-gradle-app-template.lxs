@@ -30,8 +30,6 @@
                  (studio-payload-has? inventory "apk-template/counter-tests.lxs\n")
                  (not (studio-payload-has? inventory "compiled/editor-test-explorer-native.lxc\n"))
                  (eq? inventory (text+
-                   "compiled/editor-refactor-method-native.lxc\n"
-                   "compiled/editor-refactor-class-native.lxc\n"
                    "compiled/editor-refactor-move-native.lxc\n"
                    "compiled/editor-symbol-native.lxc\n"
                    "native-startup/studio.lxc\n"

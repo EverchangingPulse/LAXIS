@@ -113,10 +113,10 @@
       (list false (text+ "Invalid Android ARM64 " role " ELF role or dependency")))))
 
 (defn studio-gradle-compiled-inputs ()
-  ; Remaining refactor previews still read these assets through Android.
-  ; Extract Function and Test Explorer are verified in the linked core.
-  '("editor-refactor-method-native.lxc"
-    "editor-refactor-class-native.lxc" "editor-refactor-move-native.lxc" "editor-symbol-native.lxc"))
+  ; Move and symbol actions still read compiled assets through Android.
+  ; Extract Function, Method, and Class use the linked Studio dispatch;
+  ; their LAXIS sources remain inputs to the core build, not asset outputs.
+  '("editor-refactor-move-native.lxc" "editor-symbol-native.lxc"))
 
 ; Release core always selects the compiled project-apk snapshot route. The
 ; trusted SDK links the selected project, not a prebuilt template ELF.
