@@ -41,6 +41,19 @@
                     (= (word_buffer_get frame 9 11) 98) 0) 0)
             0)))
 
+(defn named_owner_wrong_child ((context :i64) (frame :i64)) :i64
+    (let ((ready (named_owner_reset context frame 2 72 2 0)))
+        ; Use the same verified image and descriptor as the positive test.
+        ; Only the retained child recorded by its request changes.
+        (let ((changed (word_buffer_set context 0 10 8))
+              (tag (word_buffer_set frame 8 11 99))
+              (result (word_buffer_set frame 9 11 98)))
+            (if (= (managed_named_owner_call_rooted 7 23 context 1 2) -52)
+                (if (= (named_owner_count) 2)
+                    (if (= (word_buffer_get frame 8 11) 99)
+                        (= (word_buffer_get frame 9 11) 98) 0) 0)
+                0))))
+
 (defn named_owner_unit ((context :i64) (frame :i64)) :i64
     (if (= (named_owner_positive context frame) 1)
         (if (= (named_owner_preentry_refusal context frame 1 2 0 -52) 1)
@@ -48,7 +61,8 @@
                 (if (= (named_owner_preentry_refusal context frame 2 2 1 -66) 1)
                     (let ((ready (named_owner_reset context frame 2 71 2 0)))
                         (if (= (managed_named_owner_call_rooted 7 23 context 1 2) -40)
-                            (if (= (named_owner_count) 2) 0 6) 5))
+                            (if (= (named_owner_count) 2)
+                                (if (= (named_owner_wrong_child context frame) 1) 0 7) 6) 5))
                     4)
                 3)
             2)

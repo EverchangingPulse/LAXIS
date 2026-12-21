@@ -59,13 +59,19 @@
         "    .zero 248\n    .quad laxis_reader_named_fixture_sub\n"
         "    .zero 32\n    .quad laxis_reader_named_fixture_guard\n")))
 
+(defn named-fixture-file-backed-ram ()
+    ; Some ARM64 emulators fault before _start on a writable LOAD with
+    ; no file bytes. Keep one initialized word in the test segment.
+    ".data\n.p2align 3\n.quad 1\n")
+
 (defn emit-managed-console-named-roots-unit (source fixture)
     (list true (text+
         (arm64-standalone-reader-unit
             (read (text+ "(" (read-text-file source) "\n" (read-text-file fixture) "\n)"))
             '((native_buffer_capability 0 "")))
         ".text\n.global _start\n_start:\n"
-        "    bl laxis_reader_named_roots_unit\n    mov x8,#93\n    svc #0\n")))
+        "    bl laxis_reader_named_roots_unit\n    mov x8,#93\n    svc #0\n"
+        (named-fixture-file-backed-ram))))
 
 (defn emit-managed-console-named-boxed-unit (legacy source fixture)
     (list true (text+
@@ -109,4 +115,5 @@
               (named_owner_fixture_size 0 "managed_named_owner_fixture_size")))
         ".text\n.global _start\n_start:\n"
         "    sub sp,sp,#176\n    mov x0,sp\n    add x1,sp,#80\n"
-        "    bl laxis_reader_named_owner_unit\n    mov x8,#93\n    svc #0\n")))
+        "    bl laxis_reader_named_owner_unit\n    mov x8,#93\n    svc #0\n"
+        (named-fixture-file-backed-ram))))
