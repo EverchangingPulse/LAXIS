@@ -3328,6 +3328,36 @@ if [[ ${1:-} == --production-debug-nested-argument-live-remove ]]; then
     after=$(sed -n '6p' "$work/replies.lxd" | grep -o 'Paused at source breakpoint' | wc -l)
     [[ $before == 1 && $after == "$before" ]]
     echo 'PASS: removing a nested argument breakpoint resumes with each side effect once'
+
+    # Step Over must also stop when the marked callee is in a later
+    # argument, after executing the first operand without replaying it.
+    mkdir -- "$work/later"
+    source='(def effects 0)
+(defn child (amount) :i64
+  (set effects (+ effects 100))
+  amount)
+(defn outer (a b) :i64 (+ a b))
+(outer (do (set effects (+ effects 1)) 22)
+       (child (do (set effects (+ effects 10)) 20)))'
+    timeout 90 "$qemu" "$cli" studio-request "$work/later" \
+        debug-source-breakpoint "$breakpoint" "$source" debug-start '' "$source" \
+        debug-break '4' "$source" debug-continue '' "$source" debug-step '' "$source" \
+        debug-watch amount "$source" debug-continue '' "$source" debug-watch effects "$source" \
+        > "$work/later/replies.lxd"
+    [[ $(wc -l < "$work/later/replies.lxd") == 8 ]]
+    sed -n '4p' "$work/later/replies.lxd" | grep -Fq 'Paused before form #4'
+    if sed -n '4p' "$work/later/replies.lxd" | grep -Fq 'Paused at source breakpoint.'; then
+        echo 'Later-argument breakpoint stopped before Step Over' >&2
+        exit 1
+    fi
+    sed -n '5p' "$work/later/replies.lxd" | grep -Fq 'Paused at source breakpoint.'
+    sed -n '6p' "$work/later/replies.lxd" | grep -Fq 'amount = 20'
+    sed -n '7p' "$work/later/replies.lxd" | grep -Fq '=> 42'
+    sed -n '8p' "$work/later/replies.lxd" | grep -Fq 'effects = 111'
+    before=$(sed -n '5p' "$work/later/replies.lxd" | grep -o 'Paused at source breakpoint' | wc -l)
+    after=$(sed -n '7p' "$work/later/replies.lxd" | grep -o 'Paused at source breakpoint' | wc -l)
+    [[ $before == 1 && $after == "$before" ]]
+    echo 'PASS: stock Step Over honors a later argument breakpoint without replay'
     exit 0
 fi
 
