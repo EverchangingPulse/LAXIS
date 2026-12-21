@@ -307,7 +307,7 @@
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
 (defn emit-class-module-runner (expected)
-  (assert-equal true (arm64-control-name-member? expected '("11" "22" "99" "no-method" "100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "71" "21" "66" "46" "77" "41" "17" "ready-symbol" "quoted-nil" "quoted-true" "quoted-false" "quoted-i64")))
+  (assert-equal true (arm64-control-name-member? expected '("11" "12" "22" "99" "no-method" "100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "71" "21" "66" "46" "77" "41" "17" "ready-symbol" "quoted-nil" "quoted-true" "quoted-false" "quoted-i64")))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"
@@ -1124,8 +1124,30 @@
                   ((eq? kind "none") '((defn answer () (choose (new rank-parent) (new rank-parent))) (answer)))
                   (else '((defn answer () (choose (new rank-child) (new rank-child))) (answer)))))))
 
+(defn class-module-binary-body-fixture (kind)
+    (append
+        '((defclass rank-parent () (x y))
+          (defclass rank-child (rank-parent) ())
+          (defgeneric choose (left right)))
+        (if (eq? kind "slot-bypass")
+            '((defmethod choose ((b rank-child) (a rank-parent))
+                (- (raw-slot b 'x) (raw-slot a 'x)))
+              (register-slot-policy rank-child (fn (object key value) (+ value 100)) nil))
+            '((defmethod choose ((left rank-child) (right rank-parent))
+                (if (eq? left right) 22 11))))
+        (cond
+            ((eq? kind "slot-bypass")
+                '((defn answer () (choose (new rank-child 19 0) (new rank-parent 7 0))) (answer)))
+            ((eq? kind "same-object")
+                '((defn answer (item) (choose item item)) (answer (new rank-child 19 0))))
+            (else
+                '((defn answer () (choose (new rank-child 19 0) (new rank-child 19 0))) (answer))))))
+
 (defn emit-class-module-binary (kind)
-    (list true (arm64-class-module-assembly (class-module-binary-fixture kind))))
+    (list true (arm64-class-module-assembly
+        (if (arm64-control-name-member? kind '("slot-bypass" "same-object" "different-object"))
+            (class-module-binary-body-fixture kind)
+            (class-module-binary-fixture kind)))))
 
 (defn class-module-binary-checks ()
     (let ((forward (class-module-binary-fixture "forward")))
@@ -1137,8 +1159,10 @@
                       (car (arm64-class-module-plan forward)))
         (class-module-must-refuse (with-at forward 3
             '(defmethod choose ((left wrong-class) (right rank-child)) 11)))
-        (class-module-must-refuse (with-at forward 3
-            '(defmethod choose ((left rank-parent) (right rank-child)) (+ 10 1))))
+        (for/list ((body '((set-slot left 'x 2) (slot left 'x) (raw-slot right 'missing)
+                             (raw-slot elsewhere 'x) (+ left 1) left)))
+            (class-module-must-refuse (with-at forward 3
+                (list 'defmethod 'choose '((left rank-parent) (right rank-child)) body))))
         (let ((prefix (list (at forward 0) (at forward 1) (at forward 2)))
               (end (list (at forward 5) (at forward 6))))
             (class-module-must-refuse

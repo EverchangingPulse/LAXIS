@@ -687,6 +687,9 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         class_run "$emission" 99 tie-reversed
         class_run "$emission" 11 fallthrough
         class_run "$emission" no-method none
+        class_run "$emission" 12 slot-bypass
+        class_run "$emission" 22 same-object
+        class_run "$emission" 11 different-object
         exit 0
     fi
     class_run "$emission" "$expected"

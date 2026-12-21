@@ -1626,7 +1626,8 @@ fi
       arm64-class-chain-method-body arm64-class-chain-method arm64-class-chain-checked
           arm64-class-binary-shape? arm64-class-binary-before? arm64-class-binary-insert
           arm64-class-binary-position arm64-class-binary-parameter? arm64-class-binary-method-prefix
-          arm64-class-binary-dispatch-entries arm64-class-binary-dispatch arm64-class-binary-generic?))
+          arm64-class-binary-dispatch-entries arm64-class-binary-dispatch arm64-class-binary-generic?
+          arm64-class-binary-identity-operand arm64-class-binary-expression))
 
 (defn launch-class-chain-helper? (form start limit)
     (if (if (= start 2) (= limit 2048) false)
@@ -4103,6 +4104,7 @@ fi
           arm64-class-binary-shape? arm64-class-binary-before? arm64-class-binary-insert
           arm64-class-binary-position arm64-class-binary-parameter? arm64-class-binary-method-prefix
           arm64-class-binary-dispatch-entries arm64-class-binary-dispatch arm64-class-binary-generic?
+          arm64-class-binary-identity-operand arm64-class-binary-expression
           arm64-class-module-checked arm64-class-module-plan arm64-class-module-listing-body arm64-class-module-owned-listing
           studio-class-module-candidate? studio-class-module-preview studio-native-run-class
           studio-scalar-run-source studio-native-run-source

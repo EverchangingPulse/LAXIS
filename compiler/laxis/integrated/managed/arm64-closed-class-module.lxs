@@ -701,7 +701,41 @@
 (defn arm64-class-binary-parameter? (pair)
     (if (list? pair) (= (length pair) 2) false))
 
-(defn arm64-class-binary-method-prefix (tail generic owners methods count)
+(defn arm64-class-binary-identity-operand (form bindings depth)
+    (let ((bound (if (symbol? form) (arm64-class-module-peer form bindings) nil)))
+        (if (null? bound) (arm64-class-binary-expression form bindings depth)
+            (at bound 1))))
+
+; Limited to pure scalar expressions. Class operands are available only
+; to identity tests and direct declared raw reads; they cannot escape.
+(defn arm64-class-binary-expression (form bindings depth)
+    (arm64-require (< depth 17) "Closed binary method expression depth limit")
+    (if (arm64-class-module-scalar-literal? form) form
+        (do
+            (arm64-require (if (cons? form) (list? form) false)
+                "Closed binary method expects a scalar expression")
+            (let ((op (car form)) (args (cdr form)) (next (+ depth 1)))
+                (cond
+                    ((eq? op 'raw-slot)
+                        (arm64-require (= (length args) 2) "Wrong closed binary slot arity")
+                        (let ((receiver (car args)))
+                            (let ((bound (arm64-class-module-peer receiver bindings)))
+                                (arm64-require (cons? bound)
+                                    "Closed binary raw slot requires a method argument")
+                                (list 'raw-slot (at bound 1)
+                                    (arm64-class-module-slot-key form receiver (at bound 2))))))
+                    ((eq? op 'eq?)
+                        (arm64-require (= (length args) 2) "Wrong closed binary identity arity")
+                        (list 'eq?
+                            (arm64-class-binary-identity-operand (car args) bindings next)
+                            (arm64-class-binary-identity-operand (at args 1) bindings next)))
+                    ((if (eq? op 'if) true (arm64-class-module-binary? op))
+                        (arm64-require (= (length args) (if (eq? op 'if) 3 2))
+                            "Wrong closed binary scalar arity")
+                        (cons op (map (fn (arg) (arm64-class-binary-expression arg bindings next)) args)))
+                    (else (error "Unsupported effect or call in closed binary method")))))))
+
+(defn arm64-class-binary-method-prefix (tail generic owners rows methods count)
     (if (arm64-class-module-form? (car tail) 'defmethod 4)
         (let ((form (car tail)))
             (let ((parameters (at form 2)) (body (at form 3)))
@@ -714,15 +748,19 @@
                     "Expected two class-specialized method arguments")
                 (arm64-require (arm64-class-module-names? (map car parameters) (cons generic owners))
                     "Closed binary method arguments must be distinct and unreserved")
-                (arm64-require (arm64-class-module-scalar-literal? body)
-                    "Closed binary method requires a scalar literal")
                 (let ((first (arm64-class-binary-position (at (car parameters) 1) owners 0))
                       (second (arm64-class-binary-position (at (at parameters 1) 1) owners 0)))
                     (arm64-require (if (integer? first) (integer? second) false)
                         "Closed binary method requires two module class specializers")
-                    (arm64-class-binary-method-prefix (cdr tail) generic owners
-                        (arm64-class-binary-insert (list first second body) methods)
-                        (+ count 1)))))
+                    (let ((bindings
+                        (list (list (car (car parameters)) 'native-class-dispatch-receiver
+                                    (at (at rows first) 2))
+                              (list (car (at parameters 1)) 'native-class-module-parent
+                                    (at (at rows second) 2)))))
+                        (arm64-class-binary-method-prefix (cdr tail) generic owners rows
+                            (arm64-class-binary-insert
+                                (list first second (arm64-class-binary-expression body bindings 0)) methods)
+                            (+ count 1))))))
         (do (arm64-require (cons? methods) "Closed binary generic requires a specialized method")
             (list methods tail))))
 
@@ -778,7 +816,7 @@
                         "Expected one or two distinct unreserved generic arguments")
                     (let ((binary? (= (length parameters) 2)))
                         (let ((methods (if binary?
-                            (arm64-class-binary-method-prefix (cdr declarations) generic owners nil 0)
+                            (arm64-class-binary-method-prefix (cdr declarations) generic owners rows nil 0)
                             (arm64-class-chain-method-prefix (cdr declarations) generic owners nil))))
                             (arm64-class-module-program
                                 (list (car owners) (at (car rows) 2) owners nil
