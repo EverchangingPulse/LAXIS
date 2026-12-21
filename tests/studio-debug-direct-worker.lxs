@@ -614,6 +614,49 @@
         (assert-equal nil (funcall owner 'begin nil)))
     (list true "PASS: retained Debug owner never reuses a reply ID across reconnects or wraparound"))
 
+(defn verify-studio-debug-native-transport-invoke (unused)
+    (let ((owner (%studio-debug-native-reply-owner 20)) (count 0) (entry (list 'opaque)))
+        (let ((complete (fn (id expected arguments)
+                          (assert-equal entry expected)
+                          (assert-equal '(42) arguments)
+                          (set count (+ count 1))
+                          (list id 'done (car arguments)))))
+            (assert-equal 42 (%studio-debug-native-transport-invoke owner complete entry '(42)))
+            (assert-equal 1 count))
+        ; A callback may disconnect and install a new request while the old
+        ; invocation is unwinding. It may neither consume nor cancel that ID.
+        (let ((replacement nil))
+            (assert-equal "Debug executor reply refused"
+                (try (%studio-debug-native-transport-invoke owner
+                    (fn (id token arguments)
+                        (assert-equal 22 id)
+                        (funcall owner 'disconnect nil)
+                        (set replacement (funcall owner 'begin nil))
+                        (list replacement 'done 43)) entry nil)
+                    (catch condition failure (ex-message failure))))
+            (assert-equal 23 replacement)
+            (assert-equal '(done 44) (funcall owner 'complete (list replacement 'done 44)))))
+    (let ((root (%li-frame nil)) (origin (list "snapshot"))
+          (owner (%studio-debug-native-reply-owner 0)) (entered 0))
+        (let ((session (laxis-interpreter-debug-open-frame root)))
+            (%test-debug-leaf-define session '(defn mark ((n :i64)) :i64 n) origin)
+            (laxis-interpreter-debug-enter-direct session 'mark '(42))
+            (let ((key (car (%li-debug-native-leaf-request session origin nil))))
+                (assert-equal "Debug executor call failed"
+                    (try (%li-debug-attempt-native-leaf session origin nil key
+                        (fn (arguments)
+                            (%studio-debug-native-transport-invoke owner
+                                (fn (id token received)
+                                    (set entered (+ entered 1))
+                                    (assert-equal '(42) received)
+                                    (list id 'failed -64))
+                                'opaque arguments)))
+                        (catch condition failure (ex-message failure)))))
+            (assert-equal 1 entered)
+            (assert-equal nil (raw-slot session 'pending-call))
+            (laxis-interpreter-debug-close session)))
+    (list true "PASS: Debug executor adapter consumes only its own reply, without replay"))
+
 (defn verify-studio-debug-native-cache-across-calls (unused)
     (let ((root (%li-frame nil)) (origin (list "snapshot"))
           (sites nil) (compiles 0) (runs 0) (released nil))

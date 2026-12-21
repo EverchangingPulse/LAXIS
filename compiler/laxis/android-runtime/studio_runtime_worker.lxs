@@ -240,6 +240,13 @@
                         (let ((old pending))
                             (set pending nil)
                             (if (null? old) nil (funcall old 'stop nil))))
+                    ((if (eq? action 'cancel)
+                         (if (null? pending) false
+                             (if (%li-debug-native-i64? data) (= data issued) false))
+                         false)
+                        (let ((old pending))
+                            (set pending nil)
+                            (funcall old 'stop nil)))
                     ((if (eq? action 'begin)
                          (if (null? data) (null? pending) false) false)
                         (if (< issued 9223372036854775807)
@@ -255,6 +262,21 @@
                             result))
                     (else nil))))
         nil))
+
+; Adapt a synchronous, authenticated transport to the native backend's
+; invoke contract. The entry is opaque to this owner and never dereferenced.
+; Once transport is called, refusals are errors, never fallback to source.
+(defn %studio-debug-native-transport-invoke (reply-owner transport entry arguments)
+    (let ((id (funcall reply-owner 'begin nil)))
+        (if (null? id) (error "Debug executor request unavailable")
+            (unwind-protect
+                (let ((message (funcall transport id entry arguments)))
+                    (let ((reply (if (%studio-debug-native-reply message id)
+                                    (funcall reply-owner 'complete message) nil)))
+                        (if (null? reply) (error "Debug executor reply refused")
+                            (if (eq? (car reply) 'done) (at reply 1)
+                                (error "Debug executor call failed")))))
+                (funcall reply-owner 'cancel id)))))
 
 ; Single bounded cache slot for the persistent Debug root. Direct calls
 ; open and close their own frames without owning the prepared artifact.
