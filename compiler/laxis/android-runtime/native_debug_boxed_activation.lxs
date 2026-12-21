@@ -1,0 +1,70 @@
+; Private LAXIS-to-native result boundary. Negative return codes belong to
+; the transport only; all successful values are i64 handles, even INT64_MIN.
+(defn debug_box_activation_pack
+    ((arena :i64) (handles :i64) (count :i64) (packed :i64) (at :i64)) :i64
+    (if (= at count) 0
+        (let ((handle (word_buffer_get handles at count)))
+            (if (= (debug_box_kind arena handle) 3)
+                (if (= (word_buffer_set packed (- at 1) 10
+                           (debug_box_payload arena handle)) 0)
+                    (debug_box_activation_pack arena handles count packed (+ at 1)) -53)
+                -52))))
+
+(defn debug_box_activation_call
+    ((env :i64) (arena :i64) (scope :i64) (receipt :i64)
+     (scratch :i64) (name_size :i64)) :i64
+    (let ((box (debug_box_new_i64 env 0)) (words (debug_box_arena_words arena)))
+        (if (if (if (< 0 box) (< box 65536) 0)
+                (if (< (+ (* box 4) 1) words) (= (debug_box_kind arena box) 3) 0)
+                0)
+            (let ((packed (+ scratch 320)))
+                (let ((status (debug_verified_data_activate scope receipt
+                                 (+ scratch 400) name_size packed scratch)))
+                    (if (= status 0)
+                        (if (= (word_buffer_set arena (+ (* box 4) 1) words
+                                    (word_buffer_get packed 1 10)) 0)
+                            box -53)
+                        status)))
+            -53)))
+
+(defn debug_box_activation_with_scratch
+    ((env :i64) (arena :i64) (handles :i64) (count :i64)
+     (scope :i64) (receipt :i64) (scratch :i64)) :i64
+    (let ((name_handle (word_buffer_get handles 2 count)) (packed (+ scratch 320)))
+        (let ((name_size (debug_box_text_length arena name_handle 1)))
+            (if (if (< 0 name_size) (< name_size 69) 0)
+                (let ((name_source (library_debug_text_address arena name_handle)))
+                    (if (< 0 name_source)
+                        (let ((name (+ scratch 400)))
+                            (if (= (library_owner_copy name name_source name_size) name)
+                                (if (= (word_buffer_set packed 0 10 (- count 3)) 0)
+                                    (let ((status (debug_box_activation_pack arena handles count packed 3)))
+                                        (if (= status 0)
+                                            (debug_box_activation_call env arena scope receipt
+                                                scratch name_size)
+                                            status))
+                                    -53)
+                                -53))
+                        -52))
+                -52))))
+
+(defn debug_compile_verified_boxed_activate
+    ((env :i64) (handles :i64) (count :i64)) :i64
+    (if (if (< 2 count) (< count 12) 0)
+        (if (if (word_buffer_valid env 1) (word_buffer_valid handles count) 0)
+            (let ((arena (debug_box_env_arena env)))
+                (if (< 0 (debug_box_arena_words arena))
+                    (let ((scope (debug_box_id arena (word_buffer_get handles 0 count)))
+                          (receipt (debug_box_id arena (word_buffer_get handles 1 count))))
+                        (if (if (< 0 scope) (< 0 receipt) 0)
+                            (let ((scratch (library_owner_map 0 4096 3 34 -1 0)))
+                                (if (< 0 scratch)
+                                    (let ((result (debug_box_activation_with_scratch
+                                                    env arena handles count scope receipt scratch)))
+                                        (let ((closed (library_owner_unmap scratch 4096)))
+                                            (if (= closed 0) result -53)))
+                                    -53))
+                            -52))
+                    -52))
+            -52)
+        -51))

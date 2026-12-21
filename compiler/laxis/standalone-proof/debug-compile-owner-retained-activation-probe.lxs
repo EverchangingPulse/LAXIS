@@ -17,13 +17,54 @@
                     (if (= (debug_verified_data_activate scope receipt name 4 args scratch) -55)
                         (= (word_buffer_get args 1 10) 123) 0) 0) 0) 0)))
 
+(defn debug_retained_probe_box_valid
+    ((env :i64) (arena :i64) (handles :i64) (value :i64)) :i64
+    (let ((saved (word_buffer_set handles 3 4 value))
+          (used (word_buffer_get arena 0 4))
+          (limit (word_buffer_get arena 1 4)))
+        (let ((shrunk (word_buffer_set arena 1 4 used)))
+            (let ((refused (debug_compile_verified_boxed_activate env handles 4)))
+                (let ((restored (word_buffer_set arena 1 4 limit)))
+                    (if (= refused -53)
+                        (let ((result (debug_compile_verified_boxed_activate env handles 4)))
+                            (if (if (< 0 result) (= (debug_box_kind arena result) 3) 0)
+                                (= (debug_box_payload arena result) -9223372036854775808)
+                                0))
+                        0))))))
+
+(defn debug_retained_probe_box_types
+    ((env :i64) (arena :i64) (handles :i64) (name :i64) (minimum :i64)) :i64
+    (let ((wrong_name (word_buffer_set handles 2 4 minimum))
+          (value (word_buffer_set handles 3 4 minimum)))
+        (if (= (debug_compile_verified_boxed_activate env handles 4) -52)
+            (let ((correct_name (word_buffer_set handles 2 4 name))
+                  (wrong_value (word_buffer_set handles 3 4 name)))
+                (if (= (debug_compile_verified_boxed_activate env handles 4) -52)
+                    (debug_retained_probe_box_valid env arena handles minimum) 0))
+            0)))
+
+(defn debug_retained_probe_box ((scope :i64) (receipt :i64)) :i64
+    (let ((env (debug_retained_probe_env_open)) (handles (static_word_buffer 4)))
+        (if (< 0 env)
+            (let ((arena (debug_box_env_arena env)))
+                (let ((a (word_buffer_set handles 0 4 (debug_box_new_i64 env scope)))
+                      (b (word_buffer_set handles 1 4 (debug_box_new_i64 env receipt)))
+                      (name (debug_owner_probe_arena_text arena (debug_owner_probe_export) 4))
+                      (minimum (debug_box_new_i64 env -9223372036854775808)))
+                    (let ((result (if (if (< 0 name) (< 0 minimum) 0)
+                                      (debug_retained_probe_box_types env arena handles name minimum) 0)))
+                        (let ((closed (debug_retained_probe_env_close env)))
+                            (if (= closed 0) result 0)))))
+            0)))
+
 (defn debug_retained_probe_run ((scope :i64) (receipt :i64)) :i64
     (let ((args (static_word_buffer 10)) (scratch (static_word_buffer 40)))
         (let ((zero (word_buffer_set args 0 10 0)) (sentinel (word_buffer_set args 1 10 123)))
             (if (debug_retained_probe_refusals scope receipt args scratch)
                 (let ((arity (word_buffer_set args 0 10 1)))
                     (if (debug_retained_probe_call scope receipt args scratch -9223372036854775808)
-                        (if (debug_retained_probe_call scope receipt args scratch 9223372036854775807)
+                        (if (if (debug_retained_probe_call scope receipt args scratch 9223372036854775807)
+                                (debug_retained_probe_box scope receipt) 0)
                             (if (= (debug_verified_data_retire scope) 0)
                                 (if (= (debug_verified_data_activate scope receipt
                                             (debug_owner_probe_export) 4 args scratch) -50)

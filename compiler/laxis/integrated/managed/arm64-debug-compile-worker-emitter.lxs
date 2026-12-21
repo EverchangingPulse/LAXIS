@@ -261,7 +261,10 @@
 
 (defn emit-debug-compile-owner-retained-activation-probe (worker transport src)
     (emit-debug-compile-owner-probe-profile worker transport src true
-        "laxis_reader_debug_owner_probe_retained_activation_main" nil))
+        "laxis_reader_debug_owner_probe_retained_activation_main"
+        (append (debug-compile-owner-boxed-imports)
+            '((debug_retained_probe_env_open 0 "laxis_reader_worker_program_bare_open")
+              (debug_retained_probe_env_close 1 "laxis_reader_worker_program_close")))))
 
 (defn emit-debug-compile-owner-boxed-receipt-probe (worker transport src)
     (emit-debug-compile-owner-probe-profile worker transport src false

@@ -184,7 +184,8 @@ if [[ $profile == debug-compile-owner-* ]]; then
         cat "$root/android-runtime/native_debug_verified_boxed_bridge.lxs" >> debug-owner.lxs
     fi
     if [[ $profile == debug-compile-owner-retained-activation-data ]]; then
-        cat "$root/android-runtime/native_debug_verified_activation.lxs" >> debug-owner.lxs
+        cat "$root/android-runtime/native_debug_verified_activation.lxs" \
+            "$root/android-runtime/native_debug_boxed_activation.lxs" >> debug-owner.lxs
     fi
     if [[ $profile == debug-compile-owner-probe || $profile == debug-compile-owner-activation-probe ||
           $profile == debug-compile-owner-canonical-probe || $profile == debug-compile-owner-receipt-probe || $profile == debug-compile-owner-boxed-receipt-probe || $profile == debug-compile-owner-retained-activation-probe ]]; then
@@ -203,7 +204,10 @@ if [[ $profile == debug-compile-owner-* ]]; then
                 "$root/standalone-proof/debug-compile-owner-receipt-probe.lxs" >> debug-owner.lxs
         fi
         if [[ $profile == debug-compile-owner-retained-activation-probe ]]; then
+            sed -n '/^(defn debug_box_owner_call /q;p' \
+                "$root/android-runtime/native_debug_compile_boxed_bridge.lxs" >> debug-owner.lxs
             cat "$root/android-runtime/native_debug_verified_activation.lxs" \
+                "$root/android-runtime/native_debug_boxed_activation.lxs" \
                 "$root/standalone-proof/debug-compile-owner-retained-activation-probe.lxs" >> debug-owner.lxs
         fi
         if [[ $profile == debug-compile-owner-boxed-receipt-probe ]]; then
@@ -545,7 +549,7 @@ elif [[ $profile == closed-library-worker-data ]]; then
     sed -E '/^\.global laxis_reader_(closed_library_run_in_worker|library_activation_checked_name)$/p;
         s/^\.global (laxis_reader_)/.hidden \1/' generated.S > "$out"
 elif [[ $profile == debug-compile-owner-retained-activation-data ]]; then
-    sed -E '/^\.global laxis_reader_debug_(compile_owner_(open|submit|poll|stop|close)|compile_verified_boxed_dispatch|verified_data_(take|activate))$/ {p;s/^\.global /.hidden /;b;};
+    sed -E '/^\.global laxis_reader_debug_(compile_owner_(open|submit|poll|stop|close)|compile_verified_boxed_(dispatch|activate)|verified_data_(take|activate))$/ {p;s/^\.global /.hidden /;b;};
         s/^\.global (laxis_reader_)/.hidden \1/' generated.S > "$out"
 elif [[ $profile == debug-compile-owner-verified-data ]]; then
     # Linkable only within a trusted owner image. Do not export the raw
