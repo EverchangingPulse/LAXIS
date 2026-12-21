@@ -1441,6 +1441,58 @@ main:
     mov x3,#(expected_event_end-expected_event)
     bl memmem
     cbz x0,.Lreject
+    // Replace the real Window, then deliver a late key-up using its old tuple.
+    adrp x0,replace_source
+    add x0,x0,:lo12:replace_source
+    mov x1,#(replace_end-replace_source)
+    bl eval_preview
+    cbnz x0,.Lreject
+    mov x0,x19
+    adrp x1,buf
+    add x1,x1,:lo12:buf
+    mov x2,#4096
+    bl laxis_reader_studio_owner_preview_frame
+    cmp x0,#56
+    b.ne .Lreject
+    adrp x9,buf
+    add x9,x9,:lo12:buf
+    adrp x10,packet
+    add x10,x10,:lo12:packet
+    ldr x11,[x9,#16]
+    ldr x12,[x10,#16]
+    cmp x11,x12
+    b.ls .Lreject
+    mov x0,#0
+    bl key_transition
+    cmn x0,#54
+    b.ne .Lreject
+    // A current key is accepted. Any leaked old key-up changes the result.
+    adrp x9,buf
+    add x9,x9,:lo12:buf
+    adrp x10,packet
+    add x10,x10,:lo12:packet
+    ldp x11,x12,[x9]
+    stp x11,x12,[x10]
+    ldr x11,[x9,#16]
+    str x11,[x10,#16]
+    mov x0,#1
+    bl key_transition
+    cmp x0,#1
+    b.ne .Lreject
+    adrp x0,replacement_poll
+    add x0,x0,:lo12:replacement_poll
+    mov x1,#(replacement_poll_end-replacement_poll)
+    bl eval_preview
+    cbnz x0,.Lreject
+    adrp x9,reply
+    add x9,x9,:lo12:reply
+    ldr x0,[x9]
+    ldr x1,[x9,#16]
+    adrp x2,expected_replacement_event
+    add x2,x2,:lo12:expected_replacement_event
+    mov x3,#(expected_replacement_end-expected_replacement_event)
+    bl memmem
+    cbz x0,.Lreject
     mov x0,x19
     bl laxis_studio_owner_destroy
     cbnz x0,3f
@@ -1486,6 +1538,19 @@ key_transition:
     mov x1,x12
     mov x2,#57
     b laxis_reader_studio_owner_preview_input
+eval_preview:
+    mov x3,x0
+    mov x4,x1
+    mov x0,x19
+    adrp x1,eval_event
+    add x1,x1,:lo12:eval_event
+    mov x2,#4
+    adrp x5,empty
+    add x5,x5,:lo12:empty
+    mov x6,#0
+    adrp x7,reply
+    add x7,x7,:lo12:reply
+    b laxis_studio_owner_request_json
 check_canaries:
     adrp x9,buf
     add x9,x9,:lo12:buf
@@ -1517,6 +1582,12 @@ poll_source: .ascii "(list (window-poll frame-probe-window) (window-poll frame-p
 poll_end:
 expected_event: .ascii "\\u000a((pointer-move -3 7) (pointer-up 1 0) (click \\\"tap\\\" 0 0) (key-down \\\"a\\\") (key-up \\\"a\\\") unit)\\u000a"
 expected_event_end:
+replace_source: .ascii "(do (window-close frame-probe-window) (def next-probe-window (window \"Replacement\" (canvas 2 1 1122867))) (window-size next-probe-window))"
+replace_end:
+replacement_poll: .ascii "(list (window-poll next-probe-window) (window-poll next-probe-window))"
+replacement_poll_end:
+expected_replacement_event: .ascii "\\u000a((key-down \\\"a\\\") unit)\\u000a"
+expected_replacement_end:
 .p2align 3
 expected:
     .quad 1,1,1,4,0
@@ -1541,7 +1612,7 @@ ASM
         -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/frame-probe.lxc"
     mkdir -- "$work/workspace"
     (cd -- "$work/workspace"; timeout 30 "$qemu" "$work/frame-probe.lxc")
-    echo 'PASS: Preview owner refusal, empty window, exact 2x1 frame, and exact move/release/click and ordinary key events from normal Console'
+    echo 'PASS: Preview owner refusal, empty window, exact 2x1 frame, and exact Console input FIFO, and rejection of an old key-up after Window replacement'
     exit 0
 fi
 
