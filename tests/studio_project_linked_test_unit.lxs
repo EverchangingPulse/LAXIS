@@ -303,3 +303,51 @@
 (defn studio-source-spans (text) (list true (list (list 0 (text-length text)))))
 (assert-only-selected-test other-test-path other-test-text)
 (print "PASS: configured linked Test refuses unreadable listed inputs and retries the same path")
+
+; Isolate the linked Test cap with a valid-shaped Run receipt: one root
+; manifest, 30 or 31 module manifests, and 32 distinct compiler sources.
+(def input-cap-reads 0)
+(def input-cap-files nil)
+
+(defn input-cap-rows (count path-for content-for rows)
+    (if (= count 0) rows
+        (input-cap-rows (- count 1) path-for content-for
+            (cons (list (funcall path-for count) (funcall content-for count)) rows))))
+
+(defn input-cap-snapshot (modules)
+    (let ((module-rows
+            (input-cap-rows modules
+                (fn (n) (text+ "projects/demo/modules/cap" n "/cap" n ".lxd"))
+                (fn (n) (text+ "(module cap" n " (sources ()))")) nil))
+          (source-rows
+            (input-cap-rows 31
+                (fn (n) (text+ "projects/demo/src/cap" n ".lxs"))
+                (fn (n) (text+ "(defn cap" n " () 1)")) source-rows)))
+        (let ((fresh (append module-rows (list (list manifest "(project demo)")) source-rows)))
+            (set input-cap-files (append fresh (list (list test-path test-text))))
+            (set saved-paths (map car input-cap-files))
+            (set snapshot (list true source source-rows fresh)))))
+
+(defn input-cap-by-path (path rows)
+    (if (null? rows) -61
+        (if (eq? path (car (car rows))) (at (car rows) 1)
+            (input-cap-by-path path (cdr rows)))))
+
+(defn studio-test-explorer-read (path)
+    (set input-cap-reads (+ input-cap-reads 1))
+    (input-cap-by-path path input-cap-files))
+
+(input-cap-snapshot 30)
+(set input-cap-reads 0)
+(let ((capture (studio-project-linked-test-capture manifest test-path plan saved-paths)))
+    (assert-equal true (car capture))
+    (assert-equal 64 (length (at capture 3)))
+    (assert-equal (list (list test-path test-text)) (at capture 2)))
+(assert-equal 65 input-cap-reads) ; one capture and 64 freshness reads
+
+(input-cap-snapshot 31)
+(set input-cap-reads 0)
+(assert-equal '(false "Linked Project Test supports at most 64 captured inputs.")
+    (studio-project-linked-test-capture manifest test-path plan saved-paths))
+(assert-equal 0 input-cap-reads)
+(print "PASS: linked Test accepts 64 distinct inputs and refuses 65 before reading")
