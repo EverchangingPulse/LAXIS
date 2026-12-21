@@ -275,6 +275,18 @@ case ${1:-} in
         ln -T -- "$work/studio-upgrade-baseline" "$out"
         printf 'Staged Git-bound Studio upgrade metadata: %s (no activation image or APK built)\n' "$out"
         ;;
+    --stage-gradle-git-policy)
+        [[ $# == 3 ]] || { echo "Usage: $0 --stage-gradle-git-policy BOOTSTRAP NEW_POLICY_FILE" >&2; exit 2; }
+        bootstrap=$(realpath -e -- "$2")
+        out=$(realpath -e -- "$(dirname -- "$3")")/$(basename -- "$3")
+        [[ -x "$bootstrap" && ! -e "$out" && ! -L "$out" ]]
+        work=$(mktemp -d -- "$(dirname -- "$out")/.laxis-git-policy.XXXXXXXX")
+        trap 'rm -rf -- "$work"' EXIT
+        "$bootstrap" call-task "$policy" studio-gradle-emit-git-tooling-policy > "$work/git-tooling-policy.lxd"
+        "$bootstrap" call-task "$policy" studio-verify-gradle-git-metadata "$work/git-tooling-policy.lxd"
+        ln -T -- "$work/git-tooling-policy.lxd" "$out"
+        printf 'Staged Git tooling ownership policy: %s (no Git executable, CA, or APK staged)\n' "$out"
+        ;;
     --stage-gradle-source-companions)
         [[ $# == 3 ]] || { echo "Usage: $0 --stage-gradle-source-companions BOOTSTRAP NEW_OUTPUT_DIRECTORY" >&2; exit 2; }
         bootstrap=$(realpath -e -- "$2")

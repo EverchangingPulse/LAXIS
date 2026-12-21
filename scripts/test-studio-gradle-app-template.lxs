@@ -83,3 +83,18 @@
       (assert-equal true (studio-gradle-test-reject-library-tree? docs sha1))
       (assert-equal true (studio-gradle-test-reject-library-tree? a "not-a-tree"))))
   (list true "PASS: pinned library inventory accepts both Git ID widths and rejects malformed rows"))
+
+(defn check-studio-gradle-git-tooling-policy ()
+  (let ((emitted (studio-gradle-emit-git-tooling-policy)))
+    (assert-equal true (car emitted))
+    (assert-equal "(lxd (kind studio-git-tooling-policy) (mode verified-external-required))\n"
+      (at emitted 1))
+    (assert-equal true (studio-gradle-git-metadata-valid? (at emitted 1)))
+    (assert-equal false (studio-gradle-git-metadata-valid?
+      "(lxd (kind studio-git-tooling-policy) (mode bundled))"))
+    (assert-equal false (studio-gradle-git-metadata-valid?
+      "(lxd (kind unrelated) (mode verified-external-required))"))
+    (assert-equal false (studio-gradle-git-metadata-valid?
+      "(lxd (kind studio-git-tooling-policy) (mode verified-external-required) (executable git))"))
+    (assert-equal false (studio-gradle-git-metadata-valid? "(")))
+  (list true "PASS: Git policy emitter records the external ownership requirement only"))

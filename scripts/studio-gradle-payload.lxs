@@ -357,21 +357,25 @@
           (list true (apply text+ rows)))
         (list false "Wiki display is missing its exact source digest table")))))
 
+; Ownership metadata is a requirement, not evidence of an installed
+; Git executable, a CA bundle, or a release payload.
+(defn studio-gradle-git-tooling-policy-datum ()
+  '(lxd (kind studio-git-tooling-policy) (mode verified-external-required)))
+
+(defn studio-gradle-emit-git-tooling-policy ()
+  (list true (text+ (studio-gradle-git-tooling-policy-datum) "\n")))
+
+(defn studio-gradle-git-metadata-valid? (text)
+  (if (if (string? text) (if (< 0 (text-length text)) (< (text-length text) 193) false) false)
+    (try
+      (= (read text) (studio-gradle-git-tooling-policy-datum))
+      (catch condition failure false))
+    false))
+
 (defn studio-verify-gradle-git-metadata (path)
-  (let ((form (read (read-text-file path))))
-    (if (if (list? form) (= (length form) 3) false)
-      (let ((kind (at form 1)) (mode (at form 2)))
-        (if (if (eq? (car form) 'lxd)
-              (if (if (list? kind) (= (length kind) 2) false)
-                (if (if (list? mode) (= (length mode) 2) false)
-                  (if (eq? (car kind) 'kind)
-                    (if (eq? (at kind 1) 'studio-git-tooling-policy)
-                      (if (eq? (car mode) 'mode) (eq? (at mode 1) 'verified-external-required) false) false)
-                    false) false) false)
-              false)
-          (list true "Git tooling ownership is explicitly required (no shell PATH fallback)")
-          (list false "Invalid Gradle Git tooling ownership metadata")))
-      (list false "Invalid Gradle Git tooling ownership metadata"))))
+  (if (studio-gradle-git-metadata-valid? (read-text-file path))
+    (list true "Git tooling ownership is explicitly required (no shell PATH fallback)")
+    (list false "Invalid Gradle Git tooling ownership metadata")))
 
 ; The wiki-only producer pins renderer dependencies as well as the six
 ; published sources. Keep the existing editable Wiki and display untouched.
