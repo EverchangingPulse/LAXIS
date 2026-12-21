@@ -716,6 +716,31 @@
                                 (studio-runtime-debug-direct-control owner "step-over-to" (list origin nil nil)))
                             (assert-equal (at case 3) runs)
                             (studio-runtime-debug-direct-control owner "close" nil)))
+                    ; A refusal in the interpreted route must not retire a
+                    ; current entry retained by the root.
+                    (let ((owner (studio-runtime-debug-direct-control trusted "open" nil)))
+                        (assert-equal true (car (studio-runtime-debug-direct-control owner "enter" '(mark (77)))))
+                        (let ((session (car owner)))
+                            (set sites '((0 2)))
+                            ; Change the already-bound parameter after entry to
+                            ; exercise the interpreter's result check, not arity.
+                            (%li-frame-access (car (raw-slot session 'pending-call)) 'set 'n "bad")
+                            (let ((result (studio-runtime-debug-direct-control
+                                              owner "step-over-to" (list origin nil nil))))
+                                (assert-equal false (car result))
+                                (assert-equal true (text-contains? (at result 1) "expected integer"))))
+                        (assert-equal 1 compiles)
+                        (assert-equal 2 runs)
+                        (assert-equal 0 retired)
+                        (studio-runtime-debug-direct-control owner "close" nil))
+                    (let ((owner (studio-runtime-debug-direct-control trusted "open" nil)))
+                        (set sites nil)
+                        (assert-equal true (car (studio-runtime-debug-direct-control owner "enter" '(mark (88)))))
+                        (assert-equal '(true "88" false)
+                            (studio-runtime-debug-direct-control owner "step-over-to" (list origin nil nil)))
+                        (assert-equal 1 compiles)
+                        (assert-equal 3 runs)
+                        (studio-runtime-debug-direct-control owner "close" nil))
                     ; A warm entry cannot replace the interpreter for Step Into.
                     (let ((owner (studio-runtime-debug-direct-control trusted "open" nil)))
                         (assert-equal nil sites)
@@ -724,7 +749,7 @@
                             (assert-equal '(handle) (funcall (car backend) 'lookup key))
                             (assert-equal '(true "66" false)
                                 (studio-runtime-debug-direct-control owner "step-into" nil))
-                            (assert-equal 2 runs))
+                            (assert-equal 3 runs))
                         (studio-runtime-debug-direct-control owner "close" nil))
                     (assert-equal 1 compiles)
                     (assert-equal 0 retired)
@@ -736,7 +761,7 @@
                         (studio-runtime-debug-direct-control ordinary "enter" '(mark (55)))
                         (assert-equal '(true "55" false)
                             (studio-runtime-debug-direct-control ordinary "step-over-to" (list origin nil nil)))
-                        (assert-equal 2 runs)
+                        (assert-equal 3 runs)
                         (studio-runtime-debug-direct-control ordinary "close" nil))))))
     (list true "PASS: Step Over can use a trusted backend; request data cannot install it"))
 
