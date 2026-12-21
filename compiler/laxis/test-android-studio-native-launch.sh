@@ -971,11 +971,12 @@ if [[ ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-mani
         printf '%s\n' '(load "projects/cli/src/math.lxs")' '(defn g () (f))' > "$project/src/transform.lxs"
         printf '%s\n' '(load "projects/cli/src/transform.lxs")' '(defn main () (g))' > "$project/src/main.lxs"
         edited=$(cat -- "$project/src/main.lxs"; printf .); edited=${edited%.}
+        requests=(switch-project cli '' project-menu '' "$edited")
+        for ((i=0; i<4; i++)); do
+            requests+=(file-command run-project-plan "$edited" panel Console "$edited")
+        done
         timeout 120 "$qemu" "$cli" studio-request "$work/workspace" \
-            switch-project cli '' project-menu '' "$edited" \
-            file-command run-project-plan "$edited" panel Console "$edited" \
-            file-command run-project-plan "$edited" panel Console "$edited" \
-            file-command run-project-plan "$edited" panel Console "$edited" > "$work/reply.lxd"
+            "${requests[@]}" > "$work/reply.lxd"
         "$bootstrap" call-task "$work/verify.lxs" verify-stock-project-repeat "$work/reply.lxd"
         exit 0
     fi

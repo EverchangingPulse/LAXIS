@@ -228,7 +228,22 @@
                             "    cmp x0,#0\n    b.le 1f\n"
                             "    ldr x9,[x19]\n    ldr x9,[x9]\n    ldr x10,[sp,#48]\n"
                             "    sub x9,x9,x10\n    cmp x9,#1\n    b.ls 2f\n    mov x0,#-53\n    b 1f\n2:\n")
-                        "    mov x0,x19\n    add x1,sp,#24\n    mov x2,#2\n    bl laxis_project_compile_module_set\n")
+                        (text+ "    ldr x9,[x19]\n    ldr x10,[x9]\n    str x10,[sp,#48]\n"
+                            ; Wrong arity and malformed capture must not allocate.
+                            "    mov x0,x19\n    add x1,sp,#24\n"
+                            "    mov x2,#3\n    bl laxis_reader_studio_compile_project_module_set_scoped\n"
+                            "    cmn x0,#51\n    b.eq 6f\n    mov x0,#-52\n    b 1f\n6:\n"
+                            "    str xzr,[sp,#32]\n    mov x0,x19\n    add x1,sp,#24\n"
+                            "    mov x2,#2\n    bl laxis_reader_studio_compile_project_module_set_scoped\n"
+                            "    cmn x0,#52\n    b.eq 7f\n    mov x0,#-52\n    b 1f\n7:\n"
+                            "    str x20,[sp,#32]\n    ldr x9,[x19]\n    ldr x9,[x9]\n"
+                            "    ldr x10,[sp,#48]\n    cmp x9,x10\n    b.eq 8f\n    mov x0,#-53\n    b 1f\n8:\n"
+                            "    mov x0,x19\n    add x1,sp,#24\n"
+                            "    mov x2,#2\n    bl laxis_reader_studio_compile_project_module_set_scoped\n"
+                            ; Successful planning publishes only the listing.
+                            "    cmp x0,#0\n    b.le 1f\n"
+                            "    ldr x9,[x19]\n    ldr x9,[x9]\n    ldr x10,[sp,#48]\n"
+                            "    sub x9,x9,x10\n    cmp x9,#1\n    b.ls 2f\n    mov x0,#-53\n    b 1f\n2:\n"))
                     "    cmp x0,#0\n    b.le 1f\n"
                     "    mov x20,x0\n    mov x0,x19\n    bl .Llinked_project_reference\n"
                     "    cmp x0,#0\n    b.le 1f\n    mov x2,x0\n    mov x1,x20\n    mov x0,x19\n"

@@ -42,12 +42,10 @@
 
 (defn verify-stock-project-repeat (reply)
     (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
-        (assert-equal 8 (length rows))
-        (assert-equal true (named-project-workspace-console? (at rows 3) "60\n"))
-        (assert-equal true (named-project-workspace-console? (at rows 5) "60\n"))
-        (assert-equal true (named-project-workspace-console? (at rows 7) "60\n"))
-        (list true "PASS: three three-source Project Runs return 60 in the same Studio session")))
-
+        (assert-equal 10 (length rows))
+        (for/list ((index '(3 5 7 9)))
+            (assert-equal true (named-project-workspace-console? (at rows index) "60\n")))
+        (list true "PASS: four three-source Project Runs return 60 in the same Studio session")))
 
 (defn verify-stock-project-edit-between-runs (reply)
     (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))

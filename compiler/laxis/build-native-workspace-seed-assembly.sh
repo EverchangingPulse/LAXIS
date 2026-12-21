@@ -4207,7 +4207,7 @@ fi
                 "Stock Project Module Set label overlaps another helper")
             (text+ ".text\n.Llinked_boxed_2163:\n"
                 "    stp x29,x30,[sp,#-16]!\n"
-                "    bl laxis_project_compile_module_set\n"
+                "    bl laxis_reader_studio_compile_project_module_set_scoped\n"
                 "    ldp x29,x30,[sp],#16\n"
                 "    cmn x0,#50\n    b.eq 1f\n"
                 "    cmn x0,#51\n    b.eq 1f\n"

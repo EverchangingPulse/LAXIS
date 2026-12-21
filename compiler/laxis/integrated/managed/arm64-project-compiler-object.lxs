@@ -87,6 +87,7 @@
               (project_assertion_scope_env_words 0 "laxis_reader_studio_render_env_words")
               (project_assertion_scope_copy 5 "laxis_reader_studio_render_copy")
               (project_assertion_scope_compile 3 "laxis_project_compile_module_assertion")
+              (project_module_scope_compile 3 "laxis_project_compile_module_set")
               (project_assertion_scope_close 2 "laxis_reader_studio_render_reply_close")
               (project_assertion_scope_kind 2 "laxis_arena_kind")
               (project_assertion_scope_transfer 3 "laxis_reader_studio_render_transfer")
@@ -121,4 +122,6 @@
                           (studio-project-linked-assertion-listing "laxis_project_compile_module_assertion")))))
             (list true (text+ (at compiler 1) (project-assertion-scope-assembly managed)
                 ".hidden laxis_reader_studio_compile_project_assertion_scoped\n"
+                ".hidden laxis_reader_studio_compile_project_module_set_scoped\n"
+                ".hidden laxis_reader_project_module_scope_enter\n"
                 ".hidden laxis_reader_project_assertion_scope_run\n")))))
