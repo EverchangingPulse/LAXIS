@@ -1,0 +1,39 @@
+; A read-only native Studio request contract. The frontend may provide
+; selection coordinates and source text, never edits or canonical bindings.
+
+(defn studio-refactor-move-selection? (first after)
+    (if (if (integer? first) (integer? after) false)
+        (if (if (bigint? first) false (not (bigint? after)))
+            (if (< -1 first) (if (< first after) (< after 65537) false) false)
+            false)
+        false))
+
+(defn studio-refactor-move-request-fields (argument)
+    (if (if (string? argument) (< (text-length argument) 8193) false)
+        (let ((fields (laxon-items (laxon-parse argument))))
+            (if (if (= (length fields) 4)
+                    (if (string? (car fields)) (< (text-length (car fields)) 2049) false)
+                    false)
+                (if (if (studio-refactor-move-selection? (at fields 1) (at fields 2))
+                        (rf-move-src? (at fields 3)) false)
+                    fields nil)
+                nil))
+        nil))
+
+(defn studio-refactor-move-request (event argument edited reserved stable)
+    (try
+        (cond
+            ((not (eq? event "move-entity-preview"))
+                (list false "Only Move preview is available through this route."))
+            ((not (if (null? studio-console-session) (null? studio-debug-session) false))
+                (list false "Move preview needs a fresh project without a running Console or Debug session."))
+            ((not (studio-refactor-lease-bytes? edited))
+                (list false "Move preview needs bounded UTF-8 editor text."))
+            (else
+                (let ((fields (studio-refactor-move-request-fields argument)))
+                    (if (null? fields) (list false "Invalid Move preview request.")
+                        (let ((plan (studio-refactor-move-preview-owned (car fields) (at fields 3)
+                                        (list (at fields 1) (at fields 2)) edited reserved stable)))
+                            (if (eq? (car plan) 'ok) (list true plan)
+                                (list false (at plan 1))))))))
+        (catch condition failure (list false (ex-message failure)))))

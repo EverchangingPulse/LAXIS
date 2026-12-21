@@ -1,0 +1,34 @@
+; Uses the saved owner fixture; malformed wire input must not even open it.
+(def studio-console-session nil)
+(def studio-debug-session nil)
+(set mfo-wrong-order false)
+(def mfw-valid (text+ "[\"" mfo-source-path "\"," (car move-selection) ","
+  (at move-selection 1) ",\"" move-new "\"]"))
+(defn mfw-request (event argument source)
+  (set mfo-listings 0)
+  (studio-refactor-move-request event argument source move-reserved move-stable))
+
+(assert-equal (list true mfo-preview-saved) (mfw-request "move-entity-preview" mfw-valid move-text))
+(assert-equal -61 (studio-test-explorer-read mfo-target-path))
+(for/list ((invalid (list "" "{}" "[null,0,1,\"src/new.lxs\"]"
+                        "[\"src/main.lxs\",1,1,\"src/new.lxs\"]"
+                        "[\"src/main.lxs\",-1,7,\"src/new.lxs\"]"
+                        "[\"src/main.lxs\",0,65537,\"src/new.lxs\"]"
+                        "[\"src/main.lxs\",0,9223372036854775808,\"src/new.lxs\"]"
+                        "[\"src/main.lxs\",0,1.25,\"src/new.lxs\"]"
+                        "[\"src/main.lxs\",0,1,\"../outside.lxs\"]"
+                        (text+ (text-slice mfw-valid 0 (- (text-length mfw-valid) 1)) ",true]"))))
+    (assert-equal false (car (mfw-request "move-entity-preview" invalid move-text)))
+    (assert-equal 0 mfo-listings))
+(assert-equal false (car (mfw-request "move-entity-apply" mfw-valid move-text)))
+(assert-equal 0 mfo-listings)
+(set studio-debug-session 'running)
+(assert-equal false (car (mfw-request "move-entity-preview" mfw-valid move-text)))
+(assert-equal 0 mfo-listings)
+(set studio-debug-session nil)
+(set studio-console-session 'running)
+(assert-equal false (car (mfw-request "move-entity-preview" mfw-valid move-text)))
+(assert-equal 0 mfo-listings)
+(set studio-console-session nil)
+(assert-equal false (car (mfw-request "move-entity-preview" mfw-valid (text+ move-text "; unsaved"))))
+(print "Move request: exact saved preview only; invalid, active-session and Apply inputs are refused.")

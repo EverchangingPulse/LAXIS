@@ -20,7 +20,9 @@ LXS
     "$bootstrap" run "$repo/lib/sequence.lxs" "$repo/ide/editor-refactor.lxs" \
         "$repo/ide/editor-refactor-move.lxs" "$work/fixture-reader.lxs" "$repo/tests/editor_refactor_move.lxs" \
         "$root/android-runtime/studio_project_run_inputs.lxs" "$root/android-runtime/studio_refactor_function_lease.lxs" \
-        "$root/android-runtime/studio_refactor_move_scope.lxs" "$repo/tests/studio_refactor_move_scope.lxs"
+        "$root/android-runtime/studio_refactor_move_scope.lxs" "$repo/tests/studio_refactor_move_scope.lxs" \
+        "$repo/lib/laxon.lxs" "$repo/scripts/linked-standalone-manifest.lxs" \
+        "$root/android-runtime/studio_refactor_move_wire.lxs" "$repo/tests/studio_refactor_move_wire.lxs"
     exit 0
 fi
 if [[ ${1:-} == --verify-studio-linked-project-test ]]; then
