@@ -46,6 +46,16 @@
              (+ inner 31)
              0)))))
 
+(defn class-editor-root-cleared-read-fixture (root-policy?)
+  (append
+    (class-module-three-level-prefix)
+    '((defmethod rank-value ((receiver rank-middle)) (slot receiver 'x)))
+    (if root-policy?
+        '((register-slot-policy rank-root (fn (object key value) (+ value 100)) nil))
+        nil)
+    '((register-slot-policy rank-leaf nil nil))
+    (class-module-three-level-entry)))
+
 (defn class-editor-expectation (kind)
   (cond ((eq? kind "read") (list (class-module-read-policy-fixture) "\n142\n"))
         ((eq? kind "cond-selected") (list (class-module-cond-result-fixture 19) "\n41\n"))
@@ -85,6 +95,8 @@
         ((eq? kind "chain-nearest") (list (class-module-three-level-fixture true) "\n31\n"))
         ((eq? kind "chain-inherited") (list (class-module-three-level-fixture false) "\n21\n"))
         ((eq? kind "chain-root-read") (list (class-module-three-level-root-policy-fixture true) "\n101\n"))
+        ((eq? kind "chain-root-cleared-read") (list (class-editor-root-cleared-read-fixture true) "\n101\n"))
+        ((eq? kind "chain-no-root-cleared-read") (list (class-editor-root-cleared-read-fixture false) "\n1\n"))
         ((eq? kind "chain-no-read-policy") (list (class-module-three-level-root-policy-fixture false) "\n1\n"))
         ((eq? kind "chain-root-write") (list (class-module-three-level-root-write-fixture true) "\n6\n"))
         ((eq? kind "chain-no-write-policy") (list (class-module-three-level-root-write-fixture false) "\n4\n"))
