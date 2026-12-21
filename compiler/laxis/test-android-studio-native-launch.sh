@@ -2432,6 +2432,159 @@ if [[ ${1:-} == --native-checkpoint-shared ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --workspace-source-matches-unit ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --workspace-source-matches-unit LAXIS_BOOTSTRAP NDK_LLVM_BIN QEMU STOCK_ARCHIVE_DIR" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); bin=$(realpath -- "$3")
+    qemu=$(realpath -- "$4"); archives=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir -p "$work/project/src"
+    python3 - "$work/project/src" <<'PYTHON'
+from pathlib import Path
+import sys
+src = Path(sys.argv[1])
+exact = b"A" * 105091
+(src / "exact.lxs").write_bytes(exact)
+(src / "changed.lxs").write_bytes(exact[:-1] + b"B")
+(src / "longer.lxs").write_bytes(exact + b"A")
+(src / "link.lxs").symlink_to("exact.lxs")
+PYTHON
+    bash "$root/build-studio-source-reader-assembly.sh" --workspace-enumeration "$bootstrap" "$work/owner.lxd"
+    cat > "$work/fixture.lxd" <<'ASM'
+.text
+.global main
+.type main,%function
+.macro box_name label
+    mov x0,x19
+    adrp x1,\label
+    add x1,x1,:lo12:\label
+    ldr x2,=(\label\()_end-\label)
+    bl laxis_arena_text
+.endm
+.macro check label answer failure
+    mov w24,#\failure
+    box_name \label
+    cmp x0,#0
+    b.le .Lfail
+    mov x1,x0
+    mov x0,x20
+    mov x2,x21
+    bl laxis_native_studio_workspace_source_matches
+    mov x1,x0
+    mov x0,x19
+    bl laxis_arena_scalar_payload
+    cmp x0,#\answer
+    b.ne .Lfail
+.endm
+main:
+    stp x19,x20,[sp,#-64]!
+    stp x21,x22,[sp,#16]
+    stp x23,x30,[sp,#32]
+    str x24,[sp,#48]
+    mov w24,#51
+    adrp x19,arena
+    add x19,x19,:lo12:arena
+    adrp x20,env
+    add x20,x20,:lo12:env
+    mov x0,x19
+    ldr x1,=(arena_end-arena)
+    mov x2,#64
+    ldr x3,=105400
+    bl laxis_arena_init
+    cbnz x0,.Lfail
+    str x19,[x20]
+    mov w24,#52
+    adrp x0,dot
+    add x0,x0,:lo12:dot
+    mov x1,#0
+    bl open
+    tbnz w0,#31,.Lfail
+    mov x22,x0
+    add w0,w0,#1
+    str w0,[x20,#120]
+    mov w24,#53
+    box_name expected
+    cmp x0,#0
+    b.le .Lfail
+    mov x21,x0
+    // Keep less than 1 KiB of arena text free; no 105 KiB reread can fit.
+    check exact,1,54
+    check exact,1,55
+    check changed,0,56
+    check longer,0,57
+    check missing,0,58
+    check link,0,59
+    mov w24,#60
+    ldr x23,[x19,#16]
+    box_name exact
+    mov x1,x0
+    mov x0,x20
+    mov x2,x21
+    bl laxis_native_studio_workspace_source_matches
+    ldr x0,[x19,#16]
+    sub x0,x0,x23
+    cmp x0,#(exact_end-exact)
+    b.ne .Lfail
+    mov w24,#61
+    box_name exact
+    mov x1,x0
+    mov x0,x20
+    bl laxis_native_studio_workspace_snapshot_read
+    mov x1,x0
+    mov x0,x19
+    bl laxis_arena_scalar_payload
+    cmn x0,#53
+    b.ne .Lfail
+    mov x0,x22
+    bl close
+    cbnz x0,.Lfail
+    mov w0,#0
+    b .Lreturn
+.Lfail:
+    mov w0,w24
+.Lreturn:
+    ldr x24,[sp,#48]
+    ldp x23,x30,[sp,#32]
+    ldp x21,x22,[sp,#16]
+    ldp x19,x20,[sp],#64
+    ret
+.section .rodata
+dot: .asciz "."
+exact: .ascii "src/exact.lxs"
+exact_end:
+changed: .ascii "src/changed.lxs"
+changed_end:
+longer: .ascii "src/longer.lxs"
+longer_end:
+missing: .ascii "src/missing.lxs"
+missing_end:
+link: .ascii "src/link.lxs"
+link_end:
+expected: .fill 105091,1,65
+expected_end:
+.bss
+.p2align 4
+// Include the stock per-owner scalar cache beyond the environment header.
+env: .zero 32768
+arena: .zero 108000
+arena_end:
+.section .note.GNU-stack,"",%progbits
+ASM
+    (
+        cd -- "$archives"
+        "$bin/aarch64-linux-android26-clang" -static -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384 \
+            -Wl,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64,--wrap=laxis_studio_launch_services \
+            -x assembler "$work/owner.lxd" "$work/fixture.lxd" -x none "$root/standalone-proof/bionic-test-tls.S" \
+            -Wl,--start-group liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a liblaxis_studio_seed_joint_run.a \
+            liblaxis_android_data_activation.a liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a \
+            liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a liblaxis_studio_seed_boxed_restart_abi_relocations.a \
+            liblaxis_android_loader_frames.a -Wl,--end-group -lz -lm -o "$work/matches.lxc"
+    )
+    (cd -- "$work/project"; timeout 30 "$qemu" "$work/matches.lxc")
+    echo 'PASS: stock workspace compares saved bytes without duplicating text; changed, longer, missing and symlink inputs refuse'
+    exit 0
+fi
+
 if [[ ${1:-} == --managed-console-verify ]]; then
     (( $# == 5 )) || { echo "Usage: $0 --managed-console-verify LAXIS_BOOTSTRAP NDK_LLVM_BIN QEMU_AARCH64 STOCK_STUDIO_ARCHIVE_DIR" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); bin=$(realpath -- "$3")

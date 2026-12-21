@@ -67,7 +67,7 @@
             (apply text+ (map (fn (name) (text+ ".hidden laxis_reader_workspace_file_" name "\n"))
                 '("retry_open" "subdir" "parent_walk" "parent" "statat" "entry_mode"
                 "sync" "unlink" "temp" "write_loop" "replace" "maybe_replace" "write_kind" "write_bytes_kind"
-                  "create_open" "create" "env_ok" "matches" "remove_leaf" "remove_valid" "remove"
+                  "create_open" "create" "env_ok" "matches_kind" "matches" "source_matches" "remove_leaf" "remove_valid" "remove"
                   "clear_watch" "stock_test")))
             (workspace-file-abi '("laxis_native_studio_workspace_entry_mode" "entry_mode") 2)
             (workspace-file-write-abi "laxis_native_studio_workspace_write" 0)
@@ -78,6 +78,7 @@
             (workspace-file-write-abi "laxis_native_studio_workspace_write_assembly" 1)
             (workspace-file-abi '("laxis_native_studio_workspace_create" "create") 2)
             (workspace-file-abi '("laxis_native_studio_assembly_matches" "matches") 3)
+            (workspace-file-abi '("laxis_native_studio_workspace_source_matches" "source_matches") 3)
             (workspace-file-abi '("laxis_native_studio_remove_assembly" "remove") 2)
             (workspace-file-abi '("laxis_native_studio_clear_project_watch" "clear_watch") 2)
             ".global laxis_native_studio_stock_test\n.hidden laxis_native_studio_stock_test\n"

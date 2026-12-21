@@ -104,3 +104,16 @@
         (list true (apply text+
             (map (fn (form) (text+ form "\n"))
                 (launch-stock-project-module-set-definitions forms))))))
+
+(defn check-streaming-freshness-lowering (path)
+    (let ((forms (read (text+ "(" (read-text-file path) "\n)")))
+          (bindings '(("%studio-workspace-capability" 12)))
+          (targets '((member? 2 100 nil) (studio-project-input-fresh? 1 101 nil)
+                     (studio-project-input-current-in? 2 102 nil))))
+        (let ((stock (launch-project-streaming-freshness forms)))
+            (list true
+                (text+
+                    (arm64-boxed-linked-entry-with-state
+                        (launch-scalar-definition stock 'studio-project-input-fresh?) 101 targets bindings)
+                    (arm64-boxed-linked-entry-with-state
+                        (launch-scalar-definition stock 'studio-project-input-current-in?) 102 targets bindings))))))

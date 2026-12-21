@@ -4178,6 +4178,31 @@ fi
                          false)))
                 (list form))) forms))))
 
+; The stock workspace owner compares the file with the captured text in a
+; bounded byte buffer. Keep the portable read/compare definitions for host
+; fixtures and other profiles that do not provide this native capability.
+(defn launch-project-streaming-freshness (forms)
+    (map (fn (form)
+        (if (arm64-source-head? form 'defn)
+            (cond
+                ((eq? (at form 1) 'studio-project-input-fresh?)
+                    '(defn studio-project-input-fresh? (rows)
+                        (if (null? rows) true
+                            (let ((row (car rows)))
+                                (if (studio-workspace-source-matches? (car row) (at row 1))
+                                    (studio-project-input-fresh? (cdr rows)) false)))))
+                ((eq? (at form 1) 'studio-project-input-current-in?)
+                    '(defn studio-project-input-current-in? (rows files)
+                        (if (null? rows) true
+                            (let ((row (car rows)))
+                                (let ((path (car row)))
+                                    (if (if (host-safe-path? path) (member? path files) false)
+                                        (if (studio-workspace-source-matches? path (at row 1))
+                                            (studio-project-input-current-in? (cdr rows) files) false)
+                                        false))))))
+                (else form))
+            form)) forms))
+
 (defn launch-stock-project-module-set-definitions (forms)
     (let ((original '(defn studio-project-run-plan (root) (studio-project-run-plan-by root nil))))
         (arm64-require (= (length (filter (fn (form) (= form original)) forms)) 1)
@@ -5473,7 +5498,8 @@ laxis_owned_wiki_asset:\n    cmp x1, #1\n    b.hi .Lowned_wiki_asset_bad\n
                                 ((launch-project-compile-only?) (project-compile-only-select-boxed definitions))
                                 ((launch-stock-project-module-set?)
                                     (launch-stock-compact-build-definitions
-                                        (launch-stock-project-module-set-definitions definitions)))
+                                        (launch-stock-project-module-set-definitions
+                                            (launch-project-streaming-freshness definitions))))
                                 (else definitions))
                             assets?) bindings
                         (append (launch-scalar-groups)

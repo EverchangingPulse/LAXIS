@@ -1875,6 +1875,7 @@ if [[ ${1:-} == --verify-studio-linked-build-menu ]]; then
     for name in launch-rewrite-exact launch-scalar-definition launch-project-branch \
             launch-project-profile-roots launch-project-data-actions launch-project-command launch-renderer-declarations \
             launch-project-plan-rewrite launch-project-plan launch-project-manifest-status-tree launch-stock-project-module-set-definitions \
+            launch-project-streaming-freshness \
             launch-project-manifest-with-status launch-project-manifest-scan-forms \
             launch-project-manifest-with-field-scan launch-project-manifest-with-key-scan \
             launch-helper-name? launch-private-helper-name? launch-class-chain-helper-names \
@@ -1892,6 +1893,14 @@ if [[ ${1:-} == --verify-studio-linked-build-menu ]]; then
     (cd "$work"; "$bootstrap" call-task lower.lxs check-linked-selection \
         "$root/../../android/app/src/main/assets/studio.lxs")
     "$bootstrap" call-task "$work/lower.lxs" verify-studio-helper-label-ranges
+    "$bootstrap" call-task "$work/lower.lxs" check-streaming-freshness-lowering \
+        "$root/android-runtime/studio_project_run_inputs.lxs" > "$work/streaming-freshness.lxd"
+    [[ $(grep -c 'bl laxis_native_studio_workspace_source_matches' "$work/streaming-freshness.lxd") == 2 ]]
+    if grep -Fq 'bl laxis_native_studio_workspace_snapshot_read' "$work/streaming-freshness.lxd"; then
+        echo 'Freshness checks still allocate a copy of the saved text' >&2
+        exit 1
+    fi
+    echo 'PASS: both stock freshness paths lower to the bounded saved-byte comparison'
     "$bootstrap" call-task "$work/lower.lxs" real-plan-projection \
         "$root/../../android/app/src/main/assets/studio.lxs" > "$work/planner.lxs"
     "$bootstrap" call-task "$work/lower.lxs" emit-stock-project-run-scope \

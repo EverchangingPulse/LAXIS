@@ -167,17 +167,26 @@
             (if (= (workspace_file_word env 9) 0)
                 (= (= (workspace_file_entry_fd env) 0) 0) 0))))
 
-(defn workspace_file_matches ((env :i64) (name :i64) (expected :i64) (scratch :i64)) :i64
+(defn workspace_file_matches_kind ((env :i64) (name :i64) (expected :i64) (scratch :i64)
+                                   (lane :i64) (limit :i64)) :i64
     (if (workspace_file_env_ok env)
         (let ((data (workspace_file_view (workspace_file_word env 0) expected (+ scratch 448))))
             (let ((size (workspace_file_word scratch 57)))
-                (if (if (= data 0) 1 (< 1048576 size)) -52
-                    (let ((fd (workspace_file_open_kind env name 1)))
+                (if (if (= data 0) 1 (< limit size)) -52
+                    (let ((fd (workspace_file_open_kind env name lane)))
                         (if (< fd 0) (workspace_file_bool env 0)
                             (let ((matches (workspace_file_same fd data size)))
                                 (let ((closed (workspace_file_close fd)))
                                     (workspace_file_bool env (= matches 1)))))))))
         -50))
+
+(defn workspace_file_matches ((env :i64) (name :i64) (expected :i64) (scratch :i64)) :i64
+    (workspace_file_matches_kind env name expected scratch 1 1048576))
+
+; Exact saved source comparison borrows the captured text and reads bytes
+; into bounded platform scratch. No additional file-sized text is boxed.
+(defn workspace_file_source_matches ((env :i64) (name :i64) (expected :i64) (scratch :i64)) :i64
+    (workspace_file_matches_kind env name expected scratch 0 131072))
 
 (defn workspace_file_remove_leaf ((parent :i64) (leaf :i64) (info :i64)) :i64
     (let ((status (workspace_file_statat parent leaf info)))
