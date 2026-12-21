@@ -1154,10 +1154,18 @@ if [[ ${1:-} == --stock-editor-symbol-cli ]]; then
 LXS
     edited='(* 6 7)'
     printf '%s\n' "$edited" > "$project/src/main.lxs"
-    printf '%s\n' '(defn native-symbol-probe () 42)' > "$project/src/symbols.lxs"
+    cat > "$project/src/symbols.lxs" <<'LXS'
+(defn native-symbol-probe () 42)
+; (defn comment-only-probe () 1)
+'(defn shorthand-quoted-probe () 1)
+(quote (defn explicit-quoted-probe () 1))
+LXS
     timeout 90 "$qemu" "$cli" studio-request "$work/workspace" switch-project cli '' \
         editor-symbol-value native-symbol-probe "$edited" \
-        editor-symbol-value no-such-symbol "$edited" > "$work/reply.lxd"
+        editor-symbol-value no-such-symbol "$edited" \
+        editor-symbol-value comment-only-probe "$edited" \
+        editor-symbol-value shorthand-quoted-probe "$edited" \
+        editor-symbol-value explicit-quoted-probe "$edited" > "$work/reply.lxd"
     "$bootstrap" call-task "$work/verify.lxs" verify-stock-editor-symbol "$work/reply.lxd"
     exit 0
 fi
