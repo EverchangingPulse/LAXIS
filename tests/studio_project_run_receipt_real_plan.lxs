@@ -15,6 +15,8 @@
 (def fixed-compiler-inputs false)
 (def other "projects/demo/modules/other/other.lxd")
 (def declare-other false)
+(def other-depends-on-util false)
+(def other-source "projects/demo/src/other.lxs")
 (def modules-reversed false)
 (def declare-util true)
 (def extra "projects/demo/src/unrelated.lxs")
@@ -24,7 +26,7 @@
         (cond
             ((if (current?) (eq? change 'remove-source) false) (list p m e))
             ((if (current?) (eq? change 'add-unrelated) false) (list p m d e extra))
-            (else (if declare-other (list p m other d e) (list p m d e))))))
+            (else (if declare-other (list p m other d other-source e) (list p m d e))))))
 (defn host-path-parts (p) (cond ((eq? p "projects/demo/demo.lxp") '("projects" "demo" "demo.lxp")) ((eq? p "projects/demo/modules/util/util.lxd") '("projects" "demo" "modules" "util" "util.lxd")) ((eq? p other) '("projects" "demo" "modules" "other" "other.lxd")) (else nil)))
 (defn host-project-name? (s) (member? s '("demo" "util" "other")))
 (defn host-text? (v) (string? v))
@@ -52,7 +54,14 @@
                                         (if declare-util '("util") nil)))))
                        (if (if (current?) (eq? change 'manifest-bytes) false) "\r\n" ""))))
         ((eq? path m) "(lxd (kind module) (name \"util\") (payload (module (name \"util\") (version \"1.0.0\") (entry \"\") (sources (\"src/util.lxs\")) (dependencies ()) (exports ()) (profiles ((Debug mixed) (Release mixed))) (tests ()))))")
-        ((eq? path other) "(lxd (kind module) (name \"other\") (payload (module (name \"other\") (version \"1.0.0\") (entry \"\") (sources (\"src/util.lxs\")) (dependencies ()) (exports ()) (profiles ((Debug mixed) (Release mixed))) (tests ()))))")
+        ((eq? path other)
+            (text+ "(lxd " (list 'kind 'module) " " (list 'name "other") " "
+                (list 'payload
+                    (ps-manifest 'module "other" ""
+                        (if other-depends-on-util '("src/other.lxs") '("src/util.lxs"))
+                        (if other-depends-on-util (list (list m "1.0.0")) nil)))
+                ")"))
+        ((eq? path other-source) "(+ 3 4)")
         ((eq? path d) (if (if (current?) (eq? change 'changed-source) false) "(+ 1 3)" "(+ 1 2)"))
         ((eq? path e) (text+ "(load \"projects/demo/src/util.lxs\")" "\r\n" "(+ 20 24)"))
         (else -64)))
@@ -220,3 +229,20 @@
 (assert-equal 4 stock-compiles)
 (assert-equal 2 stock-executions)
 (print "PASS: real stock Project Run skips the loader when a dependency cannot be reopened")
+
+
+; A declared edge overrides the root's module order. Unlike the fixture
+; above, each module has its own source, so compiler order is observable.
+(set declare-other true)
+(set modules-reversed true)
+(set other-depends-on-util true)
+(set listings 0)
+(def dependency-order (ps-plan p))
+(assert-equal true (car dependency-order))
+(assert-equal (list m other p) (map car (at dependency-order 1)))
+(def ordered-receipt (real-case nil))
+(assert-equal true (car ordered-receipt))
+(assert-equal (list d other-source e) (map car (at ordered-receipt 2)))
+(assert-equal (list m other p d other-source e) (map car (at ordered-receipt 3)))
+(assert-equal 1 captures)
+(print "PASS: declared module dependency precedes its dependent despite reversed project order")
