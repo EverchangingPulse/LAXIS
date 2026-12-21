@@ -88,6 +88,20 @@
             (assert-equal "Native launch unit overlaps the reserved startup label range"
                 (try (do (launch-helper-plan-lane forms nil nil 2 9 0 768) "accepted")
                      (catch error c (ex-message c))))
+            ; The fixed entry and dispatcher each have their own label.
+            (let ((full '((defn first-helper () 0)
+                          (defn studio-entry () 0)
+                          (defn second-helper () 0)
+                          (defn studio-dispatch (event argument edited) 0)
+                          (defn third-helper () 0))))
+                (assert-equal '(2 3 4)
+                    (map (fn (row) (at (car row) 2))
+                        (launch-helper-plan-lane full nil nil 2 5 0 768)))
+                (assert-equal "Native launch unit overlaps the reserved startup label range"
+                    (try (do (launch-helper-plan-lane
+                                  (append full '((defn excess-helper () 0))) nil nil 2 5 0 768)
+                             "accepted")
+                         (catch error c (ex-message c)))))
             (let ((move-forms '((defn first-helper () 0)
                                 (defn rf-move-preview () 0)
                                 (defn studio-refactor-move-request () 0)

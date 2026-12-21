@@ -1777,10 +1777,16 @@ fi
     ; receives one lazy, canonical slot during assembly emission.
     (arm64-require (if (list? definitions)
         (< (length (filter (fn (form)
-                (if (launch-class-chain-helper? form start limit) false
-                    (if (launch-debug-admission-helper? form start limit) false
-                        (if (launch-move-preview-helper? form start limit) false
-                            (< (launch-scoped-compiler-helper-index form start limit) 0))))) definitions))
+                (cond ((launch-class-chain-helper? form start limit) false)
+                      ((launch-debug-admission-helper? form start limit) false)
+                      ((launch-move-preview-helper? form start limit) false)
+                      ; The emitter assigns these fixed entry points separately.
+                      ((if (cons? form) (cons? (cdr form)) false)
+                          (let ((name (at form 1)))
+                              (cond ((eq? name 'studio-entry) false)
+                                    ((eq? name 'studio-dispatch) false)
+                                    (else (< (launch-scoped-compiler-helper-index form start limit) 0)))))
+                      (else true))) definitions))
             (+ (- limit start) 1)) false)
         "Native launch unit overlaps the reserved startup label range")
     (let ((plan nil) (seen nil) (index start) (chain-index 4096) (debug-index (if (launch-debug-verified-activation?) 4400 4128))
