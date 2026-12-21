@@ -141,3 +141,44 @@
     (studio-project-test-task manifest ""))
 (assert-equal before compiles)
 (print "PASS: exact stock generated test route calls linked compiler only when needed")
+
+; Exercise selection among distinct declared files, not a single-file
+; manifest where ignoring the requested path still gives a passing test.
+(def other-test-path "projects/demo/tests/other.lxs")
+(def undeclared-test-path "projects/demo/tests/undeclared.lxs")
+(def other-test-text "(assert-equal 17 17)")
+(set saved-paths (append saved-paths (list other-test-path undeclared-test-path)))
+(defn ps-test-paths (root doc) (list test-path other-test-path))
+(defn studio-test-explorer-read (path)
+    (cond
+        ((eq? path manifest) "(project demo)")
+        ((eq? path source) "(defn main () 42)")
+        ((eq? path test-path) test-text)
+        ((eq? path other-test-path) other-test-text)
+        ((eq? path undeclared-test-path) "(assert-equal 0 0)")
+        (else -61)))
+
+(defn assert-only-selected-test (path expected)
+    (let ((compiled nil) (executed 0))
+        (assert-equal (list true (text+ "PASS " path "\n1 native assertions passed\n") 1 1)
+            (studio-project-linked-test-task manifest path
+                (fn (receipt expression)
+                    (assert-equal snapshot receipt)
+                    (set compiled (cons expression compiled))
+                    "selected listing")
+                (fn (listing)
+                    (assert-equal "selected listing" listing)
+                    (set executed (+ executed 1))
+                    '(true (1 1)))))
+        (assert-equal (list (read expected)) compiled)
+        (assert-equal 1 executed)))
+(assert-only-selected-test test-path test-text)
+(assert-only-selected-test other-test-path other-test-text)
+
+(def unexpected-effects 0)
+(assert-equal '(false "FAIL No configured test files; no tests executed" 0 0)
+    (studio-project-linked-test-task manifest undeclared-test-path
+        (fn (receipt expression) (set unexpected-effects (+ unexpected-effects 1)) "unexpected listing")
+        (fn (listing) (set unexpected-effects (+ unexpected-effects 1)) '(true (1 1)))))
+(assert-equal 0 unexpected-effects)
+(print "PASS: configured linked Test runs only the exact selected declared file")
