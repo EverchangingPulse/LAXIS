@@ -750,7 +750,7 @@ if [[ ${1:-} == --stock-class-editor-run || ${1:-} == --stock-class-editor-insta
         inherit write raw-write dispatch fallback reverse-fallback inherit-read inherit-write clear-policy default-slot sequence
         instance class-identity reversed-class-identity inherited-nil constructor-parent-child invalid-sequence dynamic duplicate)
     if [[ $1 == --stock-class-editor-root-policy ]]; then
-        variants=(chain-root-read chain-no-read-policy)
+        variants=(chain-root-read chain-no-read-policy chain-root-write chain-no-write-policy)
     fi
     if [[ $1 == --stock-class-editor-chain-fallback ]]; then
         variants=(chain-fallback reverse-chain-fallback)

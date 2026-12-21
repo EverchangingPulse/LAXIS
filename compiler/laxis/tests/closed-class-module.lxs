@@ -955,6 +955,15 @@
             '((register-slot-policy rank-root (fn (object key value) (+ value 100)) nil)) nil)
         (class-module-three-level-entry)))
 
+(defn class-module-three-level-root-write-fixture (installed?)
+    (append (class-module-three-level-prefix)
+        '((defmethod rank-value ((receiver rank-middle))
+            (+ (set-slot receiver 'x 2) (raw-slot receiver 'x))))
+        (if installed?
+            '((register-slot-policy rank-root nil
+                (fn (object key old desired) (+ old desired)))) nil)
+        (class-module-three-level-entry)))
+
 (defn class-module-three-level-policy-fixture (write? cleared?)
     (append (class-module-three-level-prefix)
         (if write?
