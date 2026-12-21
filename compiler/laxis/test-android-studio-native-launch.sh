@@ -2526,6 +2526,8 @@ exact = b"A" * 105091
 bundled = b"S" * 731748
 (src / "studio.lxs").write_bytes(bundled)
 (src / "studio-edit.lxs").write_bytes(bundled[:-1] + b"X")
+(src / "empty.lxs").write_bytes(b"")
+(src / "at-limit.lxs").write_bytes(b"A" * 1048575 + b"Z")
 with (src / "over.lxs").open("wb") as file:
     file.truncate(1048577)
 PYTHON
@@ -2540,6 +2542,13 @@ PYTHON
     add x1,x1,:lo12:\label
     ldr x2,=(\label\()_end-\label)
     bl laxis_arena_text
+.endm
+.macro linked_path label
+    mov x0,x19
+    adrp x1,\label
+    add x1,x1,:lo12:\label
+    ldr x2,=(\label\()_end-\label)
+    bl laxis_arena_linked_text
 .endm
 .macro check label answer failure
     mov w24,#\failure
@@ -2650,6 +2659,57 @@ main:
     sub x0,x0,x23
     cmp x0,#(bundled_end-bundled)
     b.ne .Lfail
+    // The earlier compare must work with a tight arena. Give the
+    // real read path a separate arena with enough room for a 1 MiB value.
+    mov w24,#69
+    adrp x19,read_arena
+    add x19,x19,:lo12:read_arena
+    mov x0,x19
+    ldr x1,=(read_arena_end-read_arena)
+    mov x2,#64
+    mov x3,#0x100000
+    bl laxis_arena_init
+    cbnz x0,.Lfail
+    str x19,[x20]
+    mov w24,#70
+    linked_path empty
+    mov x1,x0
+    mov x0,x20
+    bl laxis_native_studio_workspace_read
+    cmp x0,#0
+    b.le .Lfail
+    mov x1,x0
+    mov x0,x19
+    bl laxis_arena_text_view
+    cbz x0,.Lfail
+    cbnz x1,.Lfail
+    mov w24,#71
+    linked_path at_limit
+    mov x1,x0
+    mov x0,x20
+    bl laxis_native_studio_workspace_read
+    cmp x0,#0
+    b.le .Lfail
+    mov x1,x0
+    mov x0,x19
+    bl laxis_arena_text_view
+    cbz x0,.Lfail
+    cmp x1,#0x100,lsl #12
+    b.ne .Lfail
+    ldrb w9,[x0]
+    cmp w9,#65
+    b.ne .Lfail
+    add x0,x0,x1
+    ldurb w9,[x0,#-1]
+    cmp w9,#90
+    b.ne .Lfail
+    mov w24,#72
+    linked_path over_limit
+    mov x1,x0
+    mov x0,x20
+    bl laxis_native_studio_workspace_read
+    cmn x0,#64
+    b.ne .Lfail
     mov x0,x22
     bl close
     cbnz x0,.Lfail
@@ -2681,6 +2741,10 @@ bundled: .ascii "src/studio.lxs"
 bundled_end:
 bundled_edit: .ascii "src/studio-edit.lxs"
 bundled_edit_end:
+empty: .ascii "src/empty.lxs"
+empty_end:
+at_limit: .ascii "src/at-limit.lxs"
+at_limit_end:
 over_limit: .ascii "src/over.lxs"
 over_limit_end:
 bundled_source: .fill 731748,1,83
@@ -2691,6 +2755,9 @@ bundled_source_end:
 env: .zero 32768
 arena: .zero 108000
 arena_end:
+.p2align 4
+read_arena: .zero 1050656
+read_arena_end:
 .section .note.GNU-stack,"",%progbits
 ASM
     (
@@ -2704,7 +2771,7 @@ ASM
             liblaxis_android_loader_frames.a -Wl,--end-group -lz -lm -o "$work/matches.lxc"
     )
     (cd -- "$work/project"; timeout 30 "$qemu" "$work/matches.lxc")
-    echo 'PASS: stock workspace compares saved and bundled sources without boxing file-sized text'
+    echo 'PASS: stock workspace compares saved bytes and accepts empty and exact-cap reads; over-cap read refused'
     exit 0
 fi
 
