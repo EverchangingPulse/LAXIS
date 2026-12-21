@@ -687,6 +687,8 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
     if [[ $1 == --compiled-class-trinary-dispatch ]]; then
         for direction in forward reverse; do
             class_run "$emission" 31 ranked "$direction"
+            class_run "$emission" 31 second-rank "$direction"
+            class_run "$emission" 31 third-rank "$direction"
             class_run "$emission" 22 fallthrough "$direction"
             class_run "$emission" no-method miss "$direction"
         done

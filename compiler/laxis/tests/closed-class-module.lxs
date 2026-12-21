@@ -1196,8 +1196,17 @@
 
 (defn class-module-trinary-fixture (reverse-methods? case)
     (let ((methods
-        '((defmethod rank ((a leaf) (b middle) (c middle)) 31)
-          (defmethod rank ((a middle) (b leaf) (c leaf)) 22))))
+        (cond
+            ; Earlier distances tie; later arguments decide from left to right.
+            ((eq? case 'second-rank)
+                '((defmethod rank ((a leaf) (b root) (c leaf)) 22)
+                  (defmethod rank ((a leaf) (b middle) (c root)) 31)))
+            ((eq? case 'third-rank)
+                '((defmethod rank ((a leaf) (b middle) (c root)) 22)
+                  (defmethod rank ((a leaf) (b middle) (c leaf)) 31)))
+            (else
+                '((defmethod rank ((a leaf) (b middle) (c middle)) 31)
+                  (defmethod rank ((a middle) (b leaf) (c leaf)) 22))))))
         (append
             '((defclass root () (x y))
               (defclass middle (root) ())
