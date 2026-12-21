@@ -198,9 +198,41 @@
                 (studio-project-module-plan-forms path (cdr forms) catalog active units
                     (cons (list 'form 0 form) actions))))))
 
-(defn studio-project-module-set-listing-by (capture catalog)
+(defn studio-project-module-link-state (capture catalog)
     (let ((entry (at capture 1)) (sources (at capture 2)))
         (let ((units (reverse (studio-project-module-visit entry catalog nil nil))))
             (arm64-require (= (length units) (length sources)) "Linked Project has an unreachable source")
-            (studio-project-module-linked-listing
-                (studio-project-module-link-units units entry (list nil nil nil 2 nil))))))
+            (studio-project-module-link-units units entry (list nil nil nil 2 nil)))))
+
+(defn studio-project-module-set-listing-by (capture catalog)
+    (studio-project-module-linked-listing (studio-project-module-link-state capture catalog)))
+
+; An assertion is a host-selected entry, not another workspace definition.
+; Resolve its operands exactly in the root unit's final import scope.
+; The two results cross the disposable owner as data, never as callables.
+(defn studio-project-linked-assertion-listing (root capture assertion)
+    (arm64-require (studio-project-module-capture? root capture)
+        "Linked Project sources lack exact freshness coverage")
+    (arm64-require (arm64-phase-form? assertion 'assert-equal 3)
+        "Linked Project tests need (assert-equal expected actual)")
+    (let ((expected (at assertion 1)) (actual (at assertion 2)))
+        (let ((state (studio-project-module-link-state capture
+                       (studio-project-module-native-catalog (at capture 2)))))
+            (let ((targets (studio-project-module-imported (at capture 1) (car state))))
+                ; The lowering injects its own self target. Never shadow an
+                ; existing source binding with that synthetic entry.
+                (arm64-require (null? (arm64-boxed-target 'linked-project-assertion-entry targets))
+                    "Linked Project test entry name conflicts with a source function")
+                (arm64-require (if (studio-project-module-expression? expected nil targets 0)
+                    (studio-project-module-expression? actual nil targets 0) false)
+                    "Unsupported expression or unresolved local import in Linked Project test")
+                (let ((listing (text+
+                    "// LAXIS unlinked boxed Project assertion assembly\n"
+                    (apply text+ (reverse (at state 2)))
+                    (arm64-boxed-linked-entry-with-state
+                        (list 'defn 'linked-project-assertion-entry nil (list 'list expected actual))
+                        1 targets nil)
+                    "\n.text\n.global laxis_studio_selection_entry\n"
+                    ".set laxis_studio_selection_entry,.Llinked_boxed_1\n")))
+                    (arm64-require (< (text-length listing) 65537) "Linked Project assembly exceeds 64 KiB")
+                    listing)))))

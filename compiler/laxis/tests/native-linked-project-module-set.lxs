@@ -28,6 +28,39 @@
         (arm64-require (linked-project-test-refused? bad) (text+ "Unexpected linked Project admission: " bad)))
     (list true (studio-project-module-set-listing "main.lxp" (linked-project-test-capture mode))))
 
+; The fixture supplies parsed data in the host compiler. The Android
+; compiler provides studio-source-forms through its native reader.
+(defn studio-source-forms (text)
+    (list true (map (fn (form) (list 0 0 form)) (read (text+ "(" text "\n)")))))
+
+(defn linked-project-assertion-refused? (capture expression)
+    (try (do (studio-project-linked-assertion-listing "main.lxp" capture expression) false)
+        (catch condition failure true)))
+
+(defn emit-linked-assertion (mode)
+    (arm64-require (if (eq? mode "pass") true (eq? mode "fail"))
+        "Unsupported native linked Project assertion test mode")
+    (let ((capture (linked-project-test-capture "base")))
+        (for/list ((bad '((assert-equal 1 (not-in-scope 2))
+                          (assert-equal 1 (host-read "must-not-read"))
+                          (assert-equal 1))))
+            (assert-equal true (linked-project-assertion-refused? capture bad)))
+        (for/list ((bad '("stale" "not-imported")))
+            (assert-equal true (linked-project-assertion-refused?
+                (linked-project-test-capture bad) '(assert-equal 42 (main)))))
+        (let ((rows (at capture 2)))
+            (let ((entry (at rows 2)))
+                (let ((changed (list (car entry) (text+ (at entry 1)
+                    "\n(defn linked-project-assertion-entry () 17)"))))
+                    (let ((updated (list (car rows) (at rows 1) changed)))
+                        (assert-equal true (linked-project-assertion-refused?
+                            (with-at (with-at capture 2 updated) 3 (cons (car (at capture 3)) updated))
+                            '(assert-equal 17 (linked-project-assertion-entry))))))))
+        (list true (studio-project-linked-assertion-listing "main.lxp" capture
+            (if (eq? mode "fail")
+                '(assert-equal (scale 2) (main))
+                '(assert-equal (+ (transform 10) (scale 8)) (main)))))))
+
 ; Run the listing through the real Studio boxed image loader. Only source
 ; fixture bytes and the workspace-launch transport below are test-owned.
 (defn linked_project_fixture_value ((owner :i64) (reply :i64) (expected :i64)) :i64
@@ -37,11 +70,26 @@
               (arena (linked_project_fixture_arena owner)))
             (if (if (= (linked_project_fixture_truth owner flag) 1) (< 0 tail) 0)
                 (let ((word (linked_project_fixture_car owner tail)))
-                    (if (= (linked_project_fixture_kind arena word) 3)
-                        (if (= (linked_project_fixture_payload arena word) expected)
-                            (= (linked_project_fixture_cdr owner tail) 0) 0) 0))
+                    (if (< expected 0)
+                        (if (= (linked_project_fixture_cdr owner tail) 0)
+                            (linked_project_fixture_operands owner word expected) 0)
+                        (if (= (linked_project_fixture_kind arena word) 3)
+                            (if (= (linked_project_fixture_payload arena word) expected)
+                                (= (linked_project_fixture_cdr owner tail) 0) 0) 0)))
                 0))
         0))
+
+(defn linked_project_fixture_operands ((owner :i64) (value :i64) (expected :i64)) :i64
+    (let ((arena (linked_project_fixture_arena owner))
+          (first (linked_project_fixture_car owner value))
+          (rest (linked_project_fixture_cdr owner value)))
+        (if (if (= (linked_project_fixture_kind arena first) 3) (< 0 rest) 0)
+            (let ((second (linked_project_fixture_car owner rest)))
+                (if (if (= (linked_project_fixture_kind arena second) 3)
+                        (if (= (linked_project_fixture_payload arena first) (- 0 expected))
+                            (= (linked_project_fixture_payload arena second) 42) 0) 0)
+                    (= (linked_project_fixture_cdr owner rest) 0) 0))
+            0)))
 
 (defn linked_project_fixture_run ((owner :i64)) :i64
     (let ((lock (linked_project_fixture_lock owner)))
@@ -90,7 +138,7 @@
         value))
 
 (defn linked-project-test-runner-assembly (fixture listing mode native?)
-    (arm64-require (if (eq? mode "base") true (eq? mode "updated"))
+    (arm64-require (arm64-control-name-member? mode '("base" "updated" "assert-pass" "assert-fail"))
         "Unsupported native linked Project test mode")
     (let ((forms (filter (fn (form) (text-prefix? (text+ (at form 1)) "linked_project_fixture_"))
                       (read (text+ "(" (read-text-file fixture) "\n)"))))
@@ -141,7 +189,10 @@
             "    adrp x1,.Llinked_project_bytes\n    add x1,x1,:lo12:.Llinked_project_bytes\n"
             "    ldr x2,=.Llinked_project_bytes_end-.Llinked_project_bytes\n"
             "    b laxis_native_startup_literal_text\n"
-            ".Llinked_project_expected:\n    mov x0,#" (if (eq? mode "base") 42 60) "\n    ret\n"
+            ".Llinked_project_expected:\n    mov x0,#" (cond ((eq? mode "base") 42)
+                ((eq? mode "assert-pass") -42)
+                ((eq? mode "assert-fail") -6)
+                (else 60)) "\n    ret\n"
             ".Llinked_project_debug:\n    mov x1,x0\n    adr x0,.Llinked_project_failure\n    b printf\n"
             ".Llinked_project_failure: .asciz \"Unexpected linked Project reply: %ld\\n\"\n"
             ".pushsection .rodata\n.Llinked_project_bytes:\n"
