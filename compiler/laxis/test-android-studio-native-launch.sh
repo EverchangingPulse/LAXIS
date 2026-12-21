@@ -1079,6 +1079,31 @@ LXS
     echo 'PASS: stock Test Explorer accepts exactly 128 KiB of UTF-8, refuses one extra byte, and preserves inputs'
     exit 0
 fi
+if [[ ${1:-} == --stock-editor-symbol-cli ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-editor-symbol-cli LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+        "$root/../../scripts/linked-standalone-manifest.lxs" \
+        "$root/tests/native-named-project-workspace-unit.lxs" \
+        "$root/tests/native-stock-editor-symbol.lxs" > "$work/verify.lxs"
+    project="$work/workspace/projects/cli"
+    mkdir -p -- "$project/src"
+    cat > "$project/cli.lxp" <<'LXS'
+(project (name "cli") (version "1.0.0") (entry "src/main.lxs")
+  (sources ("src/main.lxs" "src/symbols.lxs")) (dependencies nil) (modules nil)
+  (profiles ((Debug mixed) (Release interpreted))) (exports nil) (tests ()))
+LXS
+    edited='(* 6 7)'
+    printf '%s\n' "$edited" > "$project/src/main.lxs"
+    printf '%s\n' '(defn native-symbol-probe () 42)' > "$project/src/symbols.lxs"
+    timeout 90 "$qemu" "$cli" studio-request "$work/workspace" switch-project cli '' \
+        editor-symbol-value native-symbol-probe "$edited" \
+        editor-symbol-value no-such-symbol "$edited" > "$work/reply.lxd"
+    "$bootstrap" call-task "$work/verify.lxs" verify-stock-editor-symbol "$work/reply.lxd"
+    exit 0
+fi
 if [[ ${1:-} == --stock-project-test-manifest-edit-cli || ${1:-} == --stock-project-test-order-cli || ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-manifest-read-status || ${1:-} == --stock-project-repeat-cli || ${1:-} == --stock-project-edit-between-runs-cli || ${1:-} == --stock-project-switch-cli || ${1:-} == --stock-project-repair-manifest-cli ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --stock-project-test-manifest-edit-cli|--stock-project-test-order-cli|--stock-project-module-set-cli|--stock-project-manifest-read-status|--stock-project-repeat-cli|--stock-project-edit-between-runs-cli|--stock-project-switch-cli|--stock-project-repair-manifest-cli LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
