@@ -1042,6 +1042,43 @@ if [[ ${1:-} == --stock-console-managed-load ]]; then
     check stale eval '(load "unit.lxc")' ''
     exit 0
 fi
+if [[ ${1:-} == --stock-test-explorer-read-limit ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --stock-test-explorer-read-limit QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
+    qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    for limit in 131072 131073; do
+        workspace="$work/$limit"
+        project="$workspace/projects/cli"
+        mkdir -p "$project/src" "$project/tests"
+        cat > "$project/cli.lxp" <<'LXS'
+(project (name "cli") (version "1.0.0") (entry "src/main.lxs")
+  (sources ("src/main.lxs")) (dependencies ()) (modules ())
+  (profiles ((Debug mixed) (Release mixed))) (exports ()) (tests ("tests/core.lxs")))
+LXS
+        printf '%s\n' '42' > "$project/src/main.lxs"
+        test_source="$project/tests/core.lxs"
+        printf '%s\n;' '(assert-equal 42 (* 6 7))' > "$test_source"
+        padding=$((limit - $(wc -c < "$test_source") - 1))
+        {
+            printf '%*s' "$((padding / 2))" '' | LC_ALL=C sed 's/ /é/g'
+            if (( padding % 2 )); then printf x; fi
+            printf '\n'
+        } >> "$test_source"
+        [[ $(wc -c < "$test_source") == "$limit" ]]
+        before=$(sha256sum -- "$test_source")
+        timeout 120 "$qemu" "$cli" studio-request "$workspace" \
+            switch-project cli '' test-explorer-discover '' '' > "$work/$limit.lxd"
+        [[ $(wc -l < "$work/$limit.lxd") == 2 ]]
+        [[ $(sha256sum -- "$test_source") == "$before" ]]
+    done
+    grep -Fq '"projects/cli/tests/core.lxs:#assert-equal"' "$work/131072.lxd"
+    if grep -Fq 'Test Explorer reads at most 128 KiB per file.' "$work/131072.lxd"; then exit 1; fi
+    grep -Fq 'projects/cli/tests/core.lxs: Test Explorer reads at most 128 KiB per file.' "$work/131073.lxd"
+    if grep -Fq '"projects/cli/tests/core.lxs:#assert-equal"' "$work/131073.lxd"; then exit 1; fi
+    echo 'PASS: stock Test Explorer accepts exactly 128 KiB of UTF-8, refuses one extra byte, and preserves inputs'
+    exit 0
+fi
 if [[ ${1:-} == --stock-project-test-order-cli || ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-manifest-read-status || ${1:-} == --stock-project-repeat-cli || ${1:-} == --stock-project-edit-between-runs-cli || ${1:-} == --stock-project-switch-cli || ${1:-} == --stock-project-repair-manifest-cli ]]; then
     (( $# == 4 )) || { echo "Usage: $0 --stock-project-test-order-cli|--stock-project-module-set-cli|--stock-project-manifest-read-status|--stock-project-repeat-cli|--stock-project-edit-between-runs-cli|--stock-project-switch-cli|--stock-project-repair-manifest-cli LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
