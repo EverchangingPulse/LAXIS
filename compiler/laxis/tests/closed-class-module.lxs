@@ -1168,6 +1168,8 @@
             (else (class-module-binary-fixture kind))))))
 
 (defn class-module-binary-checks ()
+    (assert-equal '((0 1 7) (1 1 99) (1 2 22))
+        (arm64-class-binary-insert '(1 1 99) '((0 1 7) (1 1 11) (1 2 22))))
     (let ((forward (class-module-binary-fixture "forward")))
         (assert-equal (arm64-class-module-plan forward)
                       (arm64-class-module-plan (class-module-binary-fixture "reverse")))
@@ -1197,6 +1199,10 @@
 (defn class-module-trinary-fixture (reverse-methods? case)
     (let ((methods
         (cond
+            ((eq? case 'replace)
+                '((defmethod rank ((a leaf) (b middle) (c root)) 11)
+                  (defmethod rank ((a middle) (b middle) (c leaf)) 22)
+                  (defmethod rank ((p leaf) (q middle) (r root)) 31)))
             ; Earlier distances tie; later arguments decide from left to right.
             ((eq? case 'second-rank)
                 '((defmethod rank ((a leaf) (b root) (c leaf)) 22)
@@ -1228,15 +1234,15 @@
     ; The first tuple wins even though its summed distance is larger.
     (assert-equal '((0 2 2 31) (1 0 0 22))
         (arm64-class-trinary-insert '(0 2 2 31) '((1 0 0 22))))
-    ; Equal tuples keep source declaration order.
-    (assert-equal '((0 2 2 31) (0 2 2 22))
-        (arm64-class-trinary-insert '(0 2 2 22) '((0 2 2 31))))
+    ; An exact redefinition replaces the old row without disturbing neighbors.
+    (assert-equal '((0 1 1 31) (0 2 2 22) (1 0 0 7))
+        (arm64-class-trinary-insert '(0 2 2 22) '((0 1 1 31) (0 2 2 99) (1 0 0 7))))
     (let ((forms (class-module-trinary-fixture false 'ranked)))
         (class-module-must-refuse (with-at forms 4
             '(defmethod rank ((a leaf) (b middle) (c missing)) 31)))
         (class-module-must-refuse (with-at forms 4
             '(defmethod rank ((a leaf) (a middle) (c middle)) 31))))
-    (list true "PASS: trinary method order is stable and invalid specializers are refused"))
+    (list true "PASS: trinary method order and exact replacement; invalid specializers are refused"))
 
 (defn class-module-third-slot-fixture (slot-name)
     (append

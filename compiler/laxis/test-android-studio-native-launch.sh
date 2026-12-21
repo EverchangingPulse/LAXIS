@@ -701,13 +701,15 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         done
         class_run emit-class-module-trinary-default quoted-nil nil forward
         class_run emit-class-module-trinary-default no-method absent forward
+        class_run "$emission" 31 replace forward
+        class_run "$emission" 11 replace reverse
         exit 0
     fi
     if [[ $1 == --compiled-class-binary-dispatch ]]; then
         class_run "$emission" 22 forward
         class_run "$emission" 22 reverse
-        class_run "$emission" 22 tie
-        class_run "$emission" 99 tie-reversed
+        class_run "$emission" 99 tie
+        class_run "$emission" 22 tie-reversed
         class_run "$emission" 11 fallthrough
         class_run "$emission" no-method none
         class_run "$emission" 12 slot-bypass

@@ -690,11 +690,16 @@
         (< (at left 1) (at right 1))
         (< (car left) (car right))))
 
+; Defmethod replaces an exact specialization tuple, just as add-method does.
+; Different tuples retain their lexicographic dispatch order.
 (defn arm64-class-binary-insert (row rows)
     (if (null? rows) (list row)
-        (if (arm64-class-binary-before? row (car rows))
-            (cons row rows)
-            (cons (car rows) (arm64-class-binary-insert row (cdr rows))))))
+        (let ((current (car rows)))
+            (cond
+                ((if (= (car row) (car current)) (= (at row 1) (at current 1)) false)
+                    (cons row (cdr rows)))
+                ((arm64-class-binary-before? row current) (cons row rows))
+                (else (cons current (arm64-class-binary-insert row (cdr rows))))))))
 
 (defn arm64-class-binary-position (name owners index)
     (if (null? owners) nil
@@ -969,10 +974,15 @@
         (else (< (at left 2) (at right 2)))))
 
 (defn arm64-class-trinary-insert (row rows)
-    (cond
-        ((null? rows) (list row))
-        ((arm64-class-trinary-before? row (car rows)) (cons row rows))
-        (else (cons (car rows) (arm64-class-trinary-insert row (cdr rows))))))
+    (if (null? rows) (list row)
+        (let ((current (car rows)))
+            (cond
+                ((if (= (car row) (car current))
+                     (if (= (at row 1) (at current 1)) (= (at row 2) (at current 2)) false)
+                     false)
+                    (cons row (cdr rows)))
+                ((arm64-class-trinary-before? row current) (cons row rows))
+                (else (cons current (arm64-class-trinary-insert row (cdr rows))))))))
 
 (defn arm64-class-trinary-specialized-row (parameters body generic owners rows)
     (arm64-require (if (list? parameters) (= (length parameters) 3) false)
