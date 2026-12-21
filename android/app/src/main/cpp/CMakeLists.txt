@@ -39,6 +39,13 @@ if(LAXIS_ENABLE_STUDIO_JOINT_CALL_TASK AND NOT LAXIS_ENABLE_STUDIO_JOINT_RUN)
     message(FATAL_ERROR "Joint call-task requires the native Studio joint Run owner")
 endif()
 
+# Opt-in native verification only. The Gradle release gate remains separate.
+option(LAXIS_ENABLE_STUDIO_VERIFIED_DEBUG
+    "Link the retained verified Debug owner and its private compiler companions" OFF)
+if(LAXIS_ENABLE_STUDIO_VERIFIED_DEBUG AND LAXIS_VERIFY_STUDIO_JNI)
+    message(FATAL_ERROR "Verified Debug requires the retained joint/tasks Studio build, not JNI-only verification")
+endif()
+
 # Keep the scoped image provider opt-in until the combined release lane is qualified.
 option(LAXIS_ENABLE_STUDIO_CONSOLE_ASSETS "Allow project-owned PNG/PPM reads and PPM writes in the linked Console" OFF)
 if(LAXIS_ENABLE_STUDIO_CONSOLE_ASSETS AND (LAXIS_VERIFY_STUDIO_JNI OR NOT LAXIS_ENABLE_STUDIO_JOINT_RUN))
@@ -117,6 +124,9 @@ else()
     endif()
     if(LAXIS_ENABLE_STUDIO_CONDITION_SELECTED_RUN)
         list(APPEND laxis_release_profile CONDITION_SELECTED_RUN)
+    endif()
+    if(LAXIS_ENABLE_STUDIO_VERIFIED_DEBUG)
+        list(APPEND laxis_release_profile VERIFIED_DEBUG)
     endif()
     laxis_add_android_release_targets(${laxis_release_profile}
         BOOTSTRAP "${LAXIS_STUDIO_BOOTSTRAP}"

@@ -210,7 +210,7 @@ endfunction()
 # Separate build-owned seed routine. Call only during authoritative startup
 # with the Android-owned workspace descriptor, never during source preview.
 function(laxis_generate_workspace_seed target)
-    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;OWNED_SERVICES;MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;SPARSE_QUEUE;SPARSE_QUEUE_AUDIT;SPARSE_QUEUE_RETIRE;SPARSE_QUEUE_SILENT;PROJECT_COMPILE_ONLY;PROJECT_NAMED_COMPILE_ONLY;PROJECT_NAMED_NATIVE_RUN;PROJECT_LINKED_BUILD;CONDITION_SELECTED_RUN;WINDOW_PREVIEW_OWNER" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
+    cmake_parse_arguments(PARSE_ARGV 1 seed "FIRST_STAGE;PRODUCTION;OWNED_SERVICES;MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;SPARSE_QUEUE;SPARSE_QUEUE_AUDIT;SPARSE_QUEUE_RETIRE;SPARSE_QUEUE_SILENT;PROJECT_COMPILE_ONLY;PROJECT_NAMED_COMPILE_ONLY;PROJECT_NAMED_NATIVE_RUN;PROJECT_LINKED_BUILD;CONDITION_SELECTED_RUN;WINDOW_PREVIEW_OWNER;VERIFIED_DEBUG" "BOOTSTRAP;STUDIO_SOURCE;NATIVE_ENTRY" "")
     if(seed_UNPARSED_ARGUMENTS OR seed_KEYWORDS_MISSING_VALUES OR
             NOT IS_ABSOLUTE "${seed_BOOTSTRAP}" OR NOT IS_ABSOLUTE "${seed_STUDIO_SOURCE}")
         message(FATAL_ERROR "Workspace seed requires absolute build-owned BOOTSTRAP and STUDIO_SOURCE paths")
@@ -242,6 +242,9 @@ function(laxis_generate_workspace_seed target)
             OR seed_CONSOLE_ASSETS OR seed_PROJECT_COMPILE_ONLY OR seed_PROJECT_NAMED_COMPILE_ONLY
             OR seed_PROJECT_NAMED_NATIVE_RUN OR seed_PROJECT_LINKED_BUILD OR seed_SPARSE_QUEUE OR seed_NATIVE_ENTRY))
         message(FATAL_ERROR "WINDOW_PREVIEW_OWNER requires the separate plain retained joint/tasks profile")
+    endif()
+    if(seed_VERIFIED_DEBUG AND NOT seed_WINDOW_PREVIEW_OWNER)
+        message(FATAL_ERROR "VERIFIED_DEBUG requires the retained joint/tasks Window Preview owner")
     endif()
     if(seed_JOINT_CALL_TASK AND NOT seed_JOINT_RUN)
         message(FATAL_ERROR "JOINT_CALL_TASK requires the compiled Studio joint Run owner")
@@ -923,6 +926,36 @@ function(laxis_generate_workspace_seed target)
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_retained_heap_input.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_retained_console_heap_dispatch.lxs")
     endif()
+    if(seed_VERIFIED_DEBUG)
+        # Keep the generated seed and its hidden native companions in one
+        # target. No fixture, unverified owner, or trace object is linked.
+        list(APPEND profile --with-debug-verified-activation-replay)
+        list(APPEND stage_policy
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_debug_proof_coordinator.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_debug_verified_owner_route.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio_debug_verified_live.lxs")
+        set(debug_callable_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-native-callables-assembly.sh")
+        set(debug_owner_driver "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../build-standalone-aot-envelope-assembly.sh")
+        file(GLOB debug_runtime_sources CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_debug_*.lxs"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_closed_library_*.lxs")
+        foreach(unit IN ITEMS debug-compile-boxed-bridge-data debug-compile-owner-retained-activation-data closed-library-activation)
+            set(debug_assembly "${CMAKE_CURRENT_BINARY_DIR}/${target}-${unit}.lxd")
+            set(debug_driver "${debug_owner_driver}")
+            if(unit STREQUAL "debug-compile-boxed-bridge-data")
+                set(debug_driver "${debug_callable_driver}")
+            endif()
+            add_custom_command(
+                OUTPUT "${debug_assembly}"
+                COMMAND "${laxis_seed_bash}" "${debug_driver}" "--${unit}" "${seed_BOOTSTRAP}" "${debug_assembly}"
+                DEPENDS "${debug_driver}" "${seed_BOOTSTRAP}" ${seed_compiler_inputs} ${debug_runtime_sources}
+                VERBATIM)
+            set_source_files_properties("${debug_assembly}" PROPERTIES
+                LANGUAGE ASM COMPILE_OPTIONS "-x;assembler;-Qunused-arguments")
+            list(APPEND seed_sources "${debug_assembly}")
+            list(APPEND verified_debug_assembly "${debug_assembly}")
+        endforeach()
+    endif()
     add_custom_command(
         OUTPUT "${generated}"
         COMMAND "${laxis_seed_bash}" "${driver}" ${profile} "${seed_BOOTSTRAP}" "${seed_STUDIO_SOURCE}" "${generated}"
@@ -937,6 +970,9 @@ function(laxis_generate_workspace_seed target)
             COMPILE_OPTIONS "-x;assembler;-Qunused-arguments")
     endif()
     add_library("${target}" STATIC "${generated}" ${seed_sources})
+    if(seed_VERIFIED_DEBUG)
+        set_property(TARGET "${target}" PROPERTY LAXIS_VERIFIED_DEBUG_ASSEMBLY "${verified_debug_assembly}")
+    endif()
     if(seed_WINDOW_PREVIEW_OWNER)
         set_property(TARGET "${target}" PROPERTY LAXIS_STUDIO_PREVIEW_JNI TRUE)
     endif()
@@ -1469,7 +1505,7 @@ endfunction()
 # The build driver must choose real, ordered .lxs launcher sources explicitly;
 # no fixture or legacy implementation is selected as a default.
 function(laxis_add_android_release_targets)
-    cmake_parse_arguments(PARSE_ARGV 0 release "MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;WINDOW_PREVIEW_OWNER;PROJECT_NAMED_COMPILE_ONLY;PROJECT_NAMED_NATIVE_RUN;PROJECT_LINKED_BUILD;CONDITION_SELECTED_RUN" "BOOTSTRAP;STUDIO_SOURCE" "APP_SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 0 release "MIXED_RETENTION;JOINT_RUN;JOINT_CALL_TASK;CONSOLE_ASSETS;WINDOW_PREVIEW_OWNER;PROJECT_NAMED_COMPILE_ONLY;PROJECT_NAMED_NATIVE_RUN;PROJECT_LINKED_BUILD;CONDITION_SELECTED_RUN;VERIFIED_DEBUG" "BOOTSTRAP;STUDIO_SOURCE" "APP_SOURCES")
     if(release_UNPARSED_ARGUMENTS OR
             NOT IS_ABSOLUTE "${release_BOOTSTRAP}" OR NOT EXISTS "${release_BOOTSTRAP}" OR
             IS_DIRECTORY "${release_BOOTSTRAP}" OR IS_SYMLINK "${release_BOOTSTRAP}")
@@ -1520,6 +1556,9 @@ function(laxis_add_android_release_targets)
     if(release_CONDITION_SELECTED_RUN)
         list(APPEND seed_profile CONDITION_SELECTED_RUN)
     endif()
+    if(release_VERIFIED_DEBUG)
+        list(APPEND seed_profile VERIFIED_DEBUG)
+    endif()
     laxis_generate_workspace_seed(laxis_studio_seed ${seed_profile}
         BOOTSTRAP "${release_BOOTSTRAP}" STUDIO_SOURCE "${release_STUDIO_SOURCE}")
     add_library(lisp_studio SHARED)
@@ -1556,14 +1595,18 @@ function(laxis_assert_android_release_assembly_graph)
         endif()
         get_target_property(sources "${target}" SOURCES)
         if(sources)
+            get_target_property(verified_debug_assembly "${target}" LAXIS_VERIFIED_DEBUG_ASSEMBLY)
             foreach(source IN LISTS sources)
-                if(NOT source MATCHES "[.][sS]$" OR source MATCHES "[$]<")
-                    list(APPEND blockers "${target}: ${source}")
-                else()
-                    get_source_file_property(language "${source}" LANGUAGE)
-                    if(language AND NOT language STREQUAL "ASM")
-                        list(APPEND blockers "${target}: ${source} forced to compile as ${language}")
+                get_source_file_property(language "${source}" LANGUAGE)
+                if(source IN_LIST verified_debug_assembly)
+                    get_source_file_property(generated "${source}" GENERATED)
+                    if(NOT generated OR NOT language STREQUAL "ASM" OR NOT source MATCHES "[.]lxd$" OR source MATCHES "[$]<")
+                        list(APPEND blockers "${target}: ${source} is not generated Debug assembly")
                     endif()
+                elseif(NOT source MATCHES "[.][sS]$" OR source MATCHES "[$]<")
+                    list(APPEND blockers "${target}: ${source}")
+                elseif(language AND NOT language STREQUAL "ASM")
+                    list(APPEND blockers "${target}: ${source} forced to compile as ${language}")
                 endif()
             endforeach()
         endif()
