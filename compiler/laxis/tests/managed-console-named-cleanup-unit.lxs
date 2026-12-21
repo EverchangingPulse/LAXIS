@@ -1,5 +1,5 @@
 ; Reuse the rooted adapter spy. These slots observe its real caller:
-; active token, begins, ends, boxes, pairs, maps, unmaps.
+; active token, begins, ends, boxes, pairs, maps, unmaps, begin-refusal state.
 (defn named_cleanup_ledger () :i64 (static_word_buffer 8))
 (defn named_cleanup_get ((slot :i64)) :i64
     (word_buffer_get (named_cleanup_ledger) slot 8))
@@ -15,18 +15,22 @@
         -53))
 
 (defn worker_platform_unmap ((addr :i64) (size :i64)) :i64
-    (if (if (= addr (named_cleanup_copy))
-            (if (= size 24)
-                (if (= (named_cleanup_get 0) 0) (= (named_cleanup_get 6) 0) 0) 0) 0)
-        (named_cleanup_set 6 1) -53))
+    (let ((calls (+ (named_cleanup_get 6) 1)))
+        (let ((recorded (named_cleanup_set 6 calls)))
+            (if (if (= addr (named_cleanup_copy))
+                    (if (= size 24)
+                        (if (= (named_cleanup_get 0) 0) (= calls 1) 0) 0) 0)
+                0 -53))))
 
 (defn worker_console_heap_roots_begin ((child :i64)) :i64
     (if (if (= child 19) (= (named_cleanup_get 0) 0) 0)
-        (let ((next (+ (named_cleanup_get 1) 1)))
-            (let ((begun (named_cleanup_set 1 next))
-                  (active (named_cleanup_set 0 (+ 22 next)))
-                  (rooted (named_roots_set 7 1)))
-                (+ 22 next)))
+        (if (= (named_cleanup_get 7) 1)
+            (let ((attempted (named_cleanup_set 7 2))) -50)
+            (let ((next (+ (named_cleanup_get 1) 1)))
+                (let ((begun (named_cleanup_set 1 next))
+                      (active (named_cleanup_set 0 (+ 22 next)))
+                      (rooted (named_roots_set 7 1)))
+                    (+ 22 next))))
         -50))
 
 (defn worker_console_heap_roots_end ((child :i64) (token :i64)) :i64
@@ -67,6 +71,25 @@
         (let ((paired (named_cleanup_set 4 1))) 70)
         -53))
 
+(defn named_cleanup_begin_refusal () :i64
+    (let ((reset_map (named_cleanup_set 5 0))
+          (reset_unmap (named_cleanup_set 6 0))
+          (deny_begin (named_cleanup_set 7 1)))
+        (let ((reply (worker_console_managed_named_args 11 19 17 13 (named_cleanup_caller) 7)))
+            (if (= reply -50)
+                (if (= (named_cleanup_get 7) 2)
+                    (if (= (named_cleanup_get 0) 0)
+                        (if (= (named_cleanup_get 1) 2)
+                            (if (= (named_cleanup_get 2) 2)
+                                (if (= (named_cleanup_get 3) 1)
+                                    (if (= (named_cleanup_get 4) 1)
+                                        (if (= (named_cleanup_get 5) 1)
+                                            (if (= (named_cleanup_get 6) 1)
+                                                (if (= (named_roots_get 5) 1)
+                                                    (if (= (named_roots_get 7) 0) 0 18) 17) 16) 15) 14) 13) 12) 11) 10)
+                    9)
+                8))))
+
 (defn named_cleanup_unit () :i64
     (let ((caller (named_cleanup_caller)) (cleared (named_roots_clear 0)))
         (let ((deny (named_roots_set 4 3)) (result (named_roots_set 6 41))
@@ -79,7 +102,8 @@
                                 (if (= (named_cleanup_get 0) 0)
                                     (let ((token (worker_console_heap_roots_begin 19)))
                                         (if (= token 24)
-                                            (if (= (worker_console_heap_roots_end 19 token) 0) 0 7)
+                                            (if (= (worker_console_heap_roots_end 19 token) 0)
+                                                (named_cleanup_begin_refusal) 7)
                                             6))
                                     5)
                                 4)

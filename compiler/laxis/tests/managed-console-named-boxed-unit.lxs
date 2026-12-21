@@ -52,12 +52,24 @@
                 (if (= (word_buffer_get frame 10 11) -50)
                     (= (word_buffer_get frame 9 11) 99) 0) 0) 0)))
 
+(defn named_boxed_detached_scope ((frame :i64) (table :i64)) :i64
+    (let ((ready (named_boxed_prepare frame 72 1 2)))
+        (let ((detached (word_buffer_set frame 1 11 10)))
+            (let ((ran (named_fixture_enter frame table)))
+                (if (= ran 1)
+                    (if (= (word_buffer_get frame 8 11) -1)
+                        (if (= (word_buffer_get frame 10 11) -40)
+                            (= (word_buffer_get frame 9 11) 99) 0)
+                        0)
+                    0)))))
+
 (defn named_boxed_unit ((frame :i64) (table :i64)) :i64
     (if (= (named_boxed_expect frame table 72 1 2 91 0) 1)
         (if (= (named_boxed_expect frame table 72 2 1 92 0) 1)
             (if (= (named_boxed_expect frame table 71 1 2 99 -40) 1)
                 (if (= (named_boxed_expect frame table 72 3 2 99 -42) 1)
-                    (if (= (named_boxed_wrong_tuple frame) 1) 0 5)
+                    (if (= (named_boxed_detached_scope frame table) 1)
+                        (if (= (named_boxed_wrong_tuple frame) 1) 0 6) 5)
                     4)
                 3)
             2)
