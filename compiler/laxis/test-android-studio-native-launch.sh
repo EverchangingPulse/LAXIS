@@ -3,8 +3,10 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
 if [[ ${1:-} == --verify-android-starter-jni-runtime ]]; then
-    (( $# == 5 )) || { echo "Usage: $0 --verify-android-starter-jni-runtime BOOTSTRAP LLVM_BIN QEMU STUDIO_ARCHIVE_DIR" >&2; exit 2; }
+    (( $# == 5 || $# == 6 )) || { echo "Usage: $0 --verify-android-starter-jni-runtime BOOTSTRAP LLVM_BIN QEMU STUDIO_ARCHIVE_DIR [STOCK_CLI]" >&2; exit 2; }
     B=$(realpath -- "$2"); L=$(realpath -- "$3"); qemu=$(realpath -- "$4"); runtime=$(realpath -- "$5")
+    studio_cli=
+    if (( $# == 6 )); then studio_cli=$(realpath -- "$6"); fi
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
     C="$L/aarch64-linux-android26-clang"
@@ -218,6 +220,19 @@ ASM
     test -s workspace/projects/jni-starter/app.lxd
     [[ $(find storage/laxis-starter-journal -maxdepth 1 -type f | wc -l) == 2 ]]
     echo 'PASS: ARM64 JNI issue and publish, retire both native owners, refuse the retired token'
+    if [[ -n $studio_cli ]]; then
+        fixture="$root/tests/native-named-project-workspace-unit.lxs"
+        mkdir -p workspace/projects/cli/src workspace/projects/incomplete
+        "$B" call-task "$fixture" emit-native-named-project-workspace-file scalar-project > workspace/projects/cli/cli.lxp
+        editor_text=$'; untouched editor buffer\n(+ 19 23)'
+        printf '%s' "$editor_text" > workspace/projects/cli/src/main.lxs
+        printf '(' > workspace/projects/incomplete/incomplete.lxp
+        timeout 120 "$qemu" "$studio_cli" studio-request "$work/workspace" \
+            switch-project cli '' file-command choose-project "$editor_text" panel Editor "$editor_text" > chooser.lxd
+        cat -- "$root/../../lib/sequence.lxs" "$root/../../lib/laxon.lxs" \
+            "$root/../../scripts/linked-standalone-manifest.lxs" "$fixture" > chooser.lxs
+        "$B" call-task chooser.lxs verify-native-starter-project-chooser chooser.lxd "$editor_text"
+    fi
     exit 0
 fi
 if [[ ${1:-} == --verify-android-starter-event-routing ]]; then
