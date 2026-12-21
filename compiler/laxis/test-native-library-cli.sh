@@ -109,6 +109,23 @@ if [[ ${1:-} == --verify-stock-linked-project-test || ${1:-} == --verify-stock-l
     grep -Fq 'FAIL projects/cli/tests/linked.lxs' "$work/reply.lxd"
     grep -Fq 'Expected 43, got 42' "$work/reply.lxd"
     echo 'PASS: stock configured Test runs linked assertion and reports actual mismatch'
+    # A discovered test must still resolve to a real project-local file.
+    # Neither a symlinked parent nor its failure should poison the retry.
+    printf '%s\n' '(assert-equal 42 (main))' > "$project/tests/linked.lxs"
+    mv -- "$project/tests" "$project/tests.saved"
+    ln -s -- tests.saved "$project/tests"
+    run_test
+    grep -Fq 'FAIL Invalid Project Run input: projects/cli/tests/linked.lxs' "$work/reply.lxd"
+    if grep -Fq 'native assertions passed' "$work/reply.lxd"; then
+        echo 'A linked test under a symlink was unexpectedly run' >&2
+        exit 1
+    fi
+    rm -- "$project/tests"
+    mv -- "$project/tests.saved" "$project/tests"
+    run_test
+    grep -Fq 'PASS projects/cli/tests/linked.lxs' "$work/reply.lxd"
+    grep -Fq '1 native assertions passed' "$work/reply.lxd"
+    echo 'PASS: stock linked Test rejects a symlinked parent and runs after restoration'
     sed -i 's|("tests/linked.lxs")|("tests/linked.lxs" "tests/type-mismatch.lxs")|' "$project/cli.lxp"
     printf '%s\n' '(assert-equal (list true "tag" (list false nil) 42) (list (< (scale 2) 7) "tag" (list false nil) (main)))' > "$project/tests/linked.lxs"
     printf '%s\n' '(assert-equal true 1)' > "$project/tests/type-mismatch.lxs"
