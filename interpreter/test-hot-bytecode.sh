@@ -84,6 +84,7 @@ cat "$root/laxis-interpreter.lxs" \
 "$bootstrap" call-task "$w/debug-worker.lxs" verify-studio-debug-native-reply-receipt ""
 "$bootstrap" call-task "$w/debug-worker.lxs" verify-studio-debug-native-cache-across-calls ""
 "$bootstrap" call-task "$w/debug-worker.lxs" verify-studio-debug-native-cache-rebind ""
+"$bootstrap" call-task "$w/debug-worker.lxs" verify-studio-debug-compile-retry ""
 "$bootstrap" call-task "$w/debug-worker.lxs" verify-studio-debug-trusted-step-route ""
 "$bootstrap" call-task "$w/debug-worker.lxs" verify-studio-debug-trusted-continue-route ""
 "$bootstrap" call-task "$w/debug-worker.lxs" verify-studio-debug-trusted-top-route ""
