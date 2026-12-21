@@ -55,3 +55,29 @@
                     (if (< 0 copy) (project_assertion_scope_run env copy arena args count) -53))
                 -52))
         -51))
+
+
+; Each class entry emits into its own disposable arena. The class plan and
+; target order remain with the caller; only text or a condition crosses back.
+(defn class_entry_scope_run ((env :i64) (copy :i64) (arena :i64) (args :i64)) :i64
+    (let ((words (project_assertion_scope_env_words)))
+        (let ((shadow (project_assertion_scope_copy env copy arena
+                         (word_buffer_get env 1 words) (word_buffer_get env 2 words))))
+            (if (< 0 shadow)
+                (let ((result (class_entry_scope_emit copy args 5)))
+                    (project_assertion_scope_close copy
+                        (if (< 0 result)
+                            (if (= (project_assertion_scope_kind shadow result) 1)
+                                (project_assertion_scope_transfer shadow arena result) -52)
+                            (if (< result -1048576)
+                                (project_assertion_scope_transfer shadow arena result) result))))
+                (project_assertion_scope_close copy shadow)))))
+
+(defn studio_class_entry_scoped ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= count 5) (word_buffer_valid args 5) 0)
+        (let ((arena (word_buffer_get env 0 1)))
+            (if (project_assertion_scope_valid env arena)
+                (let ((copy (project_assertion_scope_map 0 (project_assertion_scope_bytes) 3 34 -1 0)))
+                    (if (< 0 copy) (class_entry_scope_run env copy arena args) -53))
+                -52))
+        -51))

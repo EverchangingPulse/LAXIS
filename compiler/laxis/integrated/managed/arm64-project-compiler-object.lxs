@@ -89,6 +89,7 @@
               (project_assertion_scope_compile 3 "laxis_project_compile_module_assertion")
               (project_module_scope_compile 3 "laxis_project_compile_module_set")
               (project_module_scope_read_plan 3 "laxis_studio_project_stock_read_plan")
+              (class_entry_scope_emit 3 "laxis_studio_class_entry_direct")
               (project_assertion_scope_close 2 "laxis_reader_studio_render_reply_close")
               (project_assertion_scope_kind 2 "laxis_arena_kind")
               (project_assertion_scope_transfer 3 "laxis_reader_studio_render_transfer")
@@ -126,4 +127,6 @@
                 ".hidden laxis_reader_studio_compile_project_module_set_scoped\n"
                 ".hidden laxis_reader_studio_read_project_run_plan_scoped\n"
                 ".hidden laxis_reader_project_module_scope_enter\n"
-                ".hidden laxis_reader_project_assertion_scope_run\n")))))
+                ".hidden laxis_reader_project_assertion_scope_run\n"
+                ".hidden laxis_reader_studio_class_entry_scoped\n"
+                ".hidden laxis_reader_class_entry_scope_run\n")))))

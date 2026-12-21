@@ -700,7 +700,7 @@ if [[ ${1:-} == --stock-class-editor-run || ${1:-} == --stock-class-editor-insta
         inherit write raw-write dispatch fallback reverse-fallback inherit-read inherit-write clear-policy default-slot sequence
         instance class-identity reversed-class-identity inherited-nil constructor-parent-child invalid-sequence dynamic duplicate)
     if [[ $1 == --stock-class-editor-chain ]]; then
-        variants=(chain-nearest chain-inherited chain-read chain-cleared-read chain-write chain-cleared-write chain-local-alias chain-alias-shadow)
+        variants=(chain-nearest chain-inherited chain-read chain-cleared-read chain-write chain-cleared-write chain-local-alias chain-alias-shadow chain-eight)
     fi
     if [[ $1 == --stock-class-editor-instance ]]; then variants=(instance); fi
     if [[ $1 == --stock-class-editor-identity ]]; then variants=(class-identity); fi

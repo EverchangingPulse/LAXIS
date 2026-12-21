@@ -1774,6 +1774,9 @@ fi
                                                          (eq? name 'studio-project-run-plan) false)
                                                         '((studio-project-stock-read-plan-scoped 1 2174)))
                                                     ((if (launch-stock-project-module-set?)
+                                                         (eq? name 'arm64-class-module-listing-body) false)
+                                                        '((studio-class-entry-scoped 5 2175)))
+                                                    ((if (launch-stock-project-module-set?)
                                                          (eq? name 'studio-project-test-task) false)
                                                         '((studio-project-compile-stock-assertion 3 2173)))
                                                     ((if (launch-project-linked-build?)
@@ -4052,9 +4055,19 @@ fi
                 (let ((rows (read (text+ "(" (read-text-file "boxed-class-module.lxs") "\n"
                                   (read-text-file "boxed-selection.lxs") "\n)"))))
                     (let ((admitted (map (fn (form)
-                                (if (if (launch-native-random?) (eq? (at form 1) 'studio-saved-random-capability) false)
-                                    '(defn studio-saved-random-capability () '(("%studio-random-capability" 12)))
-                                    form))
+                                (cond
+                                    ((if (launch-stock-project-module-set?)
+                                         (eq? (at form 1) 'arm64-class-module-listing-body) false)
+                                        (let ((scoped (launch-rewrite-exact form
+                                                '(arm64-boxed-linked-entry-with-policy entry id targets nil (= id 1))
+                                                '(studio-class-entry-scoped entry id targets nil (= id 1)))))
+                                            (arm64-require (not (= scoped form))
+                                                "Stock class entry emission seam changed")
+                                            scoped))
+                                    ((if (launch-native-random?)
+                                         (eq? (at form 1) 'studio-saved-random-capability) false)
+                                        '(defn studio-saved-random-capability () '(("%studio-random-capability" 12))))
+                                    (else form)))
                                 rows)))
                         (if (launch-joint-call-task?) admitted
                             (filter (fn (form) (not (eq? (at form 1) 'studio-closed-task-joint-preview))) admitted)))))))
@@ -4211,10 +4224,14 @@ fi
 (defn launch-stock-project-module-set-alias (targets)
     (if (launch-stock-project-module-set?)
         (do
-            (arm64-require (null? (filter (fn (row) (arm64-control-name-member? (at row 2) '(2163 2173 2174))) targets))
+            (arm64-require (null? (filter (fn (row) (arm64-control-name-member? (at row 2) '(2163 2173 2174 2175))) targets))
                 "Stock Project Module Set label overlaps another helper")
             (text+ (launch-runtime-export 'studio-project-stock-read-plan
                        "laxis_studio_project_stock_read_plan" targets)
+                (launch-runtime-export 'arm64-boxed-linked-entry-with-policy
+                       "laxis_studio_class_entry_direct" targets)
+                ".text\n.Llinked_boxed_2175:\n"
+                "    b laxis_reader_studio_class_entry_scoped\n"
                 ".text\n.Llinked_boxed_2174:\n"
                 "    b laxis_reader_studio_read_project_run_plan_scoped\n"
                 ".text\n.Llinked_boxed_2163:\n"
