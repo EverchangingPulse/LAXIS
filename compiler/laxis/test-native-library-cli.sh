@@ -78,6 +78,11 @@ if [[ ${1:-} == --verify-stock-linked-project-test ]]; then
     grep -Fq 'FAIL projects/cli/tests/type-mismatch.lxs' "$work/reply.lxd"
     grep -Fq 'Expected linked-symbol, got \"linked-symbol\"' "$work/reply.lxd"
     echo 'PASS: stock configured multi-file Test compares exact quoted symbol data'
+    printf '%s\n' "(assert-equal 'linked-symbol 'linked-symbol)" > "$project/tests/linked.lxs"
+    run_test
+    grep -Fq 'PASS projects/cli/tests/linked.lxs' "$work/reply.lxd"
+    grep -Fq 'FAIL projects/cli/tests/type-mismatch.lxs' "$work/reply.lxd"
+    echo 'PASS: configured linked Test reads LAXIS quote shorthand'
     write_fixture scalar-project cli.lxp
     sed -i 's|(tests ())|(tests ("tests/linked.lxs"))|' "$project/cli.lxp"
     write_fixture scalar-entry src/main.lxs
