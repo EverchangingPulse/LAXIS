@@ -16,6 +16,8 @@
 (def other "projects/demo/modules/other/other.lxd")
 (def declare-other false)
 (def other-depends-on-util false)
+(def util-depends-on-other false)
+(def required-util-version "1.0.0")
 (def other-source "projects/demo/src/other.lxs")
 (def modules-reversed false)
 (def declare-util true)
@@ -30,10 +32,11 @@
 (defn host-path-parts (p) (cond ((eq? p "projects/demo/demo.lxp") '("projects" "demo" "demo.lxp")) ((eq? p "projects/demo/modules/util/util.lxd") '("projects" "demo" "modules" "util" "util.lxd")) ((eq? p other) '("projects" "demo" "modules" "other" "other.lxd")) (else nil)))
 (defn host-project-name? (s) (member? s '("demo" "util" "other")))
 (defn host-text? (v) (string? v))
-(defn host-version? (s) (eq? s "1.0.0"))
+(defn host-version? (s) (member? s '("1.0.0" "0.9.0")))
 (defn host-safe-path? (s)
     (if (string? s) (not (text-prefix? s "../")) false))
 (defn host-layout-read (bytes) (list true (read bytes)))
+(defn studio-data-repr (value) (text+ value))
 (defn host-read (path)
     (cond
         ((eq? path p)
@@ -53,13 +56,18 @@
                                             '("other" "util") '("util" "other"))
                                         (if declare-util '("util") nil)))))
                        (if (if (current?) (eq? change 'manifest-bytes) false) "\r\n" ""))))
-        ((eq? path m) "(lxd (kind module) (name \"util\") (payload (module (name \"util\") (version \"1.0.0\") (entry \"\") (sources (\"src/util.lxs\")) (dependencies ()) (exports ()) (profiles ((Debug mixed) (Release mixed))) (tests ()))))")
+        ((eq? path m)
+            (text+ "(lxd " (list 'kind 'module) " " (list 'name "util") " "
+                (list 'payload
+                    (ps-manifest 'module "util" "" '("src/util.lxs")
+                        (if util-depends-on-other (list (list other "1.0.0")) nil)))
+                ")"))
         ((eq? path other)
             (text+ "(lxd " (list 'kind 'module) " " (list 'name "other") " "
                 (list 'payload
                     (ps-manifest 'module "other" ""
                         (if other-depends-on-util '("src/other.lxs") '("src/util.lxs"))
-                        (if other-depends-on-util (list (list m "1.0.0")) nil)))
+                        (if other-depends-on-util (list (list m required-util-version)) nil)))
                 ")"))
         ((eq? path other-source) "(+ 3 4)")
         ((eq? path d) (if (if (current?) (eq? change 'changed-source) false) "(+ 1 3)" "(+ 1 2)"))
@@ -246,3 +254,34 @@
 (assert-equal (list m other p d other-source e) (map car (at ordered-receipt 3)))
 (assert-equal 1 captures)
 (print "PASS: declared module dependency precedes its dependent despite reversed project order")
+
+
+; A valid pin with the wrong version and a real cycle each fail before
+; the receipt callback or the stock compiler/loader. Fixing the manifest
+; restores the exact earlier receipt, including ordered input bytes.
+(def previous-stock-compiles stock-compiles)
+(def previous-stock-executions stock-executions)
+(set required-util-version "0.9.0")
+(def pin-error (text+ "Version mismatch: " m " requires 0.9.0 but found 1.0.0"))
+(assert-equal (list false pin-error) (real-case nil))
+(assert-equal 0 captures)
+(set listings 0)
+(assert-equal (list false pin-error) (studio-project-run-plan p))
+(set required-util-version "1.0.0")
+(assert-equal ordered-receipt (real-case nil))
+(set util-depends-on-other true)
+(def cycle-error (text+ "Circular dependency: " (list m other p) " -> " other))
+(assert-equal (list false cycle-error) (real-case nil))
+(assert-equal 0 captures)
+(set listings 0)
+(assert-equal (list false cycle-error) (studio-project-run-plan p))
+(assert-equal previous-stock-compiles stock-compiles)
+(assert-equal previous-stock-executions stock-executions)
+(set util-depends-on-other false)
+(assert-equal ordered-receipt (real-case nil))
+(assert-equal 1 captures)
+(set listings 0)
+(assert-equal '(true 44) (studio-project-run-plan p))
+(assert-equal (+ previous-stock-compiles 1) stock-compiles)
+(assert-equal (+ previous-stock-executions 1) stock-executions)
+(print "PASS: invalid dependency pin and manifest cycle both block stock Run; correcting them restores it")
