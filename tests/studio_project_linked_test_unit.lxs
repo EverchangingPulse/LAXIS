@@ -225,3 +225,52 @@
 (assert-equal false (car stale-result))
 (assert-equal true (text-contains? (at stale-result 1) "Project test inputs changed before compilation; not run."))
 (print "PASS: configured linked Test refuses the next assertion before compiling stale inputs")
+
+; Refuse an over-limit file as a whole, not after any partial execution.
+(def cap-line "(assert-equal 1 1)")
+(def cap-count 32)
+(def cap-compiles 0)
+(def cap-executes 0)
+
+(defn cap-source (count)
+    (if (= count 1) cap-line
+        (text+ cap-line "\n" (cap-source (- count 1)))))
+
+(defn cap-spans (count start rows)
+    (if (= count 0) (reverse rows)
+        (let ((end (+ start (text-length cap-line))))
+            (cap-spans (- count 1) (+ end 1) (cons (list start end) rows)))))
+
+(defn studio-source-spans (text) (list true (cap-spans cap-count 0 nil)))
+
+(defn cap-compile (receipt expression)
+    (assert-equal snapshot receipt)
+    (assert-equal '(assert-equal 1 1) expression)
+    (set cap-compiles (+ cap-compiles 1))
+    "cap listing")
+
+(defn cap-execute (listing)
+    (assert-equal "cap listing" listing)
+    (set cap-executes (+ cap-executes 1))
+    '(true (1 1)))
+
+(set changed-source false)
+(set test-text (cap-source cap-count))
+(assert-equal
+    (list true (text+ "PASS " test-path "\n32 native assertions passed\n") 1 1)
+    (studio-project-linked-test-task manifest test-path cap-compile cap-execute))
+(assert-equal 32 cap-compiles)
+(assert-equal 32 cap-executes)
+
+(set cap-count 33)
+(set test-text (cap-source cap-count))
+(set cap-compiles 0)
+(set cap-executes 0)
+(assert-equal
+    (list false
+        (text+ "FAIL " test-path "\nClosed native tests are limited to 32 assertions per file\n")
+        0 1)
+    (studio-project-linked-test-task manifest test-path cap-compile cap-execute))
+(assert-equal 0 cap-compiles)
+(assert-equal 0 cap-executes)
+(print "PASS: configured linked Test runs exactly 32 assertions and refuses 33 before execution")
