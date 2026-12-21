@@ -1545,6 +1545,61 @@ main:
     mov x3,#(expected_replacement_end-expected_replacement_event)
     bl memmem
     cbz x0,.Lreject
+    // One row cannot expose an incorrect stride. Check four distinct pixels
+    // and a fresh generation through the same retained Preview owner.
+    adrp x9,buf
+    add x9,x9,:lo12:buf
+    ldr x11,[x9,#16]
+    str x11,[sp,#24]
+    mov x10,#123
+    mov x11,#512
+.Lreset_render_buf:
+    str x10,[x9],#8
+    subs x11,x11,#1
+    b.ne .Lreset_render_buf
+    adrp x0,render_source
+    add x0,x0,:lo12:render_source
+    mov x1,#(render_end-render_source)
+    bl eval_preview
+    cbnz x0,.Lreject
+    mov x0,x19
+    adrp x1,buf
+    add x1,x1,:lo12:buf
+    mov x2,#4096
+    bl laxis_reader_studio_owner_preview_frame
+    cmp x0,#64
+    b.ne .Lreject
+    adrp x9,buf
+    add x9,x9,:lo12:buf
+    ldp x10,x11,[x9]
+    cmp x10,#1
+    b.ne .Lreject
+    cmp x11,#1
+    b.ne .Lreject
+    ldr x10,[x9,#16]
+    ldr x11,[sp,#24]
+    cmp x10,x11
+    b.ls .Lreject
+    ldp x10,x11,[x9,#24]
+    cmp x10,#6
+    b.ne .Lreject
+    cbnz x11,.Lreject
+    add x0,x9,#40
+    adrp x1,expected_render
+    add x1,x1,:lo12:expected_render
+    mov x2,#24
+    bl memcmp
+    cbnz w0,.Lreject
+    adrp x9,buf
+    add x9,x9,:lo12:buf
+    add x9,x9,#64
+    mov x11,#504
+.Lrender_tail:
+    ldr x10,[x9],#8
+    cmp x10,#123
+    b.ne .Lreject
+    subs x11,x11,#1
+    b.ne .Lrender_tail
     mov x0,x19
     bl laxis_studio_owner_destroy
     cbnz x0,3f
@@ -1640,6 +1695,18 @@ replacement_poll: .ascii "(list (window-poll next-probe-window) (window-poll nex
 replacement_poll_end:
 expected_replacement_event: .ascii "\\u000a((key-down \\\"a\\\") unit)\\u000a"
 expected_replacement_end:
+render_source:
+    .ascii "(do (window-close next-probe-window)"
+    .ascii " (def render-probe-canvas (canvas 2 2 (rgb 17 34 51)))"
+    .ascii " (def render-probe-window (window \"Render probe\" render-probe-canvas))"
+    .ascii " (draw-pixel render-probe-canvas 0 0 (rgb 255 0 0))"
+    .ascii " (draw-pixel render-probe-canvas 1 0 (rgb 0 255 0))"
+    .ascii " (draw-pixel render-probe-canvas 0 1 (rgb 0 0 255))"
+    .ascii " (draw-pixel render-probe-canvas 1 1 (rgb 255 255 255))"
+    .ascii " (window-size render-probe-window))"
+render_end:
+.p2align 2
+expected_render: .word 2,2,0xffff0000,0xff00ff00,0xff0000ff,0xffffffff
 .p2align 3
 expected:
     .quad 1,1,1,4,0
@@ -1664,7 +1731,7 @@ ASM
         -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/frame-probe.lxc"
     mkdir -- "$work/workspace"
     (cd -- "$work/workspace"; timeout 30 "$qemu" "$work/frame-probe.lxc")
-    echo 'PASS: Preview owner refusal, empty window, exact 2x1 frame, and exact Console input FIFO, and rejection of an old key-up after Window replacement'
+    echo 'PASS: Preview owner refusal, exact 2x1 and asymmetric 2x2 frames, Console input FIFO, and stale key refusal'
     exit 0
 fi
 
