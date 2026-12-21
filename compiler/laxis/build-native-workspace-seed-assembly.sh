@@ -4214,7 +4214,7 @@ fi
                 "1:  mov x0,#0\n2:  ret\n"
                 ".p2align 2\n.Llinked_boxed_2173:\n"
                 "    stp x29,x30,[sp,#-16]!\n"
-                "    bl laxis_project_compile_module_assertion\n"
+                "    bl laxis_reader_studio_compile_project_assertion_scoped\n"
                 "    ldp x29,x30,[sp],#16\n"
                 "    cmp x0,#0\n    csel x0,x0,xzr,gt\n    ret\n"))
         ""))

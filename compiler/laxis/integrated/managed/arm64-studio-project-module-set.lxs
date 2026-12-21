@@ -207,6 +207,25 @@
 (defn studio-project-module-set-listing-by (capture catalog)
     (studio-project-module-linked-listing (studio-project-module-link-state capture catalog)))
 
+(defn studio-project-linked-test-operand? (value targets depth)
+    (if (< 16 depth) false
+        (cond
+            ((null? value) true)
+            ((boolean? value) true)
+            ((string? value) (< (text-length value) 1025))
+            ((if (cons? value) (eq? (car value) 'list) false)
+                (if (list? value)
+                    (if (< (length (cdr value)) 33)
+                        (studio-project-linked-test-operands? (cdr value) targets (+ depth 1)) false)
+                    false))
+            (else (studio-project-module-expression? value nil targets 0)))))
+
+(defn studio-project-linked-test-operands? (values targets depth)
+    (if (null? values) true
+        (if (studio-project-linked-test-operand? (car values) targets depth)
+            (studio-project-linked-test-operands? (cdr values) targets depth)
+            false)))
+
 ; An assertion is a host-selected entry, not another workspace definition.
 ; Resolve its operands exactly in the root unit's final import scope.
 ; The two results cross the disposable owner as data, never as callables.
@@ -223,8 +242,8 @@
                 ; existing source binding with that synthetic entry.
                 (arm64-require (null? (arm64-boxed-target 'linked-project-assertion-entry targets))
                     "Linked Project test entry name conflicts with a source function")
-                (arm64-require (if (studio-project-module-expression? expected nil targets 0)
-                    (studio-project-module-expression? actual nil targets 0) false)
+                (arm64-require (if (studio-project-linked-test-operand? expected targets 0)
+                    (studio-project-linked-test-operand? actual targets 0) false)
                     "Unsupported expression or unresolved local import in Linked Project test")
                 (let ((listing (text+
                     "// LAXIS unlinked boxed Project assertion assembly\n"

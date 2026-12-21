@@ -79,6 +79,21 @@
               (studio-project-compile-copied-named-zero "laxis_project_compile_copied_named_zero")))))
 
 
+(defn project-assertion-scope-assembly (managed)
+    (let ((source (read (text+ "(" (read-text-file
+                    (text+ managed "/../../android-runtime/native_project_module_assertion_scope.lxs")) "\n)"))))
+        (arm64-standalone-reader-unit source
+            '((native_buffer_capability 0 "")
+              (project_assertion_scope_env_words 0 "laxis_reader_studio_render_env_words")
+              (project_assertion_scope_copy 5 "laxis_reader_studio_render_copy")
+              (project_assertion_scope_compile 3 "laxis_project_compile_module_assertion")
+              (project_assertion_scope_close 2 "laxis_reader_studio_render_reply_close")
+              (project_assertion_scope_kind 2 "laxis_arena_kind")
+              (project_assertion_scope_transfer 3 "laxis_reader_studio_render_transfer")
+              (project_assertion_scope_valid 2 "laxis_reader_studio_render_checkpoint_valid")
+              (project_assertion_scope_map 6 "mmap")
+              (project_assertion_scope_bytes 0 "laxis_reader_studio_render_scope_bytes")))))
+
 ; Separate Studio compiler slice for normal retained Run. The host chooses
 ; the canonical graph before emission; neither this compiler nor a guest
 ; may invoke its output. Studio independently rechecks source freshness.
@@ -98,9 +113,12 @@
                                 (condition-profile-lexical-map def) def))) unit))))
         (set pool (sorted-dictionary-set pool 'arm64-boxed-circular-primitive
              '(defn arm64-boxed-circular-primitive (name) nil)))
-        (project-compiler-object-assembly-with-exports
-            (condition-profile-definition-closure
-                '(studio-project-compile-module-set studio-project-linked-assertion-listing)
-                pool nil)
-            '((studio-project-compile-module-set "laxis_project_compile_module_set")
-              (studio-project-linked-assertion-listing "laxis_project_compile_module_assertion")))))
+        (let ((compiler (project-compiler-object-assembly-with-exports
+                        (condition-profile-definition-closure
+                            '(studio-project-compile-module-set studio-project-linked-assertion-listing)
+                            pool nil)
+                        '((studio-project-compile-module-set "laxis_project_compile_module_set")
+                          (studio-project-linked-assertion-listing "laxis_project_compile_module_assertion")))))
+            (list true (text+ (at compiler 1) (project-assertion-scope-assembly managed)
+                ".hidden laxis_reader_studio_compile_project_assertion_scoped\n"
+                ".hidden laxis_reader_project_assertion_scope_run\n")))))

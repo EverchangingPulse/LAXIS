@@ -587,6 +587,7 @@ function(laxis_generate_workspace_seed target)
                         "${seed_BOOTSTRAP}" "${module_set_assembly}"
                 DEPENDS "${driver}" "${seed_BOOTSTRAP}" ${module_set_compiler_inputs}
                     "${module_set_root}/tests/aot-compact-owner.lxs"
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/native_project_module_assertion_scope.lxs"
                 VERBATIM)
             list(APPEND seed_sources "${module_set_assembly}")
             set(managed_console_runtime "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")

@@ -38,12 +38,15 @@
         (catch condition failure true)))
 
 (defn linked-project-assertion-datum (mode)
-    (if (eq? mode "fail")
-        '(assert-equal (scale 2) (main))
-        '(assert-equal (+ (transform 10) (scale 8)) (main))))
+    (cond
+        ((eq? mode "fail") '(assert-equal (scale 2) (main)))
+        ((eq? mode "data")
+            '(assert-equal (list true "tag" (list false nil) 42)
+                           (list (< (scale 2) 7) "tag" (list false nil) (main))))
+        (else '(assert-equal (+ (transform 10) (scale 8)) (main)))))
 
 (defn emit-linked-assertion (mode)
-    (arm64-require (if (eq? mode "pass") true (eq? mode "fail"))
+    (arm64-require (arm64-control-name-member? mode '("pass" "fail" "data"))
         "Unsupported native linked Project assertion test mode")
     (let ((capture (linked-project-test-capture "base")))
         (for/list ((bad '((assert-equal 1 (not-in-scope 2))
@@ -75,7 +78,13 @@
                 (let ((word (linked_project_fixture_car owner tail)))
                     (if (< expected 0)
                         (if (= (linked_project_fixture_cdr owner tail) 0)
-                            (linked_project_fixture_operands owner word expected) 0)
+                            (if (= expected -2)
+                                (let ((datum (linked_project_fixture_expected_data owner)))
+                                    (if (< 0 datum)
+                                        (let ((equal (linked_project_fixture_data_equal owner word datum)))
+                                            (if (< 0 equal) (linked_project_fixture_truth owner equal) 0)) 0))
+                                (linked_project_fixture_operands owner word expected))
+                            0)
                         (if (= (linked_project_fixture_kind arena word) 3)
                             (if (= (linked_project_fixture_payload arena word) expected)
                                 (= (linked_project_fixture_cdr owner tail) 0) 0) 0)))
@@ -141,12 +150,12 @@
         (if (symbol? value) (list 'quote value) value)))
 
 (defn linked-project-test-runner-assembly (fixture listing mode native?)
-    (arm64-require (arm64-control-name-member? mode '("base" "updated" "assert-pass" "assert-fail"))
+    (arm64-require (arm64-control-name-member? mode '("base" "updated" "assert-pass" "assert-fail" "assert-data"))
         "Unsupported native linked Project test mode")
     (let ((forms (filter (fn (form) (text-prefix? (text+ (at form 1)) "linked_project_fixture_"))
                       (read (text+ "(" (read-text-file fixture) "\n)"))))
           (reference (read-text-file listing))
-          (assertion? (if (eq? mode "assert-pass") true (eq? mode "assert-fail"))))
+          (assertion? (arm64-control-name-member? mode '("assert-pass" "assert-fail" "assert-data"))))
         ; call-task adds a newline after the returned assembly value.
         (arm64-require (eq? (text-slice reference (- (text-length reference) 1) (text-length reference)) "\n")
             "Missing compiler output framing")
@@ -167,6 +176,8 @@
                   (linked_project_fixture_destroy 1 "laxis_studio_owner_destroy")
                   (linked_project_fixture_listing 1 ".Llinked_project_listing")
                   (linked_project_fixture_expected 0 ".Llinked_project_expected")
+                  (linked_project_fixture_expected_data 1 ".Llinked_project_expected_data")
+                  (linked_project_fixture_data_equal 3 "laxis_reader_native_test_equal")
                   (linked_project_fixture_debug 1 ".Llinked_project_debug")
                   (linked_project_fixture_open 3 "open") (linked_project_fixture_close 1 "close")
                   (linked_project_fixture_map 6 "mmap") (linked_project_fixture_unmap 2 "munmap")))
@@ -179,7 +190,9 @@
                         (arm64-boxed-linked-entry-with-state
                             (list 'defn 'linked-project-fixture-assertion nil
                                 (linked-project-test-literal (linked-project-assertion-datum
-                                    (if (eq? mode "assert-fail") "fail" "pass")))) 31 nil nil)
+                                    (cond ((eq? mode "assert-fail") "fail")
+                                          ((eq? mode "assert-data") "data")
+                                          (else "pass"))))) 31 nil nil)
                         "")
                     ".text\n.Llinked_project_listing:\n"
                     "    stp x19,x20,[sp,#-64]!\n    str x30,[sp,#16]\n"
@@ -191,8 +204,26 @@
                     (if assertion?
                         (text+ "    mov x0,x19\n    mov x1,#0\n    mov x2,#0\n"
                             "    bl .Llinked_boxed_31\n    cmp x0,#0\n    b.le 1f\n"
-                            "    str x0,[sp,#40]\n    mov x0,x19\n    add x1,sp,#24\n"
-                            "    mov x2,#3\n    bl laxis_project_compile_module_assertion\n")
+                            "    str x0,[sp,#40]\n"
+                            "    ldr x9,[x19]\n    ldr x10,[x9]\n    str x10,[sp,#48]\n"
+                            ; Refuse a wrong argument count and a non-assertion
+                            ; handle before consuming any live arena slots.
+                            "    mov x0,x19\n    add x1,sp,#24\n"
+                            "    mov x2,#2\n    bl laxis_reader_studio_compile_project_assertion_scoped\n"
+                            "    cmn x0,#51\n    b.eq 3f\n    mov x0,#-52\n    b 1f\n3:\n"
+                            "    ldr x9,[sp,#40]\n    str x9,[sp,#56]\n    str xzr,[sp,#40]\n"
+                            "    mov x0,x19\n    add x1,sp,#24\n"
+                            "    mov x2,#3\n    bl laxis_reader_studio_compile_project_assertion_scoped\n"
+                            "    cmn x0,#52\n    b.eq 4f\n    mov x0,#-52\n    b 1f\n4:\n"
+                            "    ldr x9,[sp,#56]\n    str x9,[sp,#40]\n"
+                            "    ldr x9,[x19]\n    ldr x9,[x9]\n    ldr x10,[sp,#48]\n"
+                            "    cmp x9,x10\n    b.eq 5f\n    mov x0,#-53\n    b 1f\n5:\n"
+                            "    mov x0,x19\n    add x1,sp,#24\n"
+                            "    mov x2,#3\n    bl laxis_reader_studio_compile_project_assertion_scoped\n"
+                            ; Only the listing can consume another live slot.
+                            "    cmp x0,#0\n    b.le 1f\n"
+                            "    ldr x9,[x19]\n    ldr x9,[x9]\n    ldr x10,[sp,#48]\n"
+                            "    sub x9,x9,x10\n    cmp x9,#1\n    b.ls 2f\n    mov x0,#-53\n    b 1f\n2:\n")
                         "    mov x0,x19\n    add x1,sp,#24\n    mov x2,#2\n    bl laxis_project_compile_module_set\n")
                     "    cmp x0,#0\n    b.le 1f\n"
                     "    mov x20,x0\n    mov x0,x19\n    bl .Llinked_project_reference\n"
@@ -205,9 +236,19 @@
             "    adrp x1,.Llinked_project_bytes\n    add x1,x1,:lo12:.Llinked_project_bytes\n"
             "    ldr x2,=.Llinked_project_bytes_end-.Llinked_project_bytes\n"
             "    b laxis_native_startup_literal_text\n"
+            (if (eq? mode "assert-data")
+                (text+ (arm64-boxed-linked-entry-with-state
+                           (list 'defn 'linked-project-fixture-expected-data nil
+                               (linked-project-test-literal
+                                   '((true "tag" (false nil) 42) (true "tag" (false nil) 42))))
+                           32 nil nil)
+                       ".text\n.Llinked_project_expected_data:\n"
+                       "    mov x1,#0\n    mov x2,#0\n    b .Llinked_boxed_32\n")
+                ".text\n.Llinked_project_expected_data:\n    mov x0,#0\n    ret\n")
             ".Llinked_project_expected:\n    mov x0,#" (cond ((eq? mode "base") 42)
                 ((eq? mode "assert-pass") -42)
                 ((eq? mode "assert-fail") -6)
+                ((eq? mode "assert-data") -2)
                 (else 60)) "\n    ret\n"
             ".Llinked_project_debug:\n    mov x1,x0\n    adr x0,.Llinked_project_failure\n    b printf\n"
             ".Llinked_project_failure: .asciz \"Unexpected linked Project reply: %ld\\n\"\n"

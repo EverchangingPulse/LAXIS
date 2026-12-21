@@ -1,0 +1,29 @@
+; The linked assertion compiler consumes immutable owner handles and returns
+; only listing text. Its temporary planning values must not grow the live
+; Studio arena on every configured assertion.
+(defn project_assertion_scope_run ((env :i64) (copy :i64) (arena :i64) (args :i64)) :i64
+    (let ((words (project_assertion_scope_env_words)))
+        (let ((shadow (project_assertion_scope_copy env copy arena
+                         (word_buffer_get env 1 words) (word_buffer_get env 2 words))))
+            (if (< 0 shadow)
+                (let ((result (project_assertion_scope_compile copy args 3)))
+                    (project_assertion_scope_close copy
+                        (if (< 0 result)
+                            (if (= (project_assertion_scope_kind shadow result) 1)
+                                (project_assertion_scope_transfer shadow arena result) -52)
+                            ; The caller never consumes a scratch-owned error.
+                            (if (< result -1048576) -52 result))))
+                (project_assertion_scope_close copy shadow)))))
+
+(defn studio_compile_project_assertion_scoped ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= count 3) (word_buffer_valid args 3) 0)
+        (let ((arena (word_buffer_get env 0 1)))
+            (if (project_assertion_scope_valid env arena)
+                (if (if (= (project_assertion_scope_kind arena (word_buffer_get args 0 3)) 1)
+                        (if (= (project_assertion_scope_kind arena (word_buffer_get args 1 3)) 2)
+                            (= (project_assertion_scope_kind arena (word_buffer_get args 2 3)) 2) 0) 0)
+                    (let ((copy (project_assertion_scope_map 0 (project_assertion_scope_bytes) 3 34 -1 0)))
+                        (if (< 0 copy) (project_assertion_scope_run env copy arena args) -53))
+                    -52)
+                -52))
+        -51))

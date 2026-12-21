@@ -63,6 +63,14 @@ if [[ ${1:-} == --verify-stock-linked-project-test ]]; then
     grep -Fq 'FAIL projects/cli/tests/linked.lxs' "$work/reply.lxd"
     grep -Fq 'Expected 43, got 42' "$work/reply.lxd"
     echo 'PASS: stock configured Test runs linked assertion and reports actual mismatch'
+    sed -i 's|("tests/linked.lxs")|("tests/linked.lxs" "tests/type-mismatch.lxs")|' "$project/cli.lxp"
+    printf '%s\n' '(assert-equal (list true "tag" (list false nil) 42) (list (< (scale 2) 7) "tag" (list false nil) (main)))' > "$project/tests/linked.lxs"
+    printf '%s\n' '(assert-equal true 1)' > "$project/tests/type-mismatch.lxs"
+    run_test
+    grep -Fq 'PASS projects/cli/tests/linked.lxs' "$work/reply.lxd"
+    grep -Fq 'FAIL projects/cli/tests/type-mismatch.lxs' "$work/reply.lxd"
+    grep -Fq 'Expected true, got 1' "$work/reply.lxd"
+    echo 'PASS: one configured run reports both immutable-data success and Boolean/integer mismatch'
     write_fixture scalar-project cli.lxp
     sed -i 's|(tests ())|(tests ("tests/linked.lxs"))|' "$project/cli.lxp"
     write_fixture scalar-entry src/main.lxs
