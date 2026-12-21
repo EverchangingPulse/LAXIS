@@ -4926,6 +4926,16 @@
     (if (eq? event "init")
         (do
             (set ide-initialized true)
+            ; Hydrate the workspace-owned editor before its first render.
+            ; An explicitly supplied editor buffer takes precedence.
+            (if (eq? edited "")
+                (if (if (eq? buffer "") (member? active (host-files)) false)
+                    (set buffer (host-read active)) unit)
+                (do
+                    (set buffer edited)
+                    (set observer-dirty
+                        (if (member? active (host-files))
+                            (not (eq? edited (host-read active))) true))))
             (layout-load-preferences)
             (if (eq? argument "legacy") (set layout-mode-override 'legacy) unit)
             (if (adaptive-enabled?) (do (set sidebar "Hidden") (set bottom-visible false)) unit)

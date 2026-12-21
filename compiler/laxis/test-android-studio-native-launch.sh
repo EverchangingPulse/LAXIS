@@ -2604,8 +2604,8 @@ if [[ ${1:-} == --console-checkpoint-form ]]; then
     exit 0
 fi
 
-if [[ ${1:-} == --production-debug-breakpoint-restart ]]; then
-    (( $# == 3 )) || { echo "Usage: $0 --production-debug-breakpoint-restart QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
+if [[ ${1:-} == --production-debug-breakpoint-restart || ${1:-} == --production-debug-breakpoint-cold-start ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 --production-debug-breakpoint-restart|--production-debug-breakpoint-cold-start QEMU_AARCH64 LINKED_STUDIO_CLI" >&2; exit 2; }
     qemu=$(realpath -- "$2"); cli=$(realpath -- "$3")
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
@@ -2621,6 +2621,17 @@ if [[ ${1:-} == --production-debug-breakpoint-restart ]]; then
     sed -n '4p' "$work/place.lxd" | grep -Fq 'Paused at source breakpoint.'
     test -s "$work/ws/ide/debug-breakpoints.lxd"
     if grep -Fq 'Could not save breakpoint' "$work/place.lxd"; then exit 1; fi
+    if [[ $1 == --production-debug-breakpoint-cold-start ]]; then
+        # A zero-event request returns the owner's initial response, not a second init.
+        req > "$work/boot.lxd"
+        [[ $(wc -l < "$work/boot.lxd") == 1 ]]
+        grep -Fq '(+ arg 1)' "$work/boot.lxd" ||
+            { echo 'Cold start did not hydrate saved source' >&2; exit 1; }
+        grep -Fq '"2:B"' "$work/boot.lxd" ||
+            { echo 'Cold start did not restore saved breakpoint marker' >&2; exit 1; }
+        echo 'PASS: fresh owner renders saved source and marker before any editor request'
+        exit 0
+    fi
     req open src/main.lxs "$source" debug-start '' "$source" debug-continue '' "$source" > "$work/reload.lxd"
     sed -n '3p' "$work/reload.lxd" | grep -Fq 'Paused at source breakpoint.'
     echo 'PASS: fresh stock owner restores function-body marker and pauses'
