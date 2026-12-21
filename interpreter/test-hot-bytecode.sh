@@ -106,6 +106,10 @@ cat "$root/../compiler/laxis/android-runtime/studio_debug_proof_coordinator.lxs"
 "$bootstrap" call-task "$w/debug-proof-coordinator.lxs" verify-studio-debug-proof-coordinator
 "$bootstrap" call-task "$w/debug-proof-coordinator.lxs" verify-studio-debug-proof-transfer
 "$bootstrap" call-task "$w/debug-proof-coordinator.lxs" verify-studio-debug-proof-consumption
+cat "$w/debug-worker.lxs" "$w/debug-proof-coordinator.lxs" \
+    "$root/../compiler/laxis/android-runtime/studio_debug_verified_owner_route.lxs" \
+    "$root/../tests/studio-debug-verified-owner-route.lxs" > "$w/debug-verified-owner-route.lxs"
+"$bootstrap" call-task "$w/debug-verified-owner-route.lxs" verify-studio-debug-verified-owner-route
 cat "$root/../compiler/laxis/android-runtime/studio_debug_compile_only_owner_route.lxs" \
     "$root/../tests/studio-debug-compile-owner-retry.lxs" > "$w/debug-compile-owner-retry.lxs"
 "$bootstrap" call-task "$w/debug-compile-owner-retry.lxs" check-studio-debug-compile-owner-retry ""

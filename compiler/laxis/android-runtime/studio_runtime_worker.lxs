@@ -343,6 +343,54 @@
                 (eq? (at left 2) (at right 2)) false)
             false)))
 
+(defn %studio-debug-compile-reply-data (reply ticket)
+    (if (cons? reply)
+        (let ((number (car reply)))
+            (if (if (%li-debug-native-i64? number) (= ticket number) false)
+                (cdr reply) nil))
+        nil))
+
+(defn %studio-debug-compile-ready-entry (data)
+    (if (cons? data)
+        (if (eq? (car data) 'ready)
+            (let ((tail (cdr data)))
+                (if (if (cons? tail) (null? (cdr tail)) false) (car tail) nil))
+            nil)
+        nil))
+
+(defn %studio-debug-compile-reply-state (reply ticket)
+    (let ((data (%studio-debug-compile-reply-data reply ticket)))
+        (if (cons? data)
+            (let ((kind (car data)) (tail (cdr data)))
+                (cond
+                    ((if (eq? kind 'pending) (null? tail) false) (list 'pending))
+                    ((if (eq? kind 'failed) (null? tail) false) (list 'failed))
+                    (else
+                        (let ((entry (%studio-debug-compile-ready-entry data)))
+                            (if (null? entry) (list 'malformed) (list 'ready entry))))))
+            (list 'malformed))))
+
+(defn %studio-debug-compile-outcome (pending key poll)
+    (let ((prior (car pending)) (job (at pending 1)))
+        (let ((reply (try (funcall poll job)
+                         (catch condition failure nil))))
+            (let ((result (%studio-debug-compile-reply-state reply job)))
+                (cond
+                    ((eq? (car result) 'pending) result)
+                    ((eq? (car result) 'failed) result)
+                    ((eq? (car result) 'ready)
+                        (let ((entry (at result 1)))
+                            (if (%studio-debug-compile-same-key? prior key)
+                                (list 'use entry) (list 'retire entry))))
+                    (else (list 'cancel job)))))))
+
+(defn %studio-debug-compile-finish (outcome retire cancel)
+    (cond
+        ((eq? (car outcome) 'use) (at outcome 1))
+        ((eq? (car outcome) 'retire) (funcall retire (at outcome 1)) nil)
+        ((eq? (car outcome) 'cancel) (funcall cancel (at outcome 1)) nil)
+        (else nil)))
+
 (defn %studio-debug-compile-lane (submit poll cancel retire)
     (let ((pending nil) (active true))
         (fn (command key)
@@ -368,34 +416,11 @@
                         nil))
                 ((eq? command 'take)
                     (if (null? pending) nil
-                        (let ((prior (car pending)) (job (at pending 1)))
-                            (let ((reply (try (funcall poll job)
-                                             (catch condition failure nil))))
-                                (let ((status
-                                       (if (cons? reply)
-                                           (if (%li-debug-native-i64? (car reply))
-                                               (if (= job (car reply)) (cdr reply) nil)
-                                               nil)
-                                           nil)))
-                                    (let ((kind (if (cons? status) (car status) nil))
-                                          (tail (if (cons? status) (cdr status) nil)))
-                                        (cond
-                                            ((if (eq? kind 'pending) (null? tail) false) nil)
-                                            ((if (eq? kind 'ready)
-                                                 (if (cons? tail)
-                                                     (if (null? (cdr tail))
-                                                         (not (null? (car tail))) false)
-                                                     false) false)
-                                                (let ((entry (car tail)))
-                                                    (set pending nil)
-                                                    (if (%studio-debug-compile-same-key? prior key) entry
-                                                        (do (funcall retire entry) nil))))
-                                            ((if (eq? kind 'failed) (null? tail) false)
-                                                (do (set pending nil) nil))
-                                            (else
-                                                (set pending nil)
-                                                (funcall cancel job)
-                                                nil))))))))
+                        (let ((outcome (%studio-debug-compile-outcome pending key poll)))
+                            (if (eq? (car outcome) 'pending) nil
+                                (do
+                                    (set pending nil)
+                                    (%studio-debug-compile-finish outcome retire cancel))))))
                 (else nil)))))
 
 (defn %studio-debug-run-with-compile-lane (session name origin read-sites backend run)
