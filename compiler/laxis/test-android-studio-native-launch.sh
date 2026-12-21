@@ -1079,8 +1079,8 @@ LXS
     echo 'PASS: stock Test Explorer accepts exactly 128 KiB of UTF-8, refuses one extra byte, and preserves inputs'
     exit 0
 fi
-if [[ ${1:-} == --stock-project-test-order-cli || ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-manifest-read-status || ${1:-} == --stock-project-repeat-cli || ${1:-} == --stock-project-edit-between-runs-cli || ${1:-} == --stock-project-switch-cli || ${1:-} == --stock-project-repair-manifest-cli ]]; then
-    (( $# == 4 )) || { echo "Usage: $0 --stock-project-test-order-cli|--stock-project-module-set-cli|--stock-project-manifest-read-status|--stock-project-repeat-cli|--stock-project-edit-between-runs-cli|--stock-project-switch-cli|--stock-project-repair-manifest-cli LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
+if [[ ${1:-} == --stock-project-test-manifest-edit-cli || ${1:-} == --stock-project-test-order-cli || ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-manifest-read-status || ${1:-} == --stock-project-repeat-cli || ${1:-} == --stock-project-edit-between-runs-cli || ${1:-} == --stock-project-switch-cli || ${1:-} == --stock-project-repair-manifest-cli ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-project-test-manifest-edit-cli|--stock-project-test-order-cli|--stock-project-module-set-cli|--stock-project-manifest-read-status|--stock-project-repeat-cli|--stock-project-edit-between-runs-cli|--stock-project-switch-cli|--stock-project-repair-manifest-cli LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
@@ -1097,6 +1097,27 @@ if [[ ${1:-} == --stock-project-test-order-cli || ${1:-} == --stock-project-modu
     write_fixture transform-module "$project/modules/transform/transform.lxd"
     write_fixture transform "$project/src/transform.lxs"
     write_fixture entry "$project/src/main.lxs"
+    if [[ $1 == --stock-project-test-manifest-edit-cli ]]; then
+        mkdir -- "$project/tests"
+        write_fixture base "$project/src/math.lxs"
+        sed -i 's|(tests ())|(tests ("tests/first.lxs"))|' "$project/cli.lxp"
+        printf '%s\n' '(assert-equal 42 (main))' > "$project/tests/first.lxs"
+        printf '%s\n' '(assert-equal 43 (main))' > "$project/tests/second.lxs"
+        sed 's|"tests/first.lxs"|"tests/second.lxs"|' "$project/cli.lxp" > "$work/expected.lxd"
+        edited=$(cat -- "$project/src/main.lxs"; printf .); edited=${edited%.}
+        manifest=$(cat -- "$work/expected.lxd"; printf .); manifest=${manifest%.}
+        expected_inputs=$(sha256sum -- "$project"/src/*.lxs "$project"/tests/*.lxs)
+        timeout 120 "$qemu" "$cli" studio-request "$work/workspace" \
+            switch-project cli '' project-menu '' "$edited" \
+            file-command project-tests "$edited" panel Tests "$edited" \
+            open projects/cli/cli.lxp "$edited" save-all '' "$manifest" \
+            project-menu '' "$manifest" file-command project-tests "$manifest" \
+            panel Tests "$manifest" > "$work/reply.lxd"
+        cmp -- "$work/expected.lxd" "$project/cli.lxp"
+        [[ $(sha256sum -- "$project"/src/*.lxs "$project"/tests/*.lxs) == "$expected_inputs" ]]
+        "$bootstrap" call-task "$work/verify.lxs" verify-stock-project-test-manifest-edit "$work/reply.lxd"
+        exit 0
+    fi
     if [[ $1 == --stock-project-test-order-cli ]]; then
         mkdir -- "$project/tests"
         write_fixture test-project "$project/cli.lxp"

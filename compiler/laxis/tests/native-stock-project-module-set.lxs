@@ -84,3 +84,14 @@
                    "PASS projects/cli/tests/passing.lxs\n"
                    "1 native assertions passed\n")))
         (list true "PASS: configured Project Test continues after a failed file without changing input bytes")))
+
+(defn verify-stock-project-test-manifest-edit (reply)
+    (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
+        (assert-equal 9 (length rows))
+        (let ((before "PASS projects/cli/tests/first.lxs\n1 native assertions passed\n")
+              (after (text+ "FAIL projects/cli/tests/second.lxs\n"
+                           "Assertion 1 at byte 0: Expected 43, got 42\n")))
+            (assert-equal true (named-project-workspace-console? (at rows 3) before))
+            (assert-equal true (named-project-workspace-console? (at rows 8) after))
+            (assert-equal false (named-project-workspace-console? (at rows 8) before))
+            (list true "PASS: same Studio owner reruns Project Test from the newly saved manifest"))))
