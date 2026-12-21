@@ -32,6 +32,10 @@ if [[ ${1:-} == --verify-studio-linked-project-test ]]; then
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
     cat "$root/integrated/managed/arm64-require.lxs" > "$work/project-lower.lxs"
+    sed -n '/^(defn arm64-source-head? /,/^$/p' "$root/integrated/managed/arm64-closed-source-units.lxs" \
+        >> "$work/project-lower.lxs"
+    sed -n '/^(defn launch-rewrite-exact /,/^$/p' "$root/build-native-workspace-seed-assembly.sh" \
+        >> "$work/project-lower.lxs"
     sed -n '/^(defn launch-stock-linked-test-definitions /,/^(defn launch-stock-project-module-set-alias /{
         /^(defn launch-stock-project-module-set-alias /!p;
     }' "$root/build-native-workspace-seed-assembly.sh" >> "$work/project-lower.lxs"

@@ -4233,7 +4233,15 @@ fi
                         (studio-project-test-task-by root selected nil))))
         (arm64-require (= (length (filter (fn (form) (= form original)) forms)) 1)
             "Stock Project Test expected exactly one matching entry")
-        (let ((linked (read (text+ "(" (read-text-file "project-linked-test.lxs") "\n)"))))
+        (let ((linked (map (fn (form)
+                        ; The captured rows were already admitted against the
+                        ; workspace listing. The rooted byte comparator also
+                        ; rejects a file that cannot be reopened, so do not
+                        ; materialize the entire listing for every assertion.
+                        (launch-rewrite-exact form
+                            '(studio-project-input-current-in? (at capture 3) (host-files))
+                            '(studio-project-input-fresh? (at capture 3))))
+                        (read (text+ "(" (read-text-file "project-linked-test.lxs") "\n)")))))
             (apply append (map (fn (form)
                 (if (= form original)
                     (append linked
