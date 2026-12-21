@@ -264,8 +264,8 @@ if [[ ${1:-} == --verify-android-starter-event-routing ]]; then
     echo 'PASS: Android New App uses the optional linked LAXIS route; no legacy creator JNI remains'
     exit 0
 fi
-if [[ ${1:-} == --verify-android-debug-event-routing ]]; then
-    (( $# == 3 )) || { echo "Usage: $0 --verify-android-debug-event-routing JAVA ANDROID_JAR" >&2; exit 2; }
+if [[ ${1:-} == --verify-android-debug-event-routing || ${1:-} == --verify-android-preview-key-lifecycle ]]; then
+    (( $# == 3 )) || { echo "Usage: $0 $1 JAVA ANDROID_JAR" >&2; exit 2; }
     java=$(realpath -- "$2"); android_jar=$(realpath -- "$3")
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
@@ -276,6 +276,54 @@ if [[ ${1:-} == --verify-android-debug-event-routing ]]; then
         sort | sed 's/.*/"&"/' > "$work/sources.lxd"
     "$java" -m jdk.compiler/com.sun.tools.javac.Main -Xlint:-options \
         -source 17 -target 17 -cp "$android_jar" -d "$work/classes" @"$work/sources.lxd"
+    if [[ $1 == --verify-android-preview-key-lifecycle ]]; then
+        preview=
+        # Select the compiled Preview surface by its method set, not by its
+        # javac-assigned anonymous-class number.
+        for file in "$work"/classes/org/nativelisp/studio/StudioActivity\$*.class; do
+            binary=${file#"$work/classes/"}; binary=${binary%.class}; binary=${binary//\//.}
+            "$java" -m jdk.jdeps/com.sun.tools.javap.Main -cp "$work/classes" -p -c \
+                "$binary" > "$work/candidate.lxd"
+            if grep -Fq 'private void releaseKeys();' "$work/candidate.lxd" &&
+                grep -Fq 'onKeyUp(int, android.view.KeyEvent);' "$work/candidate.lxd" &&
+                grep -Fq 'GraphicsSurface$LinkedFrame.keyPacket:' "$work/candidate.lxd"; then
+                preview="$work/candidate.lxd"; break
+            fi
+        done
+        [[ -n $preview ]]
+        preview_method() {
+            awk -v name="$1" '
+                /^  (public|protected|private)/ {
+                    if (inside) exit
+                    if (index($0, name)) inside=1
+                }
+                inside { print }
+            ' "$preview"
+        }
+        for method in 'onFocusChanged(boolean, int, android.graphics.Rect)' 'onWindowFocusChanged(boolean)'; do
+            preview_method "$method" | awk '
+                $2 == "ifne" { skip=$3 }
+                /Method releaseKeys:\(\)V/ { called=$1+0 }
+                END { exit !(skip > called && called > 0) }
+            '
+        done
+        preview_method 'onDetachedFromWindow()' | grep -Fq 'Method releaseKeys:()V'
+        preview_method 'onKeyUp(int, android.view.KeyEvent)' | awk '
+            /LinkedHashMap.remove:/ { removed=$1+0 }
+            $2 == "ifnonnull" { held=$3 }
+            /GraphicsSurface.onKeyUp:/ { fallback=$1+0 }
+            /StudioActivity.postLinkedPreviewInput:/ { forwarded=$1+0 }
+            END { exit !(removed > 0 && removed < fallback && fallback < held && held < forwarded) }
+        '
+        preview_method 'releaseKeys()' | awk '
+            /GraphicsSurface\$LinkedFrame.keyPacket:/ { packet=$1+0 }
+            /StudioActivity.postLinkedPreviewInput:/ { queued=$1+0 }
+            /LinkedHashMap.clear:/ { cleared=$1+0 }
+            END { exit !(packet > 0 && packet < queued && queued < cleared) }
+        '
+        echo 'PASS: compiled Android Preview releases held keys on blur and detach, and unmatched key-up falls through'
+        exit 0
+    fi
     "$java" -m jdk.jdeps/com.sun.tools.javap.Main -cp "$work/classes" -p -c \
         org.nativelisp.studio.StudioActivity 'org.nativelisp.studio.StudioActivity$CodeEditor' > "$work/bytecode.lxd"
     if grep -Eq 'EditorSourceDebugger|openSourceDebugger|debugPoll' "$work/bytecode.lxd"; then
