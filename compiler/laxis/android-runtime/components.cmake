@@ -1019,6 +1019,10 @@ endfunction()
 
 # Attach only to the replacement library, never the historical C++ bridge.
 function(laxis_link_studio_jni target seed_target)
+    cmake_parse_arguments(PARSE_ARGV 2 transport "ANDROID_STARTER" "" "")
+    if(transport_UNPARSED_ARGUMENTS OR transport_KEYWORDS_MISSING_VALUES)
+        message(FATAL_ERROR "Unknown Studio JNI transport option")
+    endif()
     if(NOT TARGET "${target}" OR NOT TARGET "${seed_target}")
         message(FATAL_ERROR "Studio JNI requires a replacement library and a linked Studio seed")
     endif()
@@ -1039,6 +1043,16 @@ function(laxis_link_studio_jni target seed_target)
         list(APPEND source
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-preview-jni-frame.lxs"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-preview-jni-input.lxs")
+    endif()
+    if(transport_ANDROID_STARTER)
+        if(preview_jni)
+            set(jni_profile --studio-preview-starter-jni)
+        else()
+            set(jni_profile --studio-starter-jni)
+        endif()
+        list(APPEND source "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/studio-starter-jni.lxs")
+        laxis_generate_starter_journal_companion("${target}_starter" BOOTSTRAP "${bootstrap}")
+        target_link_libraries("${target}" PRIVATE "${target}_starter")
     endif()
     file(GLOB compiler_inputs CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../integrated/managed/arm64-*.lxs")

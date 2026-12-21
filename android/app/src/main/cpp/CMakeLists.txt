@@ -124,7 +124,14 @@ else()
         APP_SOURCES ${LAXIS_RELEASE_STANDALONE_SOURCES})
 endif()
 # Only the compiled Studio seed and runtime can provide these JNI methods.
-laxis_link_studio_jni(lisp_studio laxis_studio_seed)
+# Keep the new transport opt-in until the Android menu and release checks
+# select the verified starter owner as one complete profile.
+option(LAXIS_ENABLE_STUDIO_ANDROID_STARTER "Link the native LAXIS Android starter transport" OFF)
+if(LAXIS_ENABLE_STUDIO_ANDROID_STARTER)
+    laxis_link_studio_jni(lisp_studio laxis_studio_seed ANDROID_STARTER)
+else()
+    laxis_link_studio_jni(lisp_studio laxis_studio_seed)
+endif()
 if(LAXIS_ENABLE_STUDIO_JOINT_RUN)
     find_program(laxis_postlink_bash bash REQUIRED)
     if(NOT IS_ABSOLUTE "${CMAKE_READELF}" OR NOT EXISTS "${CMAKE_READELF}")

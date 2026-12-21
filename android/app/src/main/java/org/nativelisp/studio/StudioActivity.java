@@ -45,6 +45,8 @@ public final class StudioActivity extends Activity {
     private static native byte[] nativeStartLinked(byte[] root,byte[] argument,byte[] buffer,long[] token);
     private static native byte[] nativeRequestLinked(long token,byte[] event,byte[] argument,byte[] buffer);
     private static native void nativeCloseLinked(long token);
+    private static native boolean nativeStarterAvailableLinked();
+    private static native byte[] nativeStarterRequestLinked(long token,int mode,int rootFd,byte[] argument,byte[] issuedId);
     private static native int nativeReadWindowPreviewLinked(long token, byte[] destination);
     private static native int nativeWriteWindowPreviewLinked(long token, byte[] packet);
     private static native byte[] nativeReadDiagnosticsLinked(long token,byte[] path,byte[] source);
@@ -1680,27 +1682,92 @@ public final class StudioActivity extends Activity {
     private StudioStandaloneExport standaloneExporter;
     private StudioStandaloneExport standalone(){
         if(standaloneExporter==null)standaloneExporter=new StudioStandaloneExport(this,worker,new StudioStandaloneExport.Host(){
-            @Override public String activeText(){return editor==null?previousBuffer:editor.getText().toString();}
-            @Override public boolean beginProjectCreate(){
-                if(!exclusiveProjectChange()){
-                    refactorNotice("Restart Studio with no Git, Terminal, or Assistant session before creating an app.");
-                    return false;
-                }
-                flushDraft();
-                busy=true;
-                if(editor!=null)editor.setEnabled(false);
-                return true;
-            }
-            @Override public void finishProjectCreate(JSONArray model,String issue){
-                idle();
-                if(editor!=null)editor.setEnabled(!assistantBusy);
-                if(issue!=null){refactorNotice("App creation: "+issue);return;}
-                try{render(model,"standalone-app-created");refactorNotice("Counter project ready. File → Build standalone APK.");}
-                catch(Exception failure){refactorNotice("App project saved. Reopen it to refresh the editor.");}
+            @Override public void reviewStarter(String slug,String label,String applicationId){
+                reviewAndroidStarter(slug,label,applicationId);
             }
             @Override public void report(String text){refactorNotice(text);}
         });
         return standaloneExporter;
+    }
+    private interface StarterReply {
+        void show(long token,JSONArray reply) throws Exception;
+    }
+    private void reviewAndroidStarter(String slug,String label,String applicationId){
+        // This is transport spelling only. The LAXIS owner validates the
+        // fields and the exact same bytes are reused after confirmation.
+        byte[] argument=utf("("+LispServices.form(slug)+" "+LispServices.form(label)+" "+
+                LispServices.form(applicationId)+")");
+        requestAndroidStarter(0,0,argument,new byte[0],(token,reply)->{
+            if(!reply.optBoolean(0)){
+                refactorNotice(reply.optString(1,"The starter request was refused."));
+                return;
+            }
+            byte[] issuedId=utf(reply.getString(1));
+            new android.app.AlertDialog.Builder(this).setTitle("Create Android app?")
+                .setMessage(label+"\nProject: "+slug+"\nApplication ID: "+applicationId)
+                .setNegativeButton("Cancel",null)
+                .setPositiveButton("Create",(dialog,choice)->requestAndroidStarter(
+                    token,1,argument,issuedId,(ignored,result)->refactorNotice(
+                        result.optString(1,"The starter did not return a result.")))).show();
+        });
+    }
+    private void requestAndroidStarter(long expectedToken,int mode,byte[] argument,byte[] issuedId,StarterReply done){
+        if(!exclusiveProjectChange()){
+            refactorNotice("Close active Git, Terminal, or Assistant work before creating an app.");
+            return;
+        }
+        try{
+            if(!nativeStarterAvailableLinked()){
+                refactorNotice("The native Android starter isn’t linked in this build.");
+                return;
+            }
+        }catch(UnsatisfiedLinkError unavailable){
+            refactorNotice("The native Android starter isn’t linked in this build.");
+            return;
+        }
+        flushDraft();
+        busy=true;
+        worker.execute(()->{
+            long token=linkedSession[0];
+            try{
+                if(token==0||(expectedToken!=0&&expectedToken!=token))
+                    throw new IOException("Studio changed. Review the app again in the current session.");
+                File base=getNoBackupFilesDir();
+                if(base==null||!base.isDirectory())throw new IOException("Android private storage is unavailable.");
+                File root=new File(base,"laxis-studio-starter");
+                boolean created=root.mkdir();
+                if(!created&&!root.isDirectory())throw new IOException("Could not open private starter storage.");
+                java.io.FileDescriptor raw=android.system.Os.open(root.getAbsolutePath(),
+                    android.system.OsConstants.O_RDONLY|android.system.OsConstants.O_NONBLOCK|
+                    android.system.OsConstants.O_NOFOLLOW|android.system.OsConstants.O_CLOEXEC,0);
+                byte[] response;
+                try{
+                    if(!android.system.OsConstants.S_ISDIR(android.system.Os.fstat(raw).st_mode))
+                        throw new IOException("Private starter storage is not a directory.");
+                    if(created)android.system.Os.fchmod(raw,0700);
+                    try(android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.dup(raw)){
+                        response=nativeStarterRequestLinked(token,mode,fd.getFd(),argument,issuedId);
+                    }
+                }finally{android.system.Os.close(raw);}
+                if(response==null)throw new IOException("The native starter did not return a reply.");
+                JSONArray envelope=new JSONArray(new String(response,StandardCharsets.UTF_8));
+                if(!envelope.optBoolean(0))
+                    throw new IOException(envelope.optString(1,"The native starter request failed."));
+                JSONArray reply=envelope.getJSONArray(1);
+                runOnUiThread(()->{
+                    if(isDestroyed())return;
+                    idle();
+                    try{done.show(token,reply);}
+                    catch(Exception failure){refactorNotice("App creation: "+failure.getMessage());}
+                });
+            }catch(Exception|LinkageError failure){
+                runOnUiThread(()->{
+                    if(isDestroyed())return;
+                    idle();
+                    refactorNotice("App creation: "+failure.getMessage());
+                });
+            }
+        });
     }
     private void requestStandaloneBuild(){
         if(requiresNativeStartup())request("project-apk","");

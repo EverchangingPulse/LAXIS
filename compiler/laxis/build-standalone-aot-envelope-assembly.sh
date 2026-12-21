@@ -41,6 +41,9 @@ if [[ ${1:-} == --studio-apk-cli ]]; then profile=studio-apk-cli; shift; fi
 if [[ ${1:-} == --standalone-app-jni ]]; then profile=standalone-app-jni; shift; fi
 if [[ ${1:-} == --standalone-app-session-jni ]]; then profile=standalone-app-session-jni; shift; fi
 if [[ ${1:-} == --standalone-app-session-jni-test ]]; then profile=standalone-app-session-jni-test; shift; fi
+starter_jni=no
+if [[ ${1:-} == --studio-starter-jni ]]; then profile=studio-jni; starter_jni=yes; shift; fi
+if [[ ${1:-} == --studio-preview-starter-jni ]]; then profile=studio-preview-jni; starter_jni=yes; shift; fi
 if [[ ${1:-} == --studio-jni ]]; then profile=studio-jni; shift; fi
 if [[ ${1:-} == --studio-preview-jni ]]; then profile=studio-preview-jni; shift; fi
 if [[ ${1:-} == --studio-apk-asset-capture ]]; then profile=studio-apk-asset-capture; shift; fi
@@ -366,6 +369,17 @@ elif [[ $profile == standalone-app-session-jni ]]; then
 )" > generated.S
 elif [[ $profile == standalone-app-jni ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-app-jni "$(printf '(%s\n)' "$(cat "$root/android-runtime/standalone-app-jni.lxs")")" > generated.S
+elif [[ $starter_jni == yes && ( $profile == studio-jni || $profile == studio-preview-jni ) ]]; then
+    preview='()'
+    input='()'
+    if [[ $profile == studio-preview-jni ]]; then
+        preview=$(printf '(%s\n)' "$(cat "$root/android-runtime/studio-preview-jni-frame.lxs")")
+        input=$(printf '(%s\n)' "$(cat "$root/android-runtime/studio-preview-jni-input.lxs")")
+    fi
+    "$bootstrap" call-task "$work/compiler.lxs" emit-studio-starter-jni \
+        "$(printf '(%s\n)' "$(cat "$root/android-runtime/studio-jni-transport.lxs")")" \
+        "$(printf '(%s\n)' "$(cat "$root/android-runtime/studio-starter-jni.lxs")")" \
+        "$preview" "$input" > generated.S
 elif [[ $profile == studio-preview-jni ]]; then
     "$bootstrap" call-task "$work/compiler.lxs" emit-studio-preview-jni \
         "$(printf '(%s\n)' "$(cat "$root/android-runtime/studio-jni-transport.lxs")")" \

@@ -253,9 +253,11 @@
 ; cross this boundary, and callers cannot reconstruct a retired state.
 (defn studio_starter_close_workspace_session ((state :i64)) :i64
     (if (word_buffer_valid state 18)
-        (let ((closed (starter_live_close (word_buffer_get state 0 3))))
-            (let ((released (starter_live_unmap state 4096)))
-                (if (< released 0) released closed)))
+        (let ((fd (word_buffer_get state 0 3)))
+            (if (= (word_buffer_set state 0 3 -1) 0)
+                (let ((closed (if (< fd 0) 0 (starter_live_close fd))))
+                    (starter_live_unmap state 4096))
+                -53))
         -51))
 
 (defn starter_live_session_matches ((state :i64) (owner :i64) (workspace :i64) (stat :i64)) :i64

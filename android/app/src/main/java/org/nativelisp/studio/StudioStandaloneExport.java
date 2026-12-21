@@ -41,18 +41,12 @@ final class StudioStandaloneExport {
     private static final int SAVE_APK=932, CHOOSE_KEY=933;
     private static final String POLICY="docs/standalone-app-plan.lxs";
     private static final String TEMPLATE="apk-template/laxis-runtime.apk";
-    private static final String COUNTER="apk-template/counter.lxs";
-    private static final String COUNTER_TEST="apk-template/counter-tests.lxs";
     private static final java.util.concurrent.locks.ReentrantLock FILES_GATE=new java.util.concurrent.locks.ReentrantLock();
 
     private static native byte[] nativeCompile(byte[] source);
     private static native byte[] nativePrepare(byte[] policy);
-    private static native byte[] nativeNewProject(byte[] policy,byte[] name,byte[] descriptor,byte[] source,byte[] tests,byte[] previous);
-
     interface Host {
-        String activeText();
-        boolean beginProjectCreate();
-        void finishProjectCreate(JSONArray model,String issue);
+        void reviewStarter(String slug,String label,String applicationId);
         void report(String text);
     }
     private final Activity activity;
@@ -123,32 +117,10 @@ final class StudioStandaloneExport {
         EditText name=field(form,"App name","LAXIS Counter");
         EditText id=field(form,"Android application ID","org.example.laxiscounter");
         new AlertDialog.Builder(activity).setTitle("New Android app · Counter").setView(form)
-            .setNegativeButton("Cancel",null).setPositiveButton("Create",(d,w)->{
-                String slug=project.getText().toString().trim(),label=name.getText().toString().trim(),
-                    pkg=id.getText().toString().trim();
-                if(!slug.matches("[a-z][a-z0-9-]{0,39}")){host.report("Use a lowercase project slug, for example counter.");return;}
-                String model="(lxd (kind app) (name "+LispServices.form(slug)+")\n"+
-                    "  (payload (standalone-app (id "+LispServices.form(pkg)+") (name "+LispServices.form(label)+
-                    ") (version \"1.0.0\") (version-code 1) (assets ()) (permissions ()))))\n";
-                String current=host.activeText();
-                if(!host.beginProjectCreate())return;
-                running=true;
-                worker.execute(()->{
-                    JSONArray created=null;String error=null;
-                    try{
-                        byte[] entry=asset(COUNTER,65536), test=asset(COUNTER_TEST,65536);
-                        // The current project test prelude excludes its
-                        // runnable entry, so the generated test suite loads it.
-                        byte[] tests=utf("(load \"src/project-entry.lxs\")\n"+new String(test,StandardCharsets.UTF_8));
-                        created=response(nativeNewProject(asset(POLICY,65536),utf(slug),utf(model),entry,tests,utf(current)));
-                    }catch(Exception|LinkageError failure){error=detail(failure);}
-                    JSONArray result=created;String trouble=error;
-                    activity.runOnUiThread(()->{
-                        running=false;
-                        if(!activity.isDestroyed())host.finishProjectCreate(result,trouble);
-                    });
-                });
-            }).show();
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("Review",(d,w)->host.reviewStarter(
+                project.getText().toString().trim(),name.getText().toString().trim(),
+                id.getText().toString().trim())).show();
     }
 
     private EditText field(LinearLayout container,String hint,String value){

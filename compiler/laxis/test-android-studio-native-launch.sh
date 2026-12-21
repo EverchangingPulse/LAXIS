@@ -2,6 +2,253 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")" && pwd)
 studio="$root/../../android/app/src/main/assets/studio.lxs"
+if [[ ${1:-} == --verify-android-starter-jni-runtime ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --verify-android-starter-jni-runtime BOOTSTRAP LLVM_BIN QEMU STUDIO_ARCHIVE_DIR" >&2; exit 2; }
+    B=$(realpath -- "$2"); L=$(realpath -- "$3"); qemu=$(realpath -- "$4"); runtime=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    C="$L/aarch64-linux-android26-clang"
+    cd "$work"
+    bash "$root/build-native-workspace-seed-assembly.sh" --starter-journal-companion "$B" owner.S abi.S
+    bash "$root/build-standalone-aot-envelope-assembly.sh" --studio-preview-starter-jni "$B" jni.S
+    # The test seeds an already-live JNI token from the real Studio owner.
+    # These aliases are test-only; there is no corresponding Java API.
+    cat >> jni.S <<'ASM'
+.global proof_sj_slots
+.hidden proof_sj_slots
+.set proof_sj_slots,laxis_sj_slots
+.global proof_sj_starter_slots
+.hidden proof_sj_starter_slots
+.set proof_sj_starter_slots,laxis_sj_starter_slots
+ASM
+    cat > probe.S <<'ASM'
+.macro addr reg,name
+    adrp \reg,\name
+    add \reg,\reg,:lo12:\name
+.endm
+.macro chk code
+    mov x28,#\code
+    tbnz x0,#63,fail
+.endm
+.text
+.global main
+main:
+    stp x29,x30,[sp,#-96]!
+    stp x19,x20,[sp,#16]
+    stp x21,x22,[sp,#32]
+    stp x23,x24,[sp,#48]
+    stp x25,x26,[sp,#64]
+    stp x27,x28,[sp,#80]
+    mov x19,x1
+    ldr x0,[x19,#8]
+    mov w1,#0xc000
+    mov w2,#0
+    bl open
+    sxtw x0,w0
+    chk 11
+    mov x20,x0
+    ldr x0,[x19,#16]
+    mov w1,#0xc000
+    mov w2,#0
+    bl open
+    sxtw x0,w0
+    chk 12
+    mov x21,x0
+    mov x0,x20
+    mov x1,#0
+    mov x2,#0
+    mov x3,#0
+    mov x4,#0
+    addr x5,start_sink
+    mov x6,#0
+    addr x7,owner_out
+    stp xzr,xzr,[sp,#-16]!
+    bl laxis_studio_owner_start
+    add sp,sp,#16
+    chk 13
+    bl proof_sj_slots
+    mov x22,x0
+    addr x23,owner_out
+    ldr x23,[x23]
+    mov x24,#123
+    stp x24,x23,[x22]
+    bl proof_sj_starter_slots
+    mov x25,x0
+    addr x0,jni
+    mov x1,#0
+    mov x2,x24
+    mov x3,#0
+    mov x4,x21
+    addr x5,arg
+    addr x6,empty
+    bl Java_org_nativelisp_studio_StudioActivity_nativeStarterRequestLinked
+    mov x28,#14
+    cbz x0,fail
+    ldr x9,[x25]
+    cbz x9,fail
+    addr x26,out
+    mov x0,x26
+    addr x1,prefix
+    mov x2,#13
+    bl memcmp
+    mov x28,#15
+    cbnz x0,fail
+    addr x0,idbytes
+    add x1,x26,#13
+    mov x2,#32
+    bl memcpy
+    addr x0,jni
+    mov x1,#0
+    mov x2,x24
+    mov x3,#1
+    mov x4,x21
+    addr x5,arg
+    addr x6,issued
+    bl Java_org_nativelisp_studio_StudioActivity_nativeStarterRequestLinked
+    mov x28,#16
+    cbz x0,fail
+    mov x0,x26
+    addr x1,committed
+    mov x2,#18
+    bl memcmp
+    mov x28,#17
+    cbnz x0,fail
+    addr x0,jni
+    mov x1,#0
+    mov x2,x24
+    bl Java_org_nativelisp_studio_StudioActivity_nativeCloseLinked
+    mov x28,#18
+    ldr x9,[x22]
+    cbnz x9,fail
+    ldr x9,[x25]
+    cbnz x9,fail
+    addr x0,jni
+    mov x1,#0
+    mov x2,x24
+    mov x3,#0
+    mov x4,x21
+    addr x5,arg
+    addr x6,empty
+    bl Java_org_nativelisp_studio_StudioActivity_nativeStarterRequestLinked
+    mov x28,#19
+    cbz x0,fail
+    mov x0,x26
+    addr x1,refused
+    mov x2,#7
+    bl memcmp
+    mov x28,#20
+    cbnz x0,fail
+    mov x0,#0
+    b done
+fail:
+    mov x0,x28
+done:
+    ldp x27,x28,[sp,#80]
+    ldp x25,x26,[sp,#64]
+    ldp x23,x24,[sp,#48]
+    ldp x21,x22,[sp,#32]
+    ldp x19,x20,[sp,#16]
+    ldp x29,x30,[sp],#96
+    ret
+start_sink:
+    mov x0,#0
+    ret
+get_length:
+    ldr x0,[x1]
+    ret
+new_bytes:
+    addr x0,reply
+    str x1,[x0]
+    ret
+get_bytes:
+    ldr x1,[x1,#8]
+    add x1,x1,x2
+    mov x0,x4
+    mov x2,x3
+    b memcpy
+set_bytes:
+    ldr x0,[x1,#8]
+    add x0,x0,x2
+    mov x1,x4
+    mov x2,x3
+    b memcpy
+no_exception:
+    mov x0,#0
+    ret
+.data
+.p2align 3
+jni: .quad table
+table:
+    .zero 171*8
+    .quad get_length
+    .zero (176-172)*8
+    .quad new_bytes
+    .zero (200-177)*8
+    .quad get_bytes
+    .zero (208-201)*8
+    .quad set_bytes
+    .zero (228-209)*8
+    .quad no_exception
+reply: .quad 0, out
+arg: .quad argument_end-argument, argument
+issued: .quad 32,idbytes
+empty: .quad 0,0
+argument: .ascii "(\"jni-starter\" \"JNI Starter\" \"org.example.jnistarter\")"
+argument_end:
+prefix: .ascii "[true,[true,\""
+committed: .ascii "[true,[\"committed\""
+refused: .ascii "[false,"
+.bss
+.p2align 3
+owner_out: .zero 8
+out: .zero 8192
+idbytes: .zero 32
+ASM
+    "$C" -c jni.S -o jni.o
+    "$C" -c owner.S -o owner.o
+    "$C" -DLAXIS_STARTER_COMPANION_ONLY -DLAXIS_ENABLE_STARTER_FILESYSTEM -DLAXIS_ENABLE_STARTER_OWNER \
+        -DLAXIS_ENABLE_STARTER_OWNER_BRIDGE -DLAXIS_ENABLE_STARTER_JOURNAL_IO -DLAXIS_ENABLE_STARTER_JOURNAL_COMPOSITE \
+        -DLAXIS_ENABLE_STARTER_INTENT_DIGEST -DLAXIS_ENABLE_STARTER_OWNER_SERVICE -c abi.S -o abi.o
+    "$C" -static -nostdlib++ -Wl,--no-undefined,--gc-sections,-z,max-page-size=16384 \
+        -Wl,--wrap=laxis_studio_launch_services,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64 \
+        probe.S jni.o owner.o abi.o -Wl,--start-group "$runtime/"liblaxis_*.a -Wl,--end-group -lz -lm -o probe.lxc
+    mkdir -m700 workspace storage
+    mkdir -m700 workspace/projects
+    timeout 120 "$qemu" ./probe.lxc "$work/workspace" "$work/storage"
+    test -s workspace/projects/jni-starter/app.lxd
+    [[ $(find storage/laxis-starter-journal -maxdepth 1 -type f | wc -l) == 2 ]]
+    echo 'PASS: ARM64 JNI issue and publish, retire both native owners, refuse the retired token'
+    exit 0
+fi
+if [[ ${1:-} == --verify-android-starter-event-routing ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --verify-android-starter-event-routing JAVA ANDROID_JAR READELF LINKED_STUDIO_ELF" >&2; exit 2; }
+    java=$(realpath -- "$2"); android_jar=$(realpath -- "$3")
+    readelf=$(realpath -- "$4"); linked=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    sources="$root/../../android/app/src/main/java"
+    find "$sources" -type f -name '*.java' ! -name EditorSourceDebugger.java -print |
+        sort | sed 's/.*/"&"/' > "$work/sources.lxd"
+    "$java" -m jdk.compiler/com.sun.tools.javac.Main -Xlint:-options \
+        -source 17 -target 17 -cp "$android_jar" -d "$work/classes" @"$work/sources.lxd"
+    "$java" -m jdk.jdeps/com.sun.tools.javap.Main -cp "$work/classes" -p -s -c \
+        org.nativelisp.studio.StudioActivity org.nativelisp.studio.StudioStandaloneExport > "$work/bytecode.lxd"
+    "$readelf" --dyn-syms -W "$linked" > "$work/symbols.lxd"
+    if grep -Fq 'nativeNewProject' "$work/bytecode.lxd" ||
+       grep -Fq 'Java_org_nativelisp_studio_StudioStandaloneExport_nativeNewProject' "$work/symbols.lxd"; then
+        echo 'Android New App still uses the retired C++ creator' >&2
+        exit 1
+    fi
+    grep -A1 -F 'nativeStarterRequestLinked(long, int, int, byte[], byte[]);' "$work/bytecode.lxd" |
+        grep -Fq 'descriptor: (JII[B[B)[B'
+    grep -Fq 'Method nativeStarterRequestLinked:(JII[B[B)[B' "$work/bytecode.lxd"
+    grep -Fq 'InterfaceMethod org/nativelisp/studio/StudioStandaloneExport$Host.reviewStarter' "$work/bytecode.lxd"
+    for method in nativeStarterAvailableLinked nativeStarterRequestLinked nativeCloseLinked nativeReadWindowPreviewLinked; do
+        grep -Fq "Java_org_nativelisp_studio_StudioActivity_$method" "$work/symbols.lxd"
+    done
+    echo 'PASS: Android New App uses the optional linked LAXIS route; no legacy creator JNI remains'
+    exit 0
+fi
 if [[ ${1:-} == --verify-android-debug-event-routing ]]; then
     (( $# == 3 )) || { echo "Usage: $0 --verify-android-debug-event-routing JAVA ANDROID_JAR" >&2; exit 2; }
     java=$(realpath -- "$2"); android_jar=$(realpath -- "$3")

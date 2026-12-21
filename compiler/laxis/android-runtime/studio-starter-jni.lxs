@@ -1,0 +1,81 @@
+; Opt-in starter transport. The existing JNI gate protects both the
+; Studio token table and its parallel private starter slots.
+(defn sj_retire_slot ((slots :i64) (index :i64)) :i64
+    (let ((table (sj_starter_slots)))
+        (let ((state (word_buffer_get table index 16)))
+            (if (= state 0)
+                (sj_retire_slot_without_starter slots index)
+                (let ((status (sj_starter_close state)))
+                    (if (= status 0)
+                        (if (= (word_buffer_set table index 16 0) 0)
+                            (sj_retire_slot_without_starter slots index) -53)
+                        status))))))
+
+(defn sj_starter_state ((index :i64) (owner :i64) (root :i64)) :i64
+    (let ((table (sj_starter_slots)))
+        (let ((prior (word_buffer_get table index 16)))
+            (if (= prior 0)
+                (let ((opened (sj_starter_scope owner (sj_starter_open_action) root)))
+                    (if (< 0 opened)
+                        (if (= (word_buffer_set table index 16 opened) 0) opened
+                            (let ((released (sj_starter_close opened))) -53))
+                        opened))
+                prior))))
+
+; Local mmap: associated starter state, 5-word wire input, Studio wire,
+; JNI reply, argument bytes at 128, ID at 4224, and reply bytes at 4352.
+(defn sj_starter_callback ((owner :i64) (unused :i64) (memory :i64)) :i64
+    (sj_starter_wire (word_buffer_get memory 0 1) owner (+ memory 8) (+ memory 48)))
+
+(defn sj_starter_use_locked ((jni :i64) (token :i64) (root :i64) (memory :i64)) :i64
+    (let ((slots (sj_slots)))
+        (let ((index (sj_find slots token 0)))
+            (if (< index 0) -50
+                (let ((owner (word_buffer_get slots (+ (* index 2) 1) 33)))
+                    (if (= owner 0) -50
+                        (let ((state (sj_starter_state index owner root)))
+                            (if (< 0 state)
+                                (if (= (word_buffer_set memory 0 10 state) 0)
+                                    (let ((status (sj_starter_scope owner (sj_starter_wire_action) memory)))
+                                        (if (= status 0)
+                                            (let ((reply (sj_reply jni (+ memory 48))))
+                                                (if (= reply 0) -53
+                                                    (word_buffer_set memory 9 10 reply)))
+                                            status))
+                                    -53)
+                                (if (= state 0) -53 state)))))))))
+
+(defn sj_starter_stage ((jni :i64) (token :i64) (root :i64) (mode :i64)
+        (arg :i64) (id :i64) (memory :i64)) :i64
+    (let ((arg_ptr (+ memory 128)) (id_ptr (+ memory 4224)))
+        (let ((arg_size (sj_copy jni arg 4096 arg_ptr))
+              (id_size (sj_copy jni id 32 id_ptr)))
+            (if (sj_starter_shape mode arg_ptr arg_size id_ptr id_size)
+                (let ((a (word_buffer_set memory 1 10 mode))
+                      (b (word_buffer_set memory 2 10 arg_ptr))
+                      (c (word_buffer_set memory 3 10 arg_size))
+                      (d (word_buffer_set memory 4 10 id_ptr))
+                      (e (word_buffer_set memory 5 10 id_size))
+                      (wire (sj_init_wire (+ memory 48) (+ memory 4352) 8192)))
+                    (if (= (+ (+ (+ a b) (+ c d)) (+ e wire)) 0)
+                        (let ((gate (sj_gate)))
+                            (if (= (sj_trylock gate) 0)
+                                (let ((result (sj_starter_use_locked jni token root memory)))
+                                    (let ((unlocked (sj_unlock gate))) result))
+                                -50))
+                        -53))
+                -3))))
+
+; root is an already-open 0700 app-private fd borrowed only during this call.
+; The Java adapter never supplies an owner pointer, permit, or generation.
+(defn sj_starter_request ((jni :i64) (type :i64) (token :i64) (mode :i64)
+        (root :i64) (arg :i64) (id :i64)) :i64
+    (if (if (< 0 token) (if (< -1 mode) (< mode 3) 0) 0)
+        (let ((memory (sj_map 0 16384 3 34 -1 0)))
+            (if (< 0 memory)
+                (let ((status (sj_starter_stage jni token root mode arg id memory)))
+                    (let ((reply (word_buffer_get memory 9 10)))
+                        (let ((released (sj_unmap memory 16384)))
+                            (if (< status 0) (sj_error_stack jni 0 status) reply))))
+                (sj_error_stack jni 0 -53)))
+        (sj_error_stack jni 0 -3)))
