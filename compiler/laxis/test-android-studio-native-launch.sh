@@ -963,8 +963,8 @@ if [[ ${1:-} == --stock-console-managed-load ]]; then
     check stale eval '(load "unit.lxc")' ''
     exit 0
 fi
-if [[ ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-manifest-read-status || ${1:-} == --stock-project-repeat-cli || ${1:-} == --stock-project-edit-between-runs-cli ]]; then
-    (( $# == 4 )) || { echo "Usage: $0 --stock-project-module-set-cli|--stock-project-manifest-read-status|--stock-project-repeat-cli|--stock-project-edit-between-runs-cli LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
+if [[ ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-manifest-read-status || ${1:-} == --stock-project-repeat-cli || ${1:-} == --stock-project-edit-between-runs-cli || ${1:-} == --stock-project-switch-cli ]]; then
+    (( $# == 4 )) || { echo "Usage: $0 --stock-project-module-set-cli|--stock-project-manifest-read-status|--stock-project-repeat-cli|--stock-project-edit-between-runs-cli|--stock-project-switch-cli LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
@@ -993,6 +993,29 @@ if [[ ${1:-} == --stock-project-module-set-cli || ${1:-} == --stock-project-mani
         timeout 120 "$qemu" "$cli" studio-request "$work/workspace" \
             "${requests[@]}" > "$work/reply.lxd"
         "$bootstrap" call-task "$work/verify.lxs" verify-stock-project-repeat "$work/reply.lxd"
+        exit 0
+    fi
+    if [[ $1 == --stock-project-switch-cli ]]; then
+        alternative="$work/workspace/projects/other"
+        mkdir -p -- "$alternative/src" "$alternative/modules/math" "$alternative/modules/transform"
+        for relative in cli.lxp src/main.lxs src/transform.lxs modules/math/math.lxd modules/transform/transform.lxd; do
+            destination=$relative
+            if [[ $relative == cli.lxp ]]; then destination=other.lxp; fi
+            sed -e 's|projects/cli/|projects/other/|g' -e 's/(name "cli")/(name "other")/' \
+                "$project/$relative" > "$alternative/$destination"
+        done
+        write_fixture base "$project/src/math.lxs"
+        write_fixture updated "$alternative/src/math.lxs"
+        first=$(cat -- "$project/src/main.lxs"; printf .); first=${first%.}
+        second=$(cat -- "$alternative/src/main.lxs"; printf .); second=${second%.}
+        timeout 120 "$qemu" "$cli" studio-request "$work/workspace" \
+            switch-project cli '' project-menu '' "$first" \
+            file-command run-project-plan "$first" panel Console "$first" \
+            switch-project other '' project-menu '' "$second" \
+            file-command run-project-plan "$second" panel Console "$second" \
+            switch-project cli '' project-menu '' "$first" \
+            file-command run-project-plan "$first" panel Console "$first" > "$work/reply.lxd"
+        "$bootstrap" call-task "$work/verify.lxs" verify-stock-project-switch "$work/reply.lxd"
         exit 0
     fi
     if [[ $1 == --stock-project-edit-between-runs-cli ]]; then

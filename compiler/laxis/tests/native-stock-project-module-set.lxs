@@ -53,3 +53,12 @@
         (assert-equal true (named-project-workspace-console? (at rows 3) "60\n"))
         (assert-equal true (named-project-workspace-console? (at rows 7) "61\n"))
         (list true "PASS: saved same-length dependency edit is used by the next Project Run")))
+
+
+(defn verify-stock-project-switch (reply)
+    (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
+        (assert-equal 12 (length rows))
+        (assert-equal true (named-project-workspace-console? (at rows 3) "42\n"))
+        (assert-equal true (named-project-workspace-console? (at rows 7) "60\n"))
+        (assert-equal true (named-project-workspace-console? (at rows 11) "42\n"))
+        (list true "PASS: same-session Project Run captures only the selected project's sources")))
