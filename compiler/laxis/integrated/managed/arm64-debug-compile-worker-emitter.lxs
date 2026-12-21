@@ -260,11 +260,16 @@
             '((closed_library_owner_activate 8 "laxis_reader_closed_library_owner_activate"))))))
 
 (defn emit-debug-compile-owner-retained-activation-probe (worker transport src)
-    (emit-debug-compile-owner-probe-profile worker transport src true
-        "laxis_reader_debug_owner_probe_retained_activation_main"
-        (append (debug-compile-owner-boxed-imports)
-            '((debug_retained_probe_env_open 0 "laxis_reader_worker_program_bare_open")
-              (debug_retained_probe_env_close 1 "laxis_reader_worker_program_close")))))
+    (let ((output
+        (emit-debug-compile-owner-probe-profile worker transport src true
+            "laxis_reader_debug_owner_probe_retained_activation_main"
+            (append (debug-compile-owner-boxed-imports)
+                '((debug_retained_probe_env_open 0 "laxis_reader_worker_program_bare_open")
+                  (debug_retained_probe_env_close 1 "laxis_reader_worker_program_close")
+                  (debug_retained_probe_scope_call 3 ".Llinked_boxed_4380")
+                  (debug_retained_probe_activate_call 3 ".Llinked_boxed_4381"))))))
+        (list true (text+ (at output 1)
+            (arm64-debug-verified-boxed-targets '((4380 9) (4381 -1)))))))
 
 (defn emit-debug-compile-owner-boxed-receipt-probe (worker transport src)
     (emit-debug-compile-owner-probe-profile worker transport src false

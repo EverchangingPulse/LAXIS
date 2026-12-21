@@ -100,3 +100,36 @@ laxis_debug_box_poll_probe_bytes:
     .ascii \"(defn calc ((word :i64)) :i64 word)\"
 .popsection
 ")))
+
+; Host-only fixed targets. The caller supplies unused entry indexes.
+; Rows (index op) use op -1 for a native boxed invocation, 0..9
+; for scope/compile-owner requests. Neither path registers a guest name.
+(defn arm64-debug-verified-boxed-target (row)
+    (arm64-require (if (list? row) (= (length row) 2) false)
+        "Expected a linked Debug target row")
+    (let ((index (car row)) (op (at row 1)))
+        (arm64-require (if (integer? index) (if (< 0 index) (< index 65536) false) false)
+            "Invalid linked Debug target index")
+        (arm64-require (if (integer? op) (if (< -2 op) (< op 10) false) false)
+            "Invalid linked Debug target operation")
+        (text+ ".text\n.p2align 2\n.Llinked_boxed_" index ":\n"
+            (if (= op -1)
+                "    b laxis_reader_debug_compile_verified_boxed_activate\n"
+                (text+ "    mov x3,#" op "\n"
+                    "    b laxis_reader_debug_compile_verified_boxed_dispatch\n")))))
+
+(defn arm64-debug-verified-index-seen? (index indexes)
+    (if (null? indexes) false
+        (if (= index (car indexes)) true
+            (arm64-debug-verified-index-seen? index (cdr indexes)))))
+
+(defn arm64-debug-verified-boxed-targets (rows)
+    (arm64-require (if (list? rows) (< (length rows) 20) false)
+        "Too many linked Debug targets")
+    (let ((seen nil))
+        (apply text+ (map (fn (row)
+            (let ((code (arm64-debug-verified-boxed-target row)))
+                (arm64-require (not (arm64-debug-verified-index-seen? (car row) seen))
+                    "Duplicate linked Debug target index")
+                (set seen (cons (car row) seen))
+                code)) rows))))

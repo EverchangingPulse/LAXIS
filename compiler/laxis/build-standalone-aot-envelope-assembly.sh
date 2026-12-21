@@ -117,6 +117,9 @@ cd "$work"
         if [[ $profile == debug-compile-owner-close-latch* ]]; then
             cat -- "$managed/arm64-debug-compile-close-latch-emitter.lxs"
         fi
+        if [[ $profile == debug-compile-owner-retained-activation-probe ]]; then
+            cat -- "$managed/arm64-debug-compile-boxed-bridge-emitter.lxs"
+        fi
     elif [[ $profile == closed-library-owner ]]; then
         cat -- "$managed/arm64-closed-library-owner-emitter.lxs"
     elif [[ $profile == studio-apk-asset-capture ]]; then
@@ -206,7 +209,8 @@ if [[ $profile == debug-compile-owner-* ]]; then
         if [[ $profile == debug-compile-owner-retained-activation-probe ]]; then
             sed -n '/^(defn debug_box_owner_call /q;p' \
                 "$root/android-runtime/native_debug_compile_boxed_bridge.lxs" >> debug-owner.lxs
-            cat "$root/android-runtime/native_debug_verified_activation.lxs" \
+            cat "$root/android-runtime/native_debug_verified_boxed_bridge.lxs" \
+                "$root/android-runtime/native_debug_verified_activation.lxs" \
                 "$root/android-runtime/native_debug_boxed_activation.lxs" \
                 "$root/standalone-proof/debug-compile-owner-retained-activation-probe.lxs" >> debug-owner.lxs
         fi
