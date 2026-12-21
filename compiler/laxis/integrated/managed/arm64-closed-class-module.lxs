@@ -568,13 +568,25 @@
 
 (defn arm64-class-chain-method-prefix (forms generic owners methods)
     (if (arm64-class-module-form? (car forms) 'defmethod 4)
-        (let ((name (arm64-class-module-specializer (car forms) generic)))
-            (arm64-require (if (arm64-control-name-member? name owners)
-                (null? (arm64-class-module-peer name methods)) false)
-                "Unknown or duplicate method specializer in sealed chain")
-            (arm64-class-chain-method-prefix (cdr forms) generic owners (cons (list name (car forms)) methods)))
+        (let ((form (car forms)))
+            (let ((receiver (arm64-class-module-default-receiver form generic)))
+                (if (null? receiver)
+                    (let ((name (arm64-class-module-specializer form generic)))
+                        (arm64-require (if (arm64-control-name-member? name owners)
+                            (null? (arm64-class-module-peer name methods)) false)
+                            "Unknown or duplicate method specializer in sealed chain")
+                        (arm64-class-chain-method-prefix (cdr forms) generic owners
+                            (cons (list name form) methods)))
+                    (do (arm64-require (null? (arm64-class-module-peer nil methods))
+                            "Duplicate default method in sealed chain")
+                        (arm64-class-chain-method-prefix (cdr forms) generic owners
+                            (cons (list nil form) methods))))))
         (do
-            (arm64-require (cons? methods) "Closed class chain requires a specialized method")
+            ; There can be only one default. With no other row it does
+            ; not meet this subset's specialized-method requirement.
+            (arm64-require (if (cons? methods)
+                (if (null? (car (car methods))) (cons? (cdr methods)) true) false)
+                "Closed class chain requires a specialized method")
             (list methods forms))))
 
 (defn arm64-class-chain-policy-prefix (tail owners policies)
@@ -610,26 +622,26 @@
                     (= policy (at (arm64-class-module-peer (car parent) policies) 1))
                     false)))))
 
-(defn arm64-class-chain-method-body (rows methods generic known policies classes names)
+(defn arm64-class-chain-method-body (rows methods generic known policies classes names fallback)
     (let ((parameters '(native-class-module-owner native-class-dispatch-receiver))
           (name (car names)))
         (if (null? rows)
-            (list (list 'defn name parameters '(error "no applicable method")))
+            (list (list 'defn name parameters fallback))
             (let ((receiver (car rows))
                   (nearest (arm64-class-chain-nearest-method rows methods)))
                 (if (null? nearest)
-                    (list (list 'defn name parameters '(error "no applicable method")))
+                    (list (list 'defn name parameters fallback))
                     (let ((specializer (car nearest))
                           (policy (at (arm64-class-module-peer (car receiver) policies) 1)))
                         (if (arm64-class-chain-shares-parent-method? (cdr rows) nearest policy methods policies)
-                            (arm64-class-chain-method-body (cdr rows) methods generic known policies classes names)
+                            (arm64-class-chain-method-body (cdr rows) methods generic known policies classes names fallback)
                             ; Lexical slots come from the declaration; hooks come
                             ; from the actual receiver, even on inheritance.
                             (let ((body (arm64-class-module-method-body (at nearest 1) (car specializer)
                                         generic (at specializer 2) known policy classes))
                                   (next (at names 1)))
                                 (append (arm64-class-chain-method-body (cdr rows) methods generic known
-                                            policies classes (cdr names))
+                                            policies classes (cdr names) fallback)
                                     (list (list 'defn name parameters
                                         (list 'if (list 'instance? 'native-class-dispatch-receiver (at receiver 3))
                                             (list 'let (list (list (car body) 'native-class-dispatch-receiver))
@@ -646,8 +658,17 @@
             "Class chain dispatch helper conflicts with a module name")
         ; Emit callees first. Each guarded body has constant dispatch nesting
         ; and forwards the same owner and receiver to the next guard.
-        (arm64-class-chain-method-body rows methods generic (append steps known)
-            resolved classes (cons generic steps))))
+        (let ((default (arm64-class-module-peer nil methods)))
+            (let ((fallback (if (null? default) '(error "no applicable method")
+                            (let ((form (at default 1)))
+                                (let ((receiver (arm64-class-module-default-receiver form generic)))
+                                    (arm64-require (arm64-class-module-names? (list receiver) known)
+                                        "Closed default method receiver is invalid")
+                                    (arm64-require (arm64-class-module-scalar-literal? (at form 3))
+                                        "Closed default method requires a scalar literal")
+                                    (at form 3))))))
+                (arm64-class-chain-method-body rows methods generic (append steps known)
+                    resolved classes (cons generic steps) fallback)))))
 
 (defn arm64-class-chain-checked (forms)
     (let ((prefix (arm64-class-chain-prefix forms nil nil nil nil)))

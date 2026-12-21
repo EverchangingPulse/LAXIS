@@ -370,6 +370,8 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         "$bootstrap" call-task "$work/compiler.lxs" class-module-fallback-checks
         class_run emit-class-module-fallback 17
         class_run emit-class-module-reverse-fallback 17
+        "$bootstrap" call-task "$work/compiler.lxs" class-module-chain-default-checks
+        class_run emit-class-module-chain-default 17
         class_run emit-class-module-three-level-nearest 31
         class_run emit-class-module-three-level-inherited 21
         class_run emit-class-module-three-level-read 31
