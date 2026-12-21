@@ -577,17 +577,26 @@
                         (if parent? 'native-class-module-owner nil))))
                 (arm64-class-chain-environment (cdr rows) true)))))
 
+(defn arm64-class-chain-without-specializer (name methods)
+    (if (null? methods) nil
+        (if (eq? name (car (car methods))) (cdr methods)
+            (cons (car methods) (arm64-class-chain-without-specializer name (cdr methods))))))
+
 (defn arm64-class-chain-method-prefix (forms generic owners methods)
     (if (arm64-class-module-form? (car forms) 'defmethod 4)
         (let ((form (car forms)))
             (let ((receiver (arm64-class-module-default-receiver form generic)))
                 (if (null? receiver)
                     (let ((name (arm64-class-module-specializer form generic)))
-                        (arm64-require (if (arm64-control-name-member? name owners)
-                            (null? (arm64-class-module-peer name methods)) false)
-                            "Unknown or duplicate method specializer in sealed chain")
+                        (arm64-require (arm64-control-name-member? name owners)
+                            "Unknown method specializer in sealed chain")
+                        ; Match defmethod replacement by exact specializer,
+                        ; leaving unrelated methods and the default untouched.
                         (arm64-class-chain-method-prefix (cdr forms) generic owners
-                            (cons (list name form) methods)))
+                            (cons (list name form)
+                                (if (arm64-class-module-peer name methods)
+                                    (arm64-class-chain-without-specializer name methods)
+                                    methods))))
                     (do (arm64-require (null? (arm64-class-module-peer nil methods))
                             "Duplicate default method in sealed chain")
                         (arm64-class-chain-method-prefix (cdr forms) generic owners

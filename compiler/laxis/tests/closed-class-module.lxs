@@ -978,6 +978,17 @@
         (if cleared? '((register-slot-policy rank-leaf nil nil)) nil)
         (class-module-three-level-entry)))
 
+(defn emit-class-module-chain-redefined (target)
+    (let ((forms (append (class-module-three-level-prefix)
+        '((defmethod rank-value ((receiver rank-root)) (raw-slot receiver 'y))
+          (defmethod rank-value ((receiver rank-middle)) (+ 10 (raw-slot receiver 'x)))
+          (defmethod rank-value ((receiver rank-middle)) (+ 20 (raw-slot receiver 'x)))
+          (defmethod rank-value ((receiver rank-root)) (+ 29 (raw-slot receiver 'y))))
+        (if (eq? target "root")
+            '((defn answer (x y) (rank-value (new rank-root x y))) (answer 1 2))
+            (class-module-three-level-entry)))))
+        (list true (arm64-class-module-assembly forms))))
+
 (defn emit-class-module-three-level-nearest ()
     (list true (arm64-class-module-assembly (class-module-three-level-fixture true))))
 (defn emit-class-module-three-level-inherited ()

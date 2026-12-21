@@ -759,6 +759,8 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         class_run emit-class-module-chain-default 17
         class_run emit-class-module-three-level-nearest 31
         class_run emit-class-module-three-level-inherited 21
+        class_run emit-class-module-chain-redefined 21 leaf
+        class_run emit-class-module-chain-redefined 31 root
         class_run emit-class-module-three-level-read 31
         class_run emit-class-module-three-level-cleared-read 21
         class_run emit-class-module-three-level-write 66
