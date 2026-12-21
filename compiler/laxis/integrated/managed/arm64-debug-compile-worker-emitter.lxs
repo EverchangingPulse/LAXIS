@@ -233,3 +233,7 @@
 (defn emit-debug-compile-owner-canonical-probe (worker transport src)
     (emit-debug-compile-owner-probe-profile worker transport src false
         "laxis_reader_debug_owner_probe_canonical_main"))
+
+(defn emit-debug-compile-owner-receipt-probe (worker transport src)
+    (emit-debug-compile-owner-probe-profile worker transport src false
+        "laxis_reader_debug_owner_probe_receipt_main"))

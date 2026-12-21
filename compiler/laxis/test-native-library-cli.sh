@@ -1081,6 +1081,14 @@ PY
     fi
     exit
 fi
+if [[ ${1:-} == --verify-debug-compile-owner-receipt-probe ]]; then
+    (( $# == 3 )) || { echo "Usage: $1 LINKED_PROBE QEMU_AARCH64" >&2; exit 2; }
+    program=$(realpath -- "$2")
+    qemu=$(realpath -- "$3")
+    timeout 30 "$qemu" "$program"
+    echo 'PASS: ARM64 verified data receipts consume once and refuse stale or wrong-scope access'
+    exit
+fi
 if [[ ${1:-} == --verify-debug-compile-owner-canonical-probe ]]; then
     (( $# == 3 )) || { echo "Usage: $1 LINKED_PROBE QEMU_AARCH64" >&2; exit 2; }
     program=$(realpath -- "$2")

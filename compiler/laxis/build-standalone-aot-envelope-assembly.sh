@@ -33,6 +33,7 @@ if [[ ${1:-} == --debug-compile-owner-data ]]; then profile=debug-compile-owner-
 if [[ ${1:-} == --debug-compile-owner-probe ]]; then profile=debug-compile-owner-probe; shift; fi
 if [[ ${1:-} == --debug-compile-owner-activation-probe ]]; then profile=debug-compile-owner-activation-probe; shift; fi
 if [[ ${1:-} == --debug-compile-owner-canonical-probe ]]; then profile=debug-compile-owner-canonical-probe; shift; fi
+if [[ ${1:-} == --debug-compile-owner-receipt-probe ]]; then profile=debug-compile-owner-receipt-probe; shift; fi
 if [[ ${1:-} == --debug-compile-owner-close-latch ]]; then profile=debug-compile-owner-close-latch; shift; fi
 if [[ ${1:-} == --debug-compile-owner-close-latch-probe ]]; then profile=debug-compile-owner-close-latch-probe; shift; fi
 if [[ ${1:-} == --debug-compile-worker-data ]]; then profile=debug-compile-worker-data; shift; fi
@@ -172,16 +173,20 @@ if [[ $profile == debug-compile-owner-* ]]; then
         cat "$root/android-runtime/native_debug_compile_close_latch.lxs" >> debug-owner.lxs
     fi
     if [[ $profile == debug-compile-owner-probe || $profile == debug-compile-owner-activation-probe ||
-          $profile == debug-compile-owner-canonical-probe ]]; then
+          $profile == debug-compile-owner-canonical-probe || $profile == debug-compile-owner-receipt-probe ]]; then
         cat "$root/standalone-proof/debug-compile-owner-probe.lxs" >> debug-owner.lxs
         if [[ $profile == debug-compile-owner-activation-probe ]]; then
             cat "$root/standalone-proof/debug-compile-owner-activation-probe.lxs" >> debug-owner.lxs
         else
             printf '\n(defn debug_owner_probe_after_close ((copy :i64) (canonical :i64) (size :i64)) :i64 0)\n' >> debug-owner.lxs
         fi
-        if [[ $profile == debug-compile-owner-canonical-probe ]]; then
+        if [[ $profile == debug-compile-owner-canonical-probe || $profile == debug-compile-owner-receipt-probe ]]; then
             cat "$root/android-runtime/native_debug_canonical_owner.lxs" \
                 "$root/standalone-proof/debug-compile-owner-canonical-probe.lxs" >> debug-owner.lxs
+        fi
+        if [[ $profile == debug-compile-owner-receipt-probe ]]; then
+            cat "$root/android-runtime/native_debug_verified_data_owner.lxs" \
+                "$root/standalone-proof/debug-compile-owner-receipt-probe.lxs" >> debug-owner.lxs
         fi
     elif [[ $profile == debug-compile-owner-close-latch-probe ]]; then
         cat "$root/standalone-proof/debug-compile-close-latch-probe.lxs" >> debug-owner.lxs
@@ -316,6 +321,7 @@ elif [[ $profile == debug-compile-owner-* ]]; then
         debug-compile-owner-probe) entry=emit-debug-compile-owner-probe ;;
         debug-compile-owner-activation-probe) entry=emit-debug-compile-owner-activation-probe ;;
         debug-compile-owner-canonical-probe) entry=emit-debug-compile-owner-canonical-probe ;;
+        debug-compile-owner-receipt-probe) entry=emit-debug-compile-owner-receipt-probe ;;
         debug-compile-owner-close-latch) entry=emit-debug-compile-close-latch ;;
         debug-compile-owner-close-latch-probe) entry=emit-debug-compile-close-latch-probe ;;
     esac

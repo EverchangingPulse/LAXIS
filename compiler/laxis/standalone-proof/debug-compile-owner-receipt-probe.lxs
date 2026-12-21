@@ -1,0 +1,94 @@
+; The same frozen source goes to both privately owned compile lanes.
+; The receipt consumer gets bounded bytes and a count, never an address.
+(defn debug_receipt_probe_retry ((scope :i64) (remaining :i64)) :i64
+    (if (< 0 remaining)
+        (let ((receipt (debug_verified_data_retry scope)))
+            (if (if (= receipt 0) 1 (= receipt -50))
+                (let ((yielded (debug_owner_probe_yield)))
+                    (debug_receipt_probe_retry scope (- remaining 1)))
+                receipt))
+        -53))
+
+(defn debug_receipt_probe_check_bytes ((out :i64) (size :i64)) :i64
+    (let ((oracle (static_word_buffer 512)) (wire (static_word_buffer 3)))
+        (let ((a (word_buffer_set wire 0 3 oracle))
+              (b (word_buffer_set wire 1 3 4096))
+              (c (word_buffer_set wire 2 3 0)))
+            (if (= (closed_library_owner_encode_debug_source (library_debug_source_name) 15
+                       (debug_owner_probe_source) 35 wire) 0)
+                (if (= (word_buffer_get wire 2 3) size)
+                    (library_envelope_same oracle out size 0) 0)
+                0))))
+
+(defn debug_receipt_probe_take ((scope :i64) (receipt :i64) (older :i64) (size :i64)) :i64
+    (let ((out (static_word_buffer 512)))
+        (let ((sentinel (word_buffer_set out 0 512 123)))
+            (if (if (= (debug_verified_data_take (+ scope 1) receipt out 4096) -50)
+                    (= (debug_verified_data_take scope older out 4096) -50) 0)
+                (if (if (= (debug_verified_data_take scope receipt out 1) -52)
+                        (if (= (debug_verified_data_take scope receipt (debug_verified_data_slot) 4096) -52)
+                            (= (word_buffer_get out 0 512) 123) 0)
+                        0)
+                    (if (= (debug_verified_data_take scope receipt out 4096) size)
+                        (if (if (= (debug_verified_data_take scope receipt out 4096) -50)
+                                (debug_receipt_probe_check_bytes out size) 0)
+                            receipt -14)
+                        -13)
+                    -12)
+                -11))))
+
+(defn debug_receipt_probe_prepare ((scope :i64) (older :i64) (cg :i64) (ct :i64)
+                                   (pg :i64) (pt :i64) (size :i64)) :i64
+    (let ((receipt (debug_verified_data_prepare scope cg ct pg pt)))
+        (let ((ready (if (= receipt 0) (debug_receipt_probe_retry scope 1000000) receipt)))
+            (if (< older ready)
+                (if (if (= (debug_compile_owner_poll cg ct) -50)
+                        (= (debug_canonical_owner_poll pg pt) -50) 0)
+                    (debug_receipt_probe_take scope ready older size) -10)
+                -9))))
+
+(defn debug_receipt_probe_open ((proof :i64) (remaining :i64)) :i64
+    (if (< 0 remaining)
+        (let ((gen (if proof (debug_canonical_owner_open) (debug_compile_owner_open))))
+            (if (= gen -50)
+                (let ((yielded (debug_owner_probe_yield)))
+                    (debug_receipt_probe_open proof (- remaining 1)))
+                gen))
+        -53))
+
+(defn debug_receipt_probe_proof ((scope :i64) (older :i64) (cg :i64) (ct :i64)
+                                 (size :i64) (arena :i64) (source :i64)) :i64
+    (let ((pg (debug_receipt_probe_open 1 1000000)))
+        (if (< 0 pg)
+            (let ((pt (debug_canonical_owner_submit pg arena source)))
+                (if (< 0 pt)
+                    (if (= (debug_canonical_probe_wait pg pt 1000000) size)
+                        (debug_receipt_probe_prepare scope older cg ct pg pt size)
+                        -8)
+                    -7))
+            -6)))
+
+(defn debug_receipt_probe_run ((scope :i64) (older :i64) (arena :i64) (source :i64)) :i64
+    (let ((cg (debug_receipt_probe_open 0 1000000)))
+        (if (< 0 cg)
+            (let ((ct (debug_compile_owner_submit cg arena source)))
+                (if (< 0 ct)
+                    (let ((size (debug_owner_probe_pending cg ct)))
+                        (if (< 24 size)
+                            (debug_receipt_probe_proof scope older cg ct size arena source)
+                            -5))
+                    -4))
+            -3)))
+
+(defn debug_owner_probe_receipt_main ((argc :i64)) :i64
+    (let ((arena (static_word_buffer 512)))
+        (if (= (debug_owner_probe_arena_init arena 4096 16 2048) 0)
+            (let ((source (debug_owner_probe_arena_text arena (debug_owner_probe_source) 35)))
+                (if (< 0 source)
+                    (let ((first (debug_receipt_probe_run 41 0 arena source)))
+                        (if (< 0 first)
+                            (let ((next (debug_receipt_probe_run 42 first arena source)))
+                                (if (< first next) 0 (- 0 next)))
+                            (- 0 first)))
+                    2))
+            1)))
