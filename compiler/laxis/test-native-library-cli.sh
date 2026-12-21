@@ -2470,19 +2470,30 @@ main:
   ldp x9,x10,[x8]
   stp x9,x10,[x22,#16]
   mov x0,#-100
-  addr x1,journal
+  addr x1,private_root
   mov x2,#0xc000
   mov x8,#56
   svc #0
   chk 13
-  str x0,[x22,#8]
-  addr x1,st
-  mov x8,#80
-  svc #0
+  mov x19,x0
+  ldr x1,[x22]
+  cmp x23,#4
+  b.ne .Lprivate_root_selected
+  ldr x8,[x20,#24]
+  ldrb w9,[x8]
+  cmp w9,#114                 // root-alias
+  csel x0,x1,x0,eq
+.Lprivate_root_selected:
+  addr x2,private_journal
+  bl laxis_reader_studio_starter_open_private_journal
   chk 14
-  addr x8,st
-  ldp x9,x10,[x8]
+  mov x0,x19
+  bl laxis_starter_fs_close
+  addr x8,private_journal
+  ldp x9,x10,[x8,#8]
   stp x9,x10,[x22,#32]
+  ldr x9,[x8]
+  str x9,[x22,#8]
   addr x1,command
   ldr x2,=command_end-command
   cmp x23,#4
@@ -2633,7 +2644,7 @@ live_sink:
 .align 3
 integer: .asciz "native status %ld\n"
 ws: .asciz "workspace"
-journal: .asciz "journal"
+private_root: .asciz "no-backup"
 command: .ascii "(\"counter\" \"LAXIS Counter\" \"org.example.counter\")"
 command_end:
 changed_command: .ascii "(\"counter\" \"Changed Counter\" \"org.example.counter\")"
@@ -2647,6 +2658,7 @@ permit: .zero 48
 .bss
 .align 3
 live_owner: .zero 8
+private_journal: .zero 24
 live_context: .zero 48
 st: .zero 144
 env: .zero 18488
@@ -2663,20 +2675,38 @@ ASM
     "$clang" --target=aarch64-linux-android26 -static -nostdlib++ -Wl,--gc-sections \
         -Wl,--wrap=laxis_studio_launch_services,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64 \
         -o probe.lxc probe.o owner.o abi.o -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm
-    mkdir -m700 workspace journal
+    mkdir -m700 workspace
     mkdir -m700 workspace/projects
+    mkdir -m755 no-backup
+    journal=no-backup/laxis-starter-journal
+    if "$qemu" ./probe.lxc 0 > rejected.lxd; then exit 1; fi
+    [[ ! -e $journal && ! -s rejected.lxd ]]
+    chmod 700 no-backup
+    if "$qemu" ./probe.lxc 0 unused root-alias > rejected.lxd; then exit 1; fi
+    [[ ! -e workspace/laxis-starter-journal && ! -s rejected.lxd ]]
+    mkdir -m700 alternate-private
+    ln -s ../alternate-private "$journal"
+    if "$qemu" ./probe.lxc 0 > rejected.lxd; then exit 1; fi
+    [[ -L $journal && ! -s rejected.lxd && -z $(find alternate-private -mindepth 1 -print -quit) ]]
+    rm -- "$journal"
+    mkdir -m755 "$journal"
+    if "$qemu" ./probe.lxc 0 > rejected.lxd; then exit 1; fi
+    [[ -z $(find "$journal" -mindepth 1 -print -quit) && ! -s rejected.lxd ]]
+    rmdir -- "$journal"
     "$qemu" ./probe.lxc 0 unused unlocked
     "$qemu" ./probe.lxc 0 unused wrong-inode
-    [[ -z $(find journal -mindepth 1 -print -quit) && ! -e workspace/projects/counter ]]
+    [[ $(stat -c %a "$journal") == 700 ]]
+    [[ -z $(find "$journal" -mindepth 1 -print -quit) && ! -e workspace/projects/counter ]]
+    echo 'PASS: fixed native starter journal is private; aliases, symlinks, and wrong modes are refused'
     id=$("$qemu" ./probe.lxc 0)
-    [[ $id =~ ^[0-9a-f]{32}$ && ! -e workspace/projects/counter && -f journal/$id.lxd ]]
+    [[ $id =~ ^[0-9a-f]{32}$ && ! -e workspace/projects/counter && -f "$journal/$id.lxd" ]]
     [[ $("$qemu" ./probe.lxc 2 "$id") == not-started ]]
     [[ $("$qemu" ./probe.lxc 1 "$id" changed) == unauthorized && ! -e workspace/projects/counter ]]
     [[ $("$qemu" ./probe.lxc 1 "$id" next) == unauthorized && ! -e workspace/projects/counter ]]
     [[ $("$qemu" ./probe.lxc 2 "$id") == not-started ]]
     [[ $("$qemu" ./probe.lxc 1 "$id" next) == unauthorized && ! -e workspace/projects/counter ]]
     fresh_id=$("$qemu" ./probe.lxc 0 unused next)
-    [[ $fresh_id =~ ^[0-9a-f]{32}$ && $fresh_id != "$id" && -f journal/$fresh_id.lxd ]]
+    [[ $fresh_id =~ ^[0-9a-f]{32}$ && $fresh_id != "$id" && -f "$journal/$fresh_id.lxd" ]]
     [[ $("$qemu" ./probe.lxc 1 "$fresh_id" next) == committed ]]
     project=workspace/projects/counter
     [[ -s $project/counter.lxp && -s $project/app.lxd && -s $project/src/project-entry.lxs && -s $project/tests/check-project.lxs ]]

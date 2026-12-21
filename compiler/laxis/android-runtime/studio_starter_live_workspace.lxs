@@ -31,3 +31,60 @@
                             (let ((released (starter_live_unmap scratch 4096))) result))
                         -53))
                 -51))))
+
+; The trusted Android adapter provides an already-open app-private 0700
+; root, distinct from the workspace. Neither root nor child is a guest path.
+(defn starter_live_journal_open_leaf ((root :i64) (name :i64) (size :i64)) :i64
+    (let ((opened (starter_live_open_dir root name size)))
+        (if (= opened -2)
+            (let ((made (starter_live_mkdir root name size)))
+                (if (if (= made 0) 1 (= made -17))
+                    (starter_live_open_dir root name size)
+                    made))
+            opened)))
+
+(defn starter_live_journal_publish ((root :i64) (root_pin :i64) (journal_pin :i64) (out :i64)) :i64
+    (let ((fd (word_buffer_get journal_pin 0 3)))
+        (let ((same (if (= (word_buffer_get root_pin 1 3) (word_buffer_get journal_pin 1 3))
+                        (= (word_buffer_get root_pin 2 3) (word_buffer_get journal_pin 2 3)) 0)))
+            (let ((status (if same -13 (starter_live_sync root))))
+                (if (= status 0)
+                    (let ((copied (starter_live_copy out journal_pin 24))) 0)
+                    (let ((closed (starter_live_close fd))) status))))))
+
+(defn starter_live_journal_child ((root_pin :i64) (dev :i64) (ino :i64)
+        (journal_pin :i64) (out :i64)) :i64
+    (let ((root (word_buffer_get root_pin 0 3)))
+        (let ((opened (starter_live_journal_open_leaf root
+                          (starter_live_journal_leaf) (starter_live_journal_leaf_size))))
+            (if (< opened 0) opened
+                (let ((admitted (starter_live_pin opened dev ino journal_pin)))
+                    (let ((closed (starter_live_close opened)))
+                        (if (= admitted 0)
+                            (starter_live_journal_publish root root_pin journal_pin out)
+                            admitted)))))))
+
+(defn starter_live_journal_scoped ((root :i64) (workspace :i64) (out :i64) (scratch :i64)) :i64
+    (if (= (starter_live_fstat workspace scratch) 0)
+        (let ((dev (word_buffer_get scratch 0 16)) (ino (word_buffer_get scratch 1 16))
+              (root_pin (+ scratch 128)) (journal_pin (+ scratch 152)))
+            (let ((admitted (starter_live_pin root dev ino root_pin)))
+                (if (= admitted 0)
+                    (let ((result (starter_live_journal_child root_pin dev ino journal_pin out)))
+                        (let ((closed (starter_live_close (word_buffer_get root_pin 0 3)))) result))
+                    admitted)))
+        -116))
+
+; On success, out owns (fd device inode). On failure it is untouched.
+; All input descriptors are borrowed and stay owned by their callers.
+(defn studio_starter_open_private_journal ((root :i64) (workspace :i64) (out :i64)) :i64
+    (if (if (if (< -1 root) (< root 2147483648) 0)
+            (if (if (< -1 workspace) (< workspace 2147483648) 0)
+                (word_buffer_valid out 3) 0)
+            0)
+        (let ((scratch (starter_live_map 0 4096 3 34 -1 0)))
+            (if (< 0 scratch)
+                (let ((result (starter_live_journal_scoped root workspace out scratch)))
+                    (let ((released (starter_live_unmap scratch 4096))) result))
+                -53))
+        -51))

@@ -73,7 +73,26 @@
                           (starter_live_copy 3 "memcpy")
                           (starter_live_request 5 "laxis_starter_companion_request")
                           (starter_live_map 6 "mmap")
-                          (starter_live_unmap 2 "munmap")))
-                    "\n.hidden laxis_reader_studio_starter_live_workspace_request\n"
+                          (starter_live_unmap 2 "munmap")
+                          (starter_live_journal_leaf 0 "laxis_starter_private_leaf")
+                          (starter_live_journal_leaf_size 0 "laxis_starter_private_leaf_size")
+                          (starter_live_open_dir 3 "laxis_starter_fs_open_dir")
+                          (starter_live_mkdir 3 "laxis_starter_fs_mkdir")
+                          (starter_live_sync 1 "laxis_starter_fs_sync")
+                          (starter_live_close 1 "laxis_starter_fs_close")
+                          (starter_live_pin 4 "laxis_starter_journal_pin")))
+                    "\n.text\n.p2align 2\nlaxis_starter_private_leaf:\n"
+                    "    adrp x0, .Lstarter_private_leaf\n"
+                    "    add x0, x0, :lo12:.Lstarter_private_leaf\n    ret\n"
+                    "laxis_starter_private_leaf_size:\n"
+                    "    mov x0, #.Lstarter_private_leaf_end-.Lstarter_private_leaf\n    ret\n"
+                    ".pushsection .rodata\n.Lstarter_private_leaf:\n"
+                    "    .ascii \"laxis-starter-journal\"\n.Lstarter_private_leaf_end:\n.popsection\n"
+                    ".hidden laxis_reader_studio_starter_open_private_journal\n"
+                    ".hidden laxis_reader_starter_live_journal_open_leaf\n"
+                    ".hidden laxis_reader_starter_live_journal_publish\n"
+                    ".hidden laxis_reader_starter_live_journal_child\n"
+                    ".hidden laxis_reader_starter_live_journal_scoped\n"
+                    ".hidden laxis_reader_studio_starter_live_workspace_request\n"
                     ".hidden laxis_reader_starter_live_workspace_identity\n"
                     ".hidden laxis_reader_starter_live_workspace_use\n"))))))
