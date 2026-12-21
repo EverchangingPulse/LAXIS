@@ -96,3 +96,27 @@
 (assert-equal 'error (mf-run move-manifest-row move-manifest-offset move-origin move-new (list move-same-start (text-length move-same-line))
   (list move-same-row move-other-row move-entry-row) move-occupancy))
 (print "Move entity preview: byte-exact split, unchanged execution, and conservative rejection checks passed.")
+
+; A plan cannot outlive the exact saved manifest, each source it reasoned
+; about, or an available target, even when its visible edit list is unchanged.
+(defn mf-confirm (preview manifest files occupied)
+  (rf-move-confirm-preview preview manifest move-manifest-offset
+    move-origin move-new move-selection files occupied move-reserved move-stable))
+(assert-equal result (mf-confirm result move-manifest-row move-files move-occupancy))
+(def move-changed-companion (mf-other-row (text+ move-after "\n; comment-only edit")))
+(def move-changed-files (list move-row move-changed-companion move-entry-row))
+(def fresh-companion-preview
+  (mf-preview move-manifest-row move-manifest-offset move-origin move-new move-selection
+              move-changed-files move-occupancy))
+(assert-equal 'ok (car fresh-companion-preview))
+(assert-equal true (rf-ast=? (at result 1) (at fresh-companion-preview 1)))
+(assert-equal 'error (car (mf-confirm result move-manifest-row move-changed-files move-occupancy)))
+(assert-equal 'error (car (mf-confirm result move-manifest-row move-files
+  (cons (text+ move-prefix move-new) move-occupancy))))
+(assert-equal 'error (car (mf-confirm result move-manifest-row move-files
+  (cons (text+ move-prefix move-new "/child") move-occupancy))))
+(def move-changed-manifest (list move-manifest-path (text+ move-manifest-bytes "\n") move-manifest-doc))
+(assert-equal 'error (car (mf-confirm result move-changed-manifest move-files move-occupancy)))
+(assert-equal 'error (car (mf-confirm (list 'ok (at result 1) nil)
+  move-manifest-row move-files move-occupancy)))
+(print "Move confirmation: only the exact current plan can be reused; no file changes were made.")

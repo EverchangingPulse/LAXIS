@@ -291,3 +291,15 @@
                                   (rf-move-edit-plan prefix source target (rf-move-file source files)
                                       selection manifest manifest-anchor files)
                                   (rf-fail "The project contains an unknown, dynamic, or unsupported expression."))))))))))))))
+
+; Retained preview only: the owner supplies freshly captured saved files,
+; occupancy (including dirty buffers), and canonical binding facts. A
+; caller-provided edit list is not authority to write. The transaction
+; owner must still check containment and no-clobber at publication.
+(defn rf-move-confirm-preview (preview manifest manifest-anchor source target selection files occupied reserved stable)
+  (let ((fresh (rf-move-preview manifest manifest-anchor source target selection files occupied reserved stable)))
+    (if (eq? (car fresh) 'ok)
+        (if (rf-ast=? preview fresh)
+            fresh
+            (rf-fail "Move inputs changed; preview the move again."))
+        fresh)))
