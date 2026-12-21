@@ -1671,6 +1671,12 @@ if [[ ${1:-} == --verify-managed-console-named-unit ]]; then
             -x assembler "$work/roots.lxd" -o "$work/named-roots.lxc"
         timeout 12 "$qemu" "$work/named-roots.lxc"
         echo 'PASS: named owner adapter roots both operands before entry and returns the result in the caller scope'
+        "$bootstrap" call-task "$work/frame-compiler.lxs" emit-managed-console-named-cleanup-unit \
+            "$root/android-runtime" "$root/tests" > "$work/cleanup.lxd"
+        "$llvm/aarch64-linux-android26-clang" -nostdlib -static -Wl,--no-undefined,-e,_start,-z,max-page-size=16384 \
+            -x assembler "$work/cleanup.lxd" -o "$work/named-cleanup.lxc"
+        timeout 12 "$qemu" "$work/named-cleanup.lxc"
+        echo 'PASS: named Console replies release roots and scratch after result adoption fails'
         "$bootstrap" call-task "$work/frame-compiler.lxs" emit-managed-console-named-boxed-unit \
             "$root/android-runtime/native_managed_aot_frame.lxs" \
             "$root/android-runtime/native_managed_console_named_frame.lxs" \

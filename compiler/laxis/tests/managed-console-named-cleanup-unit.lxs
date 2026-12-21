@@ -1,0 +1,88 @@
+; Reuse the rooted adapter spy. These slots observe its real caller:
+; active token, begins, ends, boxes, pairs, maps, unmaps.
+(defn named_cleanup_ledger () :i64 (static_word_buffer 8))
+(defn named_cleanup_get ((slot :i64)) :i64
+    (word_buffer_get (named_cleanup_ledger) slot 8))
+(defn named_cleanup_set ((slot :i64) (value :i64)) :i64
+    (word_buffer_set (named_cleanup_ledger) slot 8 value))
+(defn named_cleanup_copy () :i64 (static_word_buffer 3))
+(defn named_cleanup_caller () :i64 (static_word_buffer 4))
+
+(defn worker_platform_map ((addr :i64) (size :i64) (prot :i64)
+                           (flags :i64) (fd :i64) (offset :i64)) :i64
+    (if (if (= size 24) (= (named_cleanup_get 5) 0) 0)
+        (let ((mapped (named_cleanup_set 5 1))) (named_cleanup_copy))
+        -53))
+
+(defn worker_platform_unmap ((addr :i64) (size :i64)) :i64
+    (if (if (= addr (named_cleanup_copy))
+            (if (= size 24)
+                (if (= (named_cleanup_get 0) 0) (= (named_cleanup_get 6) 0) 0) 0) 0)
+        (named_cleanup_set 6 1) -53))
+
+(defn worker_console_heap_roots_begin ((child :i64)) :i64
+    (if (if (= child 19) (= (named_cleanup_get 0) 0) 0)
+        (let ((next (+ (named_cleanup_get 1) 1)))
+            (let ((begun (named_cleanup_set 1 next))
+                  (active (named_cleanup_set 0 (+ 22 next)))
+                  (rooted (named_roots_set 7 1)))
+                (+ 22 next)))
+        -50))
+
+(defn worker_console_heap_roots_end ((child :i64) (token :i64)) :i64
+    (let ((ends (named_cleanup_get 2)))
+        (if (if (= child 19)
+                (if (= token (named_cleanup_get 0))
+                    (if (= token (+ 23 ends))
+                        (if (= ends 0)
+                            (if (= (named_roots_get 0) 2)
+                                (if (= (named_cleanup_get 3) 1) (= (named_cleanup_get 4) 1) 0) 0)
+                            (if (= ends 1)
+                                (if (= (named_cleanup_get 3) 1) (= (named_roots_get 0) 0) 0) 0))
+                        0) 0) 0)
+            (let ((active (named_cleanup_set 0 0)) (rooted (named_roots_set 7 0))
+                  (dropped (named_roots_set 0 0)))
+                (named_cleanup_set 2 (+ ends 1)))
+            -53)))
+
+(defn worker_console_managed_named_load_from_proof
+    ((ui :i64) (child :i64) (proof :i64) (path :i64) (incoming :i64) (token :i64)) :i64
+    (if (if (= ui 11) (if (= proof 17) (if (= path 13) (= (word_buffer_get incoming 0 3) 7) 0) 0) 0)
+        (managed_named_owner_call_rooted child token 29
+            (word_buffer_get incoming 1 3) (word_buffer_get incoming 2 3))
+        -52))
+
+(defn circular_session_arena ((child :i64)) :i64 (named_cleanup_ledger))
+(defn circular_session_words ((arena :i64)) :i64 arena)
+
+(defn cc_box_scalar ((arena :i64) (words :i64) (kind :i64) (value :i64)) :i64
+    (if (if (= (named_cleanup_get 0) 23)
+            (if (= kind 3) (if (= value -67) (= (named_cleanup_get 3) 0) 0) 0) 0)
+        (let ((boxed (named_cleanup_set 3 1))) 61)
+        -53))
+
+(defn cc_cons ((arena :i64) (words :i64) (head :i64) (tail :i64)) :i64
+    (if (if (= (named_cleanup_get 0) 23)
+            (if (= head 61) (if (= tail 0) (= (named_cleanup_get 4) 0) 0) 0) 0)
+        (let ((paired (named_cleanup_set 4 1))) 70)
+        -53))
+
+(defn named_cleanup_unit () :i64
+    (let ((caller (named_cleanup_caller)) (cleared (named_roots_clear 0)))
+        (let ((deny (named_roots_set 4 3)) (result (named_roots_set 6 41))
+              (left (word_buffer_set caller 2 4 31)) (right (word_buffer_set caller 3 4 37)))
+            (let ((reply (worker_console_managed_named_args 11 19 17 13 caller 7)))
+                (if (= reply 70)
+                    (if (= (named_roots_get 5) 1)
+                        (if (= (named_cleanup_get 2) 1)
+                            (if (= (named_cleanup_get 6) 1)
+                                (if (= (named_cleanup_get 0) 0)
+                                    (let ((token (worker_console_heap_roots_begin 19)))
+                                        (if (= token 24)
+                                            (if (= (worker_console_heap_roots_end 19 token) 0) 0 7)
+                                            6))
+                                    5)
+                                4)
+                            3)
+                        2)
+                    1)))))

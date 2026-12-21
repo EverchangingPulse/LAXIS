@@ -73,6 +73,26 @@
         "    bl laxis_reader_named_roots_unit\n    mov x8,#93\n    svc #0\n"
         (named-fixture-file-backed-ram))))
 
+(defn emit-managed-console-named-cleanup-unit (runtime tests)
+    (let ((wrappers (read (text+ "(" (read-text-file
+            (text+ runtime "/native_studio_console_compiled_load.lxs")) "\n)"))))
+        (let ((selected (filter (fn (form)
+                (arm64-control-name-member? (at form 1)
+                    '(worker_console_managed_load_reply worker_console_managed_named_reply
+                      worker_console_managed_named_args))) wrappers)))
+            (arm64-require (= (length selected) 3) "Missing named Console reply wrapper")
+            (list true (text+
+                (arm64-standalone-reader-unit
+                    (append selected
+                        (read (text+ "("
+                            (read-text-file (text+ runtime "/native_managed_console_named_roots.lxs")) "\n"
+                            (read-text-file (text+ tests "/managed-console-named-roots-unit.lxs")) "\n"
+                            (read-text-file (text+ tests "/managed-console-named-cleanup-unit.lxs")) "\n)")))
+                    '((native_buffer_capability 0 "")))
+                ".text\n.global _start\n_start:\n"
+                "    bl laxis_reader_named_cleanup_unit\n    mov x8,#93\n    svc #0\n"
+                (named-fixture-file-backed-ram))))))
+
 (defn emit-managed-console-named-boxed-unit (legacy source fixture)
     (list true (text+
         (arm64-standalone-reader-unit
