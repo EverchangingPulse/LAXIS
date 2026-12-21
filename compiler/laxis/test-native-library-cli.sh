@@ -427,6 +427,25 @@ if [[ ${1:-} == --verify-packaged-compile-library ]]; then
     entry=../sources/pkg_entry.lxs
     base=../sources/pkg_base.lxs
     helper=../sources/pkg_helper.lxs
+    # Distinct paths alone do not make distinct package source names.
+    mkdir -p "$work/sources/left" "$work/sources/right"
+    printf '(load "shared.lxs")\n(defn entry ((n :i64)) :i64 (shared n))\n' \
+        > "$work/sources/duplicate_root.lxs"
+    printf '(defn shared ((n :i64)) :i64 (+ n 1))\n' > "$work/sources/left/shared.lxs"
+    printf '(defn shared ((n :i64)) :i64 (+ n 2))\n' > "$work/sources/right/shared.lxs"
+    duplicate_root=../sources/duplicate_root.lxs
+    duplicate_left=../sources/left/shared.lxs
+    duplicate_right=../sources/right/shared.lxs
+    run_cli compile-library "$duplicate_root" individual_left.lxc "$duplicate_left"
+    run_cli compile-library "$duplicate_root" individual_right.lxc "$duplicate_right"
+    [[ -s individual_left.lxc && -s individual_right.lxc ]]
+    if cmp -s individual_left.lxc individual_right.lxc; then
+        echo 'Duplicate-name controls unexpectedly encode the same package' >&2
+        exit 1
+    fi
+    fail_library 1 "$duplicate_root" duplicate_basename.lxc "$duplicate_left" "$duplicate_right"
+    [[ ! -e duplicate_basename.lxc && -z $(find "$work/output" -name '.laxis-lib-*' -print) ]]
+    echo 'PASS: compile-library accepts the individual sources and refuses their duplicate package name'
     TMPDIR=unused-relative run_cli compile-library "$entry" saved.lxc "$base" "$helper"
     run_cli compile-library "$entry" "$PWD/permuted.lxc" "$helper" "$base"
     cmp saved.lxc "$fixtures/oracle.lxc"
