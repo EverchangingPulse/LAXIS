@@ -1410,6 +1410,14 @@ main:
     bl button_touch
     cmp x0,#1
     b.ne .Lreject
+    mov x0,#1
+    bl key_transition
+    cmp x0,#1
+    b.ne .Lreject
+    mov x0,#0
+    bl key_transition
+    cmp x0,#1
+    b.ne .Lreject
     mov x0,x19
     adrp x1,eval_event
     add x1,x1,:lo12:eval_event
@@ -1463,6 +1471,21 @@ button_touch:
     mov x1,x9
     mov x2,#56
     b laxis_reader_studio_owner_preview_input
+key_transition:
+    adrp x9,packet
+    add x9,x9,:lo12:packet
+    adrp x12,key_packet
+    add x12,x12,:lo12:key_packet
+    // Reuse the version, epoch and generation already accepted for touch.
+    ldp x10,x11,[x9]
+    stp x10,x11,[x12]
+    ldr x10,[x9,#16]
+    str x10,[x12,#16]
+    str x0,[x12,#32]
+    mov x0,x19
+    mov x1,x12
+    mov x2,#57
+    b laxis_reader_studio_owner_preview_input
 check_canaries:
     adrp x9,buf
     add x9,x9,:lo12:buf
@@ -1490,9 +1513,9 @@ source: .ascii "(do (def frame-probe-window (window \"Frame probe\" (canvas 2 1 
 source_end:
 button_source: .ascii "(window-button frame-probe-window \"tap\" \"Tap\" 0 0 1 1)"
 button_end:
-poll_source: .ascii "(list (window-poll frame-probe-window) (window-poll frame-probe-window) (window-poll frame-probe-window) (window-poll frame-probe-window))"
+poll_source: .ascii "(list (window-poll frame-probe-window) (window-poll frame-probe-window) (window-poll frame-probe-window) (window-poll frame-probe-window) (window-poll frame-probe-window) (window-poll frame-probe-window))"
 poll_end:
-expected_event: .ascii "\\u000a((pointer-move -3 7) (pointer-up 1 0) (click \\\"tap\\\" 0 0) unit)\\u000a"
+expected_event: .ascii "\\u000a((pointer-move -3 7) (pointer-up 1 0) (click \\\"tap\\\" 0 0) (key-down \\\"a\\\") (key-up \\\"a\\\") unit)\\u000a"
 expected_event_end:
 .p2align 3
 expected:
@@ -1502,6 +1525,9 @@ expected:
 .p2align 3
 buf: .fill 512,8,123
 packet: .quad 1,1,1,1,2,-3,7
+key_packet: .quad 0,0,0,2,0,0,1
+    .byte 0x61
+.p2align 3
 reply: .quad reply_bytes,262144,0
 .bss
 .p2align 3
@@ -1515,7 +1541,7 @@ ASM
         -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/frame-probe.lxc"
     mkdir -- "$work/workspace"
     (cd -- "$work/workspace"; timeout 30 "$qemu" "$work/frame-probe.lxc")
-    echo 'PASS: Preview owner refusal, empty window, exact 2x1 frame, and exact move/release/click events from normal Console'
+    echo 'PASS: Preview owner refusal, empty window, exact 2x1 frame, and exact move/release/click and ordinary key events from normal Console'
     exit 0
 fi
 
