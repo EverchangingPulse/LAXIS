@@ -1,6 +1,28 @@
 #!/usr/bin/env bash
 # Accept a command prefix such as qemu-aarch64 followed by the Android CLI.
 set -euo pipefail
+if [[ ${1:-} == --verify-studio-refactor-move-scope ]]; then
+    (( $# == 2 )) || { echo "Usage: $0 --verify-studio-refactor-move-scope LAXIS_BOOTSTRAP" >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    repo=$(cd -- "$root/../.." && pwd)
+    bootstrap=$(realpath -- "$2")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cat > "$work/fixture-reader.lxs" <<'LXS'
+; The older offline bootstrap does not parse bracket delimiters. Only the
+; two test fixtures use this read oracle; retained source bytes stay exact.
+(def mf-offline-read read)
+(defn read (source)
+  (mf-offline-read (codepoints->text
+    (map (fn (code) (cond ((= code 91) 40) ((= code 93) 41) (else code)))
+         (text->codepoints source)))))
+LXS
+    "$bootstrap" run "$repo/lib/sequence.lxs" "$repo/ide/editor-refactor.lxs" \
+        "$repo/ide/editor-refactor-move.lxs" "$work/fixture-reader.lxs" "$repo/tests/editor_refactor_move.lxs" \
+        "$root/android-runtime/studio_project_run_inputs.lxs" "$root/android-runtime/studio_refactor_function_lease.lxs" \
+        "$root/android-runtime/studio_refactor_move_scope.lxs" "$repo/tests/studio_refactor_move_scope.lxs"
+    exit 0
+fi
 if [[ ${1:-} == --verify-studio-linked-project-test ]]; then
     (( $# == 2 )) || { echo 'Usage: --verify-studio-linked-project-test LAXIS_BOOTSTRAP' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)
