@@ -20,18 +20,36 @@
                     (library_envelope_same oracle out size 0) 0)
                 0))))
 
+(defn debug_receipt_probe_busy_ack ((scope :i64) (receipt :i64)) :i64
+    (let ((slot (debug_verified_data_slot)))
+        (if (= (debug_owner_claim slot) 1)
+            (let ((busy (debug_verified_data_ack scope receipt)))
+                (let ((released (debug_owner_unlock slot)))
+                    (= busy -50)))
+            0)))
+
+(defn debug_receipt_probe_ack ((scope :i64) (receipt :i64) (older :i64)) :i64
+    (if (if (= (debug_verified_data_ack (+ scope 1) receipt) -50)
+            (= (debug_verified_data_ack scope older) -50) 0)
+        (if (debug_receipt_probe_busy_ack scope receipt)
+            (if (= (debug_verified_data_ack scope receipt) 0)
+                (= (debug_verified_data_ack scope receipt) -50) 0) 0)
+        0))
+
 (defn debug_receipt_probe_take ((scope :i64) (receipt :i64) (older :i64) (size :i64)) :i64
     (let ((out (static_word_buffer 512)))
         (let ((sentinel (word_buffer_set out 0 512 123)))
             (if (if (= (debug_verified_data_take (+ scope 1) receipt out 4096) -50)
-                    (= (debug_verified_data_take scope older out 4096) -50) 0)
+                    (if (= (debug_verified_data_take scope older out 4096) -50)
+                        (= (debug_verified_data_ack scope receipt) -50) 0) 0)
                 (if (if (= (debug_verified_data_take scope receipt out 1) -52)
                         (if (= (debug_verified_data_take scope receipt (debug_verified_data_slot) 4096) -52)
                             (= (word_buffer_get out 0 512) 123) 0)
                         0)
                     (if (= (debug_verified_data_take scope receipt out 4096) size)
                         (if (if (= (debug_verified_data_take scope receipt out 4096) -50)
-                                (debug_receipt_probe_check_bytes out size) 0)
+                                (if (debug_receipt_probe_check_bytes out size)
+                                    (debug_receipt_probe_ack scope receipt older) 0) 0)
                             receipt -14)
                         -13)
                     -12)

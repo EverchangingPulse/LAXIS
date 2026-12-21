@@ -7,6 +7,22 @@
             (let ((reply (debug_compile_verified_boxed_dispatch env args count op)))
                 (let ((restore (word_buffer_set arena 1 4 limit))) reply)))))
 
+(defn debug_verified_box_probe_ack ((env :i64) (arena :i64) (args :i64)
+                                   (receipt_box :i64) (source :i64)) :i64
+    (let ((bad (word_buffer_set args 1 5 source)))
+        (let ((rejected (debug_compile_verified_boxed_dispatch env args 2 8)))
+            (if (= (debug_box_payload arena rejected) -52)
+                (let ((saved (word_buffer_set args 1 5 receipt_box)))
+                    (if (= (debug_verified_box_probe_full env arena args 2 8) -53)
+                        (let ((ack (debug_compile_verified_boxed_dispatch env args 2 8))
+                              (duplicate (debug_compile_verified_boxed_dispatch env args 2 8)))
+                            (if (if (= (debug_box_kind arena ack) 3)
+                                    (if (= (debug_box_payload arena ack) 0)
+                                        (= (debug_box_payload arena duplicate) -50) 0) 0)
+                                0 17))
+                        16))
+                18))))
+
 (defn debug_verified_box_probe_prepare ((env :i64) (arena :i64) (args :i64)
                                        (size :i64) (source :i64)) :i64
     (let ((scope (debug_box_new_i64 env 77)) (out (static_word_buffer 512)))
@@ -21,7 +37,8 @@
                                 (let ((receipt (debug_box_id arena boxed)))
                                     (if (if (< 0 receipt)
                                             (= (debug_verified_data_take 77 receipt out 4096) size) 0)
-                                        (if (debug_receipt_probe_check_bytes out size) 0 14)
+                                        (if (debug_receipt_probe_check_bytes out size)
+                                            (debug_verified_box_probe_ack env arena args boxed source) 14)
                                         13)))
                             12))
                     11)))))
