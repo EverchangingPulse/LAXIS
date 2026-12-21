@@ -33,8 +33,10 @@
         reply))
 
 (defn studio-refactor-move-from-snapshot
-    (root doc path target selection edited snapshot files reserved stable)
-    (let ((prefix (ps-owner-prefix root)) (entry (at snapshot 1))
+    (root doc request snapshot files reserved stable)
+    (let ((path (car request)) (target (at request 1))
+          (selection (at request 2)) (edited (at request 3))
+          (prefix (ps-owner-prefix root)) (entry (at snapshot 1))
           (source-rows (at snapshot 2)) (freshness (at snapshot 3)))
         (if (if (eq? (car (car freshness)) root)
                 (if (text-prefix? path prefix) (not (eq? path entry)) false) false)
@@ -53,8 +55,8 @@
                                         (if (if (null? origin) false (eq? (at origin 1) edited))
                                             (studio-refactor-move-current-preview root path (text+ prefix target)
                                                 freshness
-                                                (rf-move-preview (list root saved doc) anchor relative
-                                                    target selection (at rows 1)
+                                                (rf-move-preview (list root saved doc) anchor
+                                                    (list relative target selection) (at rows 1)
                                                     (append files tabs) reserved stable))
                                             (rf-fail "Save the active source before moving a definition.")))
                                     rows))))
@@ -74,7 +76,7 @@
                                     (let ((snapshot (studio-project-run-receipt-inputs root plan files)))
                                         (if (car snapshot)
                                             (studio-refactor-move-from-snapshot root (at record 1)
-                                                path target selection edited snapshot files reserved stable)
+                                                (list path target selection edited) snapshot files reserved stable)
                                             (rf-fail (at snapshot 1))))
                                     (rf-fail "Move requires the active flat project.")))
                             (rf-fail "Move requires a single flat project with an explicit Sources order.")))

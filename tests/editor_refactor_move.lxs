@@ -34,9 +34,12 @@
 (def move-reserved '(+ - * = < > <= >= eval load list read text-length defmacro defn))
 (def move-selection (list move-tail-start move-tail-end))
 (defn mf-preview (manifest anchor src dst selection files occupied)
-  (rf-move-preview manifest anchor src dst selection files occupied move-reserved move-stable))
+  (rf-move-preview manifest anchor (list src dst selection) files occupied move-reserved move-stable))
 (defn mf-run (manifest anchor src dst selection files occupied)
   (car (mf-preview manifest anchor src dst selection files occupied)))
+(assert-equal 'error
+  (car (rf-move-preview move-manifest-row move-manifest-offset
+        (list move-origin move-new) move-files move-occupancy move-reserved move-stable)))
 (defn mf-manifest-row (key value)
   (list move-manifest-path move-manifest-bytes
         (cons 'project (map (fn (field) (if (eq? (car field) key) (list key value) field))
@@ -101,7 +104,7 @@
 ; about, or an available target, even when its visible edit list is unchanged.
 (defn mf-confirm (preview manifest files occupied)
   (rf-move-confirm-preview preview manifest move-manifest-offset
-    move-origin move-new move-selection files occupied move-reserved move-stable))
+    (list move-origin move-new move-selection) files occupied move-reserved move-stable))
 (assert-equal result (mf-confirm result move-manifest-row move-files move-occupancy))
 (def move-changed-companion (mf-other-row (text+ move-after "\n; comment-only edit")))
 (def move-changed-files (list move-row move-changed-companion move-entry-row))

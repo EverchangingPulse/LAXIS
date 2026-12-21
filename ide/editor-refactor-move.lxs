@@ -226,8 +226,8 @@
 ;   manifest = (workspace-relative-manifest-path exact-bytes project-ast)
 ;   manifest-anchor = (byte-start byte-end) of the quoted origin path string
 ;                    strictly within the unique Sources slot (NOT Entry).
-;   source/target = project-relative src/<name>.lxs
-;   selection = (byte-start byte-end) of the complete selected definition
+;   request = (origin-path target-path (byte-start byte-end))
+;             with project-relative src/<name>.lxs paths and one complete definition
 ;   files = ((project-relative-path bytes ((byte-start byte-end ast) ...)) ...)
 ;   occupied = complete workspace path snapshot (including dirty buffers)
 ;   reserved/stable = gateway's verified canonical binding facts
@@ -237,67 +237,70 @@
 ;   or (error reason). An Apply must confirm the complete path/code lease,
 ;   check file type, containment and source manifests again, and use an atomic
 ;   multi-file write with no-clobber creation. This planner cannot write.
-(defn rf-move-preview (manifest manifest-anchor source target selection files occupied reserved stable)
-  (if (not (if (list? manifest) (= (length manifest) 3) false))
-      (rf-fail "A complete validated project manifest snapshot is required.")
-      (let ((doc (at manifest 2)) (bytes (at manifest 1)))
-        (if (not (if (list? doc) (if (null? doc) false (eq? (car doc) 'project)) false))
-            (rf-fail "Only flat projects are supported; module moves are not.")
-            (let ((name (rf-move-field doc 'name)) (paths (rf-move-field doc 'sources))
-                  (entry (rf-move-field doc 'entry)) (profiles (rf-move-field doc 'profiles)))
-              (cond
-                ((not (if (rf-identifier? name) (rf-move-text? bytes) false))
-                  (rf-fail "The active project snapshot could not be verified."))
-                ((not (if (null? (rf-move-field doc 'modules))
-                          (if (null? (rf-move-field doc 'dependencies))
-                              (if (null? (rf-move-field doc 'tests)) (null? (rf-move-field doc 'exports)) false)
-                              false) false))
-                  (rf-fail "Projects with dependencies, modules, tests, or exports require a broader proof."))
-                ((not (rf-move-profiles? profiles))
-                  (rf-fail "Move preview currently requires interpreted Debug and Release profiles."))
-                ((not (if (list? paths) (if (not (> (length paths) 8)) (rf-move-paths? paths nil) false) false))
-                  (rf-fail "An explicit, duplicate-free Sources order is required."))
-                ((not (if (rf-member? entry paths)
-                          (if (rf-member? source paths) (not (eq? source entry)) false) false))
-                  (rf-fail "Select a listed non-entry source."))
-                ((not (if (rf-move-src? target) (not (rf-member? target paths)) false))
-                  (rf-fail "Choose a new src/<name>.lxs path outside the existing source list."))
-                ((not (if (list? files) (if (list? reserved)
-                          (if (list? stable) (not (null? reserved)) false) false) false))
-                  (rf-fail "Complete source and canonical binding snapshots are required."))
-                ((not (rf-move-file-list? paths files))
-                  (rf-fail "Source extents, source bytes, or Sources order are incomplete."))
-                (true
-                  (let ((prefix (text+ "projects/" name "/")))
-                    (cond
-                      ((not (eq? (car manifest) (text+ prefix name ".lxp")))
-                        (rf-fail "The manifest is not the active project's own manifest."))
-                      ((not (if (list? occupied)
-                                (if (rf-member? (car manifest) occupied)
-                                    (rf-move-have-paths? files prefix occupied) false) false))
-                        (rf-fail "The target path snapshot is incomplete."))
-                      ((rf-move-target-occupied? (text+ prefix target) occupied)
-                        (rf-fail "The target already exists or has an open buffer."))
-                      ((not (if (list? manifest-anchor)
-                                (if (= (length manifest-anchor) 2)
-                                    (if (rf-move-span? bytes (car manifest-anchor) (at manifest-anchor 1))
-                                        (eq? (text-utf8-slice bytes (car manifest-anchor) (at manifest-anchor 1))
-                                             (text+ "\"" source "\"")) false) false) false))
-                        (rf-fail "The origin's exact Sources string span could not be verified."))
-                      (true
-                        (let ((names (rf-move-source-signatures files entry reserved nil)))
-                          (if (eq? (car names) 'error) names
-                              (if (rf-move-project-bodies? files entry (at names 1) stable)
-                                  (rf-move-edit-plan prefix source target (rf-move-file source files)
-                                      selection manifest manifest-anchor files)
-                                  (rf-fail "The project contains an unknown, dynamic, or unsupported expression."))))))))))))))
+(defn rf-move-preview (manifest manifest-anchor request files occupied reserved stable)
+  (if (if (list? request) (= (length request) 3) false)
+      (let ((source (car request)) (target (at request 1)) (selection (at request 2)))
+      (if (not (if (list? manifest) (= (length manifest) 3) false))
+          (rf-fail "A complete validated project manifest snapshot is required.")
+          (let ((doc (at manifest 2)) (bytes (at manifest 1)))
+            (if (not (if (list? doc) (if (null? doc) false (eq? (car doc) 'project)) false))
+                (rf-fail "Only flat projects are supported; module moves are not.")
+                (let ((name (rf-move-field doc 'name)) (paths (rf-move-field doc 'sources))
+                      (entry (rf-move-field doc 'entry)) (profiles (rf-move-field doc 'profiles)))
+                  (cond
+                    ((not (if (rf-identifier? name) (rf-move-text? bytes) false))
+                      (rf-fail "The active project snapshot could not be verified."))
+                    ((not (if (null? (rf-move-field doc 'modules))
+                              (if (null? (rf-move-field doc 'dependencies))
+                                  (if (null? (rf-move-field doc 'tests)) (null? (rf-move-field doc 'exports)) false)
+                                  false) false))
+                      (rf-fail "Projects with dependencies, modules, tests, or exports require a broader proof."))
+                    ((not (rf-move-profiles? profiles))
+                      (rf-fail "Move preview currently requires interpreted Debug and Release profiles."))
+                    ((not (if (list? paths) (if (not (> (length paths) 8)) (rf-move-paths? paths nil) false) false))
+                      (rf-fail "An explicit, duplicate-free Sources order is required."))
+                    ((not (if (rf-member? entry paths)
+                              (if (rf-member? source paths) (not (eq? source entry)) false) false))
+                      (rf-fail "Select a listed non-entry source."))
+                    ((not (if (rf-move-src? target) (not (rf-member? target paths)) false))
+                      (rf-fail "Choose a new src/<name>.lxs path outside the existing source list."))
+                    ((not (if (list? files) (if (list? reserved)
+                              (if (list? stable) (not (null? reserved)) false) false) false))
+                      (rf-fail "Complete source and canonical binding snapshots are required."))
+                    ((not (rf-move-file-list? paths files))
+                      (rf-fail "Source extents, source bytes, or Sources order are incomplete."))
+                    (true
+                      (let ((prefix (text+ "projects/" name "/")))
+                        (cond
+                          ((not (eq? (car manifest) (text+ prefix name ".lxp")))
+                            (rf-fail "The manifest is not the active project's own manifest."))
+                          ((not (if (list? occupied)
+                                    (if (rf-member? (car manifest) occupied)
+                                        (rf-move-have-paths? files prefix occupied) false) false))
+                            (rf-fail "The target path snapshot is incomplete."))
+                          ((rf-move-target-occupied? (text+ prefix target) occupied)
+                            (rf-fail "The target already exists or has an open buffer."))
+                          ((not (if (list? manifest-anchor)
+                                    (if (= (length manifest-anchor) 2)
+                                        (if (rf-move-span? bytes (car manifest-anchor) (at manifest-anchor 1))
+                                            (eq? (text-utf8-slice bytes (car manifest-anchor) (at manifest-anchor 1))
+                                                 (text+ "\"" source "\"")) false) false) false))
+                            (rf-fail "The origin's exact Sources string span could not be verified."))
+                          (true
+                            (let ((names (rf-move-source-signatures files entry reserved nil)))
+                              (if (eq? (car names) 'error) names
+                                  (if (rf-move-project-bodies? files entry (at names 1) stable)
+                                      (rf-move-edit-plan prefix source target (rf-move-file source files)
+                                          selection manifest manifest-anchor files)
+                                      (rf-fail "The project contains an unknown, dynamic, or unsupported expression."))))))))))))))
+      (rf-fail "A complete Move selection is required.")))
 
 ; Retained preview only: the owner supplies freshly captured saved files,
 ; occupancy (including dirty buffers), and canonical binding facts. A
 ; caller-provided edit list is not authority to write. The transaction
 ; owner must still check containment and no-clobber at publication.
-(defn rf-move-confirm-preview (preview manifest manifest-anchor source target selection files occupied reserved stable)
-  (let ((fresh (rf-move-preview manifest manifest-anchor source target selection files occupied reserved stable)))
+(defn rf-move-confirm-preview (preview manifest manifest-anchor request files occupied reserved stable)
+  (let ((fresh (rf-move-preview manifest manifest-anchor request files occupied reserved stable)))
     (if (eq? (car fresh) 'ok)
         (if (rf-ast=? preview fresh)
             fresh
