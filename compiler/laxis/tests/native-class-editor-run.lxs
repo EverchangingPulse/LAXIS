@@ -74,6 +74,8 @@
         ((eq? kind "chain-eight") (list (class-editor-eight-level-fixture) "\n31\n"))
         ((eq? kind "chain-nearest") (list (class-module-three-level-fixture true) "\n31\n"))
         ((eq? kind "chain-inherited") (list (class-module-three-level-fixture false) "\n21\n"))
+        ((eq? kind "chain-root-read") (list (class-module-three-level-root-policy-fixture true) "\n101\n"))
+        ((eq? kind "chain-no-read-policy") (list (class-module-three-level-root-policy-fixture false) "\n1\n"))
         ((eq? kind "chain-read") (list (class-module-three-level-policy-fixture false false) "\n31\n"))
         ((eq? kind "chain-cleared-read") (list (class-module-three-level-policy-fixture false true) "\n21\n"))
         ((eq? kind "chain-write") (list (class-module-three-level-policy-fixture true false) "\n66\n"))
