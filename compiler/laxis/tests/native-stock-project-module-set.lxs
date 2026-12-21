@@ -15,6 +15,7 @@
     (list true
         (cond
             ((eq? kind "project") (text+ (stock-project-test-manifest '("math" "transform"))))
+            ((eq? kind "missing-module-project") (text+ (stock-project-test-manifest '("math" "missing"))))
             ((eq? kind "scalar-project") (text+ (stock-project-test-manifest nil)))
             ((eq? kind "math-module") (text+ (stock-project-test-module "math" "src/math.lxs")))
             ((eq? kind "transform-module") (text+ (stock-project-test-module "transform" "src/transform.lxs")))
@@ -62,3 +63,12 @@
         (assert-equal true (named-project-workspace-console? (at rows 7) "60\n"))
         (assert-equal true (named-project-workspace-console? (at rows 11) "42\n"))
         (list true "PASS: same-session Project Run captures only the selected project's sources")))
+
+
+(defn verify-stock-project-repaired-manifest (reply)
+    (let ((rows (named-project-workspace-replies (read-text-file reply) nil)))
+        (assert-equal 10 (length rows))
+        (assert-equal true (named-project-workspace-console? (at rows 3)
+            "Missing manifest: projects/cli/modules/missing/missing.lxd\n"))
+        (assert-equal true (named-project-workspace-console? (at rows 9) "42\n"))
+        (list true "PASS: same Studio session rejects a missing module and uses the repaired manifest")))
