@@ -117,3 +117,11 @@
                         (launch-scalar-definition stock 'studio-project-input-fresh?) 101 targets bindings)
                     (arm64-boxed-linked-entry-with-state
                         (launch-scalar-definition stock 'studio-project-input-current-in?) 102 targets bindings))))))
+
+(defn check-origin-source-lowering (asset)
+    (let ((forms (read (text+ "(" (read-text-file asset) "\n)"))))
+        (let ((origin (launch-origin-forms forms)))
+            (list true (arm64-boxed-linked-entry-with-state
+                (list 'defn 'studio-origin-path-value nil (car origin)
+                    (launch-origin-source-comparison (at origin 1)))
+                2049 '((member? 2 2048 nil)) '(("%studio-workspace-capability" 12)))))))

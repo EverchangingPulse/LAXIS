@@ -2036,6 +2036,10 @@ fi
             (set previous form))
         (arm64-require (= (length selected) 3) "Incomplete Studio source path initialization")
         selected))
+(defn launch-origin-source-comparison (origin)
+    (let ((match '(eq? (host-read "ide/studio.lxs") (host-ide-source))))
+        (launch-rewrite-exact origin match '(studio-workspace-bundled-source-matches? "ide/studio.lxs"))))
+
 (defn launch-origin-assembly (forms bindings)
     (let ((member (at forms (length (arm64-workspace-first-defs forms))))
           (origin (launch-origin-forms forms)))
@@ -2046,7 +2050,8 @@ fi
             (text+
                 (arm64-boxed-linked-entry-with-state member 2048 nil bindings)
                 (arm64-boxed-linked-entry-with-state
-                    (list 'defn 'studio-origin-path-value nil (car origin) (at origin 1)) 2049 targets bindings)
+                    (list 'defn 'studio-origin-path-value nil (car origin)
+                        (launch-origin-source-comparison (at origin 1))) 2049 targets bindings)
                 ".global laxis_aot_studio_origin_path_value\n.hidden laxis_aot_studio_origin_path_value\n"
                 ".type laxis_aot_studio_origin_path_value,%function\n.set laxis_aot_studio_origin_path_value,.Llinked_boxed_2049\n"
                 (arm64-boxed-linked-entry-with-state

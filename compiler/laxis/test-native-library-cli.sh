@@ -58,8 +58,8 @@ LXS
     "$bootstrap" run "$work/project-suite.lxs"
     exit 0
 fi
-if [[ ${1:-} == --verify-stock-linked-project-test ]]; then
-    (( $# == 4 )) || { echo 'Usage: --verify-stock-linked-project-test LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI' >&2; exit 2; }
+if [[ ${1:-} == --verify-stock-linked-project-test || ${1:-} == --verify-stock-linked-project-test-large ]]; then
+    (( $# == 4 )) || { echo "Usage: $1 LAXIS_BOOTSTRAP QEMU_AARCH64 STOCK_CLI" >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)
     bootstrap=$(realpath -- "$2"); qemu=$(realpath -- "$3"); cli=$(realpath -- "$4")
     work=$(mktemp -d)
@@ -77,11 +77,29 @@ if [[ ${1:-} == --verify-stock-linked-project-test ]]; then
     write_fixture entry src/main.lxs
     edited=$(cat -- "$project/src/main.lxs"; printf .); edited=${edited%.}
     run_test() {
-        timeout 120 "$qemu" "$cli" studio-request "$work/workspace" \
+        timeout "${1:-120}" "$qemu" "$cli" studio-request "$work/workspace" \
             switch-project cli '' project-menu '' "$edited" \
             file-command project-tests "$edited" panel Tests "$edited" > "$work/reply.lxd"
         [[ $(wc -l < "$work/reply.lxd") == 4 ]]
     }
+    if [[ $1 == --verify-stock-linked-project-test-large ]]; then
+        mkdir -p -- "$work/workspace/ide"
+        cat -- "$root/../../android/app/src/main/assets/studio.lxs" > "$work/workspace/ide/studio.lxs"
+        printf '\n; This saved IDE source intentionally differs from the packaged source.\n' \
+            >> "$work/workspace/ide/studio.lxs"
+        for source in "$project/src/math.lxs" "$project/src/transform.lxs"; do
+            { printf '\n; '; head -c 105000 /dev/zero | tr '\000' A; printf '\n'; } >> "$source"
+        done
+        for ((i=0; i<32; i++)); do printf '%s\n' '(assert-equal 42 (main))'; done > "$project/tests/linked.lxs"
+        sha256sum -- "$work/workspace/ide/studio.lxs" "$project"/src/*.lxs "$project/tests/linked.lxs" \
+            > "$work/source-hashes.lxd"
+        run_test 240
+        grep -Fq 'PASS projects/cli/tests/linked.lxs' "$work/reply.lxd"
+        grep -Fq '32 native assertions passed' "$work/reply.lxd"
+        sha256sum --status -c "$work/source-hashes.lxd"
+        echo 'PASS: cold ARM64 Studio runs 32 native assertions with large unchanged sources and a saved IDE copy'
+        exit 0
+    fi
     printf '%s\n' '(assert-equal 42 (main))' > "$project/tests/linked.lxs"
     run_test
     grep -Fq 'PASS projects/cli/tests/linked.lxs' "$work/reply.lxd"
@@ -1905,6 +1923,17 @@ if [[ ${1:-} == --verify-studio-linked-build-menu ]]; then
         exit 1
     fi
     echo 'PASS: both stock freshness paths lower to the bounded saved-byte comparison'
+    sed -n '/^(defn launch-origin-forms /,/^(defn launch-origin-assembly /{
+        /^(defn launch-origin-assembly /!p;
+    }' "$root/build-native-workspace-seed-assembly.sh" >> "$work/lower.lxs"
+    "$bootstrap" call-task "$work/lower.lxs" check-origin-source-lowering \
+        "$root/../../android/app/src/main/assets/studio.lxs" > "$work/origin-source.lxd"
+    [[ $(grep -c 'bl laxis_native_studio_workspace_bundled_source_matches' "$work/origin-source.lxd") == 1 ]]
+    if grep -Fq 'bl laxis_native_studio_workspace_read' "$work/origin-source.lxd"; then
+        echo 'Cold Studio source selection still copies the saved IDE source' >&2
+        exit 1
+    fi
+    echo 'PASS: cold Studio selects the packaged IDE source with a bounded byte comparison'
     "$bootstrap" call-task "$work/lower.lxs" real-plan-projection \
         "$root/../../android/app/src/main/assets/studio.lxs" > "$work/planner.lxs"
     "$bootstrap" call-task "$work/lower.lxs" emit-stock-project-run-scope \

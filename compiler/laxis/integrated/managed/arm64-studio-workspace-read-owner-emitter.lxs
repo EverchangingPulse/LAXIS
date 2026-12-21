@@ -40,13 +40,14 @@
             (apply text+ (map (fn (name) (text+ ".hidden laxis_reader_workspace_owner_" name "\n"))
                 '("openat" "stat" "close_child" "walk_open" "open" "present" "asset_present"
                   "leaf_safe" "walk_safe" "safe" "read_retry" "read_body" "read_owned" "compare"
-                  "match_source" "read" "read_status" "asset_bytes"
+                  "match_source" "bundled_source_equal" "bundled_source_matches" "read" "read_status" "asset_bytes"
                   "snapshot_body" "snapshot_owned" "snapshot_read")))
             (workspace-owner-abi '("laxis_native_studio_workspace_open_kind" "open") 3 "384")
             (workspace-owner-abi '("laxis_native_studio_workspace_present" "present") 2 "384")
             (workspace-owner-abi '("laxis_native_studio_app_asset_present" "asset_present") 2 "384")
             (workspace-owner-abi '("laxis_native_studio_workspace_safe" "safe") 2 "384")
             (workspace-owner-abi '("laxis_native_studio_workspace_read" "read") 2 "384")
+            (workspace-owner-abi '("laxis_native_studio_workspace_bundled_source_matches" "bundled_source_matches") 2 "384")
             (workspace-owner-abi '("laxis_native_studio_workspace_snapshot_read" "snapshot_read") 2 "384")
             (workspace-owner-abi '("laxis_native_studio_workspace_read_status" "read_status") 2 "384")
             (workspace-owner-abi '("laxis_native_studio_app_asset_bytes" "asset_bytes") 2 "384")

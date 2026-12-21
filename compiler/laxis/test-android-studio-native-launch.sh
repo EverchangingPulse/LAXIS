@@ -2448,6 +2448,11 @@ exact = b"A" * 105091
 (src / "changed.lxs").write_bytes(exact[:-1] + b"B")
 (src / "longer.lxs").write_bytes(exact + b"A")
 (src / "link.lxs").symlink_to("exact.lxs")
+bundled = b"S" * 731748
+(src / "studio.lxs").write_bytes(bundled)
+(src / "studio-edit.lxs").write_bytes(bundled[:-1] + b"X")
+with (src / "over.lxs").open("wb") as file:
+    file.truncate(1048577)
 PYTHON
     bash "$root/build-studio-source-reader-assembly.sh" --workspace-enumeration "$bootstrap" "$work/owner.lxd"
     cat > "$work/fixture.lxd" <<'ASM'
@@ -2474,6 +2479,24 @@ PYTHON
     mov x0,x19
     bl laxis_arena_scalar_payload
     cmp x0,#\answer
+    b.ne .Lfail
+.endm
+.macro check_bundled label answer failure
+    mov w24,#\failure
+    box_name \label
+    cmp x0,#0
+    b.le .Lfail
+    mov x1,x0
+    mov x0,x20
+    bl laxis_native_studio_workspace_bundled_source_matches
+    .if \answer >= 0
+    mov x1,x0
+    mov x0,x19
+    bl laxis_arena_scalar_payload
+    cmp x0,#\answer
+    .else
+    cmn x0,#-\answer
+    .endif
     b.ne .Lfail
 .endm
 main:
@@ -2535,6 +2558,23 @@ main:
     bl laxis_arena_scalar_payload
     cmn x0,#53
     b.ne .Lfail
+    adrp x0,bundled_source
+    add x0,x0,:lo12:bundled_source
+    ldr x1,=(bundled_source_end-bundled_source)
+    stp x0,x1,[x20,#144]
+    check_bundled bundled,1,62
+    check_bundled bundled_edit,0,63
+    check_bundled longer,0,64
+    check_bundled missing,-62,65
+    check_bundled link,-63,66
+    check_bundled over_limit,-64,67
+    mov w24,#68
+    ldr x23,[x19,#16]
+    check_bundled bundled,1,68
+    ldr x0,[x19,#16]
+    sub x0,x0,x23
+    cmp x0,#(bundled_end-bundled)
+    b.ne .Lfail
     mov x0,x22
     bl close
     cbnz x0,.Lfail
@@ -2562,6 +2602,14 @@ link: .ascii "src/link.lxs"
 link_end:
 expected: .fill 105091,1,65
 expected_end:
+bundled: .ascii "src/studio.lxs"
+bundled_end:
+bundled_edit: .ascii "src/studio-edit.lxs"
+bundled_edit_end:
+over_limit: .ascii "src/over.lxs"
+over_limit_end:
+bundled_source: .fill 731748,1,83
+bundled_source_end:
 .bss
 .p2align 4
 // Include the stock per-owner scalar cache beyond the environment header.
@@ -2581,7 +2629,7 @@ ASM
             liblaxis_android_loader_frames.a -Wl,--end-group -lz -lm -o "$work/matches.lxc"
     )
     (cd -- "$work/project"; timeout 30 "$qemu" "$work/matches.lxc")
-    echo 'PASS: stock workspace compares saved bytes without duplicating text; changed, longer, missing and symlink inputs refuse'
+    echo 'PASS: stock workspace compares saved and bundled sources without boxing file-sized text'
     exit 0
 fi
 

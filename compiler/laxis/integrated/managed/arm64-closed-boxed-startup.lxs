@@ -27,6 +27,7 @@
         ((eq? op 'studio-chat-optimization) "laxis_native_chat_optimization")
         ((arm64-control-name-member? op '(host-layout-read host-layout-document-read)) "laxis_native_studio_layout_read")
         ((eq? op 'host-read) "laxis_native_studio_workspace_read")
+        ((eq? op 'studio-workspace-bundled-source-matches?) "laxis_native_studio_workspace_bundled_source_matches")
         ((eq? op 'studio-test-explorer-read) "laxis_native_studio_workspace_snapshot_read")
         ((eq? op 'studio-workspace-read-status) "laxis_native_studio_workspace_read_status")
         ((eq? op 'studio-structural-source-status) "laxis_reader_native_structural_source_status")
@@ -2558,7 +2559,7 @@
                             (= (arm64-startup-binding-op "%studio-joint-run-owner-capability" prior) 12) false)
                         "Joint Run activation is private to the Studio runtime")
                     unit)
-                (if (if (arm64-control-name-member? op '(host-read studio-test-explorer-read studio-workspace-read-status
+                (if (if (arm64-control-name-member? op '(host-read studio-test-explorer-read studio-workspace-read-status studio-workspace-bundled-source-matches?
                         %studio-debug-marker-fingerprint %studio-debug-marker-digest?)) true
                         (if (arm64-control-name-member? op '(studio-memory-mib studio-layout-validate studio-data-repr host-layout-read host-layout-document-read studio-compile-selection-scoped studio-emit-selection-scoped studio-voice-lex studio-dictation-preview-scoped studio-structural-source-status studio-structural-whitespace? host-symbols host-path-parts host-project-name? host-version? studio-source-spans studio-source-forms function-info studio-run-scalar-words studio-run-owned-restart-listing studio-debug-watch-name studio-debug-watch-key host-debug-watch %wiki-read-data studio-wiki-lower studio-wiki-term? studio-wiki-words studio-wiki-concat-list studio-wiki-lookup-owned)) true
                             (if (arm64-control-name-member? op '(host-file-present? studio-active-file-probe host-safe-path? studio-remove-assembly studio-app-asset-present? studio-create-empty-file studio-clear-project-watch)) true
