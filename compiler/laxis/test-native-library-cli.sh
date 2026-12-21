@@ -2376,6 +2376,218 @@ ASM
     echo 'PASS: dependency-ordered native library links a diamond across real ARM64 units; invalid graphs and undeclared names are refused'
     exit
 fi
+# Exercise the real compiled owner with an independent, non-Studio arena.
+# The harness supplies a trusted permit only for isolated temporary 0700 directories.
+if [[ ${1:-} == --verify-starter-journal-companion ]]; then
+    (( $# == 5 )) || { echo 'Usage: --verify-starter-journal-companion OFFLINE_BOOTSTRAP NDK_CLANG QEMU ARM64_ARCHIVE_DIR' >&2; exit 2; }
+    root=$(cd -- "$(dirname -- "$0")" && pwd)
+    repo=$(git -C "$root" rev-parse --show-toplevel)
+    bootstrap=$(realpath -e -- "$2")
+    clang=$(realpath -e -- "$3")
+    qemu=$(realpath -e -- "$4")
+    runtime=$(realpath -e -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cd "$work"
+    bash "$root/build-native-workspace-seed-assembly.sh" --starter-journal-companion "$bootstrap" owner.S abi.S
+    "$clang" --target=aarch64-linux-android26 -c owner.S -o owner.o
+    "$clang" --target=aarch64-linux-android26 -c \
+        -DLAXIS_STARTER_COMPANION_ONLY -DLAXIS_ENABLE_STARTER_FILESYSTEM -DLAXIS_ENABLE_STARTER_OWNER \
+        -DLAXIS_ENABLE_STARTER_OWNER_BRIDGE -DLAXIS_ENABLE_STARTER_JOURNAL_IO -DLAXIS_ENABLE_STARTER_JOURNAL_COMPOSITE \
+        -DLAXIS_ENABLE_STARTER_INTENT_DIGEST -DLAXIS_ENABLE_STARTER_OWNER_SERVICE abi.S -o abi.o
+    cat > probe.S <<'ASM'
+.macro addr reg name
+  adrp \reg,\name
+  add \reg,\reg,:lo12:\name
+.endm
+.macro chk code
+  mov x28,#\code
+  tbnz x0,#63,fail
+.endm
+.text
+.global main
+main:
+  stp x29,x30,[sp,#-96]!
+  stp x19,x20,[sp,#16]
+  stp x21,x22,[sp,#32]
+  stp x23,x24,[sp,#48]
+  stp x25,x26,[sp,#64]
+  stp x27,x28,[sp,#80]
+  mov x23,x0
+  mov x20,x1
+  ldr x8,[x20,#8]
+  ldrb w21,[x8]
+  sub w21,w21,#48
+  addr x22,permit
+  addr x24,arena
+  addr x25,env
+  str x24,[x25]
+  mov x0,x24
+  mov x1,#0x100000
+  mov x2,#16384
+  mov x3,#0x40000
+  bl laxis_app_arena_init
+  chk 10
+  mov x0,#-100
+  addr x1,ws
+  mov x2,#0xc000
+  mov x8,#56
+  svc #0
+  chk 11
+  str x0,[x22]
+  addr x1,st
+  mov x8,#80
+  svc #0
+  chk 12
+  addr x8,st
+  ldp x9,x10,[x8]
+  stp x9,x10,[x22,#16]
+  mov x0,#-100
+  addr x1,journal
+  mov x2,#0xc000
+  mov x8,#56
+  svc #0
+  chk 13
+  str x0,[x22,#8]
+  addr x1,st
+  mov x8,#80
+  svc #0
+  chk 14
+  addr x8,st
+  ldp x9,x10,[x8]
+  stp x9,x10,[x22,#32]
+  addr x1,command
+  ldr x2,=command_end-command
+  cmp x23,#4
+  b.ne 1f
+  addr x1,changed_command
+  ldr x2,=changed_command_end-changed_command
+1:
+  mov x0,x24
+  bl laxis_arena_text
+  chk 15
+  mov x26,x0
+  mov x27,xzr
+  cbz w21,go
+  ldr x1,[x20,#16]
+  mov x2,#32
+  mov x0,x24
+  bl laxis_arena_text
+  chk 16
+  mov x27,x0
+go:
+  mov x0,x25
+  mov x1,x21
+  mov x2,x26
+  mov x3,x27
+  mov x4,x22
+  bl laxis_starter_companion_request
+  mov x19,x0
+  cmp x0,#0
+  b.gt result
+  mov x0,#2
+  adr x1,integer
+  mov x2,x19
+  bl dprintf
+  mov x0,#17
+  b exit
+result:
+  cbz w21,issue
+  add x9,x24,x19,lsl #5
+  ldr x1,[x9,#8]
+  b print
+issue:
+  add x9,x24,x19,lsl #5
+  ldp x10,x11,[x9,#8]
+  add x9,x24,x10,lsl #5
+  ldr x12,[x9,#8]
+  cbz x12,fail_issue
+  add x9,x24,x11,lsl #5
+  ldr x1,[x9,#8]
+print:
+  mov x0,x24
+  bl laxis_arena_text_view
+  cbz x0,fail_text
+  mov x2,x1
+  mov x1,x0
+  mov x0,#1
+  mov x8,#64
+  svc #0
+  mov x0,#0
+  b exit
+fail_issue:
+  mov x0,#18
+  b exit
+fail_text:
+  mov x0,#19
+  b exit
+fail:
+  mov x0,x28
+exit:
+  ldp x27,x28,[sp,#80]
+  ldp x25,x26,[sp,#64]
+  ldp x23,x24,[sp,#48]
+  ldp x21,x22,[sp,#32]
+  ldp x19,x20,[sp,#16]
+  ldp x29,x30,[sp],#96
+  ret
+.align 3
+integer: .asciz "native status %ld\n"
+ws: .asciz "workspace"
+journal: .asciz "journal"
+command: .ascii "(\"counter\" \"LAXIS Counter\" \"org.example.counter\")"
+command_end:
+changed_command: .ascii "(\"counter\" \"Changed Counter\" \"org.example.counter\")"
+changed_command_end:
+.data
+.align 3
+permit: .zero 48
+.xword 7
+.fill 64,1,97
+.fill 32,1,98
+.bss
+.align 3
+st: .zero 144
+env: .zero 18488
+.align 3
+arena: .zero 0x100000
+ASM
+    "$clang" --target=aarch64-linux-android26 -c probe.S -o probe.o
+    archives=()
+    for archive in liblaxis_studio_seed liblaxis_studio_seed_joint_run liblaxis_studio_seed_boxed_restart_abi \
+        liblaxis_studio_seed_boxed_restart_abi_relocations liblaxis_studio_seed_preferences liblaxis_android_native_callables \
+        liblaxis_android_runtime_bindings liblaxis_android_data_activation liblaxis_android_linked_calls liblaxis_android_loader_frames; do
+        archives+=("$runtime/$archive.a")
+    done
+    "$clang" --target=aarch64-linux-android26 -static -nostdlib++ -Wl,--gc-sections \
+        -Wl,--wrap=laxis_studio_launch_services,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64 \
+        -o probe.lxc probe.o owner.o abi.o -Wl,--start-group "${archives[@]}" -Wl,--end-group -lm
+    mkdir -m700 workspace journal
+    mkdir -m700 workspace/projects
+    id=$("$qemu" ./probe.lxc 0)
+    [[ $id =~ ^[0-9a-f]{32}$ && ! -e workspace/projects/counter && -f journal/$id.lxd ]]
+    [[ $("$qemu" ./probe.lxc 2 "$id") == not-started ]]
+    [[ $("$qemu" ./probe.lxc 1 "$id" changed) == unauthorized && ! -e workspace/projects/counter ]]
+    [[ $("$qemu" ./probe.lxc 1 "$id") == committed ]]
+    project=workspace/projects/counter
+    [[ -s $project/counter.lxp && -s $project/app.lxd && -s $project/src/project-entry.lxs && -s $project/tests/check-project.lxs ]]
+    grep -Fq '(id "org.example.counter")' "$project/app.lxd"
+    grep -Fq '(tests ("tests/check-project.lxs"))' "$project/counter.lxp"
+    git -C "$repo" show HEAD:examples/standalone-counter/src/counter.lxs > expected-entry.lxs
+    cmp -- expected-entry.lxs "$project/src/project-entry.lxs"
+    { printf '%s\n' '(load "src/project-entry.lxs")'; git -C "$repo" show HEAD:examples/standalone-counter/tests/counter-tests.lxs; } > expected-tests.lxs
+    cmp -- expected-tests.lxs "$project/tests/check-project.lxs"
+    before=$(sha256sum -- "$project/app.lxd" "$project/counter.lxp" "$project/src/project-entry.lxs" "$project/tests/check-project.lxs")
+    [[ $("$qemu" ./probe.lxc 2 "$id") == committed ]]
+    [[ $("$qemu" ./probe.lxc 1 "$id") == unauthorized ]]
+    conflict=$("$qemu" ./probe.lxc 0)
+    [[ $conflict =~ ^[0-9a-f]{32}$ && $conflict != "$id" ]]
+    [[ $("$qemu" ./probe.lxc 1 "$conflict") == not-published ]]
+    [[ $before == "$(sha256sum -- "$project/app.lxd" "$project/counter.lxp" "$project/src/project-entry.lxs" "$project/tests/check-project.lxs")" ]]
+    [[ ! -e workspace/projects/.laxis-starter-counter ]]
+    echo 'PASS: compiled starter issues, publishes, and recovers in a private arena; changed, replayed, and occupied requests do not publish'
+    exit
+fi
 if [[ ${1:-} == --verify-starter-template-native-leaf ]]; then
     (( $# == 4 )) || { echo 'Usage: --verify-starter-template-native-leaf LEAF QEMU OFFLINE_BOOTSTRAP' >&2; exit 2; }
     root=$(cd -- "$(dirname -- "$0")" && pwd)

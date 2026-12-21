@@ -1947,7 +1947,11 @@
                             (if (= (arm64-startup-binding-op "%studio-workspace-capability" prior) 12) true
                                 (= (arm64-startup-binding-op "%native-test-capability" prior) 12))
                             "Native quoted pairs require a persistent native data session")
-                        (arm64-boxed-studio-quote data label end))
+                        ; The private starter companion owns its arena but does not
+                        ; start a retained Studio session or initialize its literal cache.
+                        (if (= (arm64-startup-binding-op "%studio-starter-owned-quote" prior) 12)
+                            (arm64-boxed-quoted-data data label end 0)
+                            (arm64-boxed-studio-quote data label end)))
                     (arm64-boxed-quoted-data data label end 0))))
         ((arm64-source-head? value 'let-values)
             (arm64-boxed-let-values value visible prior label end depth params targets locals nil))

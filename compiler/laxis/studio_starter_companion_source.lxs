@@ -38,7 +38,8 @@
 
 (defn emit-starter-companion ()
     (let ((forms (starter-companion-module))
-          (bindings '(("%studio-workspace-capability" 12) ("%studio-starter-intent-capability" 12) ("%studio-starter-owner-capability" 12)))
+          (bindings '(("%studio-workspace-capability" 12) ("%studio-starter-intent-capability" 12)
+                      ("%studio-starter-owner-capability" 12) ("%studio-starter-owned-quote" 12)))
           (index 5000))
         (let ((rows (for/list ((def forms))
                         (do (set index (+ index 1))

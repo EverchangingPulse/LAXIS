@@ -13,7 +13,7 @@
                             (studio-starter-counter-source) (studio-starter-counter-tests) 'vacant)))
             (if (car candidate)
                 (let ((rows (at candidate 3)))
-                    (let ((layout (studio-starter-owner-plan "projects" stage name (map car rows))))
+                    (let ((layout (studio-starter-owner-plan "projects" stage name (map (fn (row) (car row)) rows))))
                         (if (car layout) (list true layout rows) layout)))
                 candidate))))
 
@@ -30,7 +30,7 @@
 (defn studio-starter-owned-publish-validated (layout rows publish)
     (if (studio-starter-owned-shapes? layout rows)
         (let ((canonical (studio-starter-owner-plan (at layout 1) (at layout 2) (at layout 3)
-                            (map car rows))))
+                            (map (fn (row) (car row)) rows))))
             (if (studio-data-equal? canonical layout)
                 (if (if (eq? (at (at rows 1) 1) (studio-starter-counter-source))
                         (eq? (at (at rows 2) 1)
