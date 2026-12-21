@@ -307,7 +307,7 @@
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
 (defn emit-class-module-runner (expected)
-  (assert-equal true (arm64-control-name-member? expected '("11" "12" "22" "99" "no-method" "100" "122" "142" "145" "160" "238" "244" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "71" "21" "66" "46" "77" "41" "17" "ready-symbol" "quoted-nil" "quoted-true" "quoted-false" "quoted-i64")))
+  (assert-equal true (arm64-control-name-member? expected '("11" "12" "22" "99" "no-method" "100" "122" "142" "145" "160" "238" "244" "32" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "71" "21" "66" "46" "77" "41" "17" "ready-symbol" "quoted-nil" "quoted-true" "quoted-false" "quoted-i64")))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"
@@ -944,6 +944,32 @@
 
 (defn emit-class-module-reverse-fallback ()
     (list true (arm64-class-module-assembly (class-module-fallback-fixture 'reverse))))
+
+(defn class-module-root-redefined-forms (kind)
+    (append
+        '((defclass rank-only () (value spare))
+          (defgeneric rank-only-value (receiver))
+          (defmethod rank-only-value ((receiver rank-only)) (raw-slot receiver 'value)))
+        (if (eq? kind "default-first") '((defmethod rank-only-value (other) 7)) nil)
+        '((defmethod rank-only-value ((replacement rank-only)) (+ 10 (raw-slot replacement 'value))))
+        (cond ((eq? kind "default-last") '((defmethod rank-only-value (other) 7)))
+              ((eq? kind "duplicate-default")
+                  '((defmethod rank-only-value (other) 7) (defmethod rank-only-value (other) 8)))
+              ((eq? kind "unknown")
+                  '((defmethod rank-only-value ((receiver nonexistent)) 0)))
+              (else nil))
+        (if (eq? kind "no-default")
+            '((defn answer (value) (rank-only-value (new rank-only value 0))) (answer 22))
+            '((defn answer (value) (+ (rank-only-value (new rank-only value 0))
+                                     (rank-only-value value))) (answer 22)))))
+
+(defn emit-class-module-root-redefined (kind)
+    (list true (arm64-class-module-assembly (class-module-root-redefined-forms kind))))
+
+(defn class-module-root-redefined-checks ()
+    (for/list ((kind '("duplicate-default" "unknown")))
+        (class-module-must-refuse (class-module-root-redefined-forms kind)))
+    (list true "PASS: single-class exact redefinition rejects duplicate defaults and unknown specializers"))
 
 ; Three levels share the same nominal class handles, with inherited slots.
 (defn class-module-three-level-prefix ()

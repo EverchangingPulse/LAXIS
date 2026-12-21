@@ -754,6 +754,10 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         class_run emit-class-module-reverse-paired-dispatch 100
         class_run emit-class-module-paired-redefined 122 parent
         class_run emit-class-module-paired-redefined 142 child
+        class_run emit-class-module-root-redefined 32 no-default
+        class_run emit-class-module-root-redefined 39 default-first
+        class_run emit-class-module-root-redefined 39 default-last
+        "$bootstrap" call-task "$work/compiler.lxs" class-module-root-redefined-checks
         "$bootstrap" call-task "$work/compiler.lxs" class-module-fallback-checks
         class_run emit-class-module-fallback 17
         class_run emit-class-module-reverse-fallback 17
