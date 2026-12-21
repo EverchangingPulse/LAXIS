@@ -307,7 +307,7 @@
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
 (defn emit-class-module-runner (expected)
-  (assert-equal true (arm64-control-name-member? expected '("11" "12" "22" "99" "no-method" "100" "122" "142" "145" "160" "238" "244" "32" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "71" "21" "66" "46" "77" "41" "17" "ready-symbol" "quoted-nil" "quoted-true" "quoted-false" "quoted-i64")))
+  (assert-equal true (arm64-control-name-member? expected '("11" "12" "22" "99" "no-method" "100" "122" "142" "145" "149" "160" "238" "244" "32" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "71" "21" "66" "46" "77" "41" "17" "ready-symbol" "quoted-nil" "quoted-true" "quoted-false" "quoted-i64")))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"
@@ -965,6 +965,22 @@
 
 (defn emit-class-module-root-redefined (kind)
     (list true (arm64-class-module-assembly (class-module-root-redefined-forms kind))))
+
+(defn emit-class-module-root-redefined-policy (default?)
+    (list true (arm64-class-module-assembly
+        (append
+            '((defclass rank-input () (left right))
+              (defgeneric rank-input-value (receiver))
+              (defmethod rank-input-value ((receiver rank-input)) 0)
+              (defmethod rank-input-value ((replacement rank-input))
+                (+ (slot replacement 'left) (raw-slot replacement 'right))))
+            (if (eq? default? "with-default") '((defmethod rank-input-value (other) 7)) nil)
+            '((register-slot-policy rank-input (fn (object key value) (+ value 100)) nil))
+            (if (eq? default? "with-default")
+                '((defn answer (x y)
+                    (+ (rank-input-value (new rank-input x y)) (rank-input-value x))))
+                '((defn answer (x y) (rank-input-value (new rank-input x y)))))
+            '((answer 19 23))))))
 
 (defn class-module-root-redefined-checks ()
     (for/list ((kind '("duplicate-default" "unknown")))

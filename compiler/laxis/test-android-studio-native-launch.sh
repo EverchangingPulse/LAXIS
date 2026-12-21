@@ -757,6 +757,8 @@ if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inher
         class_run emit-class-module-root-redefined 32 no-default
         class_run emit-class-module-root-redefined 39 default-first
         class_run emit-class-module-root-redefined 39 default-last
+        class_run emit-class-module-root-redefined-policy 142 no-default
+        class_run emit-class-module-root-redefined-policy 149 with-default
         "$bootstrap" call-task "$work/compiler.lxs" class-module-root-redefined-checks
         "$bootstrap" call-task "$work/compiler.lxs" class-module-fallback-checks
         class_run emit-class-module-fallback 17
