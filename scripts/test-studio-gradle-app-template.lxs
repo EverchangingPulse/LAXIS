@@ -41,7 +41,7 @@
                    "native-startup/src/lib/editor.lxs\n"
                    "native-startup/src/lib/ui.lxs\n"
                    "native-startup/src/lib/bytecode.lxs\n"
-                   "studio-upgrade-baseline\ngit-ca.pem\n"
+                   "studio-upgrade-baseline\ngit-ca.pem\ngit-tooling-policy.lxd\n"
                    "apk-template/counter.lxs\napk-template/counter-tests.lxs\n"))
                  (not (studio-payload-role-ok? (text+ studio owners forget) "studio"))
                  (not (studio-payload-role-ok? (text+ studio owners extract) "studio"))
@@ -51,3 +51,35 @@
       (if (reduce (fn (ok check) (if ok check false)) checks true)
         (list true "18 linked Studio template and ownership policy checks passed")
         (list false "Linked Studio template policy regression")))))
+
+(defn studio-gradle-test-library-row (mode digest name)
+  (text+ mode " blob " digest "\t" name (codepoints->text '(0))))
+
+(defn studio-gradle-test-reject-library-tree? (rows tree-id)
+  (try (do (studio-gradle-pinned-payload-paths rows tree-id) false)
+    (catch condition failure true)))
+
+(defn check-studio-gradle-pinned-library-inventory ()
+  (let ((sha1 "0123456789abcdef0123456789abcdef01234567")
+        (sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+        (fixed (studio-gradle-feature-output-paths)))
+    (let ((a (studio-gradle-test-library-row "100644" sha1 "alpha.lxs"))
+          (b (studio-gradle-test-library-row "100755" sha1 "beta_2.lxs"))
+          (docs (studio-gradle-test-library-row "100644" sha1 "wiki.lxd")))
+      (assert-equal (append fixed '("compiled/alpha.lxc" "compiled/beta_2.lxc"))
+        (studio-gradle-pinned-payload-paths (text+ a b docs) sha1))
+      (assert-equal (append fixed '("compiled/alpha.lxc"))
+        (studio-gradle-pinned-payload-paths
+          (studio-gradle-test-library-row "100644" sha256 "alpha.lxs") sha256))
+      (assert-equal true (studio-gradle-test-reject-library-tree? (text+ a a) sha1))
+      (assert-equal true (studio-gradle-test-reject-library-tree?
+        (text+ a (studio-gradle-test-library-row "120000" sha1 "linked.lxs")) sha1))
+      (assert-equal true (studio-gradle-test-reject-library-tree?
+        (studio-gradle-test-library-row "100644" sha1 "../escape.lxs") sha1))
+      (assert-equal true (studio-gradle-test-reject-library-tree?
+        (studio-gradle-test-library-row "100644" sha256 "alpha.lxs") sha1))
+      (assert-equal true (studio-gradle-test-reject-library-tree?
+        (text-slice a 0 (- (text-length a) 1)) sha1))
+      (assert-equal true (studio-gradle-test-reject-library-tree? docs sha1))
+      (assert-equal true (studio-gradle-test-reject-library-tree? a "not-a-tree"))))
+  (list true "PASS: pinned library inventory accepts both Git ID widths and rejects malformed rows"))

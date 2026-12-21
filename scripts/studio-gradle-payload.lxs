@@ -125,13 +125,83 @@
     "native-startup/src/lib/alien-git.lxs" "native-startup/src/lib/math.lxs"
     "native-startup/src/lib/sequence.lxs" "native-startup/src/lib/editor.lxs"
     "native-startup/src/lib/ui.lxs" "native-startup/src/lib/bytecode.lxs"
-    "studio-upgrade-baseline" "git-ca.pem"
+    "studio-upgrade-baseline" "git-ca.pem" "git-tooling-policy.lxd"
     "apk-template/counter.lxs" "apk-template/counter-tests.lxs"))
 
+(defn studio-gradle-feature-output-paths ()
+  (append
+    (map (fn (name) (text+ "compiled/" name)) (studio-gradle-compiled-inputs))
+    (studio-gradle-feature-files)))
+
+(defn studio-gradle-feature-output-lines (paths)
+  (apply text+ (map (fn (path) (text+ path "\n")) paths)))
+
 (defn studio-gradle-payload-inventory ()
-  (list true (apply text+ (append
-    (map (fn (name) (text+ "compiled/" name "\n")) (studio-gradle-compiled-inputs))
-    (map (fn (name) (text+ name "\n")) (studio-gradle-feature-files))))))
+  (list true (studio-gradle-feature-output-lines (studio-gradle-feature-output-paths))))
+
+(defn studio-gradle-library-source? (name)
+  (let ((size (text-length name)))
+    (if (< 3 size) (eq? (text-slice name (- size 4) size) ".lxs") false)))
+
+(defn studio-gradle-library-stem-ok? (codes)
+  (if (null? codes) true
+    (let ((code (car codes)))
+      (cond
+        ((if (< 47 code) (< code 58) false) (studio-gradle-library-stem-ok? (cdr codes)))
+        ((if (< 64 code) (< code 91) false) (studio-gradle-library-stem-ok? (cdr codes)))
+        ((if (< 96 code) (< code 123) false) (studio-gradle-library-stem-ok? (cdr codes)))
+        ((if (= code 45) true (= code 95)) (studio-gradle-library-stem-ok? (cdr codes)))
+        (else false)))))
+
+(defn studio-gradle-library-output (name metadata git-width)
+  (let ((name-size (text-length name))
+        (meta-size (text-length metadata)))
+    (if (if (if (< 4 name-size) (< name-size 69) false)
+            (if (text-prefix? metadata "100644 blob ") true
+              (text-prefix? metadata "100755 blob ")) false)
+      (let ((stem (text-slice name 0 (- name-size 4))))
+        (if (if (= meta-size (+ 12 git-width))
+                (studio-core-git-id? (text-slice metadata 12 meta-size)) false)
+          (if (studio-gradle-library-stem-ok? (text->codepoints stem))
+            (text+ "compiled/" stem ".lxc") nil)
+          nil))
+      nil)))
+
+; Consume the NUL-delimited entries of the selected Git tree's direct lib/
+; directory. A .lxs symlink/tree is invalid, not an omitted compiled output.
+(defn studio-gradle-library-tree-paths (tree offset size git-width nul paths)
+  (if (= offset size) (reverse paths)
+    (let ((limit (if (< (+ offset 256) size) (+ offset 256) size)))
+      (let ((ending (text-find (text-slice tree offset limit) nul)))
+        (if (< ending 0) (error "Malformed Gradle library tree record.")
+          (let ((record (text-slice tree offset (+ offset ending))))
+            (let ((separator (text-find record "\t")))
+              (if (if (< 0 separator) (< (+ separator 1) (text-length record)) false)
+                (let ((name (text-slice record (+ separator 1) (text-length record)))
+                      (next (+ (+ offset ending) 1)))
+                  (if (studio-gradle-library-source? name)
+                    (let ((path (studio-gradle-library-output name (text-slice record 0 separator) git-width)))
+                      (if (if path
+                              (not (reduce (fn (found item) (if found true (eq? path item))) paths false))
+                              false)
+                        (studio-gradle-library-tree-paths tree next size git-width nul (cons path paths))
+                        (error "Invalid or duplicate Gradle library source in the pinned tree.")))
+                    (studio-gradle-library-tree-paths tree next size git-width nul paths)))
+                (error "Malformed Gradle library tree metadata.")))))))))
+
+(defn studio-gradle-pinned-payload-paths (tree tree-id)
+  (let ((size (text-length tree)) (fixed (studio-gradle-feature-output-paths)))
+    (if (if (studio-core-git-id? tree-id) (if (< 0 size) (< size 65537) false) false)
+      (let ((paths (studio-gradle-library-tree-paths tree 0 size (text-length tree-id)
+                     (codepoints->text '(0)) (reverse fixed))))
+        (if (= (length paths) (length fixed))
+          (error "Pinned Git tree has no Gradle library sources.")
+          paths))
+      (error "Invalid pinned Gradle library tree."))))
+
+(defn studio-gradle-pinned-payload-inventory (path tree-id)
+  (list true (studio-gradle-feature-output-lines
+               (studio-gradle-pinned-payload-paths (read-text-file path) tree-id))))
 
 ; Optional archived shell ABI; exact names/count prevent accidental source,
 ; project-specific assets, duplicate entries and unrelated launcher libraries.

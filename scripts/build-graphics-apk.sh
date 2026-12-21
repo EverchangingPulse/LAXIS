@@ -134,11 +134,19 @@ write_studio_upgrade_baseline() {
 }
 
 verify_features() {
-    local bootstrap=$1 payload=$2 work=$3 relative name path magic
+    local bootstrap=$1 payload=$2 work=$3 relative path magic revision tree
     local bad=0
     [[ -x "$bootstrap" && -d "$payload" && ! -L "$payload" ]]
     payload=$(realpath -e -- "$payload")
-    "$bootstrap" call-task "$policy" studio-gradle-payload-inventory > "$work/inventory"
+    revision=$(GIT_NO_REPLACE_OBJECTS=1 git -C "$root" rev-parse --verify HEAD) || return 1
+    tree=$(GIT_NO_REPLACE_OBJECTS=1 git -C "$root" rev-parse --verify "$revision^{tree}") || return 1
+    if ! GIT_NO_REPLACE_OBJECTS=1 git -C "$root" ls-tree -z "$tree:lib" |
+            head -c 65537 > "$work/pinned-library-tree.lxd" ||
+            ! "$bootstrap" call-task "$policy" studio-gradle-pinned-payload-inventory \
+                "$work/pinned-library-tree.lxd" "$tree" > "$work/inventory"; then
+        echo 'Could not derive the Gradle feature inventory from the pinned Git tree.' >&2
+        return 1
+    fi
     cat "$root/lib/laxon.lxs" "$root/scripts/linked-standalone-manifest.lxs" "$policy" > "$work/wiki-policy.lxs"
     wiki="$root/android/app/src/main/assets/docs/wiki-display.json"
     if [[ ! -s "$wiki" || -L "$wiki" ]] ||
@@ -147,10 +155,6 @@ verify_features() {
         echo 'Missing or stale Gradle Wiki display or source digest table.' >&2
         bad=1
     fi
-    for path in "$root"/lib/*.lxs; do
-        name=${path##*/}
-        printf 'compiled/%s.lxc\n' "${name%.lxs}" >> "$work/inventory"
-    done
     while IFS= read -r relative; do
         [[ -n "$relative" ]] || continue
         path="$payload/$relative"
