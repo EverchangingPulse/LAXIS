@@ -534,6 +534,11 @@
         (arm64-class-module-plan (class-module-dispatch-with-methods forms child parent)))
       (class-module-must-refuse (class-module-dispatch-with-methods forms parent parent))
       (class-module-must-refuse (class-module-dispatch-with-methods forms child child))
+      (let ((declarations (list (car forms) (at forms 1) (at forms 2)))
+            (tail (cdr (cdr (cdr (cdr (cdr forms)))))))
+        (class-module-must-refuse (append declarations (list parent parent parent) tail))
+        (class-module-must-refuse (append declarations (list parent child
+          '(defmethod rank-pair (receiver) 42)) tail)))
       (class-module-must-refuse (class-module-dispatch-with-methods forms parent
         '(defmethod rank-pair ((receiver unrelated)) (+ 10 20))))))
   (list true "PASS: sealed dispatch order independent of declaration and malformed pairs refused"))
@@ -545,6 +550,15 @@
   (let ((forms (class-module-compiled-dispatch-fixture)))
     (list true (arm64-class-module-assembly
       (class-module-dispatch-with-methods forms (at forms 4) (at forms 3))))))
+
+(defn emit-class-module-paired-redefined (target)
+  (let ((forms (class-module-compiled-dispatch-fixture)))
+    (list true (arm64-class-module-assembly
+      (append (list (car forms) (at forms 1) (at forms 2) (at forms 3) (at forms 4))
+        '((defmethod rank-pair ((replacement rank-parent)) (+ 100 (raw-slot replacement 'x))))
+        (if (eq? target "parent")
+            '((defn answer (x y) (rank-pair (new rank-parent x y))) (answer 22 23))
+            '((defn answer (x y) (rank-pair (new rank-child x y))) (answer 19 23))))))))
 
 (defn class-module-inherited-policy-fixture (child-rows)
   (append
