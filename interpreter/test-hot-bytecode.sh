@@ -93,6 +93,7 @@ cat "$root/laxis-interpreter.lxs" \
 "$bootstrap" call-task "$w/debug-worker.lxs" verify-studio-debug-trusted-async-top ""
 "$bootstrap" call-task "$w/debug-worker.lxs" verify-studio-debug-trusted-async-stop ""
 "$bootstrap" call-task "$w/debug-worker.lxs" verify-studio-debug-compile-invalid-reply ""
+"$bootstrap" call-task "$w/debug-worker.lxs" verify-studio-debug-six-slot-invoke-error-no-replay ""
 cat "$w/debug-worker.lxs" \
     "$root/../compiler/laxis/android-runtime/studio_runtime_debug.lxs" \
     "$root/../tests/studio-debug-compile-only-route.lxs" > "$w/debug-compile-only-route.lxs"

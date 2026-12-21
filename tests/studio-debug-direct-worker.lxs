@@ -1040,3 +1040,50 @@
             (funcall lane 'stop nil)
             (assert-equal '(6 5 4 3 2 1) canceled)))
     (list true "PASS: malformed compiler replies cancel instead of transferring ownership"))
+
+(defn verify-studio-debug-six-slot-invoke-error-no-replay (unused)
+    (let ((root (%li-frame nil)) (origin (list "snapshot"))
+          (submitted 0) (polled 0) (invoked 0) (retired nil))
+        (laxis-interpreter-bind! root '+ +)
+        (let ((runtime (list root (fn () unit) (fn () "") (fn () nil)))
+              (backend
+               (%studio-debug-compile-backend
+                   (fn (ignored) nil)
+                   (fn (source) (set submitted (+ submitted 1)) submitted)
+                   (fn (ticket)
+                       (set polled (+ polled 1))
+                       (list ticket 'ready 'unused-entry))
+                   (fn (ticket) unit)
+                   (fn (entry) (set retired (cons entry retired)))
+                   (fn (entry args)
+                       (set invoked (+ invoked 1))
+                       (error "native invoke failed")))))
+            (let ((trusted (%studio-debug-runtime-with-native-backend runtime backend)))
+                (let ((owner (studio-runtime-debug-direct-control trusted "open" nil)))
+                    (%test-debug-leaf-define (car owner)
+                        '(defn mark ((n :i64)) :i64
+                            n)
+                        origin)
+                    (assert-equal true
+                        (car (studio-runtime-debug-direct-control owner "enter" '(mark (42)))))
+                    (let ((session (car owner)))
+                        (let ((key (car (%li-debug-native-leaf-request session origin nil))))
+                            (assert-equal false (null? key))
+                            ; Preinstall a ready entry; this next call must hit it.
+                            (assert-equal true
+                                (funcall (car backend) 'adopt (list key 'cached-entry)))
+                            (let ((reply
+                                   (studio-runtime-debug-direct-control owner "step-over-to"
+                                       (list origin nil nil))))
+                                (assert-equal false (car reply))
+                                (assert-equal true
+                                    (text-contains? (at reply 1) "native invoke failed"))
+                                (assert-equal 1 invoked)
+                                (assert-equal 0 submitted)
+                                (assert-equal 0 polled)
+                                (assert-equal nil (raw-slot session 'pending-call))
+                                (assert-equal false (raw-slot session 'running))
+                                (studio-runtime-debug-direct-control owner "close" nil)
+                                (studio-runtime-debug-direct-control trusted "close-root" nil)
+                                (assert-equal '(cached-entry) retired))))))))
+    (list true "PASS: six-slot ready-cache invoke error propagates without interpreter replay"))
