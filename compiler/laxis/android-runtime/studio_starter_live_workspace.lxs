@@ -88,3 +88,76 @@
                     (let ((released (starter_live_unmap scratch 4096))) result))
                 -53))
         -51))
+
+; Policy is supplied by the trusted platform action, not the editor event.
+; The owner and generation bytes belong to that platform's live session.
+(defn starter_live_permit_mode ((mode :i64)) :i64
+    (if (= mode 0) 1 (if (= mode 1) 2 (if (= mode 2) 4 0))))
+
+(defn starter_live_permit_hex ((text :i64) (size :i64) (index :i64)) :i64
+    (if (= size index) 1
+        (let ((byte (starter_live_byte text index)))
+            (if (if (< 47 byte) (if (< byte 58) 1
+                                  (if (< 96 byte) (< byte 103) 0)) 0)
+                (starter_live_permit_hex text size (+ index 1))
+                0))))
+
+(defn starter_live_permit_identities ((fd :i64) (journal :i64)
+        (workspace_stat :i64) (journal_stat :i64)) :i64
+    (let ((journal_fd (word_buffer_get journal 0 3)))
+        (if (if (< -1 journal_fd) (< journal_fd 2147483648) 0)
+            (if (= (starter_live_fstat fd workspace_stat) 0)
+                (if (= (starter_live_fstat journal_fd journal_stat) 0)
+                    (let ((dev (word_buffer_get journal_stat 0 16))
+                          (ino (word_buffer_get journal_stat 1 16)))
+                        (if (if (= dev (word_buffer_get journal 1 3))
+                                (= ino (word_buffer_get journal 2 3)) 0)
+                            (if (= dev (word_buffer_get workspace_stat 0 16))
+                                (if (= ino (word_buffer_get workspace_stat 1 16)) 0 1)
+                                1)
+                            0))
+                    0)
+                0)
+            0)))
+
+(defn starter_live_permit_store ((permit :i64) (fd :i64) (journal :i64)
+        (mode :i64) (workspace_stat :i64)) :i64
+    (let ((a (word_buffer_set permit 0 19 fd))
+          (b (word_buffer_set permit 1 19 (word_buffer_get journal 0 3)))
+          (c (word_buffer_set permit 2 19 (word_buffer_get workspace_stat 0 16)))
+          (d (word_buffer_set permit 3 19 (word_buffer_get workspace_stat 1 16)))
+          (e (word_buffer_set permit 4 19 (word_buffer_get journal 1 3)))
+          (f (word_buffer_set permit 5 19 (word_buffer_get journal 2 3)))
+          (g (word_buffer_set permit 6 19 mode)))
+        (= (+ (+ (+ a b) (+ c d)) (+ (+ e f) g)) 0)))
+
+(defn starter_live_permit_prepare ((fd :i64) (journal :i64) (mode :i64)
+        (owner_hex :i64) (generation_hex :i64) (permit :i64) (scratch :i64)) :i64
+    (let ((workspace_stat (+ scratch 160)) (journal_stat (+ scratch 288)))
+        (if (starter_live_permit_identities fd journal workspace_stat journal_stat)
+            (let ((owner (starter_live_copy (+ scratch 56) owner_hex 64))
+                  (generation (starter_live_copy (+ scratch 120) generation_hex 32)))
+                (if (if (starter_live_permit_hex owner 64 0)
+                        (starter_live_permit_hex generation 32 0) 0)
+                    (if (starter_live_permit_store scratch fd journal mode workspace_stat)
+                        (let ((copied (starter_live_copy permit scratch 152))) 0)
+                        -53)
+                    -13))
+            -116)))
+
+; Called while the trusted native launcher holds the live Studio owner and
+; owns the journal descriptor. Only the exact mode requested is admitted;
+; the output stays untouched unless all checks succeed.
+(defn studio_starter_prepare_workspace_permit ((owner :i64) (journal :i64) (mode :i64)
+        (owner_hex :i64) (generation_hex :i64) (permit :i64)) :i64
+    (let ((fd (starter_live_workspace_fd owner)) (mask (starter_live_permit_mode mode)))
+        (if (< fd 0) fd
+            (if (if (= mask 0) 0 (if (word_buffer_valid journal 3)
+                    (if (word_buffer_valid owner_hex 8)
+                        (if (word_buffer_valid generation_hex 4) (word_buffer_valid permit 19) 0) 0) 0))
+                (let ((scratch (starter_live_map 0 4096 3 34 -1 0)))
+                    (if (< 0 scratch)
+                        (let ((result (starter_live_permit_prepare fd journal mask owner_hex generation_hex permit scratch)))
+                            (let ((released (starter_live_unmap scratch 4096))) result))
+                        -53))
+                -51))))

@@ -80,7 +80,8 @@
                           (starter_live_mkdir 3 "laxis_starter_fs_mkdir")
                           (starter_live_sync 1 "laxis_starter_fs_sync")
                           (starter_live_close 1 "laxis_starter_fs_close")
-                          (starter_live_pin 4 "laxis_starter_journal_pin")))
+                          (starter_live_pin 4 "laxis_starter_journal_pin")
+                          (starter_live_byte 2 "laxis_aot_byte")))
                     "\n.text\n.p2align 2\nlaxis_starter_private_leaf:\n"
                     "    adrp x0, .Lstarter_private_leaf\n"
                     "    add x0, x0, :lo12:.Lstarter_private_leaf\n    ret\n"
@@ -88,6 +89,12 @@
                     "    mov x0, #.Lstarter_private_leaf_end-.Lstarter_private_leaf\n    ret\n"
                     ".pushsection .rodata\n.Lstarter_private_leaf:\n"
                     "    .ascii \"laxis-starter-journal\"\n.Lstarter_private_leaf_end:\n.popsection\n"
+                    ".hidden laxis_reader_studio_starter_prepare_workspace_permit\n"
+                    ".hidden laxis_reader_starter_live_permit_mode\n"
+                    ".hidden laxis_reader_starter_live_permit_hex\n"
+                    ".hidden laxis_reader_starter_live_permit_identities\n"
+                    ".hidden laxis_reader_starter_live_permit_store\n"
+                    ".hidden laxis_reader_starter_live_permit_prepare\n"
                     ".hidden laxis_reader_studio_starter_open_private_journal\n"
                     ".hidden laxis_reader_starter_live_journal_open_leaf\n"
                     ".hidden laxis_reader_starter_live_journal_publish\n"

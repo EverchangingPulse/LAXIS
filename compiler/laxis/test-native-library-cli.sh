@@ -2536,22 +2536,15 @@ go:
   stp x0,x25,[x9]
   stp x21,x26,[x9,#16]
   stp x27,x22,[x9,#32]
-  // A stale caller's descriptor must not become the workspace. Its
-  // correct recorded identity must instead match the live owner's FD.
-  ldr x10,[x22,#8]
-  str x10,[x22]
+  mov x10,#0
   cmp x23,#4
-  b.ne .Llive_request
+  b.ne .Llive_case_ready
   ldr x10,[x20,#24]
   ldrb w10,[x10]
+.Llive_case_ready:
+  str x10,[x9,#48]
   cmp w10,#117                 // unlocked
   b.eq .Llive_unlocked
-  cmp w10,#119                 // wrong-inode
-  b.ne .Llive_request
-  ldr x10,[x22,#24]
-  eor x10,x10,#1
-  str x10,[x22,#24]
-.Llive_request:
   addr x1,live_sink
   addr x2,live_context
   bl laxis_reader_session_owner_starter_scope
@@ -2576,9 +2569,18 @@ go:
   b.ne .Llive_result
   b .Llive_expected_denial
 .Llive_check_inode:
-  cmp w10,#119
-  b.ne .Llive_result
+  cmp w10,#119                // wrong workspace identity
+  b.eq .Llive_expect_identity_error
+  cmp w10,#106                // wrong journal identity
+  b.ne .Llive_check_hex
+.Llive_expect_identity_error:
   cmn x19,#116
+  b.ne .Llive_result
+  b .Llive_expected_denial
+.Llive_check_hex:
+  cmp w10,#104                 // hex-invalid
+  b.ne .Llive_result
+  cmn x19,#13
   b.ne .Llive_result
 .Llive_expected_denial:
   mov x0,#0
@@ -2636,11 +2638,57 @@ start_sink:
   mov x0,#0
   ret
 live_sink:
-  mov x9,x2
-  ldr x1,[x9,#8]
-  ldp x2,x3,[x9,#16]
-  ldp x4,x5,[x9,#32]
-  b laxis_reader_studio_starter_live_workspace_request
+  stp x19,x20,[sp,#-32]!
+  str x30,[sp,#16]
+  mov x19,x2
+  mov x20,x0
+  addr x1,private_journal
+  ldr x2,[x19,#16]
+  ldr x5,[x19,#40]
+  add x3,x5,#56
+  add x4,x5,#120
+  ldr x9,[x19,#48]
+  cmp w9,#104                 // hex-invalid
+  b.ne .Lpermit_prepare
+  mov w9,#88
+  strb w9,[x3]
+.Lpermit_prepare:
+  cmp w9,#106                 // journal-stale
+  b.ne .Lpermit_prepared_args
+  ldr x10,[x1,#16]
+  eor x10,x10,#1
+  str x10,[x1,#16]
+.Lpermit_prepared_args:
+  bl laxis_reader_studio_starter_prepare_workspace_permit
+  cbnz x0,.Lpermit_result
+  ldr x5,[x19,#40]
+  ldr x2,[x19,#16]
+  mov x10,#1
+  lsl x10,x10,x2
+  ldr x9,[x5,#48]
+  cmp x9,x10
+  mov x0,#-52
+  b.ne .Lpermit_result
+  // A stale recorded descriptor is ignored, but an incorrect identity
+  // must still fail before it can enter the companion.
+  ldr x10,[x5,#8]
+  str x10,[x5]
+  ldr x9,[x19,#48]
+  cmp w9,#119                 // wrong-inode
+  b.ne .Lpermit_request
+  ldr x10,[x5,#24]
+  eor x10,x10,#1
+  str x10,[x5,#24]
+.Lpermit_request:
+  mov x0,x20
+  ldr x1,[x19,#8]
+  ldr x3,[x19,#24]
+  ldr x4,[x19,#32]
+  bl laxis_reader_studio_starter_live_workspace_request
+.Lpermit_result:
+  ldr x30,[sp,#16]
+  ldp x19,x20,[sp],#32
+  ret
 .align 3
 integer: .asciz "native status %ld\n"
 ws: .asciz "workspace"
@@ -2659,7 +2707,7 @@ permit: .zero 48
 .align 3
 live_owner: .zero 8
 private_journal: .zero 24
-live_context: .zero 48
+live_context: .zero 56
 st: .zero 144
 env: .zero 18488
 .align 3
@@ -2695,6 +2743,8 @@ ASM
     rmdir -- "$journal"
     "$qemu" ./probe.lxc 0 unused unlocked
     "$qemu" ./probe.lxc 0 unused wrong-inode
+    "$qemu" ./probe.lxc 0 unused hex-invalid
+    "$qemu" ./probe.lxc 0 unused journal-stale
     [[ $(stat -c %a "$journal") == 700 ]]
     [[ -z $(find "$journal" -mindepth 1 -print -quit) && ! -e workspace/projects/counter ]]
     echo 'PASS: fixed native starter journal is private; aliases, symlinks, and wrong modes are refused'
@@ -2724,7 +2774,7 @@ ASM
     [[ $("$qemu" ./probe.lxc 1 "$conflict") == not-published ]]
     [[ $before == "$(sha256sum -- "$project/app.lxd" "$project/counter.lxp" "$project/src/project-entry.lxs" "$project/tests/check-project.lxs")" ]]
     [[ ! -e workspace/projects/.laxis-starter-counter ]]
-    echo 'PASS: locked Studio selects the starter workspace; unlocked, wrong-inode, changed, replayed, and occupied requests do not publish'
+    echo 'PASS: native starter permits are single-mode; invalid identity, changed, replayed, and occupied requests do not publish'
     exit
 fi
 if [[ ${1:-} == --verify-starter-template-native-leaf ]]; then
