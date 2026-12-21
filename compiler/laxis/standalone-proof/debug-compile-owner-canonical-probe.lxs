@@ -1,0 +1,67 @@
+; The same frozen LAXIS source is compiled independently in two privately
+; owned worker mappings. Never activate or execute either artifact.
+(defn debug_canonical_probe_wait ((generation :i64) (ticket :i64) (remaining :i64)) :i64
+    (if (< 0 remaining)
+        (let ((size (debug_canonical_owner_poll generation ticket)))
+            (if (if (= size 0) 1 (= size -50))
+                (let ((yielded (debug_owner_probe_yield)))
+                    (debug_canonical_probe_wait generation ticket (- remaining 1)))
+                size))
+        -53))
+
+(defn debug_canonical_probe_copy ((generation :i64) (ticket :i64) (out :i64)) :i64
+    (let ((size (debug_canonical_probe_wait generation ticket 1000000)))
+        (if (if (< 24 size) (< size 4097) 0)
+            (if (= (debug_canonical_owner_poll generation ticket) size)
+                (if (= (debug_canonical_owner_copy generation ticket out 1) -50)
+                    (if (= (debug_canonical_owner_copy generation ticket out 4096) size)
+                        (if (= (debug_canonical_owner_copy generation ticket out 4096) -50) size -53)
+                        -53)
+                    -53)
+                -53)
+            -53)))
+
+(defn debug_canonical_probe_proof ((arena :i64) (source :i64) (out :i64)) :i64
+    (let ((generation (debug_canonical_owner_open)))
+        (if (< 0 generation)
+            (let ((ticket (debug_canonical_owner_submit generation arena source)))
+                (let ((size (if (< 0 ticket) (debug_canonical_probe_copy generation ticket out) -53)))
+                    (let ((closed (debug_canonical_owner_close generation)))
+                        (if (= closed 0)
+                            (if (= (debug_canonical_owner_poll generation ticket) -50) size -53)
+                            -53))))
+            -53)))
+
+(defn debug_canonical_probe_pair ((generation :i64) (ticket :i64) (candidate_size :i64)
+                                  (arena :i64) (source :i64)) :i64
+    (let ((canonical (static_word_buffer 512))
+          (verified (static_word_buffer 512))
+          (scratch (static_word_buffer 40)))
+        (let ((proof_size (debug_canonical_probe_proof arena source canonical)))
+            (if (if (= proof_size candidate_size)
+                    (= (debug_compile_owner_poll generation ticket) candidate_size) 0)
+                (if (= (debug_compile_owner_copy_verified generation ticket
+                              verified 4096 canonical proof_size scratch) candidate_size)
+                    (if (library_envelope_same canonical verified candidate_size 0)
+                        (if (= (debug_compile_owner_copy_verified generation ticket
+                                verified 4096 canonical proof_size scratch) -50) 0 8)
+                        7)
+                    6)
+                5))))
+
+(defn debug_canonical_probe_candidate ((arena :i64) (source :i64)) :i64
+    (let ((generation (debug_compile_owner_open)))
+        (if (< 0 generation)
+            (let ((ticket (debug_compile_owner_submit generation arena source)))
+                (let ((size (if (< 0 ticket) (debug_owner_probe_pending generation ticket) -53)))
+                    (let ((result (if (< 24 size)
+                                  (debug_canonical_probe_pair generation ticket size arena source) 4)))
+                        (if (= (debug_compile_owner_close generation) 0) result 9))))
+            3)))
+
+(defn debug_owner_probe_canonical_main ((argc :i64)) :i64
+    (let ((arena (static_word_buffer 512)))
+        (if (= (debug_owner_probe_arena_init arena 4096 16 2048) 0)
+            (let ((source (debug_owner_probe_arena_text arena (debug_owner_probe_source) 35)))
+                (if (< 0 source) (debug_canonical_probe_candidate arena source) 2))
+            1)))

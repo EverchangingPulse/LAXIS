@@ -1,0 +1,59 @@
+; Private proof registry; built separately from the normal candidate lane.
+; Callers serialize compilation: admit proof only after candidate readiness.
+(defn debug_canonical_registry () :i64 (static_word_buffer 3))
+
+(defn debug_canonical_owner_open () :i64
+    (let ((registry (debug_canonical_registry)))
+        (if (= (debug_owner_claim registry) 1)
+            (let ((result (debug_compile_open_locked registry)))
+                (let ((released (debug_owner_unlock registry))) result))
+            -50)))
+
+(defn debug_canonical_owner_submit ((generation :i64) (arena :i64) (source :i64)) :i64
+    (let ((registry (debug_canonical_registry)))
+        (if (= (debug_owner_claim registry) 1)
+            (let ((swept (debug_compile_sweep registry))
+                  (owner (debug_compile_mapping registry generation)))
+                (let ((result (if (< 0 owner) (debug_compile_submit_locked owner arena source) -50)))
+                    (let ((released (debug_owner_unlock registry))) result)))
+            -50)))
+
+(defn debug_canonical_owner_poll ((generation :i64) (ticket :i64)) :i64
+    (let ((registry (debug_canonical_registry)))
+        (if (= (debug_owner_claim registry) 1)
+            (let ((swept (debug_compile_sweep registry))
+                  (owner (debug_compile_mapping registry generation)))
+                (let ((result (if (< 0 owner) (debug_compile_poll_locked owner ticket) -50)))
+                    (let ((released (debug_owner_unlock registry))) result)))
+            -50)))
+
+(defn debug_canonical_owner_copy ((generation :i64) (ticket :i64)
+                                  (out :i64) (capacity :i64)) :i64
+    (let ((registry (debug_canonical_registry)))
+        (if (= (debug_owner_claim registry) 1)
+            (let ((owner (debug_compile_mapping registry generation)))
+                (let ((result (if (< 0 owner) (debug_compile_copy_locked owner ticket out capacity) -50)))
+                    (let ((released (debug_owner_unlock registry))) result)))
+            -50)))
+
+(defn debug_canonical_owner_stop ((generation :i64) (ticket :i64)) :i64
+    (let ((registry (debug_canonical_registry)))
+        (if (= (debug_owner_claim registry) 1)
+            (let ((owner (debug_compile_mapping registry generation)))
+                (let ((result (if (if (< 0 owner) (if (< 0 ticket)
+                                   (= ticket (word_buffer_get owner 2 5)) 0) 0)
+                                   (debug_compile_stop_locked owner) -50)))
+                    (let ((released (debug_owner_unlock registry))) result)))
+            -50)))
+
+(defn debug_canonical_owner_close ((generation :i64)) :i64
+    (let ((registry (debug_canonical_registry)))
+        (if (= (debug_owner_claim registry) 1)
+            (let ((owner (debug_compile_mapping registry generation)))
+                (let ((result (if (< 0 owner)
+                                  (let ((closed (word_buffer_set owner 1 5 1)))
+                                      (let ((stopped (debug_compile_stop_locked owner)))
+                                          (debug_compile_sweep registry)))
+                                  -50)))
+                    (let ((released (debug_owner_unlock registry))) result)))
+            -50)))

@@ -1081,6 +1081,14 @@ PY
     fi
     exit
 fi
+if [[ ${1:-} == --verify-debug-compile-owner-canonical-probe ]]; then
+    (( $# == 3 )) || { echo "Usage: $1 LINKED_PROBE QEMU_AARCH64" >&2; exit 2; }
+    program=$(realpath -- "$2")
+    qemu=$(realpath -- "$3")
+    timeout 30 "$qemu" "$program"
+    echo 'PASS: independent ARM64 proof owner closes before candidate copy verifies exactly'
+    exit
+fi
 if [[ ${1:-} == --verify-debug-compile-owner-probe || ${1:-} == --verify-debug-compile-owner-activation-probe ]]; then
     (( $# == 3 )) || { echo "Usage: $1 LINKED_PROBE QEMU_AARCH64" >&2; exit 2; }
     program=$(realpath -- "$2")

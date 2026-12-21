@@ -134,7 +134,7 @@
         "laxis_reader_debug_proof_transport_launch" "pthread_create"
         "laxis_reader_worker_transport_join_retry" (debug-compile-owner-imports))))
 
-(defn emit-debug-compile-owner-probe-with-activation (worker transport src activation?)
+(defn emit-debug-compile-owner-probe-profile (worker transport src activation? entry)
     (list true (text+
         (debug-compile-owner-assembly worker transport src
             "laxis_reader_debug_owner_probe_launch" "laxis_reader_debug_owner_probe_create"
@@ -189,10 +189,8 @@
 .popsection
 "
             "")
-        ".text
-.global main
-.set main,laxis_reader_debug_owner_probe_main
-.p2align 2
+        (text+ ".text\n.global main\n.set main," entry "\n")
+        ".p2align 2
 .Ldebug_compile_owner_probe_bytes_address:
     adrp x0,.Ldebug_compile_owner_probe_bytes
     add x0,x0,:lo12:.Ldebug_compile_owner_probe_bytes
@@ -225,7 +223,13 @@
 ")))
 
 (defn emit-debug-compile-owner-probe (worker transport src)
-    (emit-debug-compile-owner-probe-with-activation worker transport src false))
+    (emit-debug-compile-owner-probe-profile worker transport src false
+        "laxis_reader_debug_owner_probe_main"))
 
 (defn emit-debug-compile-owner-activation-probe (worker transport src)
-    (emit-debug-compile-owner-probe-with-activation worker transport src true))
+    (emit-debug-compile-owner-probe-profile worker transport src true
+        "laxis_reader_debug_owner_probe_main"))
+
+(defn emit-debug-compile-owner-canonical-probe (worker transport src)
+    (emit-debug-compile-owner-probe-profile worker transport src false
+        "laxis_reader_debug_owner_probe_canonical_main"))
