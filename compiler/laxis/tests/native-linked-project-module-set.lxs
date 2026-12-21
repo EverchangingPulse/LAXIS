@@ -37,6 +37,11 @@
     (try (do (studio-project-linked-assertion-listing "main.lxp" capture expression) false)
         (catch condition failure true)))
 
+(defn linked-project-assertion-datum (mode)
+    (if (eq? mode "fail")
+        '(assert-equal (scale 2) (main))
+        '(assert-equal (+ (transform 10) (scale 8)) (main))))
+
 (defn emit-linked-assertion (mode)
     (arm64-require (if (eq? mode "pass") true (eq? mode "fail"))
         "Unsupported native linked Project assertion test mode")
@@ -57,9 +62,7 @@
                             (with-at (with-at capture 2 updated) 3 (cons (car (at capture 3)) updated))
                             '(assert-equal 17 (linked-project-assertion-entry))))))))
         (list true (studio-project-linked-assertion-listing "main.lxp" capture
-            (if (eq? mode "fail")
-                '(assert-equal (scale 2) (main))
-                '(assert-equal (+ (transform 10) (scale 8)) (main)))))))
+            (linked-project-assertion-datum mode)))))
 
 ; Run the listing through the real Studio boxed image loader. Only source
 ; fixture bytes and the workspace-launch transport below are test-owned.
@@ -135,14 +138,15 @@
 (defn linked-project-test-literal (value)
     (if (cons? value)
         (cons 'list (map linked-project-test-literal value))
-        value))
+        (if (symbol? value) (list 'quote value) value)))
 
 (defn linked-project-test-runner-assembly (fixture listing mode native?)
     (arm64-require (arm64-control-name-member? mode '("base" "updated" "assert-pass" "assert-fail"))
         "Unsupported native linked Project test mode")
     (let ((forms (filter (fn (form) (text-prefix? (text+ (at form 1)) "linked_project_fixture_"))
                       (read (text+ "(" (read-text-file fixture) "\n)"))))
-          (reference (read-text-file listing)))
+          (reference (read-text-file listing))
+          (assertion? (if (eq? mode "assert-pass") true (eq? mode "assert-fail"))))
         ; call-task adds a newline after the returned assembly value.
         (arm64-require (eq? (text-slice reference (- (text-length reference) 1) (text-length reference)) "\n")
             "Missing compiler output framing")
@@ -171,14 +175,26 @@
                 (text+ (arm64-boxed-linked-entry-with-state
                            (list 'defn 'linked-project-fixture-capture nil
                                (linked-project-test-literal (linked-project-test-capture mode))) 30 nil nil)
+                    (if assertion?
+                        (arm64-boxed-linked-entry-with-state
+                            (list 'defn 'linked-project-fixture-assertion nil
+                                (linked-project-test-literal (linked-project-assertion-datum
+                                    (if (eq? mode "assert-fail") "fail" "pass")))) 31 nil nil)
+                        "")
                     ".text\n.Llinked_project_listing:\n"
                     "    stp x19,x20,[sp,#-64]!\n    str x30,[sp,#16]\n"
                     "    mov x19,x0\n    mov x1,#0\n    mov x2,#0\n"
                     "    bl .Llinked_boxed_30\n    cmp x0,#0\n    b.le 1f\n"
                     "    mov x20,x0\n    mov x0,x19\n    adr x1,.Llinked_project_root\n"
                     "    mov x2,#8\n    bl laxis_native_startup_literal_text\n    cmp x0,#0\n    b.le 1f\n"
-                    "    stp x0,x20,[sp,#24]\n    mov x0,x19\n    add x1,sp,#24\n"
-                    "    mov x2,#2\n    bl laxis_project_compile_module_set\n    cmp x0,#0\n    b.le 1f\n"
+                    "    stp x0,x20,[sp,#24]\n"
+                    (if assertion?
+                        (text+ "    mov x0,x19\n    mov x1,#0\n    mov x2,#0\n"
+                            "    bl .Llinked_boxed_31\n    cmp x0,#0\n    b.le 1f\n"
+                            "    str x0,[sp,#40]\n    mov x0,x19\n    add x1,sp,#24\n"
+                            "    mov x2,#3\n    bl laxis_project_compile_module_assertion\n")
+                        "    mov x0,x19\n    add x1,sp,#24\n    mov x2,#2\n    bl laxis_project_compile_module_set\n")
+                    "    cmp x0,#0\n    b.le 1f\n"
                     "    mov x20,x0\n    mov x0,x19\n    bl .Llinked_project_reference\n"
                     "    cmp x0,#0\n    b.le 1f\n    mov x2,x0\n    mov x1,x20\n    mov x0,x19\n"
                     "    bl laxis_reader_native_value_eq\n    cmp x0,#0\n    b.lt 1f\n    mov x1,x0\n    mov x0,x19\n    bl laxis_reader_native_value_truth\n    cmp x0,#1\n    mov x0,#-52\n    csel x0,x20,x0,eq\n"

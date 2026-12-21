@@ -98,6 +98,9 @@
                                 (condition-profile-lexical-map def) def))) unit))))
         (set pool (sorted-dictionary-set pool 'arm64-boxed-circular-primitive
              '(defn arm64-boxed-circular-primitive (name) nil)))
-        (project-compiler-object-assembly
-            (condition-profile-definition-closure '(studio-project-compile-module-set) pool nil)
-            'studio-project-compile-module-set "laxis_project_compile_module_set")))
+        (project-compiler-object-assembly-with-exports
+            (condition-profile-definition-closure
+                '(studio-project-compile-module-set studio-project-linked-assertion-listing)
+                pool nil)
+            '((studio-project-compile-module-set "laxis_project_compile_module_set")
+              (studio-project-linked-assertion-listing "laxis_project_compile_module_assertion")))))
