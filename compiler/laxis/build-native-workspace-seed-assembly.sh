@@ -1663,6 +1663,9 @@ fi
                       ((eq? name 'studio-project-linked-test-next) 4171)
                       ((eq? name 'studio-project-linked-test-file) 4172)
                       ((eq? name 'studio-project-linked-test-task) 4173)
+                      ((eq? name 'studio-project-run-read-plan) 4174)
+                      ((eq? name 'studio-project-run-use-plan) 4175)
+                      ((eq? name 'studio-project-stock-read-plan) 4176)
                       (else -1)))
             -1)
         -1))
@@ -1767,6 +1770,9 @@ fi
                                                     ((if (launch-stock-project-module-set?)
                                                          (eq? name 'studio-project-stock-linked-run) false)
                                                         '((studio-project-compile-stock-linked 2 2163)))
+                                                    ((if (launch-stock-project-module-set?)
+                                                         (eq? name 'studio-project-run-plan) false)
+                                                        '((studio-project-stock-read-plan-scoped 1 2174)))
                                                     ((if (launch-stock-project-module-set?)
                                                          (eq? name 'studio-project-test-task) false)
                                                         '((studio-project-compile-stock-assertion 3 2173)))
@@ -4177,8 +4183,10 @@ fi
                                      (list false "Project inputs changed during compilation; not run."))
                                     (else (studio-run-owned-restart-listing listing)))))
                         (catch condition failure (list false (ex-message failure)))))
+                  (defn studio-project-stock-read-plan (root)
+                     (studio-project-run-read-plan root true))
                   (defn studio-project-run-plan (root)
-                     (studio-project-run-plan-by root
+                     (studio-project-run-use-plan (studio-project-stock-read-plan-scoped root)
                          (fn (snapshot) (studio-project-stock-linked-run snapshot)))))
                 (list form))) forms))))
 
@@ -4203,9 +4211,13 @@ fi
 (defn launch-stock-project-module-set-alias (targets)
     (if (launch-stock-project-module-set?)
         (do
-            (arm64-require (null? (filter (fn (row) (arm64-control-name-member? (at row 2) '(2163 2173))) targets))
+            (arm64-require (null? (filter (fn (row) (arm64-control-name-member? (at row 2) '(2163 2173 2174))) targets))
                 "Stock Project Module Set label overlaps another helper")
-            (text+ ".text\n.Llinked_boxed_2163:\n"
+            (text+ (launch-runtime-export 'studio-project-stock-read-plan
+                       "laxis_studio_project_stock_read_plan" targets)
+                ".text\n.Llinked_boxed_2174:\n"
+                "    b laxis_reader_studio_read_project_run_plan_scoped\n"
+                ".text\n.Llinked_boxed_2163:\n"
                 "    stp x29,x30,[sp,#-16]!\n"
                 "    bl laxis_reader_studio_compile_project_module_set_scoped\n"
                 "    ldp x29,x30,[sp],#16\n"

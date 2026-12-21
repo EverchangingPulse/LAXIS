@@ -96,6 +96,16 @@
 (assert-equal (host-read e) (at (at (at saved 2) 1) 1))
 (assert-equal 2 listings)
 (assert-equal 1 captures)
+; Observe the graph and capture its data before touching the run callback.
+(set listings 0)
+(set captures 0)
+(def planned (studio-project-run-read-plan p true))
+(assert-equal (list true 'linked saved) planned)
+(assert-equal 2 listings)
+(assert-equal 0 captures)
+(assert-equal saved (studio-project-run-use-plan planned receipt-fixture))
+(assert-equal 2 listings)
+(assert-equal 1 captures)
 ; Recheck the same captured rows without replanning between edits.
 (assert-equal true (studio-project-input-fresh? (at saved 3)))
 (assert-equal "(+ 1 2)" (host-read d))
@@ -191,6 +201,8 @@
 (print "PASS: reordered module membership refuses an in-flight capture and invalidates Linked Build")
 
 ; Platform leaves only: the projected stock Run route owns the final gate.
+(defn studio-project-stock-read-plan-scoped (root)
+    (studio-project-stock-read-plan root))
 (def stock-compiles 0)
 (def stock-executions 0)
 (def change-during-stock-compile false)

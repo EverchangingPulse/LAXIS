@@ -5,17 +5,20 @@
         (let ((shadow (project_assertion_scope_copy env copy arena
                          (word_buffer_get env 1 words) (word_buffer_get env 2 words))))
             (if (< 0 shadow)
-                (let ((result (if (= count 3)
-                                (project_assertion_scope_compile copy args count)
-                                (project_module_scope_compile copy args count))))
+                (let ((result (if (= count 1)
+                                (project_module_scope_read_plan copy args count)
+                                (if (= count 3)
+                                    (project_assertion_scope_compile copy args count)
+                                    (project_module_scope_compile copy args count))))
+                      (kind (if (= count 1) 2 1)))
                     (project_assertion_scope_close copy
                         (if (< 0 result)
-                            (if (= (project_assertion_scope_kind shadow result) 1)
+                            (if (= (project_assertion_scope_kind shadow result) kind)
                                 (project_assertion_scope_transfer shadow arena result) -52)
                             ; Rebox raised Run conditions for the live owner.
                             ; Configured assertions keep their existing status ABI.
                             (if (< result -1048576)
-                                (if (= count 2)
+                                (if (< count 3)
                                     (project_assertion_scope_transfer shadow arena result) -52)
                                 result))))
                 (project_assertion_scope_close copy shadow)))))
@@ -39,3 +42,16 @@
 (defn studio_compile_project_module_set_scoped ((env :i64) (args :i64) (count :i64)) :i64
     (if (if (= count 2) (word_buffer_valid args 2) 0)
         (project_module_scope_enter env args count) -51))
+
+
+; Stock planning can observe rooted workspace files, but effects and
+; activation stay with the caller. Only its data plan can cross back.
+(defn studio_read_project_run_plan_scoped ((env :i64) (args :i64) (count :i64)) :i64
+    (if (if (= count 1) (word_buffer_valid args 1) 0)
+        (let ((arena (word_buffer_get env 0 1)))
+            (if (if (project_assertion_scope_valid env arena)
+                    (= (project_assertion_scope_kind arena (word_buffer_get args 0 1)) 1) 0)
+                (let ((copy (project_assertion_scope_map 0 (project_assertion_scope_bytes) 3 34 -1 0)))
+                    (if (< 0 copy) (project_assertion_scope_run env copy arena args count) -53))
+                -52))
+        -51))

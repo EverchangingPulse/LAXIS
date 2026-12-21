@@ -34,16 +34,15 @@
             (studio-scalar-run-source source)
             (list false "Project Run manifest changed before execution."))))
 
-(defn studio-project-run-linked (root plan files linked-owner reason)
-    (if (null? linked-owner)
-        (list false reason)
+; The planning phase only observes the workspace. Its reply is data, never
+; an execution callback or native owner. Keep execution on the live owner.
+(defn studio-project-run-linked-plan (root plan files linked? reason)
+    (if linked?
         (let ((snapshot (studio-project-run-receipt-inputs root plan files)))
-            (if (car snapshot) (funcall linked-owner snapshot) snapshot))))
+            (if (car snapshot) (list true 'linked snapshot) snapshot))
+        (list false reason)))
 
-; The launch-owned caller chooses the capability, never the request payload.
-; Stock Run has no linked owner yet, so it performs no extra saved reads and
-; returns the original unsupported results. The scalar path is unchanged.
-(defn studio-project-run-plan-by (root linked-owner)
+(defn studio-project-run-read-plan (root linked?)
     (let ((files (host-files)))
         (let ((plan (ps-plan-in root files)))
             (if (car plan)
@@ -52,12 +51,25 @@
                         (let ((sources (at (car record) 2))
                               (entry (ps-entry-path root (at (car record) 1))))
                             (if (if (= (length sources) 1) (eq? entry (car sources)) false)
-                                (studio-project-run-captured (car record) entry)
-                                (studio-project-run-linked root plan files linked-owner
+                                (list true 'scalar (car record) entry)
+                                (studio-project-run-linked-plan root plan files linked?
                                     "Project Run needs a linked native image for multiple source files.")))
-                        (studio-project-run-linked root plan files linked-owner
+                        (studio-project-run-linked-plan root plan files linked?
                             "Project Run needs a linked native image for project dependencies.")))
                 plan))))
+
+(defn studio-project-run-use-plan (plan linked-owner)
+    (if (car plan)
+        (if (eq? (at plan 1) 'scalar)
+            (studio-project-run-captured (at plan 2) (at plan 3))
+            (if (if (eq? (at plan 1) 'linked) (not (null? linked-owner)) false)
+                (funcall linked-owner (at plan 2))
+                (list false "Project Run returned no supported execution plan.")))
+        plan))
+
+(defn studio-project-run-plan-by (root linked-owner)
+    (studio-project-run-use-plan
+        (studio-project-run-read-plan root (not (null? linked-owner))) linked-owner))
 
 (defn studio-project-run-plan (root)
     (studio-project-run-plan-by root nil))
