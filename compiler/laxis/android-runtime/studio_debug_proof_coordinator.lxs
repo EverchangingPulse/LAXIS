@@ -1,0 +1,136 @@
+; Private, serial coordinator. A ready receipt addresses two candidate/proof
+; data jobs, not executable entries. The consumer must still verify/copy.
+(defn %studio-debug-proof-positive-i64? (value)
+    (if (if (integer? value) (not (bigint? value)) false)
+        (< 0 value)
+        false))
+
+(defn %studio-debug-proof-call (owner action data)
+    (try (funcall owner action data) (catch condition failure nil)))
+
+; Lane-local ownership prevents identical numeric tickets from crossing
+; between the candidate and proof registries.
+(defn %studio-debug-proof-lane (owner)
+    (let ((generation nil) (ticket nil))
+        (fn (action source)
+            (cond
+                ((eq? action 'open)
+                    (let ((value (%studio-debug-proof-call owner 'open nil)))
+                        (if (%studio-debug-proof-positive-i64? value)
+                            (do (set generation value) true) false)))
+                ((eq? action 'submit)
+                    (let ((value (%studio-debug-proof-call owner 'submit (list generation source))))
+                        (if (%studio-debug-proof-positive-i64? value)
+                            (do (set ticket value) true) false)))
+                ((eq? action 'poll) (%studio-debug-proof-call owner 'poll (list generation ticket)))
+                ((eq? action 'address) (list generation ticket))
+                ((eq? action 'retire)
+                    (if (not (null? ticket))
+                        (let ((stopped (%studio-debug-proof-call owner 'stop (list generation ticket))))
+                            (if (eq? stopped 0) (set ticket nil) unit)) unit)
+                    (if (if (null? ticket) (not (null? generation)) false)
+                        (let ((closed (%studio-debug-proof-call owner 'close generation)))
+                            (if (eq? closed 0) (set generation nil) unit)) unit)
+                    (null? generation))
+                (else nil)))))
+
+(defn %studio-debug-proof-current? (key source current same-key?)
+    (try (let ((live (funcall current)))
+            (if (if (list? live) (= (length live) 2) false)
+                (if (funcall same-key? key (car live)) (eq? source (at live 1)) false)
+                false))
+        (catch condition failure false)))
+
+(defn %studio-debug-proof-size? (size)
+    (if (%studio-debug-proof-positive-i64? size)
+        (if (< 24 size) (< size 1048577) false)
+        false))
+
+; Keep the dispatch closure within the native capture budget. Mutation
+; belongs to this private state and cannot race another request.
+(defn %studio-debug-proof-state ()
+    (let ((phase 'new) (busy false) (stop-requested false) (wanted-size 0))
+        (fn (field value)
+            (cond
+                ((eq? field 'phase) phase)
+                ((eq? field 'phase!) (set phase value))
+                ((eq? field 'busy?) busy)
+                ((eq? field 'busy!) (set busy value))
+                ((eq? field 'stopped?) stop-requested)
+                ((eq? field 'stop!) (set stop-requested true))
+                ((eq? field 'size) wanted-size)
+                ((eq? field 'size!) (set wanted-size value))
+                (else nil)))))
+
+(defn %studio-debug-proof-poll (state live? retire launch candidate proof)
+    (let ((is-candidate (eq? (funcall state 'phase nil) 'candidate)))
+        (let ((size (funcall (if is-candidate candidate proof) 'poll nil)))
+            (cond
+                ((not (funcall live?)) (funcall retire 'stale))
+                ((eq? size 0) (list 'pending))
+                ((eq? size -50) (list 'uncertain))
+                ((not (%studio-debug-proof-size? size)) (funcall retire 'failed))
+                (is-candidate
+                    (funcall state 'size! size)
+                    (funcall launch proof 'proof))
+                ((not (= (funcall state 'size nil) size)) (funcall retire 'failed))
+                (else
+                    (funcall state 'phase! 'delivered)
+                    (list 'ready (funcall candidate 'address nil)
+                                 (funcall proof 'address nil) size))))))
+
+(defn %studio-debug-proof-step (action state live? retire launch candidate proof)
+    (let ((phase (funcall state 'phase nil)))
+        (cond
+            ((if (eq? action 'stop) true (eq? phase 'retiring))
+                (do (funcall state 'stop! nil) (funcall retire 'stopped)))
+            ((not (funcall live?)) (funcall retire 'stale))
+            ((eq? action 'start)
+                (if (eq? phase 'new) (funcall launch candidate 'candidate) (list 'refused)))
+            ((eq? action 'poll)
+                (if (if (eq? phase 'candidate) true (eq? phase 'proof))
+                    (%studio-debug-proof-poll state live? retire launch candidate proof)
+                    (list 'refused)))
+            (else (list 'refused)))))
+
+; A reentrant Stop records intent without interrupting an owner callback.
+; Its result is captured under the correct lane before retirement proceeds.
+; Failed stop/close retains the exact address so the caller can retry.
+(defn %studio-debug-proof-coordinator
+    (key source current same-key? candidate-owner proof-owner)
+    (let ((candidate (%studio-debug-proof-lane candidate-owner))
+          (proof (%studio-debug-proof-lane proof-owner))
+          (state (%studio-debug-proof-state)))
+        (let ((live? (fn ()
+                (if (funcall state 'stopped? nil) false
+                    (if (%studio-debug-proof-current? key source current same-key?)
+                        (not (funcall state 'stopped? nil)) false))))
+              (retire (fn (reason)
+                (funcall state 'phase! 'retiring)
+                (let ((candidate-done (funcall candidate 'retire nil))
+                      (proof-done (funcall proof 'retire nil)))
+                    (if (if candidate-done proof-done false)
+                        (do (funcall state 'phase! 'retired) (list reason))
+                        (list 'retiring reason))))))
+            (let ((launch (fn (lane next)
+                    (if (funcall lane 'open nil)
+                        (if (funcall live?)
+                            (if (funcall lane 'submit source)
+                                (if (funcall live?)
+                                    (do (funcall state 'phase! next) (list 'pending))
+                                    (funcall retire 'stale))
+                                (funcall retire 'failed))
+                            (funcall retire 'stale))
+                        (funcall retire 'failed)))))
+                (fn (action ignored)
+                    (cond
+                        ((funcall state 'busy? nil)
+                            (if (eq? action 'stop)
+                                (do (funcall state 'stop! nil) (list 'retiring))
+                                (list 'uncertain)))
+                        ((eq? (funcall state 'phase nil) 'retired) (list 'inactive))
+                        (else
+                            (funcall state 'busy! true)
+                            (unwind-protect
+                                (%studio-debug-proof-step action state live? retire launch candidate proof)
+                                (funcall state 'busy! false)))))))))
