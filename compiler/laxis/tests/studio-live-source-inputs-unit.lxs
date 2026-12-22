@@ -8,6 +8,7 @@
 (def live-safe-checks nil)
 (def live-race-path nil)
 (def live-race-source nil)
+(def live-disappearing-path nil)
 
 (defn host-files () live-files)
 (defn host-safe-path? (path)
@@ -27,6 +28,10 @@
                 ((eq? path "ide/modules/native.lxs") live-native-source)
                 (else nil))))
         (set live-read-log (cons path live-read-log))
+        (if (eq? path live-disappearing-path)
+            (do (set live-files (filter (fn (name) (not (eq? name path))) live-files))
+                (set live-disappearing-path nil))
+            unit)
         (if (eq? path live-race-path)
             (do (set live-native-source live-race-source) (set live-race-path nil)) unit)
         source))
@@ -46,7 +51,8 @@
     (set live-read-log nil)
     (set live-safe-checks nil)
     (set live-race-path nil)
-    (set live-race-source nil))
+    (set live-race-source nil)
+    (set live-disappearing-path nil))
 
 (defn live-repeat-text (text count)
     (if (= count 0) ""
@@ -147,6 +153,16 @@
     (set live-race-source "(defn native () 99)")
     (assert-equal "Saved Live Reload inputs changed during capture. Try again."
         (studio-live-source-check))
+
+    ; A declared module disappears only after its first bytes were captured.
+    ; The exact unchanged manifest must not license rereading any source row.
+    (live-snapshot-reset)
+    (set live-disappearing-path "ide/modules/native.lxs")
+    (assert-equal "Saved Live Reload inputs changed during capture. Try again."
+        (studio-live-source-check))
+    (assert-equal '("ide/live-modules.lisp" "ide/studio-live.lxs"
+                    "ide/modules/a.lisp" "ide/modules/native.lxs" "ide/live-modules.lisp")
+        (reverse live-read-log))
 
     (live-verify-snapshot-limits)
 
