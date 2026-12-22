@@ -3699,11 +3699,26 @@
         (let ((value (unwind-protect
                        (do
                          (raw-set-slot session 'running true)
-                         ; A source mark needs the pending interpreter chain
-                         ; even when a native finish hook is available. The
-                         ; ordinary evaluator would finish all operands before
-                         ; that hook could stop a nested marked call.
-                         (let ((selected form))
+                         ; Eager operand evaluation can cross an authored
+                         ; breakpoint. With marks present, keep that work in
+                         ; the pending interpreter unless this is an exact,
+                         ; unmarked leaf with self-evaluating i64 operands.
+                         (let ((selected form) (literal-unmarked? false))
+                           (if (if (null? sites) false
+                                   (if (null? finish) false (symbol? (car form))))
+                               (let ((name (car form)) (args (cdr form)))
+                                   (if (if (syntax-contextual? name) false
+                                           (if (%li-symbol-macro-at name frame) false (list? args)))
+                                       (let ((procedure (%li-frame-access frame 'probe name nil)))
+                                           ; Uses the actual binding and the full authored
+                                           ; span. This probe does not evaluate operands.
+                                           (set literal-unmarked?
+                                               (if (%li-debug-native-top-leaf?
+                                                       procedure name args frame origin)
+                                                   (not (null? (%li-debug-native-procedure-source
+                                                       procedure origin sites))) false)))
+                                       unit))
+                               unit)
                            (loop (if (not (null? sites)) false
                                      (if (cons? selected)
                                          (if (eq? (car selected) 'if) true
@@ -3714,7 +3729,8 @@
                                    (%li-debug-cond-selected-form (cdr form) frame)
                                    (%li-if-selected (cdr form) frame)))))
                            (cond
-                             ((if (null? sites) false (cons? selected))
+                             ((if (if (null? sites) false (not literal-unmarked?))
+                                  (cons? selected) false)
                                ; This checkpoint borrows the session frame.
                                (raw-set-slot session 'pending-call
                                  (list frame (list selected) nil nil nil nil nil nil))
@@ -3724,16 +3740,12 @@
                                (do (%li-expansion-charge frame)
                                    (%li-eval-list (%li-list selected) frame 0
                                      (fn (function arguments)
-                                       (let ((capture
-                                               (raw-slot (%li-resolve-procedure function) 'debug-body-ranges)))
-                                         (if (if (null? sites)
-                                                 (%li-debug-native-top-leaf?
-                                                     function (car selected) arguments frame origin)
-                                                 (if (null? capture) false (eq? (at capture 1) origin)))
-                                             (do (%li-debug-prepare-call session function arguments nil)
-                                                 (set entered (list (car selected)))
-                                                 unit)
-                                             (%li-call function arguments frame))))
+                                       (if (%li-debug-native-top-leaf?
+                                               function (car selected) arguments frame origin)
+                                           (do (%li-debug-prepare-call session function arguments nil)
+                                               (set entered (list (car selected)))
+                                               unit)
+                                           (%li-call function arguments frame)))
                                      nil)))
                              (else (laxis-interpreter-eval selected frame)))))
                        (raw-set-slot session 'running false))))

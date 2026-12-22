@@ -22,6 +22,9 @@ cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-debug-breakpoint-s
 for position in first later; do
     "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-verified-top-marked-operand "$position"
 done
+for kind in unrelated own; do
+    "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-verified-literal-leaf-with-marks "$kind"
+done
 "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-selected-breakpoint nested
 "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-selected-breakpoint top
 "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-selected-cond-breakpoint nested

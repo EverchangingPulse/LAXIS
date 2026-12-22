@@ -811,3 +811,38 @@
                 (assert-equal 111 (laxis-interpreter-eval 'effects root)))
             (laxis-interpreter-debug-close session)))
     (list true "PASS: verified Debug keeps the marked operand resumable, with each effect executed once"))
+
+; A mark for another authored function must not disable verified native
+; admission for a known leaf when its arguments cannot evaluate any calls.
+(defn check-debug-verified-literal-leaf-with-marks (kind)
+    (let ((root (%li-frame nil)) (origin (list "verified-neighbor-mark")) (native-runs 0))
+        (laxis-interpreter-bind! root '+ +)
+        (let ((session (laxis-interpreter-debug-open-frame root)))
+            (let ((leaf (laxis-interpreter-debug-step-definition-in-origin session
+                          '(defn leaf ((number :i64)) :i64 (+ number 1))
+                          '((9 13) (14 19)) origin)))
+                (raw-set-slot leaf 'debug-body-ranges
+                    (list '((14 19)) origin "exact source fixture" '(0 20))))
+            (let ((neighbor (laxis-interpreter-debug-step-definition-in-origin session
+                              '(defn neighbor () 8) '((60 63)) origin)))
+                (raw-set-slot neighbor 'debug-body-ranges
+                    (list '((60 63)) origin "neighbor source fixture" '(40 64))))
+            (let ((sites (if (eq? kind "unrelated") '((60 63)) '((14 19)))))
+                (let ((reply (%li-debug-run-top-to session '(leaf 41) origin sites
+                               (fn (name)
+                                   (assert-equal 'leaf name)
+                                   (let ((request (%li-debug-native-leaf-request session origin sites)))
+                                       (assert-equal '(41) (at request 1))
+                                       (%li-debug-attempt-native-leaf session origin sites (car request)
+                                           (fn (values)
+                                               (set native-runs (+ native-runs 1))
+                                               (+ (car values) 1))))))))
+                    (if (eq? kind "unrelated")
+                        (do (assert-equal '(done 42) reply)
+                            (assert-equal 1 native-runs))
+                        (do (assert-equal '(paused breakpoint) reply)
+                            (assert-equal 0 native-runs)
+                            (assert-equal '(done 42)
+                                (laxis-interpreter-debug-resume-to session origin sites))))))
+            (laxis-interpreter-debug-close session)))
+    (list true "PASS: exact literal leaf honors its own marks, not unrelated marks"))
