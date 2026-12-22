@@ -255,7 +255,7 @@
       (error "Too many Studio launcher digests"))))
 
 ; A structural build-stage receipt, not a cold-start or packaging attestation.
-(defn studio-gradle-core-stage-receipt (revision tree compiler graph source launcher studio editor cli)
+(defn studio-gradle-core-stage-receipt-with (revision tree compiler graph source launcher studio editor cli evidence)
   (if (if (studio-core-git-id? revision)
         (if (= (text-length revision) (text-length tree)) (studio-core-git-id? tree) false) false)
     (if (reduce (fn (ok digest) (if ok (studio-core-sha256? digest) false))
@@ -265,6 +265,7 @@
           (list false "Studio launcher digest index is oversized")
           (list true (text+
             "(lxd (kind studio-android-core-build) (verification structure-only) (startup not-run)\n"
+            evidence
             "  (revision \"" revision "\") (tree \"" tree "\")\n"
             "  (bootstrap-sha256 \"" compiler "\") (ninja-graph-sha256 \"" graph "\")\n"
             "  (studio-source-sha256 \"" source "\") (ordered-launcher-sha256"
@@ -272,6 +273,25 @@
             "  (jni-sha256 \"" studio "\") (editor-sha256 \"" editor "\") (cli-sha256 \"" cli "\"))"))))
       (list false "Invalid Studio ELF or build input digest"))
     (list false "Invalid Studio commit or tree for the build-stage receipt")))
+
+(defn studio-gradle-core-stage-receipt (revision tree compiler graph source launcher studio editor cli)
+  (studio-gradle-core-stage-receipt-with revision tree compiler graph source launcher studio editor cli ""))
+
+(defn studio-verified-debug-assembly-fields (bridge owner activation)
+  (if (reduce (fn (ok digest) (if ok (studio-core-sha256? digest) false))
+        (list bridge owner activation) true)
+    (list true (text+
+      "  (profile verified-debug) (debug-assembly-sha256"
+      " (boxed-bridge \"" bridge "\")"
+      " (retained-owner \"" owner "\")"
+      " (closed-library-activation \"" activation "\"))\n"))
+    (list false "Invalid verified Debug assembly digest")))
+
+(defn studio-gradle-verified-debug-stage-receipt (revision tree compiler graph source launcher studio editor cli bridge owner activation)
+  (let ((fields (studio-verified-debug-assembly-fields bridge owner activation)))
+    (if (car fields)
+      (studio-gradle-core-stage-receipt-with revision tree compiler graph source launcher studio editor cli (at fields 1))
+      fields)))
 
 (defn studio-verify-gradle-baseline (path)
   (let ((text (read-text-file path)))

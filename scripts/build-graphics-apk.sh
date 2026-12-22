@@ -60,8 +60,24 @@ verify_joint_run_core() {
     printf '%s\n' 'Verified the private compiled Studio joint Run owner.'
 }
 
+# Check the linked private functions before stripping, in both core ELFs.
+verify_gradle_debug_elf() {
+    local readelf=$1 elf=$2
+    [[ -x "$readelf" && -f "$elf" && ! -L "$elf" ]] || return 1
+    LC_ALL=C "$readelf" --symbols --wide "$elf" | LC_ALL=C awk '
+        $8 ~ /^laxis_reader_(debug_compile_(boxed_poll|verified_boxed_dispatch|verified_boxed_activate)|closed_library_owner_activate|studio_owner_preview_frame|studio_owner_preview_input)$/ {
+            if (NF != 8 || $4 != "FUNC" || $5 != "LOCAL" || $6 != "HIDDEN" ||
+                    $7 !~ /^[1-9][0-9]*$/ || $2 !~ /^[[:xdigit:]]+$/ || $2 ~ /^0+$/ ||
+                    seen[$8]++) exit 2
+            ++count
+        }
+        END { if (count != 6) exit 2 }
+    ' || { echo "Studio core lacks the private verified Debug and Preview owner: $elf" >&2; return 1; }
+    printf '%s\n' 'Verified the private compiled Studio Debug and Preview owner.'
+}
+
 verify_core() {
-    local bootstrap=$1 readelf=$2 cores=$3 work=$4 file label
+    local bootstrap=$1 readelf=$2 cores=$3 work=$4 verified_debug=${5:-false} file label
     [[ -x "$bootstrap" && -x "$readelf" && -d "$cores" && ! -L "$cores" ]]
     local entries=("$cores"/* "$cores"/.[!.]* "$cores"/..?*)
     if (( ${#entries[@]} != 3 )); then
@@ -90,6 +106,9 @@ verify_core() {
                 return 1
             fi
             verify_joint_run_core "$readelf" "$cores/$file" || return 1
+            if [[ $verified_debug == true ]]; then
+                verify_gradle_debug_elf "$readelf" "$cores/$file" || return 1
+            fi
         fi
     done
 }
@@ -376,11 +395,21 @@ case ${1:-} in
         [[ $# == 3 ]] || exit 2
         verify_joint_run_core "$2" "$3"
         ;;
+    --verify-gradle-debug-elf)
+        [[ $# == 3 ]] || exit 2
+        verify_gradle_debug_elf "$2" "$3"
+        ;;
     --verify-gradle-core)
-        [[ $# == 4 ]] || exit 2
+        shift
+        verified_debug=false
+        if [[ ${1:-} == --verified-debug ]]; then
+            verified_debug=true
+            shift
+        fi
+        [[ $# == 3 ]] || exit 2
         work=$(mktemp -d)
         trap 'rm -rf -- "$work"' EXIT
-        verify_core "$2" "$3" "$4" "$work"
+        verify_core "$1" "$2" "$3" "$work" "$verified_debug"
         ;;
     --check-gradle-features)
         [[ $# == 3 ]] || exit 2
@@ -391,11 +420,24 @@ case ${1:-} in
     --stage-gradle-core)
         shift
         native_profile=()
-        if [[ ${1:-} == --mixed-worker-retention ]]; then
-            native_profile+=(-DLAXIS_ENABLE_MIXED_WORKER_RETENTION=ON)
+        verified_debug=false
+        mixed_requested=false
+        while [[ ${1:-} == --mixed-worker-retention || ${1:-} == --verified-debug ]]; do
+            case "$1" in
+                --mixed-worker-retention)
+                    [[ $mixed_requested == false ]] || exit 2
+                    mixed_requested=true
+                    native_profile+=(-DLAXIS_ENABLE_MIXED_WORKER_RETENTION=ON)
+                    ;;
+                --verified-debug)
+                    [[ $verified_debug == false ]] || exit 2
+                    verified_debug=true
+                    native_profile+=(-DLAXIS_ENABLE_STUDIO_VERIFIED_DEBUG=ON)
+                    ;;
+            esac
             shift
-        fi
-        (( $# >= 5 )) || { echo "Usage: $0 --stage-gradle-core [--mixed-worker-retention] BOOTSTRAP SDK NDK NEW_OUTPUT ordered .lxs SOURCES..." >&2; exit 2; }
+        done
+        (( $# >= 5 )) || { echo "Usage: $0 --stage-gradle-core [--mixed-worker-retention] [--verified-debug] BOOTSTRAP SDK NDK NEW_OUTPUT ordered .lxs SOURCES..." >&2; exit 2; }
         bootstrap=$(realpath -e -- "$1")
         sdk=$(realpath -e -- "$2")
         ndk=$(realpath -e -- "$3")
@@ -456,13 +498,23 @@ case ${1:-} in
             install -m 0755 "$work/native/$lib" "$core/$lib"
         done
         install -m 0755 "$work/native/libnativelisp_cli.so" "$core/libnativelisp_cli.so"
-        policy="$work/source/scripts/studio-gradle-payload.lxs" verify_core "$work/bootstrap" "$readelf" "$core" "$work"
+        policy="$work/source/scripts/studio-gradle-payload.lxs" verify_core "$work/bootstrap" "$readelf" "$core" "$work" "$verified_debug"
         printf '%s\n' 'Verified Mixed Run worker retention in Studio JNI and bundled CLI.'
-        "$work/bootstrap" call-task "$work/source/scripts/studio-gradle-payload.lxs" studio-gradle-core-stage-receipt \
+        receipt=studio-gradle-core-stage-receipt
+        debug_digests=()
+        if [[ $verified_debug == true ]]; then
+            receipt=studio-gradle-verified-debug-stage-receipt
+            for unit in debug-compile-boxed-bridge-data debug-compile-owner-retained-activation-data closed-library-activation; do
+                path="$work/native/laxis_studio_seed-$unit.lxd"
+                [[ -s "$path" && -f "$path" && ! -L "$path" ]]
+                debug_digests+=("$(core_file_digest "$path")")
+            done
+        fi
+        "$work/bootstrap" call-task "$work/source/scripts/studio-gradle-payload.lxs" "$receipt" \
             "$revision" "$tree" "$compiler_digest" "$(core_file_digest "$work/native/build.ninja")" \
             "$(core_file_digest "$work/source/android/app/src/main/assets/studio.lxs")" "$work/launcher.sha256" \
             "$(core_file_digest "$core/liblisp_studio.so")" "$(core_file_digest "$core/liblaxis_editor.so")" \
-            "$(core_file_digest "$core/libnativelisp_cli.so")" > "$pending/core-build-proof.lxd"
+            "$(core_file_digest "$core/libnativelisp_cli.so")" "${debug_digests[@]}" > "$pending/core-build-proof.lxd"
         mv -nT -- "$pending" "$out"
         [[ ! -e "$pending" ]]
         pending=

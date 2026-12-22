@@ -22,3 +22,24 @@
       (if (reduce (fn (ok check) (if ok check false)) checks true)
         (list true "10 Studio core structural receipt checks passed")
         (list false "Studio core structural receipt regression")))))
+
+; The opt-in profile has three distinct, ordered, validated assembly inputs.
+(defn check-studio-gradle-verified-debug-receipt ()
+  (let ((bridge "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+        (owner "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde0")
+        (activation "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde1"))
+    (let ((fields (studio-verified-debug-assembly-fields bridge owner activation)))
+      (if (if (car fields)
+            (eq? (at fields 1)
+              (text+ "  (profile verified-debug) (debug-assembly-sha256"
+                " (boxed-bridge \"" bridge "\") (retained-owner \"" owner "\")"
+                " (closed-library-activation \"" activation "\"))\n"))
+            false)
+        (if (reduce (fn (ok result) (if ok (not (car result)) false))
+              (list (studio-verified-debug-assembly-fields "" owner activation)
+                    (studio-verified-debug-assembly-fields bridge (text+ owner "\n") activation)
+                    (studio-verified-debug-assembly-fields bridge owner (text+ "G" (text-slice activation 1 64))))
+              true)
+          (list true "Verified Debug evidence: one exact profile and three invalid digest controls passed")
+          (list false "Invalid Debug assembly input was accepted"))
+        (list false "Verified Debug receipt fields changed or reordered")))))
