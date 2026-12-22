@@ -571,6 +571,37 @@ if [[ ${1:-} == --verify-project-dependency-buffer ]]; then
     "$bootstrap" call-task "$work/dependency.lxs" verify-studio-project-dependency-captured ""
     exit 0
 fi
+if [[ ${1:-} == --verify-workspace-seed-publish-guard ]]; then
+    (( $# == 5 )) || { echo "Usage: $0 --verify-workspace-seed-publish-guard BOOTSTRAP LLVM_BIN QEMU STUDIO_ARCHIVE_DIR" >&2; exit 2; }
+    bootstrap=$(realpath -- "$2"); llvm=$(realpath -- "$3")
+    qemu=$(realpath -- "$4"); build=$(realpath -- "$5")
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    "$bootstrap" call-task "$root/tests/native-workspace-seed-publish-guard.lxs" \
+        emit-native-workspace-seed-publish-guard > "$work/probe.lxd"
+    archives=(liblaxis_studio_seed.a liblaxis_studio_seed_boxed_restart_abi.a
+        liblaxis_studio_seed_joint_run.a liblaxis_android_data_activation.a
+        liblaxis_android_linked_calls.a liblaxis_studio_seed_preferences.a
+        liblaxis_android_native_callables.a liblaxis_android_runtime_bindings.a
+        liblaxis_studio_seed_boxed_restart_abi_relocations.a liblaxis_android_loader_frames.a)
+    for i in "${!archives[@]}"; do
+        archives[$i]="$build/${archives[$i]}"
+        [[ -s ${archives[$i]} ]] || { echo "Missing native archive: ${archives[$i]}" >&2; exit 1; }
+    done
+    "$llvm/aarch64-linux-android26-clang" -static \
+        -Wl,--no-undefined,--gc-sections,--strip-debug,-z,max-page-size=16384 \
+        -Wl,--wrap=laxis_native_startup_pair,--wrap=laxis_native_cell_new,--wrap=laxis_native_box_i64,--wrap=laxis_studio_launch_services \
+        -x assembler "$work/probe.lxd" -x none "$root/standalone-proof/bionic-test-tls.S" \
+        -Wl,--start-group "${archives[@]}" -Wl,--end-group -lz -lm -o "$work/probe.lxc"
+    mkdir "$work/fixture"
+    printf 'sentinel: leave me alone\n' > "$work/fixture/main.lxs"
+    timeout 20 "$qemu" "$work/probe.lxc" "$work/fixture"
+    printf 'sentinel: leave me alone\n' | cmp - "$work/fixture/original.lxs"
+    printf 'laxis-bytes\n' | cmp - "$work/fixture/main.lxs"
+    [[ $(find "$work/fixture" -mindepth 1 -maxdepth 1 -printf '.') == '..' ]]
+    echo "PASS: ARM64 seed publisher preserves existing bytes, cleans up, and retries"
+    exit 0
+fi
 if [[ ${1:-} == --compiled-class-read-policy || ${1:-} == --compiled-class-inheritance ||
       ${1:-} == --compiled-class-write-policy || ${1:-} == --compiled-class-dispatch ||
       ${1:-} == --compiled-class-binary-dispatch || ${1:-} == --compiled-class-trinary-dispatch ||
