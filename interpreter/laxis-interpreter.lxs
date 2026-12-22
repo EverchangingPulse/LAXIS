@@ -3699,11 +3699,12 @@
         (let ((value (unwind-protect
                        (do
                          (raw-set-slot session 'running true)
-                         ; Keep marked ordinary control forms in the pending
-                         ; interpreter chain. The trusted finish path retains
-                         ; its exact compiled-leaf selection below.
+                         ; A source mark needs the pending interpreter chain
+                         ; even when a native finish hook is available. The
+                         ; ordinary evaluator would finish all operands before
+                         ; that hook could stop a nested marked call.
                          (let ((selected form))
-                           (loop (if (if (null? finish) (not (null? sites)) false) false
+                           (loop (if (not (null? sites)) false
                                      (if (cons? selected)
                                          (if (eq? (car selected) 'if) true
                                              (eq? (car selected) 'cond)) false))
@@ -3713,10 +3714,7 @@
                                    (%li-debug-cond-selected-form (cdr form) frame)
                                    (%li-if-selected (cdr form) frame)))))
                            (cond
-                             ((if (null? sites) false
-                                  (if (cons? selected)
-                                      (if (null? finish) true (eq? (car selected) 'let))
-                                      false))
+                             ((if (null? sites) false (cons? selected))
                                ; This checkpoint borrows the session frame.
                                (raw-set-slot session 'pending-call
                                  (list frame (list selected) nil nil nil nil nil nil))

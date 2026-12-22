@@ -779,3 +779,35 @@
                 (assert-equal 100 (laxis-interpreter-eval 'effects root)))
             (laxis-interpreter-debug-close session)))
     (list true "PASS: nested do breakpoint stops on the original child before executing it"))
+
+; The verified Studio lane supplies a finish callback for unmarked native
+; leaves. With authored marks, the interpreter must suspend the entire
+; application, not evaluate an inner argument before the callback can stop it.
+(defn check-debug-verified-top-marked-operand (position)
+    (let ((root (%li-frame nil)) (origin (list "verified-marked-operands"))
+          (sites '((10 40))))
+        (laxis-interpreter-bind! root '+ +)
+        (laxis-interpreter-eval '(def effects 0) root)
+        (let ((session (laxis-interpreter-debug-open-frame root)))
+            (laxis-interpreter-debug-step-definition-in-origin session
+                '(defn child (amount) :i64 (set effects (+ effects 100)) amount)
+                '((8 9) (10 40) (43 49)) origin)
+            (laxis-interpreter-debug-step-definition-in-origin session
+                '(defn outer (a b) :i64 (+ a b)) '((51 55) (58 64)) origin)
+            (let ((form (if (eq? position "first")
+                           '(outer (do (set effects (+ effects 1)) (child 20))
+                                   (do (set effects (+ effects 10)) 22))
+                           '(outer (do (set effects (+ effects 1)) 22)
+                                   (child (do (set effects (+ effects 10)) 20))))))
+                (assert-equal '(paused breakpoint)
+                    (%li-debug-run-top-to session form origin sites
+                        (fn (name) (error "A marked call reached the native finish hook"))))
+                (assert-equal '(true 20) (laxis-interpreter-debug-session-watch session 'amount))
+                (assert-equal (if (eq? position "first") 1 11)
+                    (laxis-interpreter-eval 'effects root))
+                (assert-equal '(done 42)
+                    (laxis-interpreter-debug-resume-to session origin
+                        (if (eq? position "first") nil sites)))
+                (assert-equal 111 (laxis-interpreter-eval 'effects root)))
+            (laxis-interpreter-debug-close session)))
+    (list true "PASS: verified Debug keeps the marked operand resumable, with each effect executed once"))

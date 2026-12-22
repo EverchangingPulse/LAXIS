@@ -19,6 +19,9 @@ cat "$root/laxis-interpreter.lxs" "$root/../tests/interpreter-debug-breakpoint-s
 "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-breakpoint-in-later-argument ""
 "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-first-body-breakpoint ""
 "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-ordinary-top-level-call ""
+for position in first later; do
+    "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-verified-top-marked-operand "$position"
+done
 "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-selected-breakpoint nested
 "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-selected-breakpoint top
 "$bootstrap" call-task "$w/debug-body-breakpoints.lxs" check-debug-selected-cond-breakpoint nested
