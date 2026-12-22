@@ -307,7 +307,7 @@
   (list true (arm64-class-module-assembly (class-module-read-policy-fixture))))
 
 (defn emit-class-module-runner (expected)
-  (assert-equal true (arm64-control-name-member? expected '("11" "12" "22" "99" "no-method" "100" "122" "142" "145" "149" "160" "238" "244" "32" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "71" "21" "66" "46" "77" "41" "17" "ready-symbol" "quoted-nil" "quoted-true" "quoted-false" "quoted-i64")))
+  (assert-equal true (arm64-control-name-member? expected '("11" "12" "22" "27" "99" "no-method" "100" "122" "142" "145" "149" "160" "238" "244" "32" "39" "7" "111" "120" "138" "242" "143" "258" "64" "31" "71" "21" "66" "46" "77" "41" "17" "ready-symbol" "quoted-nil" "quoted-true" "quoted-false" "quoted-i64")))
   (list true (text+
     ".text\n"
     ".macro base reg,sym\n"
@@ -981,6 +981,20 @@
                     (+ (rank-input-value (new rank-input x y)) (rank-input-value x))))
                 '((defn answer (x y) (rank-input-value (new rank-input x y)))))
             '((answer 19 23))))))
+
+(defn emit-class-module-root-redefined-write-policy ()
+    (list true (arm64-class-module-assembly
+        '((defclass rank-only () (value spare))
+          (defgeneric rank-only-value (receiver))
+          (defmethod rank-only-value ((receiver rank-only))
+            (raw-slot receiver 'value))
+          (defmethod rank-only-value ((replacement rank-only))
+            (do (set-slot replacement 'value 5)
+                (raw-slot replacement 'value)))
+          (register-slot-policy rank-only nil
+            (fn (object key old desired) (+ old desired)))
+          (defn answer (value) (rank-only-value (new rank-only value 0)))
+          (answer 22)))))
 
 (defn class-module-root-redefined-checks ()
     (for/list ((kind '("duplicate-default" "unknown")))
