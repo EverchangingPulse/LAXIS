@@ -67,3 +67,43 @@
                             -10)
                         -13))))
         -5))
+
+(defn png_gray8_unfilter_row ((input :i64) (output :i64) (width :i64) (row :i64)
+                             (index :i64) (filter :i64)) :i64
+    (if (= index width) 0
+        (let ((base (* (* row width) 3)) (above (< 0 row)) (prior (< 0 index)))
+            (let ((at (+ base (* index 3))))
+                (let ((left (png_rgb8_neighbor output (- at 3) prior))
+                      (up (png_rgb8_neighbor output (- at (* width 3)) above))
+                      (corner (png_rgb8_neighbor output (- (- at (* width 3)) 3)
+                                  (if prior above 0))))
+                    (let ((raw (png_byte input (+ index 1))))
+                        (let ((pixel (bit-and (+ raw (png_rgb_predict filter left up corner)) 255)))
+                            (if (if (= (png_store_byte output at pixel) 0)
+                                    (if (= (png_store_byte output (+ at 1) pixel) 0)
+                                        (= (png_store_byte output (+ at 2) pixel) 0) 0) 0)
+                                (png_gray8_unfilter_row input output width row (+ index 1) filter) -10))))))))
+
+(defn png_gray8_unfilter_rows ((input :i64) (output :i64) (width :i64)
+                              (height :i64) (row :i64)) :i64
+    (if (= row height) (* (* width height) 3)
+        (let ((line (+ input (* row (+ width 1)))))
+            (let ((result (png_gray8_unfilter_row line output width row 0 (png_byte line 0))))
+                (if (= result 0)
+                    (png_gray8_unfilter_rows input output width height (+ row 1))
+                    result)))))
+
+(defn png_unfilter_gray8 ((input :i64) (length :i64) (width :i64) (height :i64)
+                         (output :i64) (capacity :i64)) :i64
+    (if (if (png_canvas_dimension_ok width) (png_canvas_dimension_ok height) 0)
+        (let ((expected (* (+ width 1) height)) (pixels (* (* width height) 3)))
+            (if (< 1048576 expected) -9
+                (if (= length expected)
+                    (if (if (< 0 input) (= (< capacity pixels) 0) 0)
+                        (if (png_output_disjoint input length output pixels)
+                            (if (png_rgb8_rows_valid input length (+ width 1) 0)
+                                (png_gray8_unfilter_rows input output width height 0) -13)
+                            -10)
+                        -10)
+                    -13)))
+        -5))

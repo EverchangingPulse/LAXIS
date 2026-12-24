@@ -1,0 +1,45 @@
+(defn http-test-double-text (text count)
+    (loop (> count 0)
+        (set text (text+ text text))
+        (set count (- count 1)))
+    text)
+(def http-test-exact-limit (http-test-double-text "é" 19))
+(def http-test-over-limit (text+ http-test-exact-limit "a"))
+(assert-equal 1048576 (text-length http-test-exact-limit))
+(assert-equal 1048577 (text-length http-test-over-limit))
+(assert-equal unit
+    (http-validate-request "POST" "https://example.test/" nil http-test-exact-limit))
+(assert-equal "request too large"
+    (try (http-validate-request "POST" "https://example.test/" nil http-test-over-limit)
+         (catch error c (ex-message c))))
+(assert-equal "HTTP/HTTPS URL required; userinfo prohibited"
+    (try (http-validate-request "GET" "https://:443/path" nil "")
+         (catch error c (ex-message c))))
+(assert-equal unit (http-validate-request "GET" "HtTpS://example.test/" nil ""))
+(assert-equal unit (http-validate-request "GET" "https://example.test:443/path" nil ""))
+(assert-equal unit (http-validate-request "GET" "https://[::1]:443/path" nil ""))
+(assert-equal unit (http-validate-request "GET" "https://example.test:/path" nil ""))
+(assert-equal "HTTP/HTTPS URL required; userinfo prohibited"
+    (try (http-validate-request "GET" "https:///path" nil "")
+         (catch error c (ex-message c))))
+(assert-equal "HTTP/HTTPS URL required; userinfo prohibited"
+    (try (http-validate-request "GET" "https://user@example.test/" nil "")
+         (catch error c (ex-message c))))
+(assert-equal "HTTP/HTTPS URL required; userinfo prohibited"
+    (try (http-validate-request "GET" "https://[::1/path" nil "")
+         (catch error c (ex-message c))))
+(assert-equal "HTTP/HTTPS URL required; userinfo prohibited"
+    (try (http-validate-request "GET" "https://[]/path" nil "")
+         (catch error c (ex-message c))))
+(assert-equal "HTTP/HTTPS URL required; userinfo prohibited"
+    (try (http-validate-request "GET" "https://[abc]/path" nil "")
+         (catch error c (ex-message c))))
+(assert-equal "HTTP/HTTPS URL required; userinfo prohibited"
+    (try (http-validate-request "GET" "https://example.test:abc/" nil "")
+         (catch error c (ex-message c))))
+(assert-equal "HTTP/HTTPS URL required; userinfo prohibited"
+    (try (http-validate-request "GET" "https://example.test:2147483648/" nil "")
+         (catch error c (ex-message c))))
+(assert-equal "HTTP/HTTPS URL required; userinfo prohibited"
+    (try (http-validate-request "GET" "https://bad host/path" nil "")
+         (catch error c (ex-message c))))

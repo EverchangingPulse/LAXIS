@@ -3,6 +3,17 @@
 (defn host-project-name? (value) (if (string? value) (> (text-length value) 0) false))
 (defn host-version? (value) (string? value))
 (defn host-safe-path? (value) (string? value))
+(defn host-path-parts (path)
+  (if (eq? path "projects/Demo/modules/a/a.lxd")
+    '("projects" "Demo" "modules" "a" "a.lxd")
+    (if (eq? path "projects/Demo/modules/b/b.lxd")
+      '("projects" "Demo" "modules" "b" "b.lxd")
+      (if (eq? path "projects/Demo/modules/left/left.lxd")
+        '("projects" "Demo" "modules" "left" "left.lxd")
+        (if (eq? path "projects/Demo/modules/right/right.lxd")
+          '("projects" "Demo" "modules" "right" "right.lxd")
+          (if (eq? path "projects/Demo/modules/common/common.lxd")
+            '("projects" "Demo" "modules" "common" "common.lxd") (list path)))))))
 (defn member? (x xs) (sequence-any? (fn (value) (eq? x value)) xs))
 (defn text-suffix? (source suffix)
   (let ((offset (- (text-length source) (text-length suffix))))
@@ -49,6 +60,62 @@
 (assert-equal false (ps-valid-doc? (field-set project 'modules '(invalid))))
 (assert-equal false (ps-valid-doc? (field-set project 'dependencies '(("projects/Demo/modules/a/a.lxd" "1.0.0")))))
 (assert-equal true (ps-valid-doc? (field-set project 'dependencies '(("projects/Other/modules/a/a.lxd" "1.0.0")))))
+
+; An entry cannot also be owned by one of the project's modules.
+(def colliding-project (field-set automatic 'entry "src/a.lxs"))
+(defn ps-read-in (path snapshot)
+  (if (eq? path "projects/Demo/Demo.lxp")
+    (list true colliding-project)
+    (if (eq? path "projects/Demo/modules/a/a.lxd")
+      (list true (ps-manifest 'module "a" "" '("src/a.lxs") nil))
+      (list false "Missing manifest"))))
+(def collision-files (append files '("projects/Demo/Demo.lxp")))
+(def collision-plan (ps-visit-in "projects/Demo/Demo.lxp" "" nil nil collision-files))
+(assert-equal false (car collision-plan))
+(assert-equal "Source is assigned to multiple project/module records: projects/Demo/Demo.lxp"
+  (at collision-plan 1))
+
+; Distinct sibling modules cannot claim one source path.
+(def sibling-project (field-set automatic 'modules '("a" "b")))
+(defn ps-read-in (path snapshot)
+  (if (eq? path "projects/Demo/Demo.lxp") (list true sibling-project)
+    (if (eq? path "projects/Demo/modules/a/a.lxd")
+      (list true (ps-manifest 'module "a" "" '("src/shared.lxs") nil))
+      (if (eq? path "projects/Demo/modules/b/b.lxd")
+        (list true (ps-manifest 'module "b" "" '("src/shared.lxs") nil))
+        (list false "Missing manifest")))))
+(def sibling-files
+  '("projects/Demo/Demo.lxp" "projects/Demo/modules/a/a.lxd" "projects/Demo/modules/b/b.lxd"
+    "projects/Demo/src/project-entry.lxs" "projects/Demo/src/shared.lxs"))
+(def sibling-plan (ps-visit-in "projects/Demo/Demo.lxp" "" nil nil sibling-files))
+(assert-equal false (car sibling-plan))
+(assert-equal "Source is assigned to multiple project/module records: projects/Demo/modules/b/b.lxd"
+  (at sibling-plan 1))
+
+; A diamond dependency reaches its shared module record once and remains valid.
+(def diamond-project (field-set automatic 'modules '("left" "right")))
+(defn diamond-module (name source dependencies)
+  (field-set (ps-manifest 'module name "" (list source) dependencies) 'dependencies dependencies))
+(defn ps-read-in (path snapshot)
+  (if (not (member? path snapshot)) (list false "Missing manifest")
+    (if (eq? path "projects/Demo/Demo.lxp") (list true diamond-project)
+      (if (eq? path "projects/Demo/modules/left/left.lxd")
+        (list true (diamond-module "left" "src/left.lxs" '(("projects/Demo/modules/common/common.lxd" "1.0.0"))))
+        (if (eq? path "projects/Demo/modules/right/right.lxd")
+          (list true (diamond-module "right" "src/right.lxs" '(("projects/Demo/modules/common/common.lxd" "1.0.0"))))
+          (if (eq? path "projects/Demo/modules/common/common.lxd")
+            (list true (diamond-module "common" "src/common.lxs" nil))
+            (list false "Missing manifest")))))))
+(def diamond-files
+  '("projects/Demo/Demo.lxp"
+    "projects/Demo/modules/left/left.lxd" "projects/Demo/modules/right/right.lxd"
+    "projects/Demo/modules/common/common.lxd"
+    "projects/Demo/src/project-entry.lxs" "projects/Demo/src/left.lxs"
+    "projects/Demo/src/right.lxs" "projects/Demo/src/common.lxs"))
+(def diamond-plan (ps-visit-in "projects/Demo/Demo.lxp" "" nil nil diamond-files))
+(assert-equal true (car diamond-plan))
+(assert-equal 1 (length (filter (fn (record)
+  (eq? (car record) "projects/Demo/modules/common/common.lxd")) (at diamond-plan 1))))
 (def active "")
 (def buffer "")
 (defn host-read (path) "old")

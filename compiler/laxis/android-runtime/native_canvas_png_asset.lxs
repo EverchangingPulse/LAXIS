@@ -45,10 +45,9 @@
             (if (< header 0) (- header 100)
                 (if (png_rgb8_profile source)
                     (let ((filtered (png_rgb8_filtered_length source))
-                          (height (png_u32 source 20)))
+                          (pixel_bytes (* (* (png_u32 source 16) (png_u32 source 20)) 3)))
                         (if (< 1048576 filtered) -109
-                            (let ((work_size (+ (+ size filtered) 2304))
-                                  (pixel_bytes (- filtered height)))
+                            (let ((work_size (+ (+ size filtered) 2304)))
                                 (if (canvas_png_has_room arena words (word_div pixel_bytes 3))
                                     (let ((memory (canvas_png_allocate (+ work_size pixel_bytes))))
                                         (if (= memory 0) -53

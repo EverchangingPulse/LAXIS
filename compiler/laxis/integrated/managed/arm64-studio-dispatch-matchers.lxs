@@ -117,7 +117,7 @@
     (if (eq? event "editor-line-prompt") (prompt-action "Go to line" "1-based line number" "editor-line-value" "1") unit)
     (if (eq? event "editor-line-value") (let ((n (host-debug-index arg))) (if (eq? n false) (set status "Invalid line number") (editor-select (editor-line-range buffer n 0)))) unit)
     (if (eq? event "editor-symbol-prompt") (prompt-action "Go to symbol" "Exact top-level symbol" "editor-symbol-value" "") unit)
-    (if (eq? event "editor-symbol-value") (choose-action (text+ "Definitions: " arg) "open" (path-options (filter (fn (p) (member? arg (host-symbols (host-read p)))) (project-files)))) unit)
+    (if (eq? event "editor-symbol-value") (choose-action (text+ "Definitions: " arg) "open" (path-options (filter (fn (p) (try (member? arg (host-symbols (host-read p))) (catch error c false))) (project-files)))) unit)
     (if (eq? event "editor-close-others") (do (set tabs (list active)) (set status "Closed other tabs")) unit))) true)
         ((arm64-iterator-source-matches? definition '(defn ide-memory-report ()
   (try (let ((m (device-call "memory-info")))

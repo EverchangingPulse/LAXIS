@@ -68,7 +68,11 @@
 
 (defn png_rgb8_profile ((input :i64)) :i64
     (if (= (png_byte input 24) 8)
-        (if (= (png_byte input 25) 2) (= (png_byte input 28) 0) 0) 0))
+        (if (if (= (png_byte input 25) 2) 1 (= (png_byte input 25) 0))
+            (= (png_byte input 28) 0) 0) 0))
+
+(defn png_rgb8_channels ((input :i64)) :i64
+    (if (= (png_byte input 25) 0) 1 3))
 
 (defn png_rgb8_filtered_length ((input :i64)) :i64
-    (* (+ (* (png_u32 input 16) 3) 1) (png_u32 input 20)))
+    (* (+ (* (png_u32 input 16) (png_rgb8_channels input)) 1) (png_u32 input 20)))

@@ -86,6 +86,37 @@
                             (if (= (activation_unit_span_valid 1 1048577) 1) 36
                                 (if (= (activation_unit_span_valid 1 -1) 1) 37 0)))))))))
 
+(defn activation_unit_row_range_cases () :i64
+    (if (activation_unit_row_range_valid 1 65536)
+        (if (activation_unit_row_range_valid 1 65537) 51
+            (if (activation_unit_row_range_valid 9223372036854775807 1) 52
+                (if (activation_unit_row_range_valid 1 0) 53
+                    (if (activation_unit_row_range_valid 1 -1) 54 0))))
+        50))
+
+; A null diagnostic pointer preserves success and failure return statuses.
+(defn activation_unit_optional_success () :i64
+    (let ((env (static_word_buffer 8)) (rows (static_word_buffer 7)))
+        (let ((op (word_buffer_set rows 0 7 1))
+              (frame (word_buffer_set rows 1 7 1)))
+            (activation_unit_entry env rows 1 0))))
+
+(defn activation_unit_optional_failure () :i64
+    (let ((env (static_word_buffer 8)) (rows (static_word_buffer 7)))
+        (let ((op (word_buffer_set rows 0 7 10)))
+            (let ((status (activation_unit_entry env rows 1 0)))
+                (if (= status -30)
+                    (if (= (word_buffer_get env 3 8) 1)
+                        (if (= (word_buffer_get env 5 8) 1) 0 61)
+                        62)
+                    63)))))
+
+(defn activation_unit_optional_diagnostic_cases () :i64
+    (let ((success (activation_unit_optional_success)))
+        (if (= success 0)
+            (activation_unit_optional_failure)
+            60)))
+
 (defn activation_unit_diagnostic_cases () :i64
     (let ((env (static_word_buffer 8))
           (storage (static_word_buffer 9)))
@@ -114,4 +145,10 @@
                     (if (< 0 (activation_unit_case 4 -39 -1 1 0 0 0 7)) 14
                         (if (< 0 (activation_unit_case 5 -31 -1 0 0 0 0 7)) 15
                             (if (< 0 (activation_unit_case 6 -31 1 1 0 1 0 7)) 16 (let ((spans (activation_unit_span_cases)))
-                                (if (= spans 0) (activation_unit_diagnostic_cases) spans))))))))))
+                                (if (= spans 0)
+                                    (let ((rows (activation_unit_row_range_cases)))
+                                        (if (= rows 0)
+                                            (let ((optional (activation_unit_optional_diagnostic_cases)))
+                                                (if (= optional 0) (activation_unit_diagnostic_cases) optional))
+                                            rows))
+                                    spans))))))))))

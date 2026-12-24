@@ -1,4 +1,4 @@
-; Decode opaque, noninterlaced RGB8 PNG into tightly packed byte scratch.
+; Decode opaque, noninterlaced RGB8 or grayscale8 PNG into RGB byte scratch.
 ; This does not open a file, interpret color profiles, or publish Canvas.
 ; The owner supplies actual nonoverlapping spans and byte access functions.
 ; A successful positive result is the exact number of reconstructed bytes.
@@ -18,7 +18,9 @@
             (let ((filtered (+ work compressed)))
                 (let ((inflated (deflate_zlib_exact work compressed filtered size (+ filtered size) 2304)))
                     (if (= inflated size)
-                        (png_unfilter_rgb8 filtered size (png_u32 input 16) (png_u32 input 20) output capacity)
+                        (if (= (png_rgb8_channels input) 1)
+                            (png_unfilter_gray8 filtered size (png_u32 input 16) (png_u32 input 20) output capacity)
+                            (png_unfilter_rgb8 filtered size (png_u32 input 16) (png_u32 input 20) output capacity))
                         -12)))
             -10)))
 
@@ -34,9 +36,10 @@
         (let ((compressed (png_idat_size input length)))
             (if (< compressed 0) compressed
                 (if (if (png_rgb8_profile input) (= (png_has_transparency input 33) 0) 0)
-                    (let ((size (png_rgb8_filtered_length input)) (height (png_u32 input 20)))
+                    (let ((size (png_rgb8_filtered_length input))
+                          (pixels (* (* (png_u32 input 16) (png_u32 input 20)) 3)))
                         (if (if (< 1048576 compressed) 1 (< 1048576 size)) -9
-                            (let ((needed (+ (+ compressed size) 2304)) (pixels (- size height)))
+                            (let ((needed (+ (+ compressed size) 2304)))
                                 (if (if (< work_capacity needed) 0 (= (< capacity pixels) 0))
                                     (if (png_rgb8_decode_spans input length work needed output pixels)
                                         (png_rgb8_decode_valid input work compressed size output capacity)

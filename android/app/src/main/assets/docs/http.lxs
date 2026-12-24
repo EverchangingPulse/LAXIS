@@ -1,11 +1,83 @@
-; This policy runs before the platform effect. URL parsing, TLS, redirects
-; and response limits remain the responsibility of the transport.
+; This policy checks request data before the platform effect. DNS, TLS,
+; redirects and connection-time port handling remain the transport's work.
 (defn http-request-method? (method)
     (if (eq? method "GET") true
         (if (eq? method "HEAD") true
             (if (eq? method "OPTIONS") true
                 (if (eq? method "DELETE") true
                     (if (eq? method "POST") true (eq? method "PUT")))))))
+
+(defn http-url-drop-points (points count)
+    (let ((pending points) (remaining count))
+        (loop (> remaining 0)
+            (set pending (cdr pending))
+            (set remaining (- remaining 1)))
+        pending))
+
+(defn http-url-authority-points (points)
+    (let ((pending points) (authority nil) (done false))
+        (loop (not done)
+            (if (null? pending) (set done true)
+                (let ((point (car pending)))
+                    (if (if (= point 47) true (if (= point 63) true (= point 35)))
+                        (set done true)
+                        (do (set authority (cons point authority))
+                            (set pending (cdr pending)))))))
+        (reverse authority)))
+
+(defn http-url-port-valid? (points)
+    (let ((pending points) (port 0) (valid true))
+        (loop (if valid (cons? pending) false)
+            (let ((point (car pending)))
+                (if (if (< 47 point) (< point 58) false)
+                    (set port (+ (* port 10) (- point 48)))
+                    (set valid false))
+                (if (> port 2147483647) (set valid false) unit)
+                (set pending (cdr pending))))
+        valid))
+
+(defn http-url-bracket-authority-valid? (points)
+    (let ((pending (cdr points)) (host-count 0) (has-colon false)
+          (closed false) (suffix nil) (valid true))
+        (loop (if valid (if closed false (cons? pending)) false)
+            (let ((point (car pending)))
+                (if (= point 93)
+                    (do (set closed true) (set suffix (cdr pending)))
+                    (if (if (= point 91) true (= point 64))
+                        (set valid false)
+                        (do (if (= point 58) (set has-colon true) unit)
+                            (set host-count (+ host-count 1)))))
+                (if closed unit (set pending (cdr pending)))))
+        (if (if valid (if closed (if (> host-count 0) has-colon false) false) false)
+            (if (null? suffix) true
+                (if (= (car suffix) 58) (http-url-port-valid? (cdr suffix)) false))
+            false)))
+
+(defn http-url-authority-valid? (points)
+    (if (null? points) false
+        (let ((pending points) (has-userinfo false) (valid true))
+            (loop (cons? pending)
+                (if (= (car pending) 64) (set has-userinfo true) unit)
+                (if (if (< (car pending) 33) true (= (car pending) 127)) (set valid false) unit)
+                (set pending (cdr pending)))
+            (if has-userinfo false
+                (if valid
+                    (if (= (car points) 91) (http-url-bracket-authority-valid? points)
+                        (if (= (car points) 58) false
+                            (let ((pending points) (colon false) (port nil))
+                                (loop (if (cons? pending) (not colon) false)
+                                    (if (= (car pending) 58)
+                                        (do (set colon true) (set port (cdr pending)))
+                                        (set pending (cdr pending))))
+                                (if colon (http-url-port-valid? port) true)))) false)))))
+
+(defn http-url-valid? (url)
+    (let ((normalized (codepoints->text (map http-header-lower-point (text->codepoints url)))))
+        (let ((count (if (text-prefix? normalized "https://") 8
+                        (if (text-prefix? normalized "http://") 7 0))))
+            (if (= count 0) false
+                (http-url-authority-valid?
+                    (http-url-authority-points (http-url-drop-points (text->codepoints url) count)))))))
 
 (defn http-header-token-point? (point)
     (if (if (< 47 point) (< point 58) false) true
@@ -48,6 +120,8 @@
         (error "unsupported HTTP method"))
     (if (if (string? url) (text-valid-utf8? url) false) unit
         (error "HTTP URL must be UTF-8 text"))
+    (if (http-url-valid? url) unit
+        (error "HTTP/HTTPS URL required; userinfo prohibited"))
     (if (if (string? body) (text-valid-utf8? body) false) unit
         (error "HTTP body must be UTF-8 text"))
     (let ((size (text-length body)))

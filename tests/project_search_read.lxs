@@ -1,0 +1,17 @@
+(def source (read-text-file "../android/app/src/main/assets/studio.lxs"))
+(def start (text-find source "(defn project-search-source-matches?"))
+(def end (text-find source "\n(defn search-results"))
+(eval (read (text-slice source start end)))
+(defn host-read (path)
+  (if (eq? path "gone.lxs") (error "file disappeared")
+    (if (eq? path "text.lxs") "needle in source" nil)))
+(assert-equal true (project-search-source-matches? "text.lxs" "needle"))
+(assert-equal false (project-search-source-matches? "text.lxs" "absent"))
+(assert-equal ':error
+  (try (text-contains? (host-read "gone.lxs") "needle")
+    (catch error c (condition-type c))))
+(assert-equal false (project-search-source-matches? "gone.lxs" "needle"))
+(assert-equal false (project-search-source-matches? "empty.lxs" "needle"))
+(assert-equal ':runtime-error
+  (try (project-search-source-matches? "text.lxs" 42)
+    (catch error c (condition-type c))))

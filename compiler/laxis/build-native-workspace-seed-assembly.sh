@@ -4658,7 +4658,7 @@ fi
                             ((= result -108) "Unsupported critical PNG chunk")
                             ((= result -109) "PNG exceeds the decoder byte or chunk limit")
                             ((= result -110) "Could not stage PNG decoding")
-                            ((= result -111) "Only opaque noninterlaced RGB8 PNG is supported")
+                            ((= result -111) "Only opaque noninterlaced RGB8 or grayscale8 PNG is supported")
                             ((= result -112) "PNG compressed data or raster size is invalid")
                             ((= result -113) "Invalid PNG scanline filter or length")
                             (else "Invalid P6 project image asset")))
